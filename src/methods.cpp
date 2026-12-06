@@ -1,0 +1,241 @@
+#include "methods.hpp"
+
+#include "checks.hpp"
+#include "content.hpp"
+#include "libraries.hpp"
+#include "limits.hpp"
+#include "metadata.hpp"
+#include "process.hpp"
+#include "profile_rules.hpp"
+#include "refusal.hpp"
+#include "verify.hpp"
+
+std::vector<std::string> method_names() {
+    std::vector<std::string> names = {"rpc.discover", "process.info"};
+    if (process_state().entity.role == Role::SP) {
+        names.push_back("response.verify");
+        names.push_back("authn_request.create");
+    } else {
+        names.push_back("authn_request.decode");
+        names.push_back("response.create");
+    }
+    names.push_back("logout_request.verify");
+    names.push_back("logout_response.verify");
+    names.push_back("logout_request.create");
+    names.push_back("logout_response.create");
+    names.push_back("metadata.describe");
+    return names;
+}
+
+CertificateInfo CertificateInfo::from_certificate(const Certificate &certificate) {
+    CertificateInfo info = {
+        .sha256 = certificate.sha256,
+        .certificate = certificate.base64,
+        .not_after = certificate.not_after,
+        .has_key = certificate.has_key,
+    };
+    return info;
+}
+
+ProcessInfo process_info() {
+    const ProcessState &state = process_state();
+    ProcessInfo info = {
+        .name = "saml-glovebox",
+        .version = SAML_GLOVEBOX_VERSION,
+        .interface = "1",
+    };
+    for (const Library &library : library_versions()) {
+        LibraryInfo entry = {
+            .name = library.name,
+            .version = library.version,
+        };
+        info.libraries.push_back(entry);
+    }
+
+    info.limit_request_ms = state.settings.request_ms;
+    info.limit_request_bytes = MAX_REQUEST_BYTES;
+    info.limit_response_bytes = MAX_RESPONSE_BYTES;
+    info.limit_message_bytes = MAX_MESSAGE_BYTES;
+    info.limit_elements = state.settings.limits.elements;
+    info.limit_attributes = state.settings.limits.attributes;
+    info.limit_namespaces = state.settings.limits.namespaces;
+    info.limit_namespace_uri_bytes = state.settings.limits.namespace_uri_bytes;
+    info.limit_namespace_prefix_bytes = state.settings.limits.namespace_prefix_bytes;
+    info.limit_inclusive_prefixes = state.settings.limits.inclusive_prefixes;
+    info.limit_signatures = state.settings.limits.signatures;
+    info.limit_nested_levels = state.settings.limits.nested_levels;
+    info.limit_encrypted_in_child = state.settings.limits.encrypted_in_child;
+    info.limit_certificates = state.settings.limits.certificates;
+
+    info.entity_id = state.entity.entity_id;
+    info.role = state.entity.role;
+    info.descriptor_sha256 = state.descriptor_sha256;
+    for (const Certificate &certificate : state.entity.certificates) {
+        if (certificate.for_signing) {
+            info.signing.push_back(CertificateInfo::from_certificate(certificate));
+        }
+        if (certificate.for_encryption) {
+            info.decryption.push_back(CertificateInfo::from_certificate(certificate));
+        }
+    }
+    info.retired_keys = state.retired_keys.size();
+    info.endpoints = state.entity.endpoints;
+
+    info.metadata_dir = state.metadata_dir;
+    info.metadata_max_age_seconds = state.settings.metadata_max_age_seconds;
+    info.metadata_trust = std::string(metadata_trust_text(state.settings.metadata_trust));
+    info.metadata_trust_certificates = state.metadata_trust.size();
+    info.verification_signature_policy =
+        state.settings.verification_signature_policy.has_value()
+            ? std::string(
+                  signature_policy_text(state.settings.verification_signature_policy.value()))
+            : "descriptor";
+    info.response_signing = std::string(response_signing_text(state.settings.response_signing));
+    info.response_encryption =
+        std::string(response_encryption_text(state.settings.response_encryption));
+    info.response_encryption_algorithm =
+        std::string(encryption_algorithm_text(state.settings.response_encryption_algorithm));
+    info.decryption_signed_only = state.settings.decrypt_signed_only;
+    info.allow_unsolicited = state.settings.allow_unsolicited;
+    info.enforce_audience = state.settings.enforce_audience;
+    info.enforce_destination_when_signed = state.settings.enforce_destination_when_signed;
+    info.enforce_authn_statement = state.settings.enforce_authn_statement;
+    info.clock_skew_seconds = state.settings.clock_skew_seconds;
+    info.max_message_age_seconds = state.settings.max_message_age_seconds;
+    info.profile.default_name = std::string(profiles::name(state.settings.profile.default_profile));
+    for (const auto &[entity_id, profile] : state.settings.profile.peers) {
+        info.profile.peers.push_back({entity_id, std::string(profiles::name(profile))});
+    }
+    auto add_rules = [&info](profiles::Profile profile) {
+        std::string name(profiles::name(profile));
+        for (const ProfileRulesInfo &entry : info.profile.rules) {
+            if (entry.name == name) {
+                return;
+            }
+        }
+        info.profile.rules.push_back({name, profiles::rule_ids(profile)});
+    };
+    add_rules(state.settings.profile.default_profile);
+    for (const auto &[entity_id, profile] : state.settings.profile.peers) {
+        (void)entity_id;
+        add_rules(profile);
+    }
+    info.methods = method_names();
+    return info;
+}
+
+VerifiedResponse response_verify(const ResponseVerifyParams &params) {
+    expect_role(Role::SP);
+    const ProcessState &state = process_state();
+
+    // The signature policy: that of the descriptor, and the setting can make it stricter.
+    SignaturePolicy policy = SignaturePolicy::EITHER;
+    if (state.settings.verification_signature_policy.has_value()) {
+        policy = state.settings.verification_signature_policy.value();
+    }
+    if (state.entity.want_assertions_signed) {
+        if (policy == SignaturePolicy::RESPONSE) {
+            policy = SignaturePolicy::BOTH;
+        } else if (policy == SignaturePolicy::EITHER) {
+            policy = SignaturePolicy::ASSERTIONS;
+        }
+    }
+    // The caller says which ACS received the response. It must be an ACS of the local
+    // entity; the assertion's Recipient must name exactly it.
+    std::string recipient = required_recipient(params.requirement);
+    bool local_acs = false;
+    for (const Endpoint &endpoint : state.entity.endpoints) {
+        if (endpoint.kind == EndpointKind::ASSERTION_CONSUMER_SERVICE &&
+            endpoint.location == recipient) {
+            local_acs = true;
+        }
+    }
+    if (!local_acs) {
+        throw invalid_params(
+            "recipient",
+            "the receiving assertion consumer service is not an endpoint of the local entity");
+    }
+    Expectation expectation = {
+        .root_names = {"Response"},
+        .expected_issuer = required_issuer(params.requirement),
+        .policy = policy,
+    };
+
+    VerifiedMessage message = verify_post_message(params.message.encoded, expectation);
+    std::vector<CheckedAssertion> checked = check_response(message, params.requirement);
+    return response_content(message, checked);
+}
+
+Expectation Expectation::for_authn_request() {
+    expect_role(Role::IDP);
+    const ProcessState &state = process_state();
+    Expectation expectation = {
+        .root_names = {"AuthnRequest"},
+        // A request needs a signature if the descriptor of the local entity wants signed
+        // requests, or if the metadata of the requester says that it signs its requests.
+        .policy = state.entity.want_authn_requests_signed ? SignaturePolicy::RESPONSE
+                                                          : SignaturePolicy::OPTIONAL,
+        .require_root_signature_if_peer_signs = true,
+    };
+    return expectation;
+}
+
+// The verified message of `message`: from the query string of a redirect, or from the
+// value of a form field. A redirect must have the message in the parameter `field`, which
+// is SAMLRequest for a request and SAMLResponse for a response.
+static VerifiedMessage verify_message(const MessageInput &message, const Expectation &expectation,
+                                      const std::string &field) {
+    if (const RedirectInput *redirect = std::get_if<RedirectInput>(&message)) {
+        VerifiedMessage verified = verify_redirect_message(redirect->query, expectation);
+        if (!verified.redirect.has_value()) {
+            throw internal_error("redirect", "a message of a redirect has no query string");
+        }
+        if (verified.redirect.value().field != field) {
+            throw unsupported("message_type",
+                              "the message is in the wrong parameter of the query string");
+        }
+        return verified;
+    }
+    return verify_post_message(std::get<PostInput>(message).encoded, expectation);
+}
+
+DecodedAuthnRequest authn_request_decode(const AuthnRequestDecodeParams &params) {
+    Expectation expectation = Expectation::for_authn_request();
+    VerifiedMessage message = verify_message(params.message, expectation, "SAMLRequest");
+    Endpoint endpoint = check_authn_request(message);
+    return authn_request_content(message, endpoint);
+}
+
+Expectation Expectation::for_logout(const std::string &root_name, const std::string &issuer) {
+    Expectation expectation = {
+        .root_names = {root_name},
+        .expected_issuer = issuer,
+        .policy = SignaturePolicy::RESPONSE,
+    };
+    return expectation;
+}
+
+VerifiedLogoutRequest logout_request_verify(const LogoutRequestVerifyParams &params) {
+    Expectation expectation = Expectation::for_logout("LogoutRequest", params.issuer);
+    VerifiedMessage message = verify_message(params.message, expectation, "SAMLRequest");
+    check_logout(message, Unsolicited{.issuer = params.issuer});
+    return logout_request_content(message);
+}
+
+VerifiedLogoutResponse logout_response_verify(const LogoutResponseVerifyParams &params) {
+    Expectation expectation = Expectation::for_logout("LogoutResponse", params.issuer);
+    VerifiedMessage message = verify_message(params.message, expectation, "SAMLResponse");
+    check_logout(message, Solicited{.request_id = params.request_id, .issuer = params.issuer});
+    return logout_response_content(message);
+}
+
+MetadataDescription metadata_describe(const MetadataDescribeParams &params) {
+    PeerDocument peer = load_peer_document(params.entity, params.role.value_or(peer_role()));
+    try {
+        return metadata_description(peer, params.extension_names);
+    } catch (const Refusal &refusal) {
+        // The file passed the role lookup but breaks a rule in an extension that
+        // metadata.describe reads. It is a bad metadata file, not a bad request.
+        throw metadata_error("invalid", refusal.message, params.entity, peer.metadata.path);
+    }
+}

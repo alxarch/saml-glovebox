@@ -1,0 +1,9 @@
+# Python build and environment files
+__pycache__/
+*.egg-info/
+.venv/
+
+build/
+dist/
+.headers/
+compile_commands.json

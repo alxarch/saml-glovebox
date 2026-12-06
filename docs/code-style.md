@@ -1,0 +1,356 @@
+# Code style
+
+The C++ of `src/` must be easy to read for a developer who knows Go, Python, JavaScript
+and some Rust, and who does not write C++. A reviewer must be able to check each security
+rule. Plain code is more important than short code.
+
+## Use
+
+| Use | Like |
+| --- | --- |
+| Free functions with a comment that tells what they return and when they throw | Go functions |
+| Plain `struct` types with public fields | Go structs, Python dataclasses |
+| Methods on a struct, and `static` functions on a struct (`NameId::from_element`) | Go methods, a Python `@staticmethod`, a Rust `impl` |
+| `std::optional<T>` with `.transform(f)`, `.value_or(x)` and `has_value()` | `Option<T>` with `.map(f)` and `.unwrap_or(x)` in Rust |
+| `optional == value` and `optional != value`: a comparison with a value, where an absent optional is equal to no value | `Some(x) == opt` in Rust |
+| `optional.has_value() && optional.value() < x` for an order comparison. Do not write `optional < x`: an absent optional is less than each value | |
+| `std::string`, `std::vector<T>`, `std::map<K, V>` | `string`, slices and lists, maps and dicts |
+| `std::string_view` for text that a different object has: an attribute value of the document, a parameter that is only read | A Go `string`, a Rust `&str` |
+| `enum class` for a list of fixed words (`Role::SP`, `Binding::POST`) in `src/words.hpp`, and for a list of permitted algorithms (`SignatureMethod::RSA_SHA256`) in `src/algorithms.hpp`. A word that is not in the list does not compile. An `enum class` has no methods: free functions with their own names convert it (`role_text(role)`, `signature_method_uri(method)`, `signature_method_from_uri(text)`). No two functions have the same name. A function that selects by the value uses a `switch` with a `case` for each word and no `default`: the compiler stops if a word has no `case` | A Go `const` block with its own type, a Python `Enum`, a Rust `enum` |
+| `for (const Item &item : items)` and `for (size_t i = 0; i < n; i++)` | `for item in items`, `for i := 0; i < n; i++` |
+| One exception type for a refusal, caught in one place (the request loop) | Python exceptions |
+| `if` and early `return` | |
+| A written type for each variable | |
+| `const Type &name` for a parameter that the function reads and does not copy | A Rust `&T` |
+| `static` in front of a function that only its file uses | A Go function with a lower-case name |
+
+## The standard library before a function of the project
+
+If the C++ standard library can do the work, use it, and do not write a method or a helper
+of the project for the same work. There are two reasons:
+
+- A reader, or a language model, knows what a standard method does. A method of the project
+  must be looked up each time.
+- A function that only puts together two or three standard calls is code that a person
+  must review and that adds nothing.
+
+The rules that follow from this:
+
+- Put standard calls together where they are used, in a chain if there is one:
+  `std::optional` has `.transform(f)`, `.value_or(x)` and `has_value()`.
+- Do not write a method or a helper that does two or more standard steps together to make
+  a call shorter. An "attribute as a trimmed copy" method on `Node` is an example of what
+  not to write.
+- Where the standard library has no function for one step, write a small free function
+  with one parameter, so that `.transform()` can call it: `trim`, `copy_text`,
+  `expect_unix_seconds`. Its name tells what it does to its one value.
+- A type of the project gets a method only for work that the standard methods cannot do,
+  for example `Node::find_child`, which reads the tree of libxml2.
+
+This rule is for all the code: the reading of XML, the parameters, the results.
+
+## Do not use
+
+- Classes with inheritance, virtual functions, and operator overloading. The one form of an
+  operator is `bool operator==(const T &other) const = default;`: the compiler writes it,
+  and it compares the fields one by one.
+- Templates of this project. The templates of the standard library (`std::vector<T>`) are
+  permitted.
+- Macros, but for the version number that the build gives.
+- `auto`, but where the type is on the same line.
+- Lambdas, `std::ranges` pipelines, `std::function`, and iterators written by hand.
+- Pointer arithmetic, `new` and `delete`, C arrays, C strings as variables.
+- The conditional operator `a ? b : c` in a `return` or in an argument.
+- More than one statement on a line, and an assignment in a condition.
+- Namespaces, but as the section "Namespaces" tells: one for each directory, as a package
+  of Go.
+
+## Namespaces
+
+A namespace of C++ puts a name in front of a group of names, as a package of Go does:
+`xml::Node`, `xml::parse(...)`, `json::decode_...`. The code uses a namespace only where it
+makes the code easier to read: for a group of code that is one layer, and whose names are
+short and clear with the name of the layer in front of them.
+
+| Namespace | Directory | What it has |
+| --- | --- | --- |
+| `xml` | `src/xml/` | The reading and the writing of XML: `xml::Node`, `xml::Name`, `xml::Element`, `xml::parse`, `xml::build_document`, and the name constants (`xml::SAML.Issuer`) |
+| `json` | `src/json/` | The JSON of a request to a parameter struct, and a result struct to JSON |
+| `rpc` | `src/rpc/` | JSON-RPC: the lines of stdin and stdout, the request loop, the methods by name |
+| (none) | `src/` | All the other code: the SAML shapes and logic, `Refusal`, the handles, the limits, the settings, the words |
+
+The rules:
+
+- **One directory for each namespace.** Each file of `src/xml/` declares the namespace
+  `xml` and no other, and no file out of that directory declares it. This is the rule of
+  Go for packages. The compiler of C++ does not examine it: it is a convention of this
+  project, and a review must keep it.
+- **A namespace is only a name.** It does not make a name private. A function that only
+  its file uses has `static` in front of it, as before. All the other names are public.
+- **No namespace with no name** (`namespace { ... }`), and no namespace in a namespace.
+- **The prefix is always in the code, as in Go.** A name of a namespace has its prefix at
+  each use out of its directory: `xml::Node`, `xml::SAML.Issuer`, `xml::parse(...)`,
+  `json::verified_response(...)`. The reader sees at each place where a name comes from.
+- **No `using` for a name of a namespace**, in no file: no `using namespace xml;`, and no
+  `using xml::Node;`. The form `using Name = type;` is a different thing and is permitted:
+  it gives a name to a type, as `type Name = T` in Go. `src/handles.hpp` uses it.
+- **No reliance on the lookup by the type of an argument.** C++ can find some free
+  functions without the prefix, by the namespace of the type of an argument. The code does
+  not use that: a call to a free function of a different namespace always has the prefix.
+- **A name has one `::` at most.** What the code out of the directory uses is at the top
+  level of the namespace, and not in a struct of the namespace: the constant
+  `xml::MISSING`, and not `xml::Node::MISSING`. A static function of a struct is permitted
+  where a file of the namespace itself uses it (`Node::missing()` in `src/xml/`). An
+  `enum class` of a namespace has a constant at the top level of the namespace for each
+  value that other directories use: `rpc::LINE_STATUS_END` for `LineStatus::END`.
+- In a file of a namespace, the names of that namespace have no prefix, as in a package of
+  Go.
+- **A header that only names a type of a namespace** includes the small header of that
+  directory with the names (`src/xml/forward.hpp` has `xml::Node`). It does not write
+  `namespace xml { struct Node; }` itself: that is a declaration of the namespace out of
+  its directory.
+- The Makefile has the list of the namespace directories (`NAMESPACES`). A new namespace
+  is a new directory and one word in that list.
+
+`src/text.hpp` has `trim` and `copy_text` with no namespace: they are for text of each
+kind, and the chains on an attribute value use them in each file. `src/testing/` has the
+test methods with no namespace.
+
+## The C libraries
+
+libxml2, xmlsec and OpenSSL are C libraries: they give pointers that the caller must
+release. One file, `src/handles.hpp`, has a small type for each kind of pointer, which
+releases the pointer when the variable goes out of scope (as `defer` in Go, or `with` in
+Python). It is the one place with unusual C++. All other files use those types and never
+call a release function.
+
+A call to a C library is on its own line, with a check of its result on the next line.
+
+## Integer types
+
+The names of `<cstdint>`: `int64_t` for a number and a count, `int32_t` where a C library
+gives or takes an `int`, `uint8_t` for a byte, `size_t` for the size of a text or a list
+(the standard library gives it). Not `int`, `long` and `long long`: their sizes are not in
+their names. `int main(int argc, char **argv)` is the one place with `int`, because the
+language has this form.
+
+## Struct values
+
+A struct is made with the names of its fields, as a struct literal in Go:
+
+```cpp
+VerifiedSignature record = {
+    .element = name,
+    .id = element.attr("ID").value_or(""),
+    .algorithm = result.algorithm,
+};
+```
+
+The fields are in the order of the struct. A field that is not named gets its default.
+Not this, which hides which fields are set:
+
+```cpp
+VerifiedSignature record;
+record.element = name;
+record.id = element.attr("ID").value_or("");
+```
+
+A field that needs a loop or a condition is set after the literal.
+
+A function with more than four parameters, or with two parameters of the same type that a
+reader can exchange, takes one struct. The call then names each value:
+
+```cpp
+return encode_message({
+    .document = document.get(),
+    .id = id,
+    .binding = binding,
+    .form_field = "SAMLRequest",
+    .sign = true,
+});
+```
+
+A function has no `bool` parameter that selects one of two behaviours: two functions, or the
+code of the two cases at the call, tell more than `true`.
+
+## XML elements
+
+`src/xml/xml.hpp` has `xml::Node`: one element of a parsed document. The code out of
+`src/xml/` writes the prefix on each name: `xml::Node`, `xml::SAML.Issuer`. The examples of
+this section are short and do not have it. A `Node` is a pointer, so a copy
+is cheap; the document owns the element. All the code that reads XML uses its methods.
+
+Each element name is a constant of `src/xml/names.hpp`, with its namespace and its local
+name together, as an enum in Python: `SAML.Issuer`, `SAMLP.Status`, `DSIG.Signature`. The
+code matches an element by its name and never by its local name only. A name that
+is written in its place, `{"Format"}`, is only for an attribute with no namespace.
+
+An attribute value is a `std::string_view`: a view of the text that the document has, with
+no copy of the characters. Go does the same with a `string`, but C++ has no garbage
+collector: the view is only valid while the document is, and while the element is in it.
+
+An attribute is read with `attr(name)` and then the standard methods of `std::optional`
+(see "The standard library before a function of the project"), in this order:
+
+1. `.transform(trim)`: no white space around the value.
+2. `.transform(f)`: a conversion with a free function, for example `expect_unix_seconds`.
+3. `.transform(copy_text)`: a `std::string` copy, for a value that goes into a result or
+   that is necessary after a change of the document.
+4. `.value_or(x)`: the value for an absent attribute. Always the last step.
+
+```cpp
+name_id.format = element.attr("Format").transform(trim).transform(copy_text);
+endpoint.location = element.attr("Location").transform(trim).transform(copy_text).value_or("");
+std::optional<int64_t> not_before =
+    conditions.attr("NotBefore").transform(trim).transform(expect_unix_seconds);
+if (element.attr("Version").value_or("") != "2.0") { ... }
+```
+
+The rules for a view:
+
+- Use the view in the function that read it, for a comparison or a conversion.
+- Do not use a view after code that removes or replaces elements. Decryption does this.
+- Do not make a view of a text that a function returned: `trim(element.expect_text())` is
+  a view of a text that is gone at the end of the statement. Make a copy in the same
+  statement: `std::string(trim(element.expect_text()))`. The compiler gives a warning for
+  a view that is kept.
+
+```cpp
+if (child.name() == SAML.Assertion) { ... }
+for (Node audience : restriction.children(SAML.Audience)) { ... }
+if (element.count(SAML.Issuer) > 1) { ... }
+```
+
+A child that can be absent comes as `std::optional<Node>`. The methods of `std::optional`
+tell what the code does when it is not there:
+
+```cpp
+// read it if it is there: NameIdPolicy::from_element runs only for a child
+request.name_id_policy = root.find_child(SAMLP.NameIDPolicy).transform(NameIdPolicy::from_element);
+
+// stop if it is not there
+std::optional<Node> issuer = element.find_child(SAML.Issuer);
+if (!issuer.has_value()) {
+    return "";
+}
+std::string text = trim(issuer.value().expect_text());
+
+// an absent element is correct here: xml::MISSING has no children and no attributes
+Node subject = assertion.find_child(SAML.Subject).value_or(xml::MISSING);
+for (Node confirmation : subject.children(SAML.SubjectConfirmation)) { ... }
+```
+
+`xml::MISSING` is in the code only where an absent element is correct: a search for it
+finds each such place. clang-tidy refuses a `.value()` that no `has_value()` comes before.
+
+The method names tell what a method does:
+
+| Name | Gives | Throws |
+| --- | --- | --- |
+| `find_child(X)` | the first child, or nothing | Never |
+| `find_one_child(X)` | the child if there is exactly one, or nothing | Never |
+| `expect_child(X, reason)` | the first child | If there is none |
+| `expect_one_child(X, reason)` | the one child | If there is none, or more than one |
+| `expect_at_most_one_child(X, reason)` | the child, or nothing | If there is more than one |
+| `expect_text()`, `expect_texts(X)` | the text of an element that has only text | If it has an element in it |
+| `attr("ID")`, `attr(NS_XSI, "type")` | the value of an attribute, or nothing | Never |
+
+A method whose name starts with `expect_` throws a Refusal (`malformed`): a search for
+`expect_` finds each place where the shape of the XML refuses a message. The value of an
+attribute takes the methods of `std::optional`: `.value_or("")` for "" when it is absent,
+`.transform(trim)` for no white space around it.
+
+The content of an element becomes a struct with a `static` function of the struct:
+
+```cpp
+struct NameId {
+    std::string value;
+    std::optional<std::string> format;
+    // The content of a verified saml:NameID element.
+    static NameId from_element(Node element);
+};
+```
+
+`types.hpp` only names `Node` (`struct Node;`). The body of each `from_element` is in
+`content.cpp`, with the other code that reads XML.
+
+The `for` loop over `children()` makes no list: it goes from one child to the next
+(`src/xml/children.hpp`). Its body can remove or replace the child that it has. The code has
+no XPath: an expression that searches all the document finds the element of an attacker as
+easily as the correct one.
+
+## XML that the process writes
+
+`src/xml/writer.hpp` has `xml::Element`: one element of an outgoing message as data. The code of a
+message says what the XML is, as a tree of elements in JSX, and does not do the steps to
+make it. `xml::build_document` makes the document of libxml2 from the tree, and has all the
+checks on the values.
+
+```cpp
+xml::Element name_id = {
+    .name = SAML.NameID,
+    .attributes = {
+        {{"Format"}, value.format},
+        {{"NameQualifier"}, value.name_qualifier},
+    },
+    .text = value.value,
+};
+```
+
+- An attribute is `{name, value}`. The name is in braces: `{{"Format"}, value}` for an
+  attribute with no namespace, `{XSI.nil, "true"}` for one with a namespace. The compiler
+  stops on a name without its braces.
+- The value of an attribute is a `std::optional<std::string>`, and an attribute with no
+  value is not written. A conversion is a step of the chain:
+  `{{"ForceAuthn"}, options.force_authn.transform(bool_text)}`.
+- A function that makes an element returns an `xml::Element`, and its name ends in
+  `_element`: `name_id_element(value)`. It goes directly in a list of children.
+- A part that is not always there, or that is there more than one time, is added after the
+  first value with `if`, `for` and `push_back`, in the order of the SAML schema.
+- The namespace of each name must be declared in `namespaces`, on the element or on an
+  element around it. The root of a message has `MESSAGE_NAMESPACES`.
+- Content with names that the caller gave goes in `caller_content`, as `CallerElement`
+  values. It has stricter rules, which `xml::add_element` has.
+
+The signature and the encryption change the document of libxml2 after
+`xml::build_document`.
+
+## JSON stops at one layer
+
+A method takes its parameters as a struct and gives its result as a struct. `src/types.hpp`
+has all these structs. They are the same data that `openrpc.json` describes, so a method
+reads as a function of a Go or Python program that uses typed data.
+
+| File | What it does | Has JSON types |
+| --- | --- | --- |
+| `rpc/rpc.cpp` | Reads a request line and writes a response line (JSON-RPC) | Yes |
+| `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | Yes |
+| `json/decode.cpp`, `json/params.cpp` | The JSON of a request to a parameter struct, with the checks of its form | Yes |
+| `json/encode.cpp` | A result struct to the JSON of a response | Yes |
+| `methods.cpp`, `create.cpp` | The methods | No |
+| `verify.cpp`, `signature.cpp`, `decrypt.cpp`, `redirect.cpp`, `checks.cpp` | The verification of a message | No |
+| `content.cpp` | The verified XML to result structs | No |
+| `build.cpp` | Structs to the XML of a new message | No |
+
+`settings.cpp` (the settings file) and `log.cpp` (the log lines) read and write JSON of
+their own. The test methods of `src/testing/` use JSON directly: they are not in the
+executable of the image.
+
+**Defaults are set at the edge.** The JSON-RPC layer is the edge of the process. It decides
+what a missing member means: `json/decode.cpp` sets the default of each parameter that
+`openrpc.json` gives, and `json/encode.cpp` writes the default of a result member that the
+message does not have. A method gets a value, not an `std::optional` with a default that it
+must know. For example, `response.create` gets a `Status`, and with no `status` in the
+request the decoder gives the status success. The method does not decide that a missing
+status is success. A default that needs the descriptor, the metadata, the present time or
+a new random value is the exception: the method sets it, and the comment of the member in
+`types.hpp` tells what it sets. An `std::optional` in a parameter struct is for a value
+that can be absent from the message too, for example an XML attribute that is not written.
+
+To add a member to a result: add it to the struct in `types.hpp`, set it in `content.cpp`,
+write it in `json/encode.cpp`, and describe it in `openrpc.json`. The tests examine each
+result against the schema of `openrpc.json`.
+
+## Checks
+
+`clang-format` gives the layout (`.clang-format`). The build stops for a compiler warning.

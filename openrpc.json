@@ -1,0 +1,4074 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "saml-glovebox",
+    "version": "1-draft",
+    "description": "SAML to JSON Adapter: all the XML work of SAML behind JSON-RPC 2.0 on stdin and stdout. One request is one line of JSON, and one response is one line. The process handles one request at a time. Parameters are by name. A parameter that this document does not have is refused.\n\nThe process uses no network. It reads the metadata of a peer from a directory that the caller fills (see the `metadata` error).\n\nOne process serves one local entity in one role (`sp` or `idp`). At start the process reads the metadata document of that entity (the descriptor), its private keys and the settings. They have what does not change between requests: the entity ID, the endpoints, the certificates, the signature policy and the limits. A request has only the data of one login. A deployment with more entities runs one pool of processes for each entity.\n\nSPECIFICATION.md has the rules and limits behind each method.\n\nErrors -32700 to -32603 are those of JSON-RPC 2.0 and each method can give them. Use `code` and `data` in a program: `message` is text for a person and can change.\n\nThe process writes no response if a request takes more than the time limit: it stops with status 70 and the caller starts a new process."
+  },
+  "methods": [
+    {
+      "name": "process.info",
+      "summary": "Version, limits and the local entity",
+      "description": "Gives the version of the executable and of this interface, the effective limits, and the local entity with its certificates and endpoints. The caller uses `limits.request_ms` for its own timer, `metadata_dir` to know where the metadata files go, `metadata_trust` with `metadata_trust_certificates` to see the explicit trust decision, and `policy` to see the effective verification, response, decryption and check policy. The result has no private key and no path.",
+      "tags": [
+        {
+          "name": "process"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "info",
+        "schema": {
+          "type": "object",
+          "description": "Information about the process.",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "`saml-glovebox`."
+            },
+            "version": {
+              "type": "string",
+              "description": "The version of the executable."
+            },
+            "interface": {
+              "type": "string",
+              "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
+            },
+            "libraries": {
+              "type": "object",
+              "description": "The versions of the libraries.",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "properties": {}
+            },
+            "limits": {
+              "type": "object",
+              "description": "The effective limits of the process. The names are those of the settings.",
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "properties": {
+                "request_ms": {
+                  "type": "integer",
+                  "description": "The time limit for one request."
+                },
+                "request_bytes": {
+                  "type": "integer",
+                  "description": "The limit for a request line."
+                },
+                "response_bytes": {
+                  "type": "integer",
+                  "description": "The limit for a response line."
+                },
+                "message_bytes": {
+                  "type": "integer",
+                  "description": "The limit for a message after decoding."
+                },
+                "elements": {
+                  "type": "integer",
+                  "description": "The XML elements of one message, with decrypted data."
+                },
+                "attributes": {
+                  "type": "integer",
+                  "description": "The XML attributes of one message, with decrypted data."
+                },
+                "namespaces": {
+                  "type": "integer",
+                  "description": "The namespace declarations in scope for one element."
+                },
+                "namespace_uri_bytes": {
+                  "type": "integer",
+                  "description": "The bytes of one namespace URI."
+                },
+                "namespace_prefix_bytes": {
+                  "type": "integer",
+                  "description": "The bytes of one namespace prefix."
+                },
+                "inclusive_prefixes": {
+                  "type": "integer",
+                  "description": "The prefixes in one inclusive PrefixList."
+                },
+                "signatures": {
+                  "type": "integer",
+                  "description": "The signatures and encrypted elements of one message, together."
+                },
+                "nested_levels": {
+                  "type": "integer",
+                  "description": "The levels of signed elements in signed elements and encrypted elements in encrypted elements."
+                },
+                "encrypted_in_child": {
+                  "type": "integer",
+                  "description": "The encrypted elements in one child of the root."
+                },
+                "certificates": {
+                  "type": "integer",
+                  "description": "The signing certificates used from one metadata file."
+                }
+              },
+              "required": [
+                "request_ms",
+                "request_bytes",
+                "response_bytes",
+                "message_bytes",
+                "elements",
+                "attributes",
+                "namespaces",
+                "namespace_uri_bytes",
+                "namespace_prefix_bytes",
+                "inclusive_prefixes",
+                "signatures",
+                "nested_levels",
+                "encrypted_in_child",
+                "certificates"
+              ]
+            },
+            "entity": {
+              "$ref": "#/components/schemas/LocalEntity"
+            },
+            "metadata_dir": {
+              "type": "string",
+              "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
+            },
+            "metadata_max_age_seconds": {
+              "type": "integer",
+              "description": "The maximum age of a metadata file. 0 is no limit.",
+              "minimum": 0
+            },
+            "methods": {
+              "type": "array",
+              "description": "The methods for the role of the local entity.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "metadata_trust": {
+              "type": "string",
+              "enum": [
+                "signed",
+                "source"
+              ],
+              "description": "The metadata trust decision. `signed`: each metadata file must have a signature of one of `metadata_trust_certificates` trust certificates. `source`: the caller's source is trusted and no signature is examined; no trust certificate is set."
+            },
+            "metadata_trust_certificates": {
+              "type": "integer",
+              "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
+              "minimum": 0
+            },
+            "profile": {
+              "type": "object",
+              "description": "The interoperability profile of the default and of each peer, and the rule IDs of each profile in use. The caller never selects a profile.",
+              "additionalProperties": false,
+              "properties": {
+                "default": {
+                  "type": "string",
+                  "enum": [
+                    "web_sso",
+                    "saml2int",
+                    "eidas"
+                  ],
+                  "description": "The profile of a peer that the peers map does not name."
+                },
+                "peers": {
+                  "type": "object",
+                  "description": "The profile of each named peer, by exact entity ID.",
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "web_sso",
+                      "saml2int",
+                      "eidas"
+                    ]
+                  }
+                },
+                "rules": {
+                  "type": "object",
+                  "description": "The stable rule IDs of each profile in use.",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              },
+              "required": [
+                "default",
+                "peers",
+                "rules"
+              ]
+            },
+            "policy": {
+              "type": "object",
+              "description": "The effective policy. The names match the settings.",
+              "additionalProperties": false,
+              "properties": {
+                "verification": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "signature": {
+                      "type": "string",
+                      "enum": [
+                        "descriptor",
+                        "response",
+                        "assertions"
+                      ],
+                      "description": "`descriptor`: the peer descriptor decides; otherwise the local minimum from verification.signature_policy."
+                    }
+                  },
+                  "required": [
+                    "signature"
+                  ],
+                  "description": "Incoming signature verification policy."
+                },
+                "response": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "signing": {
+                      "type": "string",
+                      "enum": [
+                        "both",
+                        "assertions",
+                        "response"
+                      ],
+                      "description": "What response.create signs: both, assertions, or response."
+                    },
+                    "encryption": {
+                      "type": "string",
+                      "enum": [
+                        "required",
+                        "if_supported",
+                        "never"
+                      ],
+                      "description": "Whether response.create encrypts assertions: required, if_supported, or never."
+                    },
+                    "encryption_algorithm": {
+                      "type": "string",
+                      "enum": [
+                        "aes256-gcm",
+                        "aes128-gcm",
+                        "aes256-cbc",
+                        "aes128-cbc"
+                      ],
+                      "description": "The algorithm for assertion encryption."
+                    }
+                  },
+                  "required": [
+                    "signing",
+                    "encryption",
+                    "encryption_algorithm"
+                  ],
+                  "description": "Policy for responses that response.create builds."
+                },
+                "decryption": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "signed_only": {
+                      "type": "boolean",
+                      "description": "True if decryption is limited to elements covered by a verified signature."
+                    }
+                  },
+                  "required": [
+                    "signed_only"
+                  ],
+                  "description": "Policy for decrypting incoming elements."
+                },
+                "checks": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "allow_unsolicited": {
+                      "type": "boolean",
+                      "description": "True if response.verify accepts an unsolicited response."
+                    },
+                    "enforce_audience": {
+                      "type": "boolean",
+                      "description": "True if an assertion must have an audience restriction with the local entity."
+                    },
+                    "enforce_destination_when_signed": {
+                      "type": "boolean",
+                      "description": "True if a signed message must have a Destination."
+                    },
+                    "enforce_authn_statement": {
+                      "type": "boolean",
+                      "description": "True if a success response must have an authentication statement."
+                    },
+                    "clock_skew_seconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The clock skew permitted in time checks."
+                    },
+                    "max_message_age_seconds": {
+                      "type": "integer",
+                      "minimum": 60,
+                      "description": "The maximum age of an incoming message IssueInstant."
+                    }
+                  },
+                  "required": [
+                    "allow_unsolicited",
+                    "enforce_audience",
+                    "enforce_destination_when_signed",
+                    "enforce_authn_statement",
+                    "clock_skew_seconds",
+                    "max_message_age_seconds"
+                  ],
+                  "description": "Effective SAML checks."
+                }
+              },
+              "required": [
+                "verification",
+                "response",
+                "decryption",
+                "checks"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "version",
+            "interface",
+            "limits",
+            "entity",
+            "metadata_dir",
+            "metadata_max_age_seconds",
+            "methods",
+            "metadata_trust",
+            "metadata_trust_certificates",
+            "profile",
+            "policy"
+          ]
+        }
+      },
+      "errors": [],
+      "examples": [
+        {
+          "name": "info",
+          "summary": "A process for the service provider side of a proxy",
+          "params": [],
+          "result": {
+            "name": "result",
+            "value": {
+              "name": "saml-glovebox",
+              "version": "0.1.0",
+              "interface": "1",
+              "limits": {
+                "request_ms": 500,
+                "request_bytes": 4194304,
+                "response_bytes": 8388608,
+                "message_bytes": 2097152,
+                "elements": 10000,
+                "attributes": 10000,
+                "namespaces": 32,
+                "namespace_uri_bytes": 2048,
+                "namespace_prefix_bytes": 64,
+                "inclusive_prefixes": 64,
+                "signatures": 64,
+                "nested_levels": 4,
+                "encrypted_in_child": 8,
+                "certificates": 8
+              },
+              "entity": {
+                "entity_id": "https://proxy.example.org/sp",
+                "role": "sp",
+                "descriptor_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                "signing": [
+                  {
+                    "has_key": true,
+                    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "certificate": "MIIC",
+                    "not_after": "2030-01-01T00:00:00Z"
+                  }
+                ],
+                "decryption": [
+                  {
+                    "has_key": true,
+                    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "certificate": "MIIC",
+                    "not_after": "2030-01-01T00:00:00Z"
+                  }
+                ],
+                "retired_keys": 0,
+                "endpoints": [
+                  {
+                    "kind": "assertion_consumer_service",
+                    "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+                    "location": "https://proxy.example.org/acs",
+                    "index": 0,
+                    "is_default": true
+                  }
+                ]
+              },
+              "metadata_dir": "/var/lib/saml-glovebox/metadata",
+              "metadata_max_age_seconds": 3600,
+              "methods": [
+                "rpc.discover",
+                "process.info",
+                "response.verify",
+                "authn_request.create",
+                "logout_request.verify",
+                "logout_response.verify",
+                "logout_request.create",
+                "logout_response.create",
+                "metadata.describe"
+              ],
+              "metadata_trust": "signed",
+              "metadata_trust_certificates": 1,
+              "profile": {
+                "default": "web_sso",
+                "peers": {},
+                "rules": {
+                  "web_sso": []
+                }
+              },
+              "policy": {
+                "verification": {
+                  "signature": "descriptor"
+                },
+                "response": {
+                  "signing": "both",
+                  "encryption": "if_supported",
+                  "encryption_algorithm": "aes256-gcm"
+                },
+                "decryption": {
+                  "signed_only": false
+                },
+                "checks": {
+                  "allow_unsolicited": false,
+                  "enforce_audience": true,
+                  "enforce_destination_when_signed": true,
+                  "enforce_authn_statement": true,
+                  "clock_skew_seconds": 60,
+                  "max_message_age_seconds": 300
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "response.verify",
+      "summary": "Verify and decrypt a response",
+      "description": "Role of the local entity: `sp`.\n\nVerifies the `Response` that an identity provider sent to an assertion consumer service of the local entity (HTTP-POST), decrypts the assertions, does the SAML checks, and gives the verified content as JSON. The result has only data that a verified signature covers: a root with no signature has no `signed_response`, and its signed assertions are in `assertions`.\n\nThe process knows from the descriptor of the local entity and from its settings: the endpoints (for `Destination` and `Recipient`), the entity ID (for the audience), the signature policy, and if a response with no request is acceptable. It gets the certificates of the issuer from the metadata file of the issuer. If the directory has no usable file, the error is `metadata` with `data.cause` and `data.path`. Only for the causes `missing`, `stale` and `expired`: write the file to `data.path` and send the same request again. Each other cause is a refusal (SPECIFICATION.md, section 9.7).\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nThe process does not detect a replay. Keep the `id` of each assertion until its `not_on_or_after` time and refuse an ID that you have seen. The process does not detect replay; the caller must keep the assertion IDs until the earliest not_on_or_after.",
+      "tags": [
+        {
+          "name": "incoming"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "description": "The response, as it came to the assertion consumer service. Only HTTP-POST: the Web Browser SSO profile does not permit a response with HTTP-Redirect.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/PostMessage"
+          }
+        },
+        {
+          "name": "require",
+          "description": "What the response must be. `solicited`: the answer to the request `request_id` that `authn_request.create` gave for this login, from `issuer`, the identity provider that the request went to. `unsolicited`: a login that the identity provider starts; the response must have no `InResponseTo`, and the setting `checks.allow_unsolicited` must be true.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Requirement"
+          }
+        }
+      ],
+      "result": {
+        "name": "response",
+        "schema": {
+          "$ref": "#/components/schemas/VerifiedResponse"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Malformed"
+        },
+        {
+          "$ref": "#/components/errors/Signature"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Condition"
+        },
+        {
+          "$ref": "#/components/errors/Issuer"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "response",
+          "summary": "The response to a request of the proxy",
+          "params": [
+            {
+              "name": "message",
+              "value": {
+                "binding": "post",
+                "encoded": "PHNhbWxwOlJlc3BvbnNlIC4uLg=="
+              }
+            },
+            {
+              "name": "require",
+              "value": {
+                "mode": "solicited",
+                "request_id": "_3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+                "issuer": "https://idp.example.edu/idp",
+                "recipient": "https://proxy.example.org/acs"
+              }
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "assertions": [
+                {
+                  "id": "_a1",
+                  "issuer": "https://idp.example.edu/idp",
+                  "issue_instant": "2026-12-01T10:00:00Z",
+                  "covered_by": "own_signature",
+                  "encrypted": true,
+                  "subject": {
+                    "name_id": {
+                      "value": "u7x2k",
+                      "format": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+                      "sp_name_qualifier": "https://proxy.example.org/sp"
+                    },
+                    "confirmation": {
+                      "method": "urn:oasis:names:tc:SAML:2.0:cm:bearer",
+                      "recipient": "https://proxy.example.org/acs",
+                      "not_on_or_after": "2026-12-01T10:05:00Z",
+                      "in_response_to": "_3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f"
+                    }
+                  },
+                  "conditions": {
+                    "not_before": "2026-12-01T10:00:00Z",
+                    "not_on_or_after": "2026-12-01T10:05:00Z",
+                    "audiences": [
+                      [
+                        "https://proxy.example.org/sp"
+                      ]
+                    ]
+                  },
+                  "authn_statements": [
+                    {
+                      "authn_instant": "2026-12-01T09:59:58Z",
+                      "session_index": "_s1",
+                      "context": {
+                        "class_ref": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport"
+                      }
+                    }
+                  ],
+                  "attributes": [
+                    {
+                      "name": "urn:oid:1.3.6.1.4.1.5923.1.1.1.6",
+                      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                      "friendly_name": "eduPersonPrincipalName",
+                      "values": [
+                        "alice@example.edu"
+                      ]
+                    },
+                    {
+                      "name": "urn:oid:1.3.6.1.4.1.5923.1.1.1.10",
+                      "values": [
+                        {
+                          "name_id": {
+                            "value": "u7x2k",
+                            "format": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "signatures": [
+                {
+                  "element": "Assertion",
+                  "id": "_a1",
+                  "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+                  "digest": "http://www.w3.org/2001/04/xmlenc#sha256",
+                  "certificate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              ],
+              "removed": [],
+              "not_decrypted": 0,
+              "metadata": {
+                "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "valid_until": "2026-12-08T00:00:00Z",
+                "age_seconds": 420
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "authn_request.decode",
+      "summary": "Decode an authentication request",
+      "description": "Role of the local entity: `idp`.\n\nDecodes the `AuthnRequest` that a service provider sent to a single sign-on service of the local entity, with HTTP-Redirect or HTTP-POST. `message` tells the binding.\n\nThe process gets the metadata of the requester, verifies the signature if the request has one or if the descriptor of the local entity or the metadata of the requester needs one, and selects the assertion consumer service from the metadata. The name is `decode` and not `verify`: the result is `signed_request` only if the request has a verified signature, and `unsigned_request` otherwise.\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.",
+      "tags": [
+        {
+          "name": "incoming"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "description": "The request, as it came to the single sign-on service.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/IncomingMessage"
+          }
+        }
+      ],
+      "result": {
+        "name": "request",
+        "schema": {
+          "$ref": "#/components/schemas/DecodedAuthnRequest"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Malformed"
+        },
+        {
+          "$ref": "#/components/errors/Signature"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Condition"
+        },
+        {
+          "$ref": "#/components/errors/Issuer"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "redirect",
+          "summary": "A signed request",
+          "params": [
+            {
+              "name": "message",
+              "value": {
+                "binding": "redirect",
+                "query": "SAMLRequest=fZJNT...&RelayState=abc&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Qk1..."
+              }
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "response_endpoint": {
+                "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+                "location": "https://sp.example.com/acs",
+                "index": 0,
+                "is_default": true
+              },
+              "removed": [],
+              "metadata": {
+                "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "valid_until": "2026-12-08T00:00:00Z",
+                "age_seconds": 420
+              },
+              "signatures": [
+                {
+                  "element": "query",
+                  "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+                  "certificate_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                }
+              ],
+              "signed_request": {
+                "issuer": "https://sp.example.com/sp",
+                "id": "_q1",
+                "issue_instant": "2026-12-01T10:00:00Z",
+                "destination": "https://proxy.example.org/sso",
+                "relay_state": "abc",
+                "protocol_binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+                "assertion_consumer_service_url": "https://sp.example.com/acs",
+                "name_id_policy": {
+                  "allow_create": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "post",
+          "summary": "A request with no signature, from a requester that does not sign",
+          "params": [
+            {
+              "name": "message",
+              "value": {
+                "binding": "post",
+                "encoded": "PHNhbWxwOkF1dGhuUmVxdWVzdCAuLi4="
+              }
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "response_endpoint": {
+                "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+                "location": "https://sp.example.com/acs",
+                "index": 0,
+                "is_default": true
+              },
+              "removed": [],
+              "metadata": {
+                "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "valid_until": "2026-12-08T00:00:00Z",
+                "age_seconds": 420
+              },
+              "signatures": [],
+              "unsigned_request": {
+                "issuer": "https://sp.example.com/sp",
+                "id": "_q1",
+                "issue_instant": "2026-12-01T10:00:00Z",
+                "destination": "https://proxy.example.org/sso",
+                "relay_state": "abc",
+                "protocol_binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+                "assertion_consumer_service_url": "https://sp.example.com/acs",
+                "name_id_policy": {
+                  "allow_create": true
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "logout_request.verify",
+      "summary": "Verify a logout request",
+      "description": "Verifies a `LogoutRequest` that a peer sent to a single logout service of the local entity, with HTTP-Redirect or HTTP-POST. A logout request must have a verified signature. A message that is not a `LogoutRequest`, or that is not in the parameter `SAMLRequest`, is refused.\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nTo end a session, match the session by `issuer`, by each field of `name_id` (`value`, `format`, `name_qualifier`, `sp_name_qualifier`, `sp_provided_id`), and, if present, by one of `session_indexes`. The value of a name ID alone is not sufficient: a transient value can be the same for two identity providers, and a persistent value is unique only for its issuer.",
+      "tags": [
+        {
+          "name": "incoming"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "description": "The logout request, as it came.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/IncomingMessage"
+          }
+        },
+        {
+          "name": "issuer",
+          "description": "The peer that must have sent the request.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/EntityId"
+          }
+        }
+      ],
+      "result": {
+        "name": "logout_request",
+        "schema": {
+          "$ref": "#/components/schemas/VerifiedLogoutRequest"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Malformed"
+        },
+        {
+          "$ref": "#/components/errors/Signature"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Condition"
+        },
+        {
+          "$ref": "#/components/errors/Issuer"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "request",
+          "summary": "A logout request of an identity provider",
+          "params": [
+            {
+              "name": "message",
+              "value": {
+                "binding": "redirect",
+                "query": "SAMLRequest=nZFB...&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Zm9v..."
+              }
+            },
+            {
+              "name": "issuer",
+              "value": "https://idp.example.edu/idp"
+            }
+          ],
+          "result": {
+            "name": "logout_request",
+            "value": {
+              "id": "_l1",
+              "issue_instant": "2026-12-01T10:00:00Z",
+              "issuer": "https://idp.example.edu/idp",
+              "destination": "https://proxy.example.org/slo",
+              "removed": [],
+              "metadata": {
+                "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "valid_until": "2026-12-08T00:00:00Z",
+                "age_seconds": 420
+              },
+              "signatures": [
+                {
+                  "element": "query",
+                  "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+                  "certificate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              ],
+              "name_id": {
+                "value": "u7x2k",
+                "format": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+              },
+              "session_indexes": [
+                "_s1"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "logout_response.verify",
+      "summary": "Verify a logout response",
+      "description": "Verifies the `LogoutResponse` that a peer sent to a single logout service of the local entity, with HTTP-Redirect or HTTP-POST, as the answer to a logout request of the caller. A logout response must have a verified signature and must answer `request_id`. A message that is not a `LogoutResponse`, or that is not in the parameter `SAMLResponse`, is refused.\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.",
+      "tags": [
+        {
+          "name": "incoming"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "message",
+          "description": "The logout response, as it came.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/IncomingMessage"
+          }
+        },
+        {
+          "name": "request_id",
+          "description": "The `id` that `logout_request.create` gave. `InResponseTo` of the response must be equal to it.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/MessageId"
+          }
+        },
+        {
+          "name": "issuer",
+          "description": "The peer that the logout request went to. The issuer of the response must be equal to it.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/EntityId"
+          }
+        }
+      ],
+      "result": {
+        "name": "logout_response",
+        "schema": {
+          "$ref": "#/components/schemas/VerifiedLogoutResponse"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Malformed"
+        },
+        {
+          "$ref": "#/components/errors/Signature"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Condition"
+        },
+        {
+          "$ref": "#/components/errors/Issuer"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "response",
+          "summary": "The answer to a logout request of the caller",
+          "params": [
+            {
+              "name": "message",
+              "value": {
+                "binding": "post",
+                "encoded": "PHNhbWxwOkxvZ291dFJlc3BvbnNlIC4uLg=="
+              }
+            },
+            {
+              "name": "request_id",
+              "value": "_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c"
+            },
+            {
+              "name": "issuer",
+              "value": "https://idp.example.edu/idp"
+            }
+          ],
+          "result": {
+            "name": "logout_response",
+            "value": {
+              "id": "_l2",
+              "issue_instant": "2026-12-01T10:00:00Z",
+              "issuer": "https://idp.example.edu/idp",
+              "in_response_to": "_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+              "status": {
+                "code": "urn:oasis:names:tc:SAML:2.0:status:Success"
+              },
+              "signatures": [
+                {
+                  "element": "LogoutResponse",
+                  "id": "_l2",
+                  "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+                  "digest": "http://www.w3.org/2001/04/xmlenc#sha256",
+                  "certificate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              ],
+              "removed": [],
+              "metadata": {
+                "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "valid_until": "2026-12-08T00:00:00Z",
+                "age_seconds": 420
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "authn_request.create",
+      "summary": "Build an authentication request",
+      "description": "Role of the local entity: `sp`.\n\nBuilds an `AuthnRequest` of the local entity for one identity provider, and encodes it for the binding. The process makes the ID and the issue time. The destination is the single sign-on service of the metadata of the identity provider. The request is signed if the descriptor of the local entity has `AuthnRequestsSigned` or if the metadata of the identity provider has `WantAuthnRequestsSigned`.\n\nKeep the `id` of the result and the identity provider with the user session: they are `request_id` and `expected_issuer` of `response.verify`.",
+      "tags": [
+        {
+          "name": "outgoing"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "idp",
+          "description": "The entity ID of the identity provider.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/EntityId"
+          }
+        },
+        {
+          "name": "binding",
+          "description": "The binding to use. Default: `redirect` if the metadata of the peer has an endpoint for it, `post` if not.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Binding"
+          }
+        },
+        {
+          "name": "relay_state",
+          "description": "`RelayState`. For `redirect` the process puts it in the query string and signs it. For `post` the caller puts it in the form.",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "description": "Opaque text that the peer sends back.",
+            "maxLength": 80
+          }
+        },
+        {
+          "name": "options",
+          "description": "Optional fields of the request.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/AuthnRequestOptions"
+          }
+        }
+      ],
+      "result": {
+        "name": "encoded",
+        "schema": {
+          "$ref": "#/components/schemas/EncodedMessage"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "redirect",
+          "summary": "A request to an identity provider",
+          "params": [
+            {
+              "name": "idp",
+              "value": "https://idp.example.edu/idp"
+            },
+            {
+              "name": "relay_state",
+              "value": "abc"
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "id": "_3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+              "issue_instant": "2026-12-01T10:00:00Z",
+              "binding": "redirect",
+              "destination": "https://idp.example.edu/sso",
+              "form_field": "SAMLRequest",
+              "query": "SAMLRequest=fZJNT...&RelayState=abc&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Qk1..."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "response.create",
+      "summary": "Build a response with assertions",
+      "description": "Role of the local entity: `idp`.\n\nBuilds a `Response` of the local entity for one service provider, signs it, encrypts the assertions if the settings say so, and encodes it for HTTP-POST. The process sets the issuer, the IDs and all time values. A response with the status success has one assertion or more. For an error response give a `status` that is not success and no assertion. A different combination is refused with `invalid_params`.\n\nThe settings tell what to sign (the assertions, the response, or the two) and when to encrypt. Order of the work: sign each assertion, encrypt it, sign the response.",
+      "tags": [
+        {
+          "name": "outgoing"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "sp",
+          "description": "The entity ID of the service provider.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/EntityId"
+          }
+        },
+        {
+          "name": "destination",
+          "description": "The URL that gets the response: `response_endpoint.location` of the verified request. The process refuses a URL that is not an assertion consumer service in the metadata of the service provider. Default: the default assertion consumer service of the metadata.",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        {
+          "name": "in_response_to",
+          "description": "The `id` of the verified request. Leave it out for a login that the identity provider starts.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/MessageId"
+          }
+        },
+        {
+          "name": "status",
+          "description": "Default: success.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Status"
+          }
+        },
+        {
+          "name": "assertions",
+          "description": "The assertions to build.",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "description": "The assertions.",
+            "items": {
+              "$ref": "#/components/schemas/AssertionInput"
+            }
+          }
+        },
+        {
+          "name": "extensions",
+          "description": "The content of `Extensions`.",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "description": "Elements.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "encoded",
+        "schema": {
+          "$ref": "#/components/schemas/EncodedMessage"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "post",
+          "summary": "A response to a service provider",
+          "params": [
+            {
+              "name": "sp",
+              "value": "https://sp.example.com/sp"
+            },
+            {
+              "name": "destination",
+              "value": "https://sp.example.com/acs"
+            },
+            {
+              "name": "in_response_to",
+              "value": "_q1"
+            },
+            {
+              "name": "assertions",
+              "value": [
+                {
+                  "subject": {
+                    "name_id": {
+                      "value": "u7x2k",
+                      "format": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+                    }
+                  },
+                  "authn_statements": [
+                    {
+                      "authn_instant": "2026-12-01T09:59:58Z",
+                      "context": {
+                        "class_ref": "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport",
+                        "authenticating_authorities": [
+                          "https://idp.example.edu/idp"
+                        ]
+                      }
+                    }
+                  ],
+                  "attributes": [
+                    {
+                      "name": "urn:oid:1.3.6.1.4.1.5923.1.1.1.6",
+                      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                      "values": [
+                        "alice@example.edu"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "id": "_7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+              "issue_instant": "2026-12-01T10:00:00Z",
+              "binding": "post",
+              "destination": "https://sp.example.com/acs",
+              "form_field": "SAMLResponse",
+              "encoded": "PHNhbWxwOlJlc3BvbnNlIC4uLg==",
+              "assertion_ids": [
+                "_7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"
+              ],
+              "encrypted": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "logout_request.create",
+      "summary": "Build a logout request",
+      "description": "Builds a `LogoutRequest` of the local entity, signs it, and encodes it. A logout request is always signed. Keep the `id` of the result: it is `request_id` when the answer comes.",
+      "tags": [
+        {
+          "name": "outgoing"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "peer",
+          "description": "The entity ID of the entity that gets the message. The destination is its single logout service, from its metadata.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/EntityId"
+          }
+        },
+        {
+          "name": "name_id",
+          "description": "The name ID of the session, as the assertion had it.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/NameId"
+          }
+        },
+        {
+          "name": "session_indexes",
+          "description": "The sessions to end. Default: all sessions of the name ID.",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "description": "`SessionIndex` values.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "reason",
+          "description": "Default: absent.",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "description": "`Reason` URI."
+          }
+        },
+        {
+          "name": "binding",
+          "description": "The binding to use. Default: `redirect` if the metadata of the peer has an endpoint for it, `post` if not.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Binding"
+          }
+        },
+        {
+          "name": "relay_state",
+          "description": "`RelayState`. For `redirect` the process puts it in the query string and signs it. For `post` the caller puts it in the form.",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "description": "Opaque text that the peer sends back.",
+            "maxLength": 80
+          }
+        }
+      ],
+      "result": {
+        "name": "encoded",
+        "schema": {
+          "$ref": "#/components/schemas/EncodedMessage"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "redirect",
+          "summary": "Logout at an identity provider",
+          "params": [
+            {
+              "name": "peer",
+              "value": "https://idp.example.edu/idp"
+            },
+            {
+              "name": "name_id",
+              "value": {
+                "value": "u7x2k",
+                "format": "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+              }
+            },
+            {
+              "name": "session_indexes",
+              "value": [
+                "_s1"
+              ]
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "id": "_9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c",
+              "issue_instant": "2026-12-01T10:00:00Z",
+              "binding": "redirect",
+              "destination": "https://idp.example.edu/slo",
+              "form_field": "SAMLRequest",
+              "query": "SAMLRequest=nZFB...&SigAlg=...&Signature=..."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "logout_response.create",
+      "summary": "Build a logout response",
+      "description": "Builds a `LogoutResponse` of the local entity, signs it, and encodes it. A logout response is always signed.",
+      "tags": [
+        {
+          "name": "outgoing"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "peer",
+          "description": "The entity ID of the entity that gets the message. The destination is its single logout service, from its metadata.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/EntityId"
+          }
+        },
+        {
+          "name": "in_response_to",
+          "description": "The `id` of the verified logout request.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/MessageId"
+          }
+        },
+        {
+          "name": "status",
+          "description": "Default: success.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Status"
+          }
+        },
+        {
+          "name": "binding",
+          "description": "The binding to use. Default: `redirect` if the metadata of the peer has an endpoint for it, `post` if not.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Binding"
+          }
+        },
+        {
+          "name": "relay_state",
+          "description": "`RelayState`. For `redirect` the process puts it in the query string and signs it. For `post` the caller puts it in the form.",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "description": "Opaque text that the peer sends back.",
+            "maxLength": 80
+          }
+        }
+      ],
+      "result": {
+        "name": "encoded",
+        "schema": {
+          "$ref": "#/components/schemas/EncodedMessage"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "post",
+          "summary": "Answer to a logout request",
+          "params": [
+            {
+              "name": "peer",
+              "value": "https://idp.example.edu/idp"
+            },
+            {
+              "name": "in_response_to",
+              "value": "_l1"
+            },
+            {
+              "name": "binding",
+              "value": "post"
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "id": "_5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d",
+              "issue_instant": "2026-12-01T10:00:00Z",
+              "binding": "post",
+              "destination": "https://idp.example.edu/slo",
+              "form_field": "SAMLResponse",
+              "encoded": "PHNhbWxwOkxvZ291dFJlc3BvbnNlIC4uLg=="
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "metadata.describe",
+      "summary": "The facts of the metadata of a peer",
+      "description": "Reads the metadata file of a peer with the rules of the other methods (SPECIFICATION.md, section 9), and gives the facts of one role that the verification does not return: the endpoints, the name ID formats, the flags, the requested attributes, the organization, the contacts and the extensions. The caller does not parse the XML of the metadata.\n\nThe content of `md:Extensions` is not fixed, so the process does not interpret it. The caller names the elements that it wants in `extension_names`. An element is in the result only if its name is in the list, and the same rule applies at each level in it: a child whose name is not in the list is not in the result, with all its content. Text in a kept element is kept. With no names, `entity_extensions` and `role_extensions` are empty.\n\nIf the metadata directory has no usable file, the error is `metadata` with `data.path`, as for the other methods. A file that does not have the role is `metadata` with the cause `invalid`. The method refuses no other file that the other methods accept: a value of the description that does not have its form is not in the result. Each role of the local entity has this method.",
+      "tags": [
+        {
+          "name": "metadata"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "entity",
+          "description": "The entity ID of the peer.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/EntityId"
+          }
+        },
+        {
+          "name": "role",
+          "description": "The role descriptor to read. Default: the role that the local entity does not have (`idp` for a local `sp`, `sp` for a local `idp`).",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "sp",
+              "idp"
+            ],
+            "description": "`sp` for `md:SPSSODescriptor`, `idp` for `md:IDPSSODescriptor`."
+          }
+        },
+        {
+          "name": "extension_names",
+          "description": "The names of the elements to keep in `md:Extensions`, at each level. Default: no names.",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "description": "Element names. 64 names at most.",
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/ExtensionName"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "description",
+        "schema": {
+          "$ref": "#/components/schemas/MetadataDescription"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Metadata"
+        }
+      ],
+      "examples": [
+        {
+          "name": "sp",
+          "summary": "The display name and the entity categories of a service provider",
+          "params": [
+            {
+              "name": "entity",
+              "value": "https://sp.example.org/sp"
+            },
+            {
+              "name": "extension_names",
+              "value": [
+                {
+                  "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
+                  "name": "UIInfo"
+                },
+                {
+                  "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
+                  "name": "DisplayName"
+                },
+                {
+                  "namespace": "urn:oasis:names:tc:SAML:metadata:attribute",
+                  "name": "EntityAttributes"
+                },
+                {
+                  "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
+                  "name": "Attribute"
+                },
+                {
+                  "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
+                  "name": "AttributeValue"
+                }
+              ]
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "entity_id": "https://sp.example.org/sp",
+              "role": "sp",
+              "metadata": {
+                "path": "/tmp/saml-glovebox-1000/metadata/0f6a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2.xml",
+                "age_seconds": 120
+              },
+              "endpoints": [
+                {
+                  "kind": "assertion_consumer_service",
+                  "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
+                  "location": "https://sp.example.org/acs",
+                  "index": 0,
+                  "is_default": true
+                }
+              ],
+              "name_id_formats": [
+                "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
+              ],
+              "authn_requests_signed": false,
+              "want_assertions_signed": true,
+              "attribute_consuming_services": [
+                {
+                  "index": 0,
+                  "is_default": true,
+                  "names": [
+                    {
+                      "lang": "en",
+                      "text": "Example service"
+                    }
+                  ],
+                  "requested_attributes": [
+                    {
+                      "name": "urn:oid:0.9.2342.19200300.100.1.3",
+                      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                      "friendly_name": "mail",
+                      "is_required": true
+                    }
+                  ]
+                }
+              ],
+              "organization": {
+                "names": [
+                  {
+                    "lang": "en",
+                    "text": "Example"
+                  }
+                ],
+                "display_names": [
+                  {
+                    "lang": "en",
+                    "text": "Example University"
+                  }
+                ],
+                "urls": [
+                  {
+                    "lang": "en",
+                    "text": "https://www.example.org/"
+                  }
+                ]
+              },
+              "contacts": [
+                {
+                  "type": "technical",
+                  "given_name": "Alex",
+                  "email_addresses": [
+                    "mailto:support@example.org"
+                  ],
+                  "telephone_numbers": []
+                }
+              ],
+              "entity_extensions": [
+                {
+                  "namespace": "urn:oasis:names:tc:SAML:metadata:attribute",
+                  "name": "EntityAttributes",
+                  "children": [
+                    {
+                      "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
+                      "name": "Attribute",
+                      "attributes": [
+                        {
+                          "namespace": "",
+                          "name": "Name",
+                          "value": "http://macedir.org/entity-category"
+                        },
+                        {
+                          "namespace": "",
+                          "name": "NameFormat",
+                          "value": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+                        }
+                      ],
+                      "children": [
+                        {
+                          "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
+                          "name": "AttributeValue",
+                          "children": [
+                            "http://refeds.org/category/research-and-scholarship"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "role_extensions": [
+                {
+                  "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
+                  "name": "UIInfo",
+                  "children": [
+                    {
+                      "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
+                      "name": "DisplayName",
+                      "attributes": [
+                        {
+                          "namespace": "http://www.w3.org/XML/1998/namespace",
+                          "name": "lang",
+                          "value": "en"
+                        }
+                      ],
+                      "children": [
+                        "Example service"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "EntityId": {
+        "type": "string",
+        "description": "The entity ID of a SAML entity. The process compares entity IDs byte for byte.",
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "Time": {
+        "type": "string",
+        "description": "A time in UTC: `YYYY-MM-DDThh:mm:ssZ`. A result always gives whole seconds: a fraction of a second in the message is removed. A parameter can have a fraction.",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+      },
+      "MessageId": {
+        "type": "string",
+        "description": "The ID of a message or an assertion. The process makes the IDs of the messages that it builds: `_` and 40 hexadecimal digits.",
+        "minLength": 1,
+        "maxLength": 256
+      },
+      "Certificate": {
+        "type": "string",
+        "description": "One X.509 certificate: the base64 text of its DER form, with no white space and no PEM lines. This is the content of `ds:X509Certificate`. A certificate is public data.",
+        "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+        "maxLength": 16384
+      },
+      "Binding": {
+        "type": "string",
+        "enum": [
+          "post",
+          "redirect"
+        ],
+        "description": "`post` is HTTP-POST: the message is base64 text in a form field. `redirect` is HTTP-Redirect: the message is deflated and is in the query string of a URL."
+      },
+      "Element": {
+        "type": "object",
+        "description": "An XML element that is not SAML core, for example the content of `Extensions` or of an attribute value. It has no namespace prefixes: each name has its namespace. Comments and processing instructions are not representable. An element in the XML Signature or XML Encryption namespace, and an encrypted SAML wrapper (EncryptedAssertion, EncryptedID, EncryptedAttribute, NewEncryptedID), is not in a result: the process omits it and its content.",
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "description": "The namespace URI of the element. Empty text for no namespace."
+          },
+          "name": {
+            "type": "string",
+            "description": "The local name of the element.",
+            "minLength": 1
+          },
+          "attributes": {
+            "type": "array",
+            "description": "The attributes, without namespace declarations.",
+            "items": {
+              "type": "object",
+              "description": "One attribute.",
+              "additionalProperties": false,
+              "properties": {
+                "namespace": {
+                  "type": "string",
+                  "description": "The namespace URI. Empty text for no namespace."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The local name."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "The value."
+                }
+              },
+              "required": [
+                "namespace",
+                "name",
+                "value"
+              ]
+            }
+          },
+          "children": {
+            "type": "array",
+            "description": "The content in document order: text and elements.",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "description": "Text."
+                },
+                {
+                  "$ref": "#/components/schemas/Element"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "namespace",
+          "name"
+        ]
+      },
+      "NameId": {
+        "type": "object",
+        "description": "A SAML `NameID`: the identifier of a subject.",
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "type": "string",
+            "description": "The identifier. White space at the start and the end is removed. A comment in the XML text cannot split it.",
+            "minLength": 1
+          },
+          "format": {
+            "type": "string",
+            "description": "The `Format` URI, for example `urn:oasis:names:tc:SAML:2.0:nameid-format:persistent`."
+          },
+          "name_qualifier": {
+            "type": "string",
+            "description": "`NameQualifier`: usually the entity ID of the identity provider."
+          },
+          "sp_name_qualifier": {
+            "type": "string",
+            "description": "`SPNameQualifier`: usually the entity ID of the service provider."
+          },
+          "sp_provided_id": {
+            "type": "string",
+            "description": "`SPProvidedID`."
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "AttributeValue": {
+        "description": "One value of an attribute.",
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "A value that is text only. This is the usual case."
+          },
+          {
+            "type": "null",
+            "description": "A value with `xsi:nil=\"true\"`."
+          },
+          {
+            "type": "object",
+            "description": "A value with an `xsi:type` that is not `xs:string`. The type is given only if a verified signature on the value or on an element around it has the prefix of the type in the `PrefixList` of its exclusive canonicalization: only then does the signature cover the namespace declaration of the prefix. If not, the value is text.",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "object",
+                "description": "The type, with its prefix resolved.",
+                "additionalProperties": false,
+                "properties": {
+                  "namespace": {
+                    "type": "string",
+                    "description": "The namespace URI of the type."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The local name of the type."
+                  }
+                },
+                "required": [
+                  "namespace",
+                  "name"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "description": "The text of the value."
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "A value that is one `NameID` element, as in eduPersonTargetedID.",
+            "additionalProperties": false,
+            "properties": {
+              "name_id": {
+                "$ref": "#/components/schemas/NameId"
+              }
+            },
+            "required": [
+              "name_id"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "A value with other element content.",
+            "additionalProperties": false,
+            "properties": {
+              "element": {
+                "$ref": "#/components/schemas/Element"
+              }
+            },
+            "required": [
+              "element"
+            ]
+          }
+        ]
+      },
+      "Attribute": {
+        "type": "object",
+        "description": "A SAML `Attribute`.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`Name`, for example `urn:oid:1.3.6.1.4.1.5923.1.1.1.6`.",
+            "minLength": 1
+          },
+          "name_format": {
+            "type": "string",
+            "description": "`NameFormat`."
+          },
+          "friendly_name": {
+            "type": "string",
+            "description": "`FriendlyName`. It is a hint for a person. Do not use it to select an attribute."
+          },
+          "values": {
+            "type": "array",
+            "description": "The values in document order.",
+            "items": {
+              "$ref": "#/components/schemas/AttributeValue"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ]
+      },
+      "Status": {
+        "type": "object",
+        "description": "The `Status` of a response.",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The top-level status code URI. `urn:oasis:names:tc:SAML:2.0:status:Success` is success."
+          },
+          "sub_codes": {
+            "type": "array",
+            "description": "The status codes in the top-level code, from the outer one to the inner one.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "message": {
+            "type": "string",
+            "description": "`StatusMessage`: text from the peer. It is not safe to show as HTML."
+          },
+          "detail": {
+            "type": "array",
+            "description": "The content of `StatusDetail`.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "SubjectConfirmation": {
+        "type": "object",
+        "description": "One `SubjectConfirmation` of a verified assertion.",
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "The method URI. The checks use only `urn:oasis:names:tc:SAML:2.0:cm:bearer`."
+          },
+          "recipient": {
+            "description": "`Recipient`.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "not_on_or_after": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "not_before": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "in_response_to": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "address": {
+            "type": "string",
+            "description": "`Address`: the network address of the user as the identity provider saw it. The process does not check it."
+          }
+        },
+        "required": [
+          "method"
+        ]
+      },
+      "Conditions": {
+        "type": "object",
+        "description": "The `Conditions` of a verified assertion. The process already checked the times and the audiences.",
+        "additionalProperties": false,
+        "properties": {
+          "not_before": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "not_on_or_after": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "audiences": {
+            "type": "array",
+            "description": "One list for each `AudienceRestriction`. The local entity is in each list.",
+            "items": {
+              "type": "array",
+              "description": "The audiences of one `AudienceRestriction`.",
+              "items": {
+                "$ref": "#/components/schemas/EntityId"
+              }
+            }
+          },
+          "one_time_use": {
+            "type": "boolean",
+            "description": "True if the assertion has `OneTimeUse`: the host must not keep the assertion, or data from it, for later use."
+          },
+          "proxy_restriction": {
+            "type": "object",
+            "description": "`ProxyRestriction` (SAML core 2.5.1.6). A host that issues a new assertion from this one (a proxy) must obey it, because the process cannot: with `count` 0 it must not issue one, with `audiences` it can issue one only to those relying parties, and the new assertion must have `count` less one and the same audiences.",
+            "additionalProperties": false,
+            "properties": {
+              "count": {
+                "type": "integer",
+                "description": "`Count`: how many more proxies can pass the assertion on.",
+                "minimum": 0
+              },
+              "audiences": {
+                "type": "array",
+                "description": "The audiences of the restriction.",
+                "items": {
+                  "$ref": "#/components/schemas/EntityId"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AuthnContext": {
+        "type": "object",
+        "description": "`AuthnContext`: how the user was authenticated.",
+        "additionalProperties": false,
+        "properties": {
+          "class_ref": {
+            "type": "string",
+            "description": "`AuthnContextClassRef`."
+          },
+          "decl_ref": {
+            "type": "string",
+            "description": "`AuthnContextDeclRef`."
+          },
+          "authenticating_authorities": {
+            "type": "array",
+            "description": "`AuthenticatingAuthority`: the identity providers before this one, for a proxy.",
+            "items": {
+              "$ref": "#/components/schemas/EntityId"
+            }
+          }
+        }
+      },
+      "AuthnStatement": {
+        "type": "object",
+        "description": "An `AuthnStatement` of a verified assertion.",
+        "additionalProperties": false,
+        "properties": {
+          "authn_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "session_index": {
+            "type": "string",
+            "description": "`SessionIndex`: the caller needs it for single logout."
+          },
+          "session_not_on_or_after": {
+            "description": "`SessionNotOnOrAfter`. A host that keeps a session from this login must end it at this time.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ]
+          },
+          "context": {
+            "$ref": "#/components/schemas/AuthnContext"
+          },
+          "subject_locality": {
+            "type": "object",
+            "description": "`SubjectLocality`.",
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "type": "string",
+                "description": "`Address`."
+              },
+              "dns_name": {
+                "type": "string",
+                "description": "`DNSName`."
+              }
+            }
+          }
+        },
+        "required": [
+          "authn_instant"
+        ]
+      },
+      "Assertion": {
+        "type": "object",
+        "description": "An assertion. In `assertions` of a result, each field is from XML that a verified signature covers, and `covered_by` tells which signature. A result contains only assertions that a verified signature covers.",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/EntityId"
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "covered_by": {
+            "type": "string",
+            "enum": [
+              "own_signature",
+              "response_signature",
+              "enclosing_assertion"
+            ],
+            "description": "The verified signature that covers this assertion. Every assertion in a result has one."
+          },
+          "encrypted": {
+            "type": "boolean",
+            "description": "True if the assertion was an `EncryptedAssertion` that the process decrypted."
+          },
+          "subject": {
+            "type": "object",
+            "description": "`Subject`. A `BaseID` is not in the JSON: `dropped` has `BaseID`. `confirmation` is the bearer confirmation that passed the checks; the other confirmations of the subject were not examined and are not in the JSON. An assertion in `advice` has no `confirmation`, because no check examined it.",
+            "additionalProperties": false,
+            "properties": {
+              "name_id": {
+                "$ref": "#/components/schemas/NameId"
+              },
+              "confirmation": {
+                "$ref": "#/components/schemas/SubjectConfirmation"
+              }
+            }
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/Conditions"
+          },
+          "authn_statements": {
+            "type": "array",
+            "description": "The authentication statements.",
+            "items": {
+              "$ref": "#/components/schemas/AuthnStatement"
+            }
+          },
+          "attributes": {
+            "type": "array",
+            "description": "The attributes of all attribute statements, in document order. A decrypted `EncryptedAttribute` is in the list.",
+            "items": {
+              "$ref": "#/components/schemas/Attribute"
+            }
+          },
+          "advice": {
+            "type": "object",
+            "description": "`Advice`. A relying party can ignore it.",
+            "additionalProperties": false,
+            "properties": {
+              "assertion_id_refs": {
+                "type": "array",
+                "description": "`AssertionIDRef` values.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "assertion_uri_refs": {
+                "type": "array",
+                "description": "`AssertionURIRef` values.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "assertions": {
+                "type": "array",
+                "description": "Assertions in the advice. Their issuer can be a different entity. `covered_by` is `enclosing_assertion` or `own_signature`.",
+                "items": {
+                  "$ref": "#/components/schemas/Assertion"
+                }
+              },
+              "elements": {
+                "type": "array",
+                "description": "Other elements.",
+                "items": {
+                  "$ref": "#/components/schemas/Element"
+                }
+              }
+            }
+          },
+          "dropped": {
+            "type": "array",
+            "description": "The names of elements of this assertion that the JSON shape cannot hold, for example `AuthzDecisionStatement`, and `Assertion` for each assertion of the advice with a signature that the process did not verify. If the list is not empty, the JSON is not the full assertion.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "not_decrypted": {
+            "type": "integer",
+            "description": "The number of encrypted elements in this assertion that no key of the local entity decrypts. They are not in the JSON. An encrypted name ID of the subject that no key decrypts refuses a verified assertion.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "issuer",
+          "issue_instant",
+          "covered_by"
+        ]
+      },
+      "NameIdPolicy": {
+        "type": "object",
+        "description": "`NameIDPolicy`.",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "The name ID format that the requester wants."
+          },
+          "sp_name_qualifier": {
+            "type": "string",
+            "description": "`SPNameQualifier`."
+          },
+          "allow_create": {
+            "type": "boolean",
+            "description": "`AllowCreate`."
+          }
+        }
+      },
+      "RequestedAuthnContext": {
+        "type": "object",
+        "description": "`RequestedAuthnContext`.",
+        "additionalProperties": false,
+        "properties": {
+          "comparison": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "minimum",
+              "maximum",
+              "better"
+            ],
+            "description": "`Comparison`. Default: `exact`."
+          },
+          "class_refs": {
+            "type": "array",
+            "description": "`AuthnContextClassRef` values.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "decl_refs": {
+            "type": "array",
+            "description": "`AuthnContextDeclRef` values.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Scoping": {
+        "type": "object",
+        "description": "`Scoping`: for a request that goes through a proxy.",
+        "additionalProperties": false,
+        "properties": {
+          "proxy_count": {
+            "type": "integer",
+            "description": "`ProxyCount`.",
+            "minimum": 0
+          },
+          "idp_list": {
+            "type": "array",
+            "description": "`IDPList`.",
+            "items": {
+              "type": "object",
+              "description": "One `IDPEntry`.",
+              "additionalProperties": false,
+              "properties": {
+                "provider_id": {
+                  "$ref": "#/components/schemas/EntityId"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "`Name`."
+                },
+                "loc": {
+                  "description": "`Loc`.",
+                  "allOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "provider_id"
+              ]
+            }
+          },
+          "requester_ids": {
+            "type": "array",
+            "description": "`RequesterID` values.",
+            "items": {
+              "$ref": "#/components/schemas/EntityId"
+            }
+          }
+        }
+      },
+      "AuthnRequestFields": {
+        "type": "object",
+        "description": "The fields of an AuthnRequest with a verified signature, and its relay state. The unsigned shape is `UnsignedAuthnRequest`, which has no identity field.",
+        "additionalProperties": false,
+        "properties": {
+          "issuer": {
+            "description": "The requester: the entity ID of the metadata file that the process used. In `signed_request` the signature was verified with the certificates of this entity. In `unsigned_request` the request only names it. `response_endpoint` is from the metadata of this entity, so a response goes only to it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityId"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "destination": {
+            "description": "`Destination`, if the message has it. The process checked that it is an endpoint of the local entity.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "extensions": {
+            "type": "array",
+            "description": "The content of `Extensions` of the root.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          },
+          "relay_state": {
+            "type": "string",
+            "description": "`RelayState` of the redirect binding, decoded. For the post binding the caller reads the form field itself."
+          },
+          "force_authn": {
+            "type": "boolean",
+            "description": "`ForceAuthn`."
+          },
+          "is_passive": {
+            "type": "boolean",
+            "description": "`IsPassive`."
+          },
+          "protocol_binding": {
+            "type": "string",
+            "description": "`ProtocolBinding`: the binding URI for the response."
+          },
+          "assertion_consumer_service_url": {
+            "description": "`AssertionConsumerServiceURL`, as the request has it. Do not send a response to this value. Use `response_endpoint` of the result.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "assertion_consumer_service_index": {
+            "type": "integer",
+            "description": "`AssertionConsumerServiceIndex`.",
+            "minimum": 0
+          },
+          "attribute_consuming_service_index": {
+            "type": "integer",
+            "description": "`AttributeConsumingServiceIndex`.",
+            "minimum": 0
+          },
+          "provider_name": {
+            "type": "string",
+            "description": "`ProviderName`."
+          },
+          "name_id_policy": {
+            "$ref": "#/components/schemas/NameIdPolicy"
+          },
+          "requested_authn_context": {
+            "$ref": "#/components/schemas/RequestedAuthnContext"
+          },
+          "scoping": {
+            "$ref": "#/components/schemas/Scoping"
+          },
+          "subject_name_id": {
+            "description": "The `NameID` of a `Subject` in a signed request. It is a constraint from the requester (SAML core 3.4.1.4), not an identity: never use it as the identity of the user. Absent from `unsigned_request`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NameId"
+              }
+            ]
+          }
+        },
+        "required": [
+          "issuer",
+          "id",
+          "issue_instant"
+        ]
+      },
+      "Endpoint": {
+        "type": "object",
+        "description": "An endpoint of an entity, from its metadata.",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "assertion_consumer_service",
+              "single_sign_on_service",
+              "single_logout_service"
+            ],
+            "description": "The kind of the endpoint."
+          },
+          "binding": {
+            "type": "string",
+            "description": "The binding URI."
+          },
+          "location": {
+            "description": "`Location`.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "response_location": {
+            "description": "`ResponseLocation`.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "index": {
+            "type": "integer",
+            "description": "`index`, for an indexed endpoint.",
+            "minimum": 0
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "`isDefault`, if the element has it. An absent attribute and `false` are not the same (SAML Metadata 2.2.3)."
+          }
+        },
+        "required": [
+          "binding",
+          "location"
+        ]
+      },
+      "VerifiedSignature": {
+        "type": "object",
+        "description": "One verified signature.",
+        "additionalProperties": false,
+        "properties": {
+          "element": {
+            "type": "string",
+            "description": "The local name of the signed element, for example `Response` or `Assertion`. `query` for the signature of a redirect query string."
+          },
+          "id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "algorithm": {
+            "type": "string",
+            "description": "The signature algorithm URI."
+          },
+          "digest": {
+            "type": "string",
+            "description": "The digest algorithm URI. Absent for `query`."
+          },
+          "certificate_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the certificate that verified the signature, as 64 hexadecimal digits.",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "element",
+          "algorithm",
+          "certificate_sha256"
+        ]
+      },
+      "RemovedElement": {
+        "type": "object",
+        "description": "An element that is not in the result because its signature rules failed.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The local name."
+          },
+          "id": {
+            "type": "string",
+            "description": "The ID, if the element has one."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "not_verified",
+              "wrong_reference",
+              "no_id",
+              "two_signatures",
+              "not_permitted",
+              "not_signed"
+            ],
+            "description": "`not_verified`: no certificate verifies the signature. `wrong_reference`: the signature is not for the element. `no_id`: a signed element with no ID. `two_signatures`. `not_permitted`: an algorithm or a structure that the rules do not permit. `not_signed`: the policy needs a signature that the assertion does not have."
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ]
+      },
+      "MetadataUse": {
+        "type": "object",
+        "description": "The metadata file that the process used for a peer.",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The absolute path of the file."
+          },
+          "valid_until": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "age_seconds": {
+            "type": "integer",
+            "description": "The time from the last change of the file.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "path",
+          "age_seconds"
+        ]
+      },
+      "AssertionInput": {
+        "type": "object",
+        "description": "An assertion to build. The process sets the issuer, the ID and all time values. The shape is that of `Assertion`, with lifetimes in the place of times.",
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": "object",
+            "description": "`Subject`.",
+            "additionalProperties": false,
+            "properties": {
+              "name_id": {
+                "$ref": "#/components/schemas/NameId"
+              },
+              "confirmation": {
+                "type": "object",
+                "description": "The bearer `SubjectConfirmation`.",
+                "additionalProperties": false,
+                "properties": {
+                  "recipient": {
+                    "description": "`Recipient`. Default: the destination of the response.",
+                    "allOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048
+                      }
+                    ]
+                  },
+                  "lifetime_seconds": {
+                    "type": "integer",
+                    "description": "`NotOnOrAfter` is the present time plus this value. Default: 300.",
+                    "minimum": 1,
+                    "maximum": 3600
+                  },
+                  "address": {
+                    "type": "string",
+                    "description": "`Address`."
+                  }
+                }
+              }
+            },
+            "required": [
+              "name_id"
+            ]
+          },
+          "conditions": {
+            "type": "object",
+            "description": "`Conditions`.",
+            "additionalProperties": false,
+            "properties": {
+              "lifetime_seconds": {
+                "type": "integer",
+                "description": "`NotOnOrAfter` is the present time plus this value. Default: 300.",
+                "minimum": 1,
+                "maximum": 86400
+              },
+              "not_before_skew_seconds": {
+                "type": "integer",
+                "description": "`NotBefore` is the present time minus this value. Default: 0.",
+                "minimum": 0,
+                "maximum": 600
+              },
+              "audiences": {
+                "type": "array",
+                "description": "Default: one restriction with the entity ID of `sp`.",
+                "items": {
+                  "type": "array",
+                  "description": "One `AudienceRestriction`.",
+                  "items": {
+                    "$ref": "#/components/schemas/EntityId"
+                  }
+                }
+              },
+              "one_time_use": {
+                "type": "boolean",
+                "description": "Add `OneTimeUse`."
+              },
+              "proxy_restriction": {
+                "type": "object",
+                "description": "`ProxyRestriction`.",
+                "additionalProperties": false,
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "description": "`Count`.",
+                    "minimum": 0
+                  },
+                  "audiences": {
+                    "type": "array",
+                    "description": "Audiences.",
+                    "items": {
+                      "$ref": "#/components/schemas/EntityId"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "authn_statements": {
+            "type": "array",
+            "description": "The authentication statements.",
+            "items": {
+              "type": "object",
+              "description": "`AuthnStatement`. `authn_instant` is necessary: the time of the authentication, which the process cannot know. A proxy gives the time of the authentication at its identity provider, and must not give the present time for a login that it did not see: that tells the service provider that an old login is new.",
+              "additionalProperties": false,
+              "properties": {
+                "authn_instant": {
+                  "$ref": "#/components/schemas/Time"
+                },
+                "session_index": {
+                  "type": "string",
+                  "description": "`SessionIndex`. Default: a new random value."
+                },
+                "session_lifetime_seconds": {
+                  "type": "integer",
+                  "description": "`SessionNotOnOrAfter` is the present time plus this value. Default: absent.",
+                  "minimum": 1
+                },
+                "context": {
+                  "description": "`AuthnContext`. With no `class_ref` and no `decl_ref` the class is `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified`.",
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AuthnContext"
+                    }
+                  ]
+                },
+                "subject_locality": {
+                  "type": "object",
+                  "description": "`SubjectLocality`.",
+                  "additionalProperties": false,
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "description": "`Address`."
+                    },
+                    "dns_name": {
+                      "type": "string",
+                      "description": "`DNSName`."
+                    }
+                  }
+                }
+              },
+              "required": [
+                "authn_instant"
+              ]
+            }
+          },
+          "attributes": {
+            "type": "array",
+            "description": "The attributes, in one `AttributeStatement`.",
+            "items": {
+              "$ref": "#/components/schemas/Attribute"
+            }
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "KeyCertificate": {
+        "type": "object",
+        "description": "One certificate of an entity.",
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the certificate, 64 hexadecimal digits."
+          },
+          "certificate": {
+            "$ref": "#/components/schemas/Certificate"
+          },
+          "not_after": {
+            "description": "The end of the validity of the certificate. Information only: the process does not check it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ]
+          },
+          "has_key": {
+            "type": "boolean",
+            "description": "For the local entity: true if the process has the private key of this certificate."
+          }
+        },
+        "required": [
+          "sha256",
+          "certificate"
+        ]
+      },
+      "ErrorData": {
+        "type": "object",
+        "description": "The `data` of an error.",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "parse_error",
+              "invalid_request",
+              "method_not_found",
+              "invalid_params",
+              "internal_error",
+              "limit",
+              "malformed",
+              "signature",
+              "metadata",
+              "condition",
+              "issuer",
+              "unsupported"
+            ],
+            "description": "The name of the error code."
+          },
+          "detail": {
+            "type": "string",
+            "description": "A stable code for the exact cause, for example `too_many_elements`, `doctype`, `wrong_reference`, `audience`. For logs and tests."
+          },
+          "rule": {
+            "type": "string",
+            "description": "The stable rule ID of the profile that refused the message, for example `saml2int-SDP-IDP10`. Nothing when no profile rule is responsible."
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "stale",
+              "expired",
+              "invalid",
+              "signature",
+              "no_role",
+              "no_certificate",
+              "no_endpoint",
+              "no_issuer"
+            ],
+            "description": "For `metadata`: why the process cannot use the metadata of the peer. `missing`: the directory has no file. `stale`: the file is older than the maximum age. `expired`: `validUntil` is in the past. For these three the caller writes a new file to `path` and sends the request again. `invalid`: the file is not the metadata of the entity, or breaks a rule or a limit. `signature`: the settings need a metadata signature and it is not valid. `no_role`: the file has no role descriptor for the role of the method. A message can cause it, because the message names the entity: the caller must not remove the file. `no_certificate`, `no_endpoint`: the metadata does not have what the method needs. `no_issuer`: the message names no entity."
+          },
+          "check": {
+            "type": "string",
+            "enum": [
+              "type",
+              "version",
+              "destination",
+              "in_response_to",
+              "time",
+              "audience",
+              "subject_confirmation",
+              "authn_statement",
+              "assertion_consumer_service",
+              "unknown_condition",
+              "name_id_policy",
+              "authn_context",
+              "required_attribute",
+              "profile"
+            ],
+            "description": "For `condition`: the SAML check that failed."
+          },
+          "entity": {
+            "description": "For `metadata` and `issuer`: the entity ID of the peer. It is text from the message.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityId"
+              }
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "For `metadata`, if the entity is known: the absolute path of the metadata file of the entity. The caller gets the `EntityDescriptor` of `entity`, writes its bytes to a temporary name in the same directory, and renames it to this path. The name is the SHA-1 of the entity ID, so the path has no text of the message."
+          }
+        },
+        "required": [
+          "reason",
+          "detail"
+        ]
+      },
+      "AuthnRequestOptions": {
+        "type": "object",
+        "description": "The optional fields of an `AuthnRequest` that the process builds. The issuer and the assertion consumer service come from the descriptor of the local entity.",
+        "additionalProperties": false,
+        "properties": {
+          "force_authn": {
+            "type": "boolean",
+            "description": "`ForceAuthn`."
+          },
+          "is_passive": {
+            "type": "boolean",
+            "description": "`IsPassive`."
+          },
+          "provider_name": {
+            "type": "string",
+            "description": "`ProviderName`."
+          },
+          "name_id_policy": {
+            "$ref": "#/components/schemas/NameIdPolicy"
+          },
+          "requested_authn_context": {
+            "$ref": "#/components/schemas/RequestedAuthnContext"
+          },
+          "scoping": {
+            "$ref": "#/components/schemas/Scoping"
+          },
+          "subject_name_id": {
+            "description": "The `NameID` of a `Subject` in the request: the user that the requester wants.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NameId"
+              }
+            ]
+          },
+          "attribute_consuming_service_index": {
+            "type": "integer",
+            "description": "`AttributeConsumingServiceIndex`.",
+            "minimum": 0
+          },
+          "assertion_consumer_service_index": {
+            "type": "integer",
+            "description": "The index of the assertion consumer service of the settings that gets the response. Default: the default one.",
+            "minimum": 0
+          },
+          "extensions": {
+            "type": "array",
+            "description": "The content of `Extensions`. Elements of the XML Signature and XML Encryption namespaces are refused. An element of the eIDAS namespace is refused: use `eidas`.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          },
+          "eidas": {
+            "description": "The eIDAS extension of the request. It is necessary for an eIDAS peer and refused for another profile. The process writes `eidas:SPType` from this member or from the SP metadata, and `eidas:RequestedAttributes` from `requested_attributes`.",
+            "$ref": "#/components/schemas/EidasRequest"
+          }
+        }
+      },
+      "EidasRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requested_attributes"
+        ],
+        "description": "The eIDAS extension of an `AuthnRequest`.",
+        "properties": {
+          "sp_type": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ],
+            "description": "`eidas:SPType`. Absent: the process reads it from the SP metadata. The metadata and this member must not both give a value."
+          },
+          "requested_attributes": {
+            "type": "array",
+            "description": "Each `eidas:RequestedAttribute`. At least one is necessary. The process writes `NameFormat` uri and `isRequired` from each item.",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/EidasRequestedAttribute"
+            }
+          }
+        }
+      },
+      "EidasRequestedAttribute": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "is_required"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "The eIDAS attribute name, for example `http://eidas.europa.eu/attributes/naturalperson/PersonIdentifier`."
+          },
+          "is_required": {
+            "type": "boolean",
+            "description": "The `isRequired` attribute."
+          }
+        }
+      },
+      "VerifiedResponse": {
+        "type": "object",
+        "description": "The content of a `Response`. It has no XML text, and only data that a verified signature covers. A root with no signature has no fields here; its signed assertions are in `assertions`. A signature that is not valid never gives data: the message is refused, or the element is removed (`removed`). The process does not detect replay: the caller must keep (issuer, assertion id) until the earliest not_on_or_after of the assertion conditions and accepted subject confirmation, using an atomic check-and-set in a cache shared by all workers and pods, and must refuse the login if the cache is unavailable.",
+        "additionalProperties": false,
+        "properties": {
+          "signed_response": {
+            "description": "The fields of the root. Present only if the root has a verified signature. If the root has no signature, this member is absent; the signed assertions are the content.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResponseFields"
+              }
+            ]
+          },
+          "assertions": {
+            "type": "array",
+            "description": "The assertions that are in no other assertion and that a verified signature covers, in document order, after decryption. Each one has `covered_by`, and its `issuer` is the entity whose certificates verified the signatures. Empty if the status is not success.",
+            "items": {
+              "$ref": "#/components/schemas/Assertion"
+            }
+          },
+          "signatures": {
+            "type": "array",
+            "description": "Each verified signature of the message, in the order of the verification: the signed element, the algorithms and the fingerprint of the certificate. It is a record for the log and for key rotation. Do not use it to decide what is signed: a message can have more signatures than one, on elements that are not the root.",
+            "items": {
+              "$ref": "#/components/schemas/VerifiedSignature"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "description": "Elements that are not in the result.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedElement"
+            }
+          },
+          "metadata": {
+            "description": "The metadata file that the process used: of the entity that the root, or else the first assertion, names. Each verified signature was verified with its certificates.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MetadataUse"
+              }
+            ]
+          },
+          "not_decrypted": {
+            "type": "integer",
+            "description": "The number of encrypted elements outside of assertions that no key decrypts (for example an `EncryptedAssertion` for a different recipient).",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "assertions",
+          "signatures",
+          "removed",
+          "metadata",
+          "not_decrypted"
+        ]
+      },
+      "DecodedAuthnRequest": {
+        "type": "object",
+        "description": "The content of an `AuthnRequest`. It has no XML text. A request whose root or the query string of the redirect binding has a verified signature has the `signed_request` shape; the usual unsigned request has the `unsigned_request` shape. Only `signed_request` has an identity field. `response_endpoint` is from the metadata of the issuer of the request, so a response goes only to that entity. A request with no signature is refused if the descriptor of the local entity or the metadata of the requester needs one.",
+        "additionalProperties": false,
+        "properties": {
+          "signed_request": {
+            "$ref": "#/components/schemas/AuthnRequestFields"
+          },
+          "unsigned_request": {
+            "$ref": "#/components/schemas/UnsignedAuthnRequest"
+          },
+          "response_endpoint": {
+            "description": "The assertion consumer service of the metadata of the requester that the request selects: by URL, by index, or the default. A URL of the request that is not in the metadata refuses the message. Send the response to this endpoint: give its `location` to `response.create`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Endpoint"
+              }
+            ]
+          },
+          "signatures": {
+            "type": "array",
+            "description": "Each verified signature of the message, in the order of the verification: the signed element, the algorithms and the fingerprint of the certificate. It is a record for the log and for key rotation. Do not use it to decide what is signed: a message can have more signatures than one, on elements that are not the root.",
+            "items": {
+              "$ref": "#/components/schemas/VerifiedSignature"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "description": "Elements that are not in the result.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedElement"
+            }
+          },
+          "metadata": {
+            "description": "The metadata file of the requester that the process used.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MetadataUse"
+              }
+            ]
+          }
+        },
+        "required": [
+          "response_endpoint",
+          "signatures",
+          "removed",
+          "metadata"
+        ],
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "signed_request"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "unsigned_request"
+            ]
+          }
+        ]
+      },
+      "LocalEntity": {
+        "type": "object",
+        "description": "The local entity of this process, as the process read it from the descriptor of the entity.",
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "$ref": "#/components/schemas/EntityId"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "idp",
+              "sp"
+            ],
+            "description": "The role of the local entity. A peer always has the other role."
+          },
+          "descriptor_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes of the descriptor file, 64 hexadecimal digits. The caller serves the descriptor as the metadata of the entity, and can check with this value that it serves the file that the process uses.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "signing": {
+            "type": "array",
+            "description": "The signing certificates of the descriptor, in document order. The first one with `has_key` signs.",
+            "items": {
+              "$ref": "#/components/schemas/KeyCertificate"
+            }
+          },
+          "decryption": {
+            "type": "array",
+            "description": "The encryption certificates of the descriptor. The process has the key of each one.",
+            "items": {
+              "$ref": "#/components/schemas/KeyCertificate"
+            }
+          },
+          "retired_keys": {
+            "type": "integer",
+            "description": "The number of retired keys: keys that only decrypt and that the descriptor does not have.",
+            "minimum": 0
+          },
+          "endpoints": {
+            "type": "array",
+            "description": "The endpoints of the local entity. `Destination` and `Recipient` of an incoming message must be one of them.",
+            "items": {
+              "$ref": "#/components/schemas/Endpoint"
+            }
+          }
+        },
+        "required": [
+          "entity_id",
+          "role",
+          "descriptor_sha256",
+          "signing",
+          "decryption",
+          "endpoints"
+        ]
+      },
+      "ExtensionName": {
+        "type": "object",
+        "description": "The name of an element that the caller wants from `md:Extensions`.",
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "description": "The namespace URI of the element. Empty text for no namespace.",
+            "maxLength": 2048
+          },
+          "name": {
+            "type": "string",
+            "description": "The local name of the element.",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "namespace",
+          "name"
+        ]
+      },
+      "LocalizedText": {
+        "type": "object",
+        "description": "A text of the metadata with its language.",
+        "additionalProperties": false,
+        "properties": {
+          "lang": {
+            "type": "string",
+            "description": "`xml:lang` of the element. Empty text if the element has none."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text that is directly in the element, with no white space at its start and its end. The text of a child element is not in it."
+          }
+        },
+        "required": [
+          "lang",
+          "text"
+        ]
+      },
+      "RequestedAttribute": {
+        "type": "object",
+        "description": "An `md:RequestedAttribute`.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`Name`.",
+            "minLength": 1
+          },
+          "name_format": {
+            "type": "string",
+            "description": "`NameFormat`."
+          },
+          "friendly_name": {
+            "type": "string",
+            "description": "`FriendlyName`."
+          },
+          "is_required": {
+            "type": "boolean",
+            "description": "`isRequired`. False if the element has none."
+          }
+        },
+        "required": [
+          "name",
+          "is_required"
+        ]
+      },
+      "AttributeConsumingService": {
+        "type": "object",
+        "description": "An `md:AttributeConsumingService` of a service provider.",
+        "additionalProperties": false,
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "`index`.",
+            "minimum": 0
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "`isDefault`. False if the element has none."
+          },
+          "names": {
+            "type": "array",
+            "description": "The `md:ServiceName` elements.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            }
+          },
+          "requested_attributes": {
+            "type": "array",
+            "description": "The `md:RequestedAttribute` elements, in document order. An element with no `Name` is not in the list.",
+            "items": {
+              "$ref": "#/components/schemas/RequestedAttribute"
+            }
+          }
+        },
+        "required": [
+          "index",
+          "is_default",
+          "names",
+          "requested_attributes"
+        ]
+      },
+      "Organization": {
+        "type": "object",
+        "description": "The `md:Organization` of an entity.",
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "type": "array",
+            "description": "The `md:OrganizationName` elements.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            }
+          },
+          "display_names": {
+            "type": "array",
+            "description": "The `md:OrganizationDisplayName` elements.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            }
+          },
+          "urls": {
+            "type": "array",
+            "description": "The `md:OrganizationURL` elements.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            }
+          }
+        },
+        "required": [
+          "names",
+          "display_names",
+          "urls"
+        ]
+      },
+      "ContactPerson": {
+        "type": "object",
+        "description": "An `md:ContactPerson` of an entity.",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "`contactType`, for example `technical` or `support`."
+          },
+          "company": {
+            "type": "string",
+            "description": "`md:Company`."
+          },
+          "given_name": {
+            "type": "string",
+            "description": "`md:GivenName`."
+          },
+          "sur_name": {
+            "type": "string",
+            "description": "`md:SurName`."
+          },
+          "email_addresses": {
+            "type": "array",
+            "description": "The `md:EmailAddress` elements, for example `mailto:support@example.org`.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "telephone_numbers": {
+            "type": "array",
+            "description": "The `md:TelephoneNumber` elements.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "email_addresses",
+          "telephone_numbers"
+        ]
+      },
+      "MetadataDescription": {
+        "type": "object",
+        "description": "The facts of the metadata file of a peer, for one role. A text is the text that is directly in the element, with no white space at its start and its end: the text of a child element is not in it. The method refuses no file that the other methods accept: a value that does not have its form is not in the result.",
+        "additionalProperties": false,
+        "properties": {
+          "entity_id": {
+            "$ref": "#/components/schemas/EntityId"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "sp",
+              "idp"
+            ],
+            "description": "The role that the result is for."
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataUse"
+          },
+          "endpoints": {
+            "type": "array",
+            "description": "The endpoints of the role with the binding HTTP-POST or HTTP-Redirect. For `sp`: the assertion consumer services in document order, then the single logout services in document order. For `idp`: the single sign-on services in document order, then the single logout services in document order. An endpoint with a different binding is not in the list.",
+            "items": {
+              "$ref": "#/components/schemas/Endpoint"
+            }
+          },
+          "name_id_formats": {
+            "type": "array",
+            "description": "The `md:NameIDFormat` values of the role, in document order.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authn_requests_signed": {
+            "type": "boolean",
+            "description": "For `sp` only: `AuthnRequestsSigned` of `md:SPSSODescriptor`. False if the element has none."
+          },
+          "want_assertions_signed": {
+            "type": "boolean",
+            "description": "For `sp` only: `WantAssertionsSigned` of `md:SPSSODescriptor`. False if the element has none."
+          },
+          "want_authn_requests_signed": {
+            "type": "boolean",
+            "description": "For `idp` only: `WantAuthnRequestsSigned` of `md:IDPSSODescriptor`. False if the element has none."
+          },
+          "attribute_consuming_services": {
+            "type": "array",
+            "description": "The `md:AttributeConsumingService` elements of the role, in document order. An element with no `index` that is a whole number is not in the list. Empty for `idp`.",
+            "items": {
+              "$ref": "#/components/schemas/AttributeConsumingService"
+            }
+          },
+          "organization": {
+            "description": "The first `md:Organization` of `md:EntityDescriptor`. Not there if the document has none.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Organization"
+              }
+            ]
+          },
+          "contacts": {
+            "type": "array",
+            "description": "The `md:ContactPerson` elements of `md:EntityDescriptor`, in document order. Those of the role descriptor are not in the list.",
+            "items": {
+              "$ref": "#/components/schemas/ContactPerson"
+            }
+          },
+          "entity_extensions": {
+            "type": "array",
+            "description": "The selected content of the first `md:Extensions` of `md:EntityDescriptor`. Text directly in `md:Extensions` is not in the list. Empty if the document has none, or if no name of `extension_names` agrees.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          },
+          "role_extensions": {
+            "type": "array",
+            "description": "The selected content of the first `md:Extensions` of the role descriptor. Text directly in `md:Extensions` is not in the list. Empty if the role descriptor has none, or if no name of `extension_names` agrees.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          }
+        },
+        "required": [
+          "entity_id",
+          "role",
+          "metadata",
+          "endpoints",
+          "name_id_formats",
+          "attribute_consuming_services",
+          "contacts",
+          "entity_extensions",
+          "role_extensions"
+        ]
+      },
+      "ResponseFields": {
+        "type": "object",
+        "description": "The fields of the `Response` element. It is not the assertions.",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "issuer": {
+            "description": "`Issuer` of the root, if the root has it. The process verified each signature of the message with the certificates of the entity that the root, or else the first assertion, names.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityId"
+              }
+            ]
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "destination": {
+            "description": "`Destination`, if the message has it. The process checked that it is an endpoint of the local entity.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "in_response_to": {
+            "description": "`InResponseTo`. The process checked that it is equal to `request_id`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MessageId"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "extensions": {
+            "type": "array",
+            "description": "The content of `Extensions` of the root.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "issue_instant",
+          "status"
+        ]
+      },
+      "Requirement": {
+        "description": "What the message must be. `mode` is a tag, and each mode has only its own members. The parameter is necessary and has no default: a missing value never selects the weaker check.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SolicitedRequirement"
+          },
+          {
+            "$ref": "#/components/schemas/UnsolicitedRequirement"
+          }
+        ]
+      },
+      "SolicitedRequirement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "request_id",
+          "issuer",
+          "recipient"
+        ],
+        "description": "The message must answer the request `request_id` that the caller sent, its issuer must be `issuer`, the peer that the request went to, and its bearer Recipient must be exactly `recipient`, the assertion consumer service that received the response.",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "solicited"
+            ],
+            "description": "The message answers a request of the caller."
+          },
+          "request_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/EntityId"
+          },
+          "recipient": {
+            "type": "string",
+            "description": "The location of the assertion consumer service that received the response. It must be an ACS of the local descriptor.",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "force_authn_since": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A time in UTC. Each AuthnInstant of the response must be at or after it (saml2int SDP-IDP07). The caller takes the value from the `issue_instant` member of the JSON result of its `authn_request.create` call. The caller does not read the SAML XML. Omit the member when the caller did not ask for `force_authn`: then there is no freshness check."
+          },
+          "authn_context": {
+            "$ref": "#/components/schemas/AuthnContextRequirement"
+          },
+          "required_attributes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "description": "Each attribute name must be present in an assertion (`eidas-2.4.2-required-attribute`)."
+          }
+        }
+      },
+      "UnsolicitedRequirement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "recipient"
+        ],
+        "description": "The message must answer no request. `issuer`, if given, is the only peer that can send it. `recipient` is the assertion consumer service that received the response.",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "unsolicited"
+            ],
+            "description": "The message answers no request."
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/EntityId"
+          },
+          "recipient": {
+            "type": "string",
+            "description": "The location of the assertion consumer service that received the response. It must be an ACS of the local descriptor.",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "authn_context": {
+            "$ref": "#/components/schemas/AuthnContextRequirement"
+          },
+          "required_attributes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "description": "Each attribute name must be present in an assertion (`eidas-2.4.2-required-attribute`)."
+          }
+        }
+      },
+      "AuthnContextRequirement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "class_refs"
+        ],
+        "description": "The level of assurance that the response must prove. An absent member means no check. A profile can make it necessary.",
+        "properties": {
+          "comparison": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "minimum"
+            ],
+            "description": "`exact`: one class of `class_refs` must equal the class of the response. `minimum`: the class of the response must be at least one class of `class_refs`, in the eIDAS order low < substantial < high."
+          },
+          "class_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "minItems": 1,
+            "description": "The authentication context classes that the response can prove."
+          }
+        }
+      },
+      "PostMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "binding",
+          "encoded"
+        ],
+        "description": "A message that came with HTTP-POST: the value of the form field `SAMLRequest` or `SAMLResponse`. The signature is in the XML.",
+        "properties": {
+          "binding": {
+            "type": "string",
+            "enum": [
+              "post"
+            ],
+            "description": "HTTP-POST."
+          },
+          "encoded": {
+            "type": "string",
+            "description": "The value of the form field, as it came (base64). Do not decode it.",
+            "minLength": 1,
+            "maxLength": 2800000
+          }
+        }
+      },
+      "RedirectMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "binding",
+          "query"
+        ],
+        "description": "A message that came with HTTP-Redirect: deflated in the query string. The signature is the `Signature` parameter, for the bytes of the query string as they were sent.",
+        "properties": {
+          "binding": {
+            "type": "string",
+            "enum": [
+              "redirect"
+            ],
+            "description": "HTTP-Redirect."
+          },
+          "query": {
+            "type": "string",
+            "description": "The raw query string of the URL, after `?`. Do not decode it, and do not build it again from parsed parameters: a different percent-encoding makes the signature not valid.",
+            "minLength": 1,
+            "maxLength": 2800000
+          }
+        }
+      },
+      "IncomingMessage": {
+        "description": "The message as it came, and its binding. `binding` is a tag, and each binding has only its own member. This is the one parameter that an attacker writes: each other parameter of the method comes from the caller.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PostMessage"
+          },
+          {
+            "$ref": "#/components/schemas/RedirectMessage"
+          }
+        ]
+      },
+      "VerifiedLogoutRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The verified content of a `LogoutRequest`. It has no XML text. To end a session, match the session by `issuer`, by each field of `name_id` (`value`, `format`, `name_qualifier`, `sp_name_qualifier`, `sp_provided_id`), and, if present, by one of `session_indexes`. The value of a name ID alone is not sufficient: a transient value can be the same for two identity providers, and a persistent value is unique only for its issuer.",
+        "required": [
+          "id",
+          "issue_instant",
+          "issuer",
+          "name_id",
+          "signatures",
+          "removed",
+          "metadata"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "issuer": {
+            "description": "The issuer of the message. All signatures were verified with the certificates of this entity.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityId"
+              }
+            ]
+          },
+          "destination": {
+            "description": "`Destination`, if the message has it. The process checked that it is an endpoint of the local entity.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "extensions": {
+            "type": "array",
+            "description": "The content of `Extensions` of the root.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          },
+          "relay_state": {
+            "type": "string",
+            "description": "`RelayState` of the redirect binding, decoded."
+          },
+          "signatures": {
+            "type": "array",
+            "description": "Each verified signature, in the order of the verification.",
+            "items": {
+              "$ref": "#/components/schemas/VerifiedSignature"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "description": "Elements that are not in the result.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedElement"
+            }
+          },
+          "metadata": {
+            "description": "The metadata file of the issuer that the process used.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MetadataUse"
+              }
+            ]
+          },
+          "name_id": {
+            "$ref": "#/components/schemas/NameId"
+          },
+          "session_indexes": {
+            "type": "array",
+            "description": "`SessionIndex` values.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "description": "`Reason`."
+          },
+          "not_on_or_after": {
+            "$ref": "#/components/schemas/Time"
+          }
+        }
+      },
+      "VerifiedLogoutResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The verified content of a `LogoutResponse` to a logout request of the caller. It has no XML text.",
+        "required": [
+          "id",
+          "issue_instant",
+          "issuer",
+          "in_response_to",
+          "status",
+          "signatures",
+          "removed",
+          "metadata"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "issuer": {
+            "description": "The issuer of the message. All signatures were verified with the certificates of this entity.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityId"
+              }
+            ]
+          },
+          "destination": {
+            "description": "`Destination`, if the message has it. The process checked that it is an endpoint of the local entity.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "extensions": {
+            "type": "array",
+            "description": "The content of `Extensions` of the root.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          },
+          "relay_state": {
+            "type": "string",
+            "description": "`RelayState` of the redirect binding, decoded."
+          },
+          "signatures": {
+            "type": "array",
+            "description": "Each verified signature, in the order of the verification.",
+            "items": {
+              "$ref": "#/components/schemas/VerifiedSignature"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "description": "Elements that are not in the result.",
+            "items": {
+              "$ref": "#/components/schemas/RemovedElement"
+            }
+          },
+          "metadata": {
+            "description": "The metadata file of the issuer that the process used.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MetadataUse"
+              }
+            ]
+          },
+          "in_response_to": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          }
+        }
+      },
+      "EncodedPostMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A message that the process built for HTTP-POST: the caller writes an HTML form to `destination` with the field `form_field`.",
+        "properties": {
+          "id": {
+            "description": "The ID of the message. Keep it to check `in_response_to` of the answer.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MessageId"
+              }
+            ]
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "binding": {
+            "type": "string",
+            "enum": [
+              "post"
+            ],
+            "description": "The binding that the process selected."
+          },
+          "destination": {
+            "description": "The URL to send the message to: an endpoint of the peer, from its metadata.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "form_field": {
+            "type": "string",
+            "enum": [
+              "SAMLRequest",
+              "SAMLResponse"
+            ],
+            "description": "The name of the form field, or of the query parameter."
+          },
+          "encoded": {
+            "type": "string",
+            "description": "the value of the form field (base64). The caller writes the HTML form and must escape the values of `encoded` and of the relay state as HTML attribute text."
+          },
+          "assertion_ids": {
+            "type": "array",
+            "description": "For `response.create`: the IDs of the assertions, in the order of the request.",
+            "items": {
+              "$ref": "#/components/schemas/MessageId"
+            }
+          },
+          "encrypted": {
+            "type": "boolean",
+            "description": "For `response.create`: true if the assertions were encrypted. false is possible with response.encryption=if_supported when the peer has no encryption certificate."
+          }
+        },
+        "required": [
+          "id",
+          "issue_instant",
+          "binding",
+          "destination",
+          "form_field",
+          "encoded"
+        ]
+      },
+      "EncodedRedirectMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A message that the process built for HTTP-Redirect: the caller sends the browser to `destination` with `query`.",
+        "properties": {
+          "id": {
+            "description": "The ID of the message. Keep it to check `in_response_to` of the answer.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MessageId"
+              }
+            ]
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "binding": {
+            "type": "string",
+            "enum": [
+              "redirect"
+            ],
+            "description": "The binding that the process selected."
+          },
+          "destination": {
+            "description": "The URL to send the message to: an endpoint of the peer, from its metadata.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "form_field": {
+            "type": "string",
+            "enum": [
+              "SAMLRequest",
+              "SAMLResponse"
+            ],
+            "description": "The name of the form field, or of the query parameter."
+          },
+          "query": {
+            "type": "string",
+            "description": "the full query string, with `SAMLRequest` or `SAMLResponse`, `RelayState`, and `SigAlg` and `Signature` if the message is signed. The caller adds it to `destination` after `?` (or `&` if the URL has a query)."
+          },
+          "assertion_ids": {
+            "type": "array",
+            "description": "For `response.create`: the IDs of the assertions, in the order of the request.",
+            "items": {
+              "$ref": "#/components/schemas/MessageId"
+            }
+          },
+          "encrypted": {
+            "type": "boolean",
+            "description": "For `response.create`: true if the assertions were encrypted. false is possible with response.encryption=if_supported when the peer has no encryption certificate."
+          }
+        },
+        "required": [
+          "id",
+          "issue_instant",
+          "binding",
+          "destination",
+          "form_field",
+          "query"
+        ]
+      },
+      "EncodedMessage": {
+        "description": "A message that the process built, ready for its binding. `binding` is a tag, and each binding has only its own member: `encoded` for `post`, `query` for `redirect`.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/EncodedPostMessage"
+          },
+          {
+            "$ref": "#/components/schemas/EncodedRedirectMessage"
+          }
+        ]
+      },
+      "UnsignedAuthnRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The fields of an AuthnRequest with no verified signature: the usual case. It has no identity field; the subject name ID is only in a signed request. Anyone can write these fields: each use is a decision of the caller. The process checked the structure, the destination, the time, the assertion consumer service and the `SPNameQualifier`.",
+        "properties": {
+          "issuer": {
+            "description": "The requester: the entity ID of the metadata file that the process used. This shape only names it; no signature was verified. `response_endpoint` is from the metadata of this entity, so a response goes only to it.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityId"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "issue_instant": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "destination": {
+            "description": "`Destination`, if the message has it. The process checked that it is an endpoint of the local entity.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "extensions": {
+            "type": "array",
+            "description": "The content of `Extensions` of the root.",
+            "items": {
+              "$ref": "#/components/schemas/Element"
+            }
+          },
+          "relay_state": {
+            "type": "string",
+            "description": "`RelayState` of the redirect binding, decoded. For the post binding the caller reads the form field itself."
+          },
+          "force_authn": {
+            "type": "boolean",
+            "description": "`ForceAuthn`."
+          },
+          "is_passive": {
+            "type": "boolean",
+            "description": "`IsPassive`."
+          },
+          "protocol_binding": {
+            "type": "string",
+            "description": "`ProtocolBinding`: the binding URI for the response."
+          },
+          "assertion_consumer_service_url": {
+            "description": "`AssertionConsumerServiceURL`, as the request has it. Do not send a response to this value. Use `response_endpoint` of the result.",
+            "allOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            ]
+          },
+          "assertion_consumer_service_index": {
+            "type": "integer",
+            "description": "`AssertionConsumerServiceIndex`.",
+            "minimum": 0
+          },
+          "attribute_consuming_service_index": {
+            "type": "integer",
+            "description": "`AttributeConsumingServiceIndex`.",
+            "minimum": 0
+          },
+          "provider_name": {
+            "type": "string",
+            "description": "`ProviderName`."
+          },
+          "name_id_policy": {
+            "$ref": "#/components/schemas/NameIdPolicy"
+          },
+          "requested_authn_context": {
+            "$ref": "#/components/schemas/RequestedAuthnContext"
+          },
+          "scoping": {
+            "$ref": "#/components/schemas/Scoping"
+          }
+        },
+        "required": [
+          "issuer",
+          "id",
+          "issue_instant"
+        ]
+      }
+    },
+    "errors": {
+      "Limit": {
+        "code": -32001,
+        "message": "The request or the message is more than a limit. `data.detail` names the limit. With `response_too_large` the result is more than the limit: for a create method the parameters are the cause. A create method whose own message breaks a rule is `invalid_params`.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      },
+      "Malformed": {
+        "code": -32002,
+        "message": "The message is not XML, or does not have the SAML shape.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      },
+      "Signature": {
+        "code": -32003,
+        "message": "A signature that the policy needs is missing or not valid.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      },
+      "Metadata": {
+        "code": -32004,
+        "message": "The metadata directory has no usable file for the peer. `data.cause` tells why, `data.entity` is the peer, and `data.path` is where the caller writes the file.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      },
+      "Condition": {
+        "code": -32005,
+        "message": "A SAML check failed. `data.check` names it.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      },
+      "Issuer": {
+        "code": -32006,
+        "message": "The message has no issuer, an assertion has a different issuer than the message, or the issuer is not `expected_issuer`.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      },
+      "Unsupported": {
+        "code": -32007,
+        "message": "A message type, a binding encoding or a version that this version does not have. It is a fault of the message. A method that is not for the role of the local entity is method_not_found with the detail `role`.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      }
+    }
+  }
+}

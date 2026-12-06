@@ -1,0 +1,47 @@
+// The interoperability profiles of the process. SPECIFICATION.md, section 13.3.
+//
+// A profile is a bare enum: the process always runs under exactly one value, and every
+// rule switches on it. If a profile later needs parameters, replace this enum with a
+// tagged struct and keep the function names.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace profiles {
+
+// The profiles that the settings can name. Only WEB_SSO is implemented in this version.
+enum class Profile : std::uint8_t {
+    WEB_SSO,  // SAML V2.0 Web Browser SSO and logout, the base profile.
+    SAML2INT, // Kantara saml2int 2.0.
+    EIDAS,    // eIDAS 1.4.1.
+};
+
+// The name of a profile in the settings and in process.info: "web_sso", "saml2int" or
+// "eidas".
+std::string_view name(Profile profile);
+
+// The names of every profile, in the order of the settings schema.
+std::span<const std::string_view> names();
+
+// The names as one text for an error: "web_sso, saml2int, eidas".
+std::string names_text();
+
+// The profile of a word, or nothing if the text is not a profile name.
+std::optional<Profile> from_text(std::string_view text);
+
+// The default profile and the profile of each peer entity ID. An exact entity ID only.
+struct Selection {
+    Profile default_profile = Profile::WEB_SSO;
+    std::map<std::string, Profile> peers;
+};
+
+// The profile of a peer: the entry of the map, or the default profile. There is always a
+// profile: the selection cannot be empty.
+const Profile &for_peer(const Selection &selection, const std::string &entity_id);
+
+} // namespace profiles

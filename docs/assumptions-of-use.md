@@ -1,0 +1,58 @@
+# Assumptions of use
+
+A component that is safe on its own can still fail in a system that uses it
+incorrectly. This file lists what the caller must do, what goes wrong if it does
+not, and how the caller proves that it does. `saml-glovebox` cannot enforce these
+things: they need state or authority that the process deliberately does not
+have.
+
+The caller, the descriptor and key files, the settings, and the metadata
+source are trusted (`SPECIFICATION.md`, section 14.1). The process defends
+against the message. It does not defend against a hostile caller.
+
+| Obligation | If it is missed | Verification |
+| --- | --- | --- |
+| Drain `stderr` while the process runs | A full pipe blocks the process in a log write; the next request waits until the caller's timer kills it | Test with a pipe that is not read; the caller's timer must restart the process and report the failure |
+| Put a memory limit outside the process | Fil-C reserves about 1.25 GB of address space; the process cannot bound its own memory | Container or `systemd-run --property=MemoryMax=...` limit; test that exceeding it stops the process and the caller restarts |
+| Limit concurrent processes and the request rate | An attacker can make one process per request; CPU and memory cost | Process-slot pool and ingress rate limit; load test at the configured limit |
+| Keep `(issuer, assertion ID)` until the earliest `not_on_or_after` | A replayed assertion is accepted; the root maximum age does not cover an old assertion inside a fresh root | Atomic check-and-set in a cache shared by all workers and pods, TTL to the earliest expiration, fail closed on cache failure; sequential and concurrent tests that the same response twice refuses the second login, and a cache-outage test |
+| Use only `response.verify` results for a login | Unsigned data could be used. `response.verify` now returns only signed data; `authn_request.decode` returns `unsigned_request`, which has no identity field | Typed client models that do not expose unsigned data to the login path; a lint or test |
+| Show the same page for each refusal | Error differences help an attacker; the detail is for the operator | UI test for each error class; never show `error.message` to a user |
+| Treat `Element` values and `metadata.describe` facts as presentation data | A host that makes a security decision on extension content can be misled | Code review/lint: they are not an authorization input |
+| Keep `message.encoded` and `message.query` opaque | Re-encoding or re-parsing XML changes the signed bytes or creates a second reader | Code review: no XML parser in the host; the raw value is passed unchanged |
+| Restart the process after exit status 1, 70 or 133 | The I/O stream is broken, or the state after a time limit or exception is not known; the process is not reused | Pool test: each status, replace the process, report the request as failed |
+| Keep the descriptor, keys, settings, and metadata directory private | They are the identity, signing material, and trust anchor | Secret/config management; directory permissions (the process refuses a directory writable by group or other users) |
+| Choose `metadata.trust`: `signed` with a trust certificate, or `source` | The process refuses an implicit trust decision at start. A false source, or a file written by another process, becomes an identity provider in `source` mode | Source TLS verification or an internal service for `source`; trust certificate profile for `signed`; `process.info.metadata_trust` must be the intended mode |
+| Give the caller its own request timeout | The watchdog is one protection; a failed watchdog must not hang the request | Caller timer of `limits.request_ms` plus 250 ms, then `SIGKILL` and restart |
+| Do not resend the same message automatically after a dead process | The process may have produced a response that the caller did not read; a create retry makes a new message, a verify retry is idempotent | Client behavior test; a create retry must use a new message ID |
+
+## Process lifecycle
+
+- The recommended mode is one process for one request. The process starts in
+  about 10 ms, uses about 25 MB, and keeps no state between messages.
+- A process that stays is also supported. It handles one request at a time;
+  `process.max_requests` can bound its memory growth.
+- The caller kills a process that does not answer in its own time limit, even
+  if the watchdog would have stopped it. The exit status is the signal; do not
+  parse stdout for a response that is not there.
+
+## Trust boundary
+
+The trusted computing base is the process, the host code that calls it, the
+descriptor and key files, the settings, and, in `metadata.trust: source` mode,
+the metadata source. In `metadata.trust: signed` mode the metadata source is not
+trusted to choose a peer; only a document with a signature of a trust certificate
+is used. A compromise of the host defeats the component. The host must not treat
+the message string as XML and must not parse it.
+
+## What the component owns
+
+- XML parsing, canonicalization, signature and encryption checks.
+- Tree, time, size, algorithm, and depth limits.
+- Uniform refusal of message faults and uniform decryption failure.
+- Fail-stop on the time limit and on an exception that is not a `Refusal`.
+- No network and no file writes (except creating the default metadata
+  directory).
+
+The caller owns the system around it: transport, source, secrets, replay,
+rate, memory, UI, and the decision to log in.

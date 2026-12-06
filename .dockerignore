@@ -1,0 +1,6 @@
+build
+dist
+docs
+*.md
+tools
+.headers

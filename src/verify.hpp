@@ -1,0 +1,96 @@
+// The verification of one incoming message: the XML rules, the issuer, the metadata of the
+// issuer, each signature, and the signature policy. SPECIFICATION.md, section 6.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "handles.hpp"
+#include "metadata.hpp"
+#include "profiles.hpp"
+#include "redirect.hpp"
+#include "types.hpp"
+#include "words.hpp"
+#include "xml/xml.hpp"
+
+// A message after verification. Each element that is still in the document has a verified
+// signature of its own, or has no signature of its own.
+struct VerifiedMessage {
+    xml::Doc document;
+    // The local name of the root element, for example "Response".
+    std::string root_name;
+    std::string issuer;
+    // The profile of the issuer, selected from the settings by the issuer entity ID.
+    profiles::Profile profile = profiles::Profile::WEB_SSO;
+    PeerMetadata metadata;
+    std::vector<VerifiedSignature> signatures;
+    std::vector<RemovedElement> removed;
+    // True if the root has a verified signature.
+    bool root_signed = false;
+    // The number of encrypted elements that are still encrypted, and the number that the
+    // process decrypted.
+    int64_t not_decrypted = 0;
+    int64_t decrypted = 0;
+    // The encrypted elements that the process decrypted. Only the content of these is
+    // decrypted content: an element in an encrypted element that is still encrypted is
+    // never read.
+    std::vector<xmlNode *> decrypted_elements;
+    // The query string of the message, for a message of the HTTP-Redirect binding. Nothing
+    // for a message of the HTTP-POST binding.
+    std::optional<RedirectMessage> redirect;
+};
+
+// What the caller of verify_message expects.
+struct Expectation {
+    // The local names that the root element can have, in the SAML protocol namespace: for
+    // example "Response", or "LogoutRequest" and "LogoutResponse".
+    std::vector<std::string> root_names;
+    // The issuer that the message must have, or "" for each issuer.
+    std::string expected_issuer;
+    // The effective signature policy of the message.
+    SignaturePolicy policy = SignaturePolicy::EITHER;
+    // For an AuthnRequest: the root must be signed if the metadata of the requester has
+    // AuthnRequestsSigned. This changes the policy to RESPONSE after the metadata read.
+    bool require_root_signature_if_peer_signs = false;
+
+    // What authn_request.decode expects of a message. Throws a Refusal if the local entity
+    // does not have the role idp. The body is in methods.cpp.
+    static Expectation for_authn_request();
+    // What a logout method expects of a message: the root `root_name`, from `issuer` ("" for
+    // each issuer). A logout message always needs a signature: of the XML, or of the query
+    // string. The body is in methods.cpp.
+    static Expectation for_logout(const std::string &root_name, const std::string &issuer);
+};
+
+// Verifies one message. `xml` is the XML of the message, after the decoding of its binding.
+// `redirect` is the query string of the HTTP-Redirect binding, or nothing for a message of
+// the HTTP-POST binding: a valid signature of the query string counts as a signature of the
+// root. The result has `redirect`. Throws a Refusal if the message breaks a rule.
+VerifiedMessage verify_message(const std::string &xml, const Expectation &expectation,
+                               const std::optional<RedirectMessage> &redirect);
+
+// Decodes the value of a form field of the HTTP-POST binding (base64 text) and verifies the
+// message.
+VerifiedMessage verify_post_message(const std::string &encoded, const Expectation &expectation);
+
+// Reads the raw query string of the HTTP-Redirect binding and verifies the message. The
+// result has what the query string has, in `redirect`.
+VerifiedMessage verify_redirect_message(const std::string &query, const Expectation &expectation);
+
+// The assertions of a message that are in no other assertion: the saml:Assertion children of
+// the root, and the decrypted assertion of each saml:EncryptedAssertion child of the root,
+// in document order.
+std::vector<xml::Node> top_assertions(const VerifiedMessage &message);
+
+// True if a verified signature covers the namespace declaration of `prefix` that is in
+// scope at `element`, also when only an attribute value uses the prefix (as in xsi:type):
+// the signature is on `element` or on an element around it, and the PrefixList of its
+// exclusive canonicalization has the prefix ("#default" for "").
+bool signature_covers_value_prefix(const VerifiedMessage &message, xml::Node element,
+                                   const std::string &prefix);
+
+// True if the element is a verified, signed element of the message: its ID is in
+// message.signatures.
+bool has_verified_signature(const VerifiedMessage &message, xml::Node element);

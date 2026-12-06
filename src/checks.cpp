@@ -1,0 +1,424 @@
+#include <cstdint>
+#include <string>
+#include <variant>
+
+#include "checks.hpp"
+
+#include "algorithms.hpp"
+#include "limits.hpp"
+#include "process.hpp"
+#include "profile_rules.hpp"
+#include "refusal.hpp"
+#include "times.hpp"
+#include "xml/xml.hpp"
+
+std::string status_code(xml::Node root) {
+    std::string_view value = root.expect_one_child(xml::SAMLP.Status, "status")
+                                 .expect_one_child(xml::SAMLP.StatusCode, "status")
+                                 .attr("Value")
+                                 .transform(trim)
+                                 .value_or("");
+    if (value.empty()) {
+        throw malformed("status", "the status code has no Value");
+    }
+    return std::string(value);
+}
+
+// True if `location` is the location of an endpoint of the local entity of the kind `kind`.
+static bool is_local_endpoint(std::string_view location, EndpointKind kind) {
+    for (const Endpoint &endpoint : process_state().entity.endpoints) {
+        if (endpoint.kind == kind && endpoint.location == location) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The ID, the version and the issue time of the root or of an assertion.
+static void check_identity(xml::Node element, int64_t now, int64_t skew) {
+    std::string_view id = element.attr("ID").value_or("");
+    if (id.empty() || id.size() > MAX_SIGNED_ID_BYTES) {
+        throw malformed("id", "an element has no correct ID");
+    }
+    if (element.attr("Version").value_or("") != "2.0") {
+        throw condition_error("version", "an element is not SAML 2.0");
+    }
+    std::optional<int64_t> issued =
+        element.attr("IssueInstant").transform(trim).transform(expect_unix_seconds);
+    if (!issued.has_value()) {
+        throw condition_error("time", "an element has no IssueInstant");
+    }
+    if (issued.value() > now + skew) {
+        throw condition_error("time", "an element has an IssueInstant in the future");
+    }
+}
+
+// The IssueInstant of the root of an incoming message is not older than the maximum age
+// plus the clock skew. A signed message can be in a URL, a log or the history of a browser;
+// without this check it could be sent again at each later time.
+static void check_message_age(xml::Node root, int64_t now, int64_t skew) {
+    const ProcessState &state = process_state();
+    std::optional<int64_t> issued =
+        root.attr("IssueInstant").transform(trim).transform(expect_unix_seconds);
+    int64_t oldest = now - state.settings.max_message_age_seconds - skew;
+    if (issued.has_value() && issued.value() < oldest) {
+        throw condition_error("time", "the message is older than the maximum age");
+    }
+}
+
+// The InResponseTo of an element must be the ID of the request of the caller. With no
+// request, it must be absent.
+static void check_in_response_to(xml::Node element, const std::string &request_id) {
+    std::optional<std::string_view> value = element.attr("InResponseTo");
+    if (request_id.empty()) {
+        if (value.has_value()) {
+            throw condition_error("in_response_to",
+                                  "the message answers a request that the caller did not give");
+        }
+        return;
+    }
+    // An absent value is not equal to a text.
+    if (value != request_id) {
+        throw condition_error("in_response_to",
+                              "the message does not answer the request of the caller");
+    }
+}
+
+// The saml:Conditions of an assertion: the times and the audience.
+static void check_conditions(xml::Node assertion, int64_t now, int64_t skew) {
+    const ProcessState &state = process_state();
+    int64_t restrictions = 0;
+    xml::Node conditions = assertion.expect_at_most_one_child(xml::SAML.Conditions, "conditions")
+                               .value_or(xml::MISSING);
+    if (conditions.exists()) {
+        std::optional<int64_t> not_before =
+            conditions.attr("NotBefore").transform(trim).transform(expect_unix_seconds);
+        if (not_before.has_value() && not_before.value() > now + skew) {
+            throw condition_error("time", "the assertion is not yet valid");
+        }
+        std::optional<int64_t> not_on_or_after =
+            conditions.attr("NotOnOrAfter").transform(trim).transform(expect_unix_seconds);
+        if (not_on_or_after.has_value() && not_on_or_after.value() <= now - skew) {
+            throw condition_error("time", "the assertion is not valid at this time");
+        }
+
+        for (xml::Node condition : conditions.children()) {
+            if (condition.name() == xml::SAML.AudienceRestriction) {
+                // The local entity must be in each restriction.
+                restrictions = restrictions + 1;
+                bool found = false;
+                for (xml::Node audience : condition.children(xml::SAML.Audience)) {
+                    if (trim(audience.expect_text()) == state.entity.entity_id) {
+                        found = true;
+                    }
+                }
+                if (!found) {
+                    throw condition_error("audience", "the assertion is not for the local entity");
+                }
+            } else if (condition.name() != xml::SAML.OneTimeUse &&
+                       condition.name() != xml::SAML.ProxyRestriction) {
+                // SAML: an assertion with a condition that the reader does not know is not
+                // valid.
+                throw condition_error("unknown_condition",
+                                      "the assertion has a condition that is not known");
+            }
+        }
+    }
+    if (restrictions == 0 && state.settings.enforce_audience) {
+        throw condition_error("audience", "the assertion has no audience restriction");
+    }
+}
+
+// The saml:Subject of an assertion must have one bearer confirmation at least that is for
+// the local entity, for this request, and valid at this time. Returns the first one.
+static xml::Node check_subject_confirmation(xml::Node assertion, const std::string &request_id,
+                                            const std::string &recipient, int64_t now,
+                                            int64_t skew) {
+    // With no subject, the loop runs zero times and the function refuses the assertion.
+    xml::Node subject =
+        assertion.expect_at_most_one_child(xml::SAML.Subject, "assertion").value_or(xml::MISSING);
+    std::string failure = "the assertion has no bearer subject confirmation";
+    for (xml::Node confirmation : subject.children(xml::SAML.SubjectConfirmation)) {
+        if (confirmation.attr("Method").transform(trim).value_or("") != METHOD_BEARER) {
+            continue;
+        }
+        if (confirmation.count(xml::SAML.SubjectConfirmationData) != 1) {
+            failure = "a bearer subject confirmation has no data";
+            continue;
+        }
+        xml::Node data =
+            confirmation.expect_one_child(xml::SAML.SubjectConfirmationData, "assertion");
+
+        // Web SSO 4.1.4.3: the Recipient is the ACS that received the response, not just
+        // any ACS of the local entity.
+        if (data.attr("Recipient").transform(trim).value_or("") != recipient) {
+            failure = "the recipient of the subject confirmation is not the assertion "
+                      "consumer service that received the response";
+            continue;
+        }
+        std::optional<int64_t> not_on_or_after =
+            data.attr("NotOnOrAfter").transform(trim).transform(expect_unix_seconds);
+        if (!not_on_or_after.has_value() || not_on_or_after.value() <= now - skew) {
+            failure = "the subject confirmation is not valid at this time";
+            continue;
+        }
+        // SAML: a bearer confirmation for a web browser login has no NotBefore.
+        if (data.attr("NotBefore").has_value()) {
+            failure = "the subject confirmation has a NotBefore";
+            continue;
+        }
+        std::optional<std::string_view> in_response_to = data.attr("InResponseTo");
+        if (request_id.empty() && in_response_to.has_value()) {
+            failure = "the subject confirmation answers a request that the caller did not give";
+            continue;
+        }
+        if (!request_id.empty() && in_response_to != request_id) {
+            failure = "the subject confirmation does not answer the request of the caller";
+            continue;
+        }
+        return confirmation;
+    }
+    throw condition_error("subject_confirmation", failure);
+}
+
+std::string required_recipient(const Requirement &requirement) {
+    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
+        return solicited->recipient;
+    }
+    return std::get<Unsolicited>(requirement).recipient;
+}
+
+std::string required_issuer(const Requirement &requirement) {
+    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
+        return solicited->issuer;
+    }
+    return std::get<Unsolicited>(requirement).issuer;
+}
+
+// The ID of the request that the message must answer, or "" for the mode "unsolicited".
+static std::string required_request_id(const Requirement &requirement) {
+    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
+        return solicited->request_id;
+    }
+    return "";
+}
+
+std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
+                                             const Requirement &requirement) {
+    std::string request_id = required_request_id(requirement);
+    std::string recipient = required_recipient(requirement);
+    const ProcessState &state = process_state();
+    xml::Node root = xml::root_of(message.document.get());
+    int64_t now = now_seconds();
+    int64_t skew = state.settings.clock_skew_seconds;
+
+    check_identity(root, now, skew);
+    check_message_age(root, now, skew);
+
+    // A response always needs a verified signature: on the root, or on an assertion. With
+    // no assertions, the policy for assertions is true for each response, and nothing in
+    // the response would be from its issuer.
+    bool signed_assertion = false;
+    for (xml::Node assertion : top_assertions(message)) {
+        signed_assertion = signed_assertion || has_verified_signature(message, assertion);
+    }
+    if (!message.root_signed && !signed_assertion) {
+        throw signature_error(std::string(signature_reason_text(SignatureReason::NOT_SIGNED)),
+                              "the response has no verified signature on its root or on an "
+                              "assertion");
+    }
+
+    // Destination: an assertion consumer service of the local entity.
+    std::optional<std::string_view> destination = root.attr("Destination").transform(trim);
+    if (destination.has_value()) {
+        if (!is_local_endpoint(destination.value(), EndpointKind::ASSERTION_CONSUMER_SERVICE)) {
+            throw condition_error("destination",
+                                  "the destination is not an endpoint of the local entity");
+        }
+    } else if (message.root_signed && state.settings.enforce_destination_when_signed) {
+        throw condition_error("destination", "a signed message has no Destination");
+    }
+
+    // InResponseTo. A response with no request is a login that the identity provider
+    // starts: the settings must permit it. The caller cannot permit it.
+    if (std::holds_alternative<Unsolicited>(requirement) && !state.settings.allow_unsolicited) {
+        throw condition_error("in_response_to", "a response with no request is not permitted");
+    }
+    check_in_response_to(root, request_id);
+
+    // The rules of the profile of the issuer, including the optional authentication-context
+    // requirement. The profile layer decides the rule IDs.
+    profiles::check_response(message.profile, message, requirement);
+    profiles::check_authn_context(message.profile, message, requirement);
+    profiles::check_required_attributes(message.profile, message, requirement);
+
+    // A response that is not a success has no assertions in the result: no more checks.
+    std::vector<CheckedAssertion> checked;
+    if (status_code(root) != STATUS_SUCCESS) {
+        return checked;
+    }
+
+    std::vector<xml::Node> assertions = top_assertions(message);
+    if (assertions.empty()) {
+        // Each assertion was removed, or the response has none.
+        throw signature_error("no_assertion",
+                              "the response has no assertion that a verified signature covers");
+    }
+    bool authn_statement = false;
+    for (xml::Node assertion : assertions) {
+        check_identity(assertion, now, skew);
+        check_conditions(assertion, now, skew);
+        checked.push_back({
+            .assertion = assertion,
+            .confirmation = check_subject_confirmation(assertion, request_id, recipient, now, skew),
+        });
+        for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
+            authn_statement = true;
+            std::optional<int64_t> session_end = statement.attr("SessionNotOnOrAfter")
+                                                     .transform(trim)
+                                                     .transform(expect_unix_seconds);
+            if (session_end.has_value() && session_end.value() <= now - skew) {
+                throw condition_error("time",
+                                      "the session of the authentication statement is over");
+            }
+        }
+    }
+    if (!authn_statement && state.settings.enforce_authn_statement) {
+        throw condition_error("authn_statement", "the response has no authentication statement");
+    }
+    return checked;
+}
+
+// The Destination of a message must be an endpoint of the local entity of the kind `kind`.
+// A signed message must have a Destination. For a response to a logout, the endpoint can
+// have a different location for responses.
+static void check_destination(const VerifiedMessage &message, EndpointKind kind) {
+    const ProcessState &state = process_state();
+    std::optional<std::string_view> destination =
+        xml::root_of(message.document.get()).attr("Destination").transform(trim);
+    if (!destination.has_value()) {
+        if (message.root_signed && state.settings.enforce_destination_when_signed) {
+            throw condition_error("destination", "a signed message has no Destination");
+        }
+        return;
+    }
+    for (const Endpoint &endpoint : state.entity.endpoints) {
+        if (endpoint.kind != kind) {
+            continue;
+        }
+        if (endpoint.location == destination.value()) {
+            return;
+        }
+        if (endpoint.response_location == destination.value()) {
+            return;
+        }
+    }
+    throw condition_error("destination", "the destination is not an endpoint of the local entity");
+}
+
+Endpoint check_authn_request(const VerifiedMessage &message) {
+    const ProcessState &state = process_state();
+    xml::Node root = xml::root_of(message.document.get());
+    int64_t now = now_seconds();
+    check_identity(root, now, state.settings.clock_skew_seconds);
+    check_message_age(root, now, state.settings.clock_skew_seconds);
+    check_destination(message, EndpointKind::SINGLE_SIGN_ON_SERVICE);
+
+    // SAML core 3.4.1.1: the SPNameQualifier of NameIDPolicy is the requester (or an
+    // affiliation of it, which this version does not have). A signature shows who sent
+    // the request, and not that it can ask for a name ID of a different entity.
+    std::optional<xml::Node> policy = root.find_child(xml::SAMLP.NameIDPolicy);
+    if (policy.has_value()) {
+        std::optional<std::string_view> qualifier =
+            policy.value().attr("SPNameQualifier").transform(trim);
+        if (qualifier.has_value() && qualifier.value() != message.issuer) {
+            throw condition_error("name_id_policy",
+                                  "the SPNameQualifier of the request is not the requester");
+        }
+    }
+
+    // The assertion consumer services of the requester with the HTTP-POST binding: the
+    // process sends a response only with that binding.
+    std::vector<Endpoint> services;
+    for (const Endpoint &endpoint : message.metadata.role.endpoints) {
+        if (endpoint.kind == EndpointKind::ASSERTION_CONSUMER_SERVICE &&
+            endpoint.binding == Binding::POST) {
+            services.push_back(endpoint);
+        }
+    }
+
+    std::optional<std::string_view> url = root.attr("AssertionConsumerServiceURL").transform(trim);
+    std::optional<std::string_view> index =
+        root.attr("AssertionConsumerServiceIndex").transform(trim);
+    std::optional<std::string_view> binding = root.attr("ProtocolBinding").transform(trim);
+    if (binding.has_value() && binding.value() != binding_uri(Binding::POST)) {
+        throw condition_error("assertion_consumer_service",
+                              "the request asks for a binding that is not HTTP-POST");
+    }
+    if (url.has_value() && index.has_value()) {
+        throw condition_error("assertion_consumer_service", "the request has a URL and an index");
+    }
+    // The URL of a request can come from a request with no signature. A response must go
+    // only to an endpoint that the metadata of the requester has.
+    if (url.has_value()) {
+        for (const Endpoint &endpoint : services) {
+            if (endpoint.location == url.value()) {
+                return endpoint;
+            }
+        }
+        throw condition_error("assertion_consumer_service",
+                              "the URL of the request is not in the metadata of the requester");
+    }
+    if (index.has_value()) {
+        for (const Endpoint &endpoint : services) {
+            if (endpoint.index.has_value() &&
+                std::to_string(endpoint.index.value()) == index.value()) {
+                return endpoint;
+            }
+        }
+        throw condition_error("assertion_consumer_service",
+                              "the index of the request is not in the metadata of the requester");
+    }
+    std::optional<Endpoint> service = default_endpoint(services);
+    if (!service.has_value()) {
+        throw condition_error("assertion_consumer_service",
+                              "the metadata of the requester has no assertion consumer service");
+    }
+    return service.value();
+}
+
+void check_logout(const VerifiedMessage &message, const Requirement &requirement) {
+    const ProcessState &state = process_state();
+    xml::Node root = xml::root_of(message.document.get());
+    int64_t now = now_seconds();
+    int64_t skew = state.settings.clock_skew_seconds;
+    if (message.issuer != required_issuer(requirement)) {
+        throw issuer_error("not_expected", "the issuer of the message is not the expected issuer",
+                           message.issuer);
+    }
+    check_identity(root, now, skew);
+    check_message_age(root, now, skew);
+    check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE);
+
+    bool solicited = std::holds_alternative<Solicited>(requirement);
+    if (message.root_name == "LogoutResponse") {
+        // A logout response is the answer to a request of the caller.
+        if (!solicited) {
+            throw condition_error("in_response_to",
+                                  "a logout response needs the request of the caller");
+        }
+        check_in_response_to(root, required_request_id(requirement));
+        status_code(root);
+        return;
+    }
+    if (solicited) {
+        throw condition_error("in_response_to",
+                              "the caller waits for a logout response, and the message is a "
+                              "logout request");
+    }
+    std::optional<int64_t> not_on_or_after =
+        root.attr("NotOnOrAfter").transform(trim).transform(expect_unix_seconds);
+    if (not_on_or_after.has_value() && not_on_or_after.value() <= now - skew) {
+        throw condition_error("time", "the logout request is not valid at this time");
+    }
+}

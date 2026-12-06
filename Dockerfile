@@ -1,0 +1,294 @@
+# syntax=docker/dockerfile:1
+# saml-glovebox (SAML to JSON Adapter) compiled with Fil-C, the memory-safe implementation of C
+# and C++, as one static executable that needs no other file.
+#
+# The final stage is a scratch image with only /usr/bin/saml-glovebox. To install it into
+# another image:
+#
+#   FROM saml-glovebox AS saml-glovebox
+#   FROM python:3.13-slim-trixie
+#   COPY --from=saml-glovebox / /
+#
+# Build, or write the executable to dist/usr/bin/saml-glovebox:
+#   docker build projects/saml-glovebox
+#   docker build --output type=local,dest=dist projects/saml-glovebox
+#
+# Fil-C supports Linux on x86_64 and aarch64; --platform selects the target. The test
+# stage runs the executable, so the final stage for the other architecture needs
+# emulation. The `untested` target does not: it has the executable without the tests.
+
+ARG DEBIAN_IMAGE=debian:trixie-slim
+
+# The standalone Fil-C toolchain (filc-<version>): the C and C++ compilers of the build machine, with
+# the static Fil-C runtime and the Fil-C musl libc (pizfix) of the target. Thus an x86_64
+# machine compiles for aarch64 without emulation, and the other way round. The linker and
+# the kernel headers are the Debian cross packages of the target.
+FROM --platform=$BUILDPLATFORM ${DEBIAN_IMAGE} AS toolchain
+ARG FILC_VERSION=0.687
+ARG FILC_SHA256_AMD64=aab538401f78a47ab261ee79afed8c6b99e1d4848e263ae159a75b03c1288da1
+ARG FILC_SHA256_ARM64=f1337799051664f93c7712141deaebe78571ae96ffcf05563d517b89440bcbc0
+ARG BUILDARCH
+ARG TARGETARCH
+RUN set -eu; \
+    case "${TARGETARCH}" in \
+      amd64) triple=x86_64-linux-gnu ;; \
+      arm64) triple=aarch64-linux-gnu ;; \
+      *) echo "Fil-C does not support ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    headers="linux-libc-dev-${TARGETARCH}-cross"; \
+    include="/usr/${triple}/include"; \
+    if [ "${BUILDARCH}" = "${TARGETARCH}" ]; then \
+      headers=linux-libc-dev; include=/usr/include; \
+    fi; \
+    apt-get update; \
+    apt-get install --assume-yes --no-install-recommends \
+      "binutils-$(echo "${triple}" | tr _ -)" "${headers}" \
+      binutils ca-certificates curl file make patch perl pkgconf xz-utils; \
+    rm -rf /var/lib/apt/lists/*; \
+    echo "${triple}" >/etc/filc-triple; \
+    mkdir /opt/os-include; \
+    ln -s "${include}/linux" "${include}/asm-generic" /opt/os-include/; \
+    if [ -d "${include}/${triple}/asm" ]; then \
+      ln -s "${include}/${triple}/asm" /opt/os-include/asm; \
+    else \
+      ln -s "${include}/asm" /opt/os-include/asm; \
+    fi
+RUN --mount=type=cache,target=/var/cache/filc,sharing=locked \
+    set -eu; \
+    extract() { \
+      case "$1" in \
+        amd64) arch=x86_64; sha256="${FILC_SHA256_AMD64}" ;; \
+        arm64) arch=aarch64; sha256="${FILC_SHA256_ARM64}" ;; \
+        *) echo "Fil-C does not support $1" >&2; exit 1 ;; \
+      esac; \
+      name="filc-${FILC_VERSION}-linux-${arch}"; \
+      archive="/var/cache/filc/${name}.tar.xz"; \
+      if ! echo "${sha256}  ${archive}" | sha256sum --check --status 2>/dev/null; then \
+        curl --fail --silent --show-error --location --output "${archive}.part" \
+          "https://github.com/pizlonator/fil-c/releases/download/v${FILC_VERSION}/${name}.tar.xz"; \
+        echo "${sha256}  ${archive}.part" | sha256sum --check; \
+        mv "${archive}.part" "${archive}"; \
+      fi; \
+      tar --extract --xz --strip-components=1 --directory /opt/filc --file "${archive}" "${name}/$2"; \
+    }; \
+    mkdir /opt/filc; \
+    extract "${BUILDARCH}" build; \
+    extract "${TARGETARCH}" pizfix; \
+    # The C++ library has one header for each target (__config_site), in the compiler
+    # directory of the archive of that target.
+    if [ "${BUILDARCH}" != "${TARGETARCH}" ]; then \
+      extract "${TARGETARCH}" "build/include/$(cut -d- -f1 /etc/filc-triple)-unknown-linux-gnu"; \
+    fi; \
+    mv /opt/os-include /opt/filc/pizfix/os-include; \
+    printf '#!/bin/sh\nexec /opt/filc/build/bin/filcc --target=%s "$@"\n' "$(cat /etc/filc-triple)" \
+      >/usr/local/bin/filcc; \
+    printf '#!/bin/sh\nexec /opt/filc/build/bin/fil++ --target=%s "$@"\n' "$(cat /etc/filc-triple)" \
+      >/usr/local/bin/fil++; \
+    chmod +x /usr/local/bin/filcc /usr/local/bin/fil++
+
+# OpenSSL, libxml2, zlib, yyjson and xmlsec, compiled with Fil-C as static libraries in
+# /static. The versions and checksums are build arguments.
+FROM toolchain AS libraries
+ENV CC=/usr/local/bin/filcc CXX=/usr/local/bin/fil++ CFLAGS="-O2 -g0" \
+    PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
+RUN for tool in ar nm ranlib strip ld; do \
+      ln -s "/usr/bin/$(cat /etc/filc-triple)-${tool}" "/usr/local/bin/${tool}"; \
+    done
+# fetch NAME URL SHA256: downloads a source archive, checks it, and extracts it to /src/NAME.
+RUN printf '%s\n' '#!/bin/sh' 'set -eu' \
+      'curl --fail --silent --show-error --location --output "/tmp/$1.tar" "$2"' \
+      'echo "$3  /tmp/$1.tar" | sha256sum --check' \
+      'mkdir -p "/src/$1"' \
+      'tar --extract --strip-components=1 --directory "/src/$1" --file "/tmp/$1.tar"' \
+      'rm "/tmp/$1.tar"' >/usr/local/bin/fetch \
+    && chmod +x /usr/local/bin/fetch
+# OpenSSL without assembly code: the toolchain has no OpenSSL. The executable uses only
+# libcrypto.
+ARG OPENSSL_VERSION=3.6.5
+ARG OPENSSL_SHA256=a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
+RUN fetch openssl \
+      "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz" \
+      "${OPENSSL_SHA256}" \
+    && cd /src/openssl \
+    && ./Configure linux-generic64 no-asm no-shared no-module no-dso no-tests no-docs no-apps \
+      --prefix=/static --libdir=lib \
+    && make -j"$(nproc)" \
+    && make install_sw
+# libxml2 without ICU: it reads UTF-8, UTF-16, ISO-8859-1 and ASCII, which is sufficient
+# for SAML.
+ARG LIBXML2_VERSION=2.15.4
+ARG LIBXML2_SHA256=98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821
+RUN fetch libxml2 \
+      "https://download.gnome.org/sources/libxml2/${LIBXML2_VERSION%.*}/libxml2-${LIBXML2_VERSION}.tar.xz" \
+      "${LIBXML2_SHA256}" \
+    && cd /src/libxml2 \
+    && ./configure \
+      --host="$(cat /etc/filc-triple)" \
+      --prefix=/static \
+      --disable-shared \
+      --enable-static \
+      --without-icu \
+      --without-python \
+      --without-zlib \
+      --without-http \
+      --without-readline \
+      --without-history \
+      --without-debug \
+      --without-modules \
+      --without-legacy \
+    && make -j"$(nproc)" \
+    && make install
+# zlib, for the HTTP-Redirect binding: the message is deflated.
+ARG ZLIB_VERSION=1.4
+ARG ZLIB_SHA256=4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c
+RUN fetch zlib \
+      "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.xz" \
+      "${ZLIB_SHA256}" \
+    && cd /src/zlib \
+    && CHOST="$(cat /etc/filc-triple)" ./configure --static --prefix=/static \
+    && make -j"$(nproc)" libz.a \
+    && make install
+# yyjson, the JSON library: one C file. YYJSON_FLAGS removes the parts that the executable
+# does not use: JSON that is not standard, JSON Pointer and JSON Patch, and files.
+ARG YYJSON_VERSION=0.13.0
+ARG YYJSON_SHA256=34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae
+ENV YYJSON_FLAGS="-DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_FILE=1"
+RUN fetch yyjson \
+      "https://github.com/ibireme/yyjson/archive/refs/tags/${YYJSON_VERSION}.tar.gz" \
+      "${YYJSON_SHA256}" \
+    && cd /src/yyjson \
+    && $CC $CFLAGS $YYJSON_FLAGS -c src/yyjson.c -o yyjson.o \
+    && ar rcs /static/lib/libyyjson.a yyjson.o \
+    && cp src/yyjson.h /static/include/ \
+    && rm yyjson.o
+# xmlsec as a library only: the xmlsec1 command is not built.
+# - OpenSSL is the only crypto backend, linked in directly: --disable-crypto-dl removes the
+#   run-time loading of backends, and with it libltdl.
+# - libxslt is disabled: SAML does not use XSLT transforms.
+# - --disable-pedantic: pedantic mode adds -Werror, and the Fil-C clang (20) stops on
+#   warnings in the xmlsec sources.
+# - --enable-ml-kem: the experimental ML-KEM (FIPS 203) key transport of xmlsec 1.3.13.
+# - --enable-ml-dsa: the experimental ML-DSA (FIPS 204) signature algorithms.
+#   Both are library capabilities only. src/algorithms.cpp and src/decrypt.cpp have no
+#   URI or shape for the experimental as:EncapsulationMechanism yet, and the signature
+#   path (src/algorithms.hpp, src/signature.cpp, src/build.cpp, src/keys.cpp) still
+#   permits only RSA and ECDSA. A message that uses either is refused. The flags are the
+#   prerequisite for adding that support; the URIs are experimental in xmlsec 1.3.13 and
+#   are not yet an OASIS/W3C SAML profile.
+ARG XMLSEC1_VERSION=1.3.13
+ARG XMLSEC1_SHA256=7e500061eed734c55d74c786998e7562e55b1aaa72a2dff8ce3130b4c5b832d5
+# patches/xmlsec1-1.3.13-encryptedkey-key-search.patch is the change of the xmlsec commit
+# a288006e, which is not in a release. Without it, xmlsec 1.3.13 does not find the public
+# key of the peer when it writes an xenc:EncryptedKey, so response.create cannot encrypt an
+# assertion. Remove the patch with the first xmlsec release that has the commit.
+COPY patches /patches
+RUN fetch xmlsec1 \
+      "https://github.com/lsh123/xmlsec/releases/download/${XMLSEC1_VERSION}/xmlsec1-${XMLSEC1_VERSION}.tar.gz" \
+      "${XMLSEC1_SHA256}" \
+    && cd /src/xmlsec1 \
+    && patch --strip=1 --forward --batch </patches/xmlsec1-1.3.13-encryptedkey-key-search.patch \
+    && ./configure \
+      --host="$(cat /etc/filc-triple)" \
+      --prefix=/static \
+      --disable-shared \
+      --enable-static \
+      --disable-crypto-dl \
+      --disable-apps-crypto-dl \
+      --disable-apps \
+      --with-openssl=/static \
+      --without-nss \
+      --without-gnutls \
+      --without-gcrypt \
+      --without-libxslt \
+      --disable-docs \
+      --disable-manpages \
+      --disable-pedantic \
+      --enable-ml-kem \
+      --enable-ml-dsa \
+    && make -j"$(nproc)" \
+    && make install
+
+# The executable: the sources of src/, compiled with the Fil-C C++ compiler and linked
+# statically with the libraries.
+FROM libraries AS build
+ARG VERSION=0.0.0
+COPY Makefile openrpc.json /project/
+COPY src /project/src
+RUN make -C /project -j"$(nproc)" VERSION="${VERSION}" \
+    && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
+
+# The checks of the sources: `make lint`. They read the code with the headers of the
+# libraries and compile nothing that runs. The build does not need this stage: the CI job
+# check:saml-glovebox builds it.
+FROM libraries AS lint
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends clang-format clang-tidy cppcheck \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /project
+COPY Makefile openrpc.json .clang-format .clang-tidy /project/
+COPY src /project/src
+RUN --network=none make lint TIDY_TARGET="--target=$(cat /etc/filc-triple)" && touch /lint-passed
+
+# The headers that the compiler reads, for the editor of a developer: tools/editor-setup.py
+# writes them to .headers/ and makes compile_commands.json. flags.txt has the compiler
+# options of `make lint`, one on each line. Each directory in the options is copied to the
+# same path under /headers, with the symbolic links replaced by their files. The build does
+# not need this stage.
+FROM libraries AS header-files
+COPY Makefile /project/
+RUN set -eu; \
+    make --silent -C /project editor-flags TIDY_TARGET="--target=$(cat /etc/filc-triple)" \
+      >/flags.txt; \
+    mkdir /headers; \
+    mv /flags.txt /headers/flags.txt; \
+    cp -RL --parents /static/include /headers/; \
+    sed -n -e 's/^-I//' -e '/^\//p' /headers/flags.txt | while read -r dir; do \
+      if [ ! -e "/headers${dir}" ]; then cp -RL --parents "${dir}" /headers/; fi; \
+    done
+
+FROM scratch AS headers
+COPY --from=header-files /headers /
+
+# The executable without the test stage, for a target that the build machine cannot run.
+FROM scratch AS untested
+COPY --from=build /project/build/saml-glovebox /saml-glovebox
+
+# The tests, with only the executable, in an image without the build tools and without
+# Fil-C files. The stage has no network. The tests make their keys and certificates with
+# the openssl command, and sign their messages with the xmlsec1 command of Debian: a
+# different build than the libraries of the executable.
+FROM ${DEBIAN_IMAGE} AS test
+RUN apt-get update \
+    && apt-get install --assume-yes --no-install-recommends openssl python3 xmlsec1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
+# The executable with the test methods. It is not in the final image.
+COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
+COPY test /test
+COPY openrpc.json settings.schema.json /test/
+ARG VERSION=0.0.0
+# A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
+ARG MUTATION_ROUNDS=4000
+ARG MESSAGE_MUTATION_ROUNDS=1500
+ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}"
+RUN --network=none test ! -e /opt/filc \
+    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I /test/run_tests.py
+
+# A smoke run for a target that the build machine cannot execute, for example arm64 under
+# QEMU: the protocol and start/self-test modules only, not the timing tests.
+FROM ${DEBIAN_IMAGE} AS smoke
+RUN apt-get update \
+    && apt-get install --assume-yes --no-install-recommends openssl python3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
+COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
+COPY test /test
+COPY openrpc.json settings.schema.json /test/
+ARG VERSION=0.0.0
+RUN --network=none test ! -e /opt/filc \
+    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
+    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
+
+# The executable, from the test stage, so that BuildKit runs the tests.
+FROM scratch AS saml-glovebox
+COPY --from=test /usr/bin/saml-glovebox /usr/bin/saml-glovebox

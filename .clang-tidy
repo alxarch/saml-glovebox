@@ -1,0 +1,32 @@
+# Static analysis of src/. `make lint` runs clang-tidy with this file.
+# The checks that are off, with the cause:
+#   bugprone-easily-swappable-parameters  many functions have two text parameters
+#   cert-err33-c                          the result of fclose, fprintf, strftime is not used
+#   cert-err58-cpp                        constant lists of text are made at the start
+#   misc-const-correctness                `const` on each local variable makes the code harder to read
+#   misc-header-include-cycle             reports the headers of libxml2
+#   misc-include-cleaner                  wants a direct include for each name
+#   misc-no-recursion                     the walk of an XML tree calls itself, with a depth limit
+#   misc-use-anonymous-namespace          the code style uses `static` functions
+#   performance-inefficient-string-concatenation, performance-inefficient-vector-operation
+#                                         small texts and lists: the plain form is easier to read
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  misc-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -cert-err33-c,
+  -cert-err58-cpp,
+  -misc-const-correctness,
+  -misc-header-include-cycle,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -misc-use-anonymous-namespace,
+  -performance-inefficient-string-concatenation,
+  -performance-inefficient-vector-operation
+WarningsAsErrors: "*"
+CheckOptions:
+  # `(void)` before a call tells that its result is not used.
+  bugprone-unused-return-value.AllowCastToVoid: true

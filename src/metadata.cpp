@@ -1,0 +1,186 @@
+#include "metadata.hpp"
+
+#include <cstdint>
+#include <cstdio>
+
+#include <sys/stat.h>
+
+#include "files.hpp"
+#include "limits.hpp"
+#include "process.hpp"
+#include "profile_rules.hpp"
+#include "refusal.hpp"
+#include "signature.hpp"
+#include "times.hpp"
+#include "xml/xml.hpp"
+
+std::string metadata_path(const std::string &entity_id) {
+    return process_state().metadata_dir + "/" + sha1_hex(entity_id) + ".xml";
+}
+
+// Reads a metadata file. Returns false if the file cannot be opened. Sets `too_large` if
+// it has more than MAX_METADATA_BYTES.
+static bool read_metadata_file(const std::string &path, std::string &bytes, bool &too_large) {
+    std::FILE *file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) {
+        return false;
+    }
+    char buffer[65536];
+    for (;;) {
+        size_t count = std::fread(buffer, 1, sizeof(buffer), file);
+        bytes.append(buffer, count);
+        if (bytes.size() > MAX_METADATA_BYTES) {
+            too_large = true;
+            break;
+        }
+        if (count < sizeof(buffer)) {
+            break;
+        }
+    }
+    std::fclose(file);
+    return true;
+}
+
+// True in source mode, which the settings accept only when they name no trust certificate,
+// or if the root of the metadata document has a signature that is valid with one of the
+// trust certificates. The signature rules of a message apply: one reference to the root,
+// the permitted transforms and algorithms.
+static bool metadata_signature_valid(xmlDoc *document) {
+    const ProcessState &state = process_state();
+    switch (state.settings.metadata_trust) {
+    case MetadataTrust::SOURCE:
+        return true;
+    case MetadataTrust::SIGNED:
+        break;
+    }
+    xml::register_ids(document);
+    xml::Node root = xml::root_of(document);
+    std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
+    if (!signature.has_value()) {
+        return false;
+    }
+    SigningCertificates certificates = prepare_certificates(state.metadata_trust);
+    SignatureResult result = verify_signature(root, signature.value(), true, certificates);
+    return std::holds_alternative<ValidSignature>(result);
+}
+
+Role peer_role() {
+    // The compiler stops if a role has no `case` here.
+    switch (process_state().entity.role) {
+    case Role::SP:
+        return Role::IDP;
+    case Role::IDP:
+        return Role::SP;
+    }
+    return Role::IDP;
+}
+
+PeerMetadata load_peer_metadata(const std::string &entity_id) {
+    return load_peer_document(entity_id, peer_role()).metadata;
+}
+
+PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
+    const ProcessState &state = process_state();
+    PeerDocument result;
+    PeerMetadata &metadata = result.metadata;
+    metadata.path = metadata_path(entity_id);
+
+    struct stat status;
+    std::string bytes;
+    bool too_large = false;
+    if (stat(metadata.path.c_str(), &status) != 0 || !S_ISREG(status.st_mode) ||
+        !read_metadata_file(metadata.path, bytes, too_large)) {
+        throw metadata_error("missing", "the metadata directory has no file for the entity",
+                             entity_id, metadata.path);
+    }
+
+    int64_t now = now_seconds();
+    metadata.age_seconds = now - static_cast<int64_t>(status.st_mtime);
+    if (metadata.age_seconds < 0) {
+        metadata.age_seconds = 0;
+    }
+    int64_t max_age = state.settings.metadata_max_age_seconds;
+    if (max_age > 0 && metadata.age_seconds > max_age) {
+        throw metadata_error("stale", "the metadata file of the entity is too old", entity_id,
+                             metadata.path);
+    }
+    if (too_large) {
+        throw metadata_error("invalid", "the metadata file of the entity is too large", entity_id,
+                             metadata.path);
+    }
+
+    RoleDescriptor role;
+    bool signature_valid = false;
+    try {
+        result.document = xml::parse(bytes, MAX_METADATA_BYTES);
+        xml::Node root = xml::root_of(result.document.get());
+        role = read_role_descriptor(root, peer);
+        metadata.valid_until =
+            root.attr("validUntil").transform(trim).transform(copy_text).value_or("");
+        signature_valid = metadata_signature_valid(result.document.get());
+    } catch (const Refusal &refusal) {
+        // A file without the role of the method is not a bad file: the method selects the
+        // role and the message selects the entity. Thus a message can cause `no_role`, and
+        // the caller must not remove the file for it.
+        if (refusal.detail == "no_role") {
+            throw metadata_error("no_role", refusal.message, entity_id, metadata.path);
+        }
+        // The message of the XML rule tells the operator what is wrong with the file.
+        throw metadata_error("invalid", refusal.message, entity_id, metadata.path);
+    }
+
+    // The profile of the peer, from the settings by the entity ID. It adds the document,
+    // key and role rules of the profile.
+    profiles::check_peer_metadata(profiles::for_peer(state.settings.profile, entity_id),
+                                  xml::root_of(result.document.get()), role, entity_id,
+                                  metadata.path);
+
+    if (!signature_valid) {
+        throw metadata_error("signature",
+                             "the metadata file has no valid signature of a trust certificate",
+                             entity_id, metadata.path);
+    }
+    // A source that gives the document of a different entity cannot put it in the place of
+    // this one: the entity ID of the file must be the entity that was asked for.
+    if (role.entity_id != entity_id) {
+        throw metadata_error("invalid", "the metadata file is for a different entity", entity_id,
+                             metadata.path);
+    }
+
+    // With the setting, validUntil is the hard limit of a file whose age the caller extends
+    // when its source is down: a file with none cannot be used.
+    if (metadata.valid_until.empty() && state.settings.metadata_require_valid_until) {
+        throw metadata_error("invalid", "the metadata file has no validUntil", entity_id,
+                             metadata.path);
+    }
+    if (!metadata.valid_until.empty()) {
+        std::optional<int64_t> valid_until = parse_utc_time(metadata.valid_until);
+        if (!valid_until.has_value()) {
+            throw metadata_error("invalid", "the validUntil of the metadata is not a time in UTC",
+                                 entity_id, metadata.path);
+        }
+        if (valid_until.value() < now) {
+            throw metadata_error("expired", "the metadata of the entity is not valid at this time",
+                                 entity_id, metadata.path);
+        }
+    }
+
+    // The process uses the first signing certificates, to the limit of the settings: each
+    // certificate is one more try for a signature that does not verify.
+    std::vector<Certificate> used;
+    int64_t signing = 0;
+    for (const Certificate &certificate : role.certificates) {
+        if (!certificate.for_signing) {
+            used.push_back(certificate);
+        } else if (signing < limits().certificates) {
+            used.push_back(certificate);
+            signing = signing + 1;
+        } else {
+            metadata.certificates_ignored = metadata.certificates_ignored + 1;
+        }
+    }
+    role.certificates = used;
+
+    metadata.role = role;
+    return result;
+}

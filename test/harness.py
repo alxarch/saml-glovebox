@@ -1,0 +1,284 @@
+"""Starts saml-glovebox for a test and speaks JSON-RPC with it."""
+
+import json
+import os
+import subprocess
+import tempfile
+
+EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
+# The executable with the test methods (src/testing/test_methods.cpp).
+TEST_EXECUTABLE = os.environ.get("SAML_GLOVEBOX_TEST", "/test-bin/saml-glovebox-test")
+
+MAX_REQUEST_BYTES = 4 * 1024 * 1024
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+EXIT_TIME_LIMIT = 70
+EXIT_UNEXPECTED = 133
+
+# Each error code of the interface, with the name that `data.reason` must have.
+REASONS = {
+    -32700: "parse_error",
+    -32600: "invalid_request",
+    -32601: "method_not_found",
+    -32602: "invalid_params",
+    -32603: "internal_error",
+    -32001: "limit",
+    -32002: "malformed",
+    -32003: "signature",
+    -32004: "metadata",
+    -32005: "condition",
+    -32006: "issuer",
+    -32007: "unsupported",
+}
+
+
+BINDING_POST = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+BINDING_REDIRECT = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+
+# The directory of the files that the tests make. It is deleted at the end of the tests.
+_directory = tempfile.TemporaryDirectory(prefix="saml-glovebox-test-")
+DIRECTORY = _directory.name
+_keys = {}
+
+
+def write_file(name, content):
+    """Writes a file in the test directory and returns its path."""
+    path = os.path.join(DIRECTORY, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    mode = "wb" if isinstance(content, bytes) else "w"
+    with open(path, mode) as file:
+        file.write(content)
+    return path
+
+
+class Key:
+    """A private key file and its certificate, made with the openssl command."""
+
+    def __init__(self, name, algorithm):
+        self.path = os.path.join(DIRECTORY, name + ".key")
+        certificate_path = os.path.join(DIRECTORY, name + ".crt")
+        command = [
+            "openssl",
+            "req",
+            "-x509",
+            "-nodes",
+            "-days",
+            "30",
+            "-subj",
+            "/CN=" + name,
+        ]
+        if algorithm.startswith("ec:"):
+            command += [
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:" + algorithm[3:],
+            ]
+        else:
+            command += ["-newkey", algorithm]
+        command += ["-keyout", self.path, "-out", certificate_path]
+        subprocess.run(command, check=True, capture_output=True)
+        with open(certificate_path) as file:
+            lines = file.read().splitlines()
+        # The certificate as the content of ds:X509Certificate: base64 with no PEM lines.
+        self.certificate = "".join(
+            line for line in lines if not line.startswith("-----")
+        )
+
+
+def key(name, algorithm="rsa:2048"):
+    """The key with this name. It is made one time for all the tests."""
+    if name not in _keys:
+        _keys[name] = Key(name, algorithm)
+    return _keys[name]
+
+
+def key_descriptor(certificate, use=None):
+    """The XML of one md:KeyDescriptor."""
+    use_attribute = f' use="{use}"' if use else ""
+    return (
+        f"<md:KeyDescriptor{use_attribute}><ds:KeyInfo><ds:X509Data><ds:X509Certificate>"
+        f"{certificate}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>"
+    )
+
+
+def sp_role(keys, attributes="", endpoints=None, extensions=""):
+    """The XML of an md:SPSSODescriptor. `keys` is the XML of its key descriptors."""
+    if endpoints is None:
+        endpoints = (
+            f'<md:SingleLogoutService Binding="{BINDING_REDIRECT}" Location="https://sp.example.org/slo"/>'
+            f'<md:AssertionConsumerService Binding="{BINDING_POST}" Location="https://sp.example.org/acs"'
+            ' index="0" isDefault="true"/>'
+        )
+    content = f"{keys}{endpoints}"
+    if extensions:
+        content = f"<md:Extensions>{extensions}</md:Extensions>{content}"
+    return (
+        '<md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"'
+        f"{attributes}>{content}</md:SPSSODescriptor>"
+    )
+
+
+def idp_role(keys, attributes="", extensions=""):
+    """The XML of an md:IDPSSODescriptor. `extensions` is the content of md:Extensions."""
+    content = f"{keys}"
+    if extensions:
+        content = f"<md:Extensions>{extensions}</md:Extensions>{content}"
+    return (
+        '<md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"'
+        f"{attributes}>{content}"
+        f'<md:SingleLogoutService Binding="{BINDING_POST}" Location="https://idp.example.org/slo"'
+        ' ResponseLocation="https://idp.example.org/slo-response"/>'
+        f'<md:SingleSignOnService Binding="{BINDING_REDIRECT}" Location="https://idp.example.org/sso"/>'
+        "</md:IDPSSODescriptor>"
+    )
+
+
+def entity_descriptor(roles, entity_id="https://sp.example.org/sp"):
+    """The XML of an md:EntityDescriptor with these role descriptors, as bytes."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata"'
+        f' xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="{entity_id}">'
+        '<md:Extensions><x:Ignored xmlns:x="urn:example">content that the process ignores</x:Ignored>'
+        f"</md:Extensions>{roles}"
+        '<md:Organization><md:OrganizationName xml:lang="en">Example</md:OrganizationName>'
+        "</md:Organization></md:EntityDescriptor>\n"
+    ).encode()
+
+
+def metadata_dir():
+    """An empty directory for the metadata files of peers."""
+    path = os.path.join(DIRECTORY, "metadata")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def default_options():
+    """The options of a correct start: a service provider with one key."""
+    main = key("main")
+    descriptor = write_file(
+        "default-sp.xml", entity_descriptor(sp_role(key_descriptor(main.certificate)))
+    )
+    return [
+        "--descriptor",
+        descriptor,
+        "--key",
+        main.path,
+        "--metadata-dir",
+        metadata_dir(),
+    ]
+
+
+class Process:
+    """One saml-glovebox process. Use it in a `with` statement.
+
+    The process starts with default_options() and then `options`. With entity=False it
+    starts with `options` only.
+    """
+
+    def __init__(self, *options, executable=EXECUTABLE, entity=True, environment=None):
+        options = list(options)
+        if entity:
+            options = [*default_options(), *options]
+        # The start now refuses an implicit metadata trust decision. The tests use the
+        # unsigned source unless they name a trust option; the start tests use start() to
+        # exercise the refusal itself.
+        has_trust_option = any(
+            option in ("--metadata-trust", "--metadata-trust-certificate")
+            or option.startswith("--metadata-trust=")
+            for option in options
+        )
+        if not has_trust_option:
+            options.extend(["--metadata-trust", "source"])
+        # stderr goes to a file and not to a pipe. A pipe that no one reads becomes full,
+        # and then the process waits in the write of a log line and gives no response.
+        self.log_file = tempfile.TemporaryFile()
+        self.process = subprocess.Popen(
+            [executable, *options],
+            env=environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self.log_file,
+        )
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exception):
+        self.close()
+
+    def send(self, data):
+        """Writes bytes to the stdin of the process."""
+        self.process.stdin.write(data)
+        self.process.stdin.flush()
+
+    def read_response(self):
+        """Reads one response line. Returns the JSON value, or None at the end of stdout."""
+        line = self.process.stdout.readline()
+        if not line:
+            return None
+        return json.loads(line)
+
+    def exchange(self, line):
+        """Sends one request line (bytes, with no line feed) and returns the response."""
+        self.send(line + b"\n")
+        return self.read_response()
+
+    def request(self, method, params=None, request_id=1):
+        """Sends one correct request and returns the response."""
+        message = {"jsonrpc": "2.0", "id": request_id, "method": method}
+        if params is not None:
+            message["params"] = params
+        return self.exchange(json.dumps(message).encode())
+
+    def close(self):
+        """Closes stdin, waits for the end of the process and returns its exit status."""
+        if self.process.stdin and not self.process.stdin.closed:
+            try:
+                self.process.stdin.close()
+            except BrokenPipeError:
+                pass
+        try:
+            status = self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            status = self.process.wait()
+        if not self.process.stdout.closed:
+            self.process.stdout.close()
+        return status
+
+    def log_text(self):
+        """Waits for the end of the process and returns all that it wrote to stderr."""
+        self.process.wait(timeout=10)
+        self.log_file.seek(0)
+        return self.log_file.read().decode()
+
+    def log_lines(self):
+        """Closes the process and returns its log: the JSON objects of stderr."""
+        self.close()
+        return [json.loads(line) for line in self.log_text().splitlines()]
+
+
+def check_response(test, response):
+    """Checks that a response has the shape that each response must have."""
+    test.assertIsInstance(response, dict)
+    test.assertEqual(response.get("jsonrpc"), "2.0")
+    test.assertIn("id", response)
+    test.assertEqual(("result" in response) + ("error" in response), 1, response.keys())
+    test.assertLessEqual(set(response), {"jsonrpc", "id", "result", "error"})
+    if "error" in response:
+        error = response["error"]
+        test.assertEqual(set(error), {"code", "message", "data"})
+        test.assertIn(error["code"], REASONS)
+        test.assertEqual(error["data"]["reason"], REASONS[error["code"]])
+        test.assertIsInstance(error["data"]["detail"], str)
+        test.assertIsInstance(error["message"], str)
+
+
+def check_error(test, response, code, detail, request_id=None):
+    """Checks that a response is the error `code` with `data.detail`."""
+    check_response(test, response)
+    test.assertIn("error", response, response)
+    test.assertEqual(response["error"]["code"], code, response)
+    test.assertEqual(response["error"]["data"]["detail"], detail, response)
+    test.assertEqual(response["id"], request_id)

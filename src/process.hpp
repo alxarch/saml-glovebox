@@ -1,0 +1,41 @@
+// What the process knows after its start, for all requests: the settings, the local entity
+// and the metadata directory. SPECIFICATION.md, section 13.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "descriptor.hpp"
+#include "keys.hpp"
+#include "settings.hpp"
+
+struct ProcessState {
+    Settings settings;
+    // The local entity, as the descriptor has it, with has_key on each certificate.
+    RoleDescriptor entity;
+    // The SHA-256 of the bytes of the descriptor file.
+    std::string descriptor_sha256;
+    std::vector<PrivateKey> keys;
+    std::vector<PrivateKey> retired_keys;
+    // The absolute path of the metadata directory.
+    std::string metadata_dir;
+    // The certificates that sign the metadata of peers, from the setting
+    // metadata.trust_certificate.
+    std::vector<Certificate> metadata_trust;
+};
+
+// Does all the work of the start: reads the settings, the descriptor and the keys, pairs
+// the keys with the certificates, and prepares the metadata directory. `options` are the
+// command line options. Throws StartError if something is not correct. After this call,
+// process_state() gives the result.
+void start_process(const std::vector<std::string> &options);
+
+// The state that start_process made.
+const ProcessState &process_state();
+
+// Throws the Refusal "unsupported" if the local entity does not have the role `role`. A
+// method that is for one role calls it first.
+void expect_role(Role role);
+
+// The limits of the settings of the process.
+const Limits &limits();

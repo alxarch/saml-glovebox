@@ -1,0 +1,51 @@
+// The metadata of a peer, from the metadata directory. SPECIFICATION.md, section 9.
+// The process only reads the directory. The caller writes the files.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "descriptor.hpp"
+#include "xml/doc.hpp"
+
+struct PeerMetadata {
+    // The role of the peer that the file was read for.
+    RoleDescriptor role;
+    // The absolute path of the file.
+    std::string path;
+    // The validUntil attribute of the document, or "" if it has none.
+    std::string valid_until;
+    // The time from the last change of the file, in seconds.
+    int64_t age_seconds = 0;
+    // The signing certificates over the limit, which the process does not use.
+    size_t certificates_ignored = 0;
+};
+
+// The absolute path of the metadata file of an entity: the metadata directory, the SHA-1 of
+// the entity ID as 40 hexadecimal digits, and ".xml". The entity ID is text of a message:
+// it is never a part of the path.
+std::string metadata_path(const std::string &entity_id);
+
+// Reads the metadata file of the peer `entity_id`, for the role that the local entity does
+// not have. Throws the Refusal "metadata", with the
+// cause, the entity and the path, if the directory has no file that can be used:
+// - "missing": no file. "stale": the file is older than the maximum age. "expired":
+//   validUntil is in the past. The caller writes a new file and sends the request again.
+// - "invalid": the file breaks an XML rule, or is not the metadata of the entity.
+// A role with no signing certificate is not an error here: a service provider that does not
+// sign its requests has none.
+PeerMetadata load_peer_metadata(const std::string &entity_id);
+
+// The role of a peer: the role that the local entity does not have.
+Role peer_role();
+
+// The metadata file of a peer, and its parsed document.
+struct PeerDocument {
+    PeerMetadata metadata;
+    xml::Doc document;
+};
+
+// Reads the metadata file of the peer `entity_id` for the role `peer`, with the rules and
+// the errors of load_peer_metadata. A document without that role is "invalid". The result
+// has the parsed document, for the facts that PeerMetadata does not have.
+PeerDocument load_peer_document(const std::string &entity_id, Role peer);

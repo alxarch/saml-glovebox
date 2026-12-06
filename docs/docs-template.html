@@ -1,0 +1,239 @@
+<title>saml-glovebox interface</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a reference manual. A fixed list of methods and types at the left, one long column at the right. */
+:root {
+  --bg: #f6f8f9; --panel: #ffffff; --line: #d9e0e4; --fg: #17232b; --muted: #5b6b75;
+  --accent: #0f6e7c; --accent-soft: #e2f1f3; --code-bg: #eef2f4; --in: #8a5a00; --out: #1d6b3a; --err: #a3352b;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10181d; --panel: #172228; --line: #2b3a43; --fg: #e3ebef; --muted: #93a4ae;
+  --accent: #5cc4d2; --accent-soft: #17343a; --code-bg: #1d2a31; --in: #e0b25a; --out: #74cf96; --err: #f08a7f; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #10181d; --panel: #172228; --line: #2b3a43; --fg: #e3ebef; --muted: #93a4ae;
+  --accent: #5cc4d2; --accent-soft: #17343a; --code-bg: #1d2a31; --in: #e0b25a; --out: #74cf96; --err: #f08a7f; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+.shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 32px; max-width: 1240px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 80px; }
+nav { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; font-size: 13.5px; }
+nav h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 0 6px; font-weight: 600 }
+nav a { display: block; padding: 3px 8px; border-radius: 4px; color: var(--fg); text-decoration: none; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere }
+nav a:hover, nav a:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none }
+nav .brand { font: 600 18px var(--sans); padding: 0 8px; }
+nav .brand small { display: block; font: 400 12px var(--mono); color: var(--muted) }
+nav input { width: 100%; margin-top: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); font: 13px var(--sans) }
+main { min-width: 0; display: flex; flex-direction: column; gap: 40px }
+h1 { font-size: 30px; margin: 0 0 8px; text-wrap: balance; font-weight: 600 }
+h2.section { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 6px; margin: 0 }
+.prose { max-width: 70ch } .prose p { margin: 0 0 10px } .prose ul { margin: 0 0 10px; padding-left: 20px }
+code { font-family: var(--mono); font-size: .9em; background: var(--code-bg); padding: 1px 4px; border-radius: 3px; overflow-wrap: anywhere }
+article { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 16px; min-width: 0 }
+article > header h3 { margin: 0; font: 500 20px var(--mono); color: var(--accent); overflow-wrap: anywhere }
+article > header p { margin: 2px 0 0; font-weight: 500 }
+h4 { margin: 8px 0 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600 }
+.fields { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden }
+.field { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); gap: 4px 16px; padding: 10px 14px; border-top: 1px solid var(--line) }
+.field:first-child { border-top: 0 }
+.fname { font-family: var(--mono); font-size: 13px; font-weight: 500; overflow-wrap: anywhere }
+.req { color: var(--err); font: 500 10.5px var(--sans); letter-spacing: .05em; text-transform: uppercase; margin-left: 6px }
+.ftype { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere }
+.ftype a { color: var(--accent); text-decoration: none } .ftype a:hover { text-decoration: underline }
+.fdesc { min-width: 0 } .fdesc p { margin: 0 0 6px } .fdesc p:last-child { margin-bottom: 0 } .fdesc ul { margin: 0 0 6px; padding-left: 18px }
+.constraint { font: 12px var(--mono); color: var(--muted) }
+details.nest { margin-top: 6px } details.nest > summary { cursor: pointer; color: var(--accent); font-size: 13px; width: fit-content }
+details.nest > .fields { margin-top: 6px }
+.variant { padding: 8px 14px; border-top: 1px solid var(--line) } .variant:first-child { border-top: 0 }
+.variant > .tag { font: 500 11px var(--sans); color: var(--muted); letter-spacing: .05em; text-transform: uppercase }
+.errors { display: flex; flex-direction: column; gap: 4px; font-size: 14px }
+.errors div { display: grid; grid-template-columns: 70px 110px minmax(0, 1fr); gap: 10px }
+.errors .code { font-family: var(--mono); color: var(--err) } .errors .name { font-family: var(--mono) }
+.wire { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel) }
+.wire .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 10px; background: var(--code-bg); font: 500 11.5px var(--mono) }
+.wire .bar.in { color: var(--in) } .wire .bar.out { color: var(--out) }
+.wire button { font: 12px var(--sans); border: 1px solid var(--line); background: var(--panel); color: var(--fg); border-radius: 4px; padding: 2px 8px; cursor: pointer }
+.wire button:focus-visible, nav input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+.wire pre { margin: 0; padding: 10px 12px; overflow-x: auto; font: 12.5px/1.5 var(--mono) }
+.extitle { font-weight: 500; margin: 6px 0 0 }
+.pill { display: inline-block; font: 500 11px var(--sans); padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); margin-left: 8px; vertical-align: 3px }
+@media (max-width: 820px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 16px }
+  nav { position: static; max-height: 220px; border: 1px solid var(--line); border-radius: 6px; padding: 10px; background: var(--panel) }
+  .field { grid-template-columns: minmax(0, 1fr) }
+  .errors div { grid-template-columns: 60px minmax(0, 1fr) } .errors .name { display: none }
+}
+</style>
+<div class="shell">
+  <nav aria-label="Contents"><div class="brand">saml-glovebox<small id="ver"></small></div>
+    <input id="filter" type="search" placeholder="Filter methods and types" aria-label="Filter methods and types">
+    <div id="navlist"></div></nav>
+  <main id="main"></main>
+</div>
+<script id="spec" type="application/json">/*OPENRPC*/null</script>
+<script>
+(function () {
+  var doc = JSON.parse(document.getElementById("spec").textContent);
+  var schemas = doc.components.schemas, errors = doc.components.errors;
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  // Small Markdown: paragraphs, "- " lists and `code`.
+  function md(text) {
+    var out = "";
+    (text || "").split(/\n\n+/).forEach(function (block) {
+      var lines = block.split("\n"), inline = function (s) { return esc(s).replace(/`([^`]+)`/g, "<code>$1</code>"); };
+      if (lines.every(function (l) { return /^- /.test(l); })) out += "<ul>" + lines.map(function (l) { return "<li>" + inline(l.slice(2)) + "</li>"; }).join("") + "</ul>";
+      else out += "<p>" + inline(lines.join(" ")) + "</p>";
+    });
+    return out;
+  }
+  function slug(prefix, name) { return prefix + name.replace(/[^A-Za-z0-9]+/g, "-"); }
+  function refName(s) { return s.$ref ? s.$ref.split("/").pop() : null; }
+  // A schema with one "allOf" item is that item with a description of its own.
+  function unwrap(s) { return s.allOf && s.allOf.length === 1 ? Object.assign({}, s.allOf[0], { description: s.description }) : s; }
+  function typeLabel(s) {
+    s = unwrap(s);
+    var span = el("span", "ftype"), r = refName(s);
+    if (r) { var a = el("a", null, r); a.href = "#" + slug("type-", r); span.appendChild(a); return span; }
+    if (s.oneOf) { s.oneOf.forEach(function (v, i) { if (i) span.appendChild(document.createTextNode(" | ")); span.appendChild(typeLabel(v)); }); return span; }
+    if (s.type === "array") { span.appendChild(document.createTextNode("array of ")); span.appendChild(typeLabel(s.items || {})); return span; }
+    if (s.enum) { span.textContent = s.enum.map(function (v) { return JSON.stringify(v); }).join(" | "); return span; }
+    if (s.type === "object" && s.additionalProperties && typeof s.additionalProperties === "object" && !Object.keys(s.properties || {}).length) {
+      span.appendChild(document.createTextNode("map of text to ")); span.appendChild(typeLabel(s.additionalProperties)); return span; }
+    span.textContent = s.type || "any"; return span;
+  }
+  function constraints(s) {
+    var c = [];
+    ["minLength", "maxLength", "minimum", "maximum", "minItems", "pattern"].forEach(function (k) { if (s[k] != null) c.push(k + ": " + s[k]); });
+    return c.join("  ·  ");
+  }
+  // The schema that has fields to show below a field: an object, the items of an array, or variants.
+  function inner(s) {
+    s = unwrap(s);
+    if (refName(s)) return null;
+    if (s.type === "array" && s.items) return inner(s.items) ? s.items : null;
+    if (s.oneOf) return s.oneOf.some(function (v) { return v.type === "object" || v.oneOf; }) ? s : null;
+    if (s.type === "object") {
+      if (Object.keys(s.properties || {}).length) return s;
+      if (s.additionalProperties && typeof s.additionalProperties === "object") return inner(s.additionalProperties) ? s.additionalProperties : null;
+    }
+    return null;
+  }
+  function fieldRow(name, s, required, descOverride) {
+    var row = el("div", "field"), left = el("div"), right = el("div", "fdesc");
+    var n = el("span", "fname", name); left.appendChild(n);
+    if (required) left.appendChild(el("span", "req", "necessary"));
+    left.appendChild(el("div")).appendChild(typeLabel(s));
+    var u = unwrap(s), text = descOverride || u.description || (refName(u) ? (schemas[refName(u)].description || "") : "");
+    right.innerHTML = md(text);
+    if (descOverride && u.description && u.description !== descOverride && !refName(u)) right.innerHTML += md(u.description);
+    var c = constraints(u); if (c) right.appendChild(el("div", "constraint", c));
+    var deep = inner(s);
+    if (deep) { var d = el("details", "nest"); d.appendChild(el("summary", null, "Fields")); d.appendChild(body(deep)); right.appendChild(d); }
+    row.appendChild(left); row.appendChild(right); return row;
+  }
+  function body(s) {
+    s = unwrap(s);
+    var box = el("div", "fields");
+    if (s.type === "array" && s.items) return body(s.items);
+    if (s.oneOf) {
+      s.oneOf.forEach(function (v, i) {
+        var w = el("div", "variant"); w.appendChild(el("div", "tag", "Form " + (i + 1)));
+        var line = el("div"); line.appendChild(typeLabel(v)); w.appendChild(line);
+        var dd = el("div", "fdesc"); dd.innerHTML = md(unwrap(v).description || ""); w.appendChild(dd);
+        if (inner(v)) w.appendChild(body(inner(v)));
+        box.appendChild(w);
+      });
+      return box;
+    }
+    var req = s.required || [];
+    Object.keys(s.properties || {}).forEach(function (k) { box.appendChild(fieldRow(k, s.properties[k], req.indexOf(k) >= 0)); });
+    if (s.additionalProperties && typeof s.additionalProperties === "object") box.appendChild(fieldRow("(each other name)", s.additionalProperties, false));
+    return box;
+  }
+  function wire(label, cls, value) {
+    var text = JSON.stringify(value, null, 2), box = el("div", "wire"), bar = el("div", "bar " + cls);
+    bar.appendChild(el("span", null, label));
+    var btn = el("button", null, "Copy one line"); btn.type = "button";
+    btn.addEventListener("click", function () {
+      var done = function () { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy one line"; }, 1200); };
+      try { navigator.clipboard.writeText(JSON.stringify(value)).then(done, function () { select(); }); } catch (e) { select(); }
+    });
+    bar.appendChild(btn); box.appendChild(bar);
+    var pre = el("pre", null, text); box.appendChild(pre);
+    function select() { var r = document.createRange(); r.selectNodeContents(pre); var sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+    return box;
+  }
+  var main = document.getElementById("main"), nav = document.getElementById("navlist");
+  document.getElementById("ver").textContent = "interface " + doc.info.version + " · OpenRPC " + doc.openrpc;
+  var intro = el("section", "prose"); intro.appendChild(el("h1", null, "JSON-RPC interface"));
+  var p = el("div"); p.innerHTML = md(doc.info.description); intro.appendChild(p); main.appendChild(intro);
+
+  var groups = { process: "Process", incoming: "Incoming messages", outgoing: "Outgoing messages", metadata: "Metadata of peers" };
+  var navItems = [];
+  function navLink(text, id) { var a = el("a", null, text); a.href = "#" + id; nav.appendChild(a); navItems.push(a); }
+  Object.keys(groups).forEach(function (g) {
+    var list = doc.methods.filter(function (m) { return m.tags[0].name === g; });
+    if (!list.length) return;
+    nav.appendChild(el("h2", null, groups[g])); main.appendChild(el("h2", "section", groups[g]));
+    list.forEach(function (m, index) {
+      var id = slug("method-", m.name); navLink(m.name, id);
+      var art = el("article"); art.id = id;
+      var head = el("header"); head.appendChild(el("h3", null, m.name)); head.appendChild(el("p", null, m.summary)); art.appendChild(head);
+      var d = el("div", "prose"); d.innerHTML = md(m.description); art.appendChild(d);
+      art.appendChild(el("h4", null, "Parameters"));
+      if (m.params.length) { var box = el("div", "fields"); m.params.forEach(function (q) { box.appendChild(fieldRow(q.name, q.schema, q.required, q.description)); }); art.appendChild(box); }
+      else art.appendChild(el("div", "prose", "No parameters. Send \"params\": {} or leave it out."));
+      art.appendChild(el("h4", null, "Result"));
+      var rb = el("div", "fields"); rb.appendChild(fieldRow(m.result.name, m.result.schema, false)); art.appendChild(rb);
+      var first = rb.querySelector("details"); if (first) first.open = true;
+      if (m.errors.length) {
+        art.appendChild(el("h4", null, "Errors of this method"));
+        var eb = el("div", "errors");
+        m.errors.forEach(function (r) { var e = errors[r.$ref.split("/").pop()], row = el("div"); row.appendChild(el("span", "code", String(e.code))); row.appendChild(el("span", "name", r.$ref.split("/").pop().toLowerCase())); var t = el("span"); t.innerHTML = md(e.message); row.appendChild(t); eb.appendChild(row); });
+        art.appendChild(eb);
+      }
+      art.appendChild(el("h4", null, "Examples"));
+      m.examples.forEach(function (x, n) {
+        art.appendChild(el("p", "extitle", x.summary || x.name));
+        var params = {}; x.params.forEach(function (q) { params[q.name] = q.value; });
+        art.appendChild(wire("to stdin", "in", { jsonrpc: "2.0", id: n + 1, method: m.name, params: params }));
+        art.appendChild(wire("from stdout", "out", { jsonrpc: "2.0", id: n + 1, result: x.result.value }));
+      });
+      main.appendChild(art);
+    });
+  });
+  // One example of a refusal, because each method can give one.
+  main.appendChild(el("h2", "section", "Errors"));
+  var ea = el("article"); ea.id = "errors"; nav.appendChild(el("h2", null, "Errors")); navLink("all errors", "errors");
+  var eh = el("header"); eh.appendChild(el("h3", null, "error")); eh.appendChild(el("p", null, "The shape of each refusal")); ea.appendChild(eh);
+  var et = el("div", "errors");
+  [[-32700, "parse_error", "The line is not JSON."], [-32600, "invalid_request", "Not a JSON-RPC 2.0 request object, a batch, or a request with no `id`."], [-32601, "method_not_found", "The method does not exist."], [-32602, "invalid_params", "A parameter is missing, has a wrong type, or is not in this document."], [-32603, "internal_error", "A library failed for a cause that is not the message."]]
+    .concat(Object.keys(errors).map(function (k) { return [errors[k].code, k.toLowerCase(), errors[k].message]; }))
+    .forEach(function (r) { var row = el("div"); row.appendChild(el("span", "code", String(r[0]))); row.appendChild(el("span", "name", r[1])); var t = el("span"); t.innerHTML = md(r[2]); row.appendChild(t); et.appendChild(row); });
+  ea.appendChild(et);
+  ea.appendChild(el("h4", null, "error.data")); ea.appendChild(body(schemas.ErrorData));
+  ea.appendChild(el("p", "extitle", "A response with a signature that does not verify"));
+  ea.appendChild(wire("from stdout", "out", { jsonrpc: "2.0", id: 1, error: { code: -32003, message: "the signature of the element Assertion is not valid", data: { reason: "signature", detail: "not_verified", entity: "https://idp.example.edu/idp" } } }));
+  main.appendChild(ea);
+
+  nav.appendChild(el("h2", null, "Types")); main.appendChild(el("h2", "section", "Types"));
+  Object.keys(schemas).sort().forEach(function (k) {
+    var id = slug("type-", k); navLink(k, id);
+    var s = schemas[k], art = el("article"); art.id = id;
+    var head = el("header"), h = el("h3", null, k); head.appendChild(h);
+    var tl = typeLabel(s); if (tl.textContent !== "object") { var pill = el("span", "pill"); pill.textContent = tl.textContent.length > 60 ? (s.type || "one of several forms") : tl.textContent; h.appendChild(pill); }
+    art.appendChild(head);
+    var d = el("div", "prose"); d.innerHTML = md(s.description); art.appendChild(d);
+    var c = constraints(s); if (c) art.appendChild(el("div", "constraint", c));
+    if (inner(s)) art.appendChild(body(inner(s)));
+    main.appendChild(art);
+  });
+  document.getElementById("filter").addEventListener("input", function (e) {
+    var q = e.target.value.toLowerCase();
+    navItems.forEach(function (a) { a.hidden = q && a.textContent.toLowerCase().indexOf(q) < 0; });
+  });
+})();
+</script>
