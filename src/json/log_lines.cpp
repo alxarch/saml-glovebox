@@ -43,4 +43,8 @@ std::string max_requests_log_line(const LogHead &head, const MaxRequestsLog &eve
     return log_line<"max_requests">(head, event);
 }
 
+std::string metadata_sign_log_line(const LogHead &head, const MetadataSignLog &event) {
+    return log_line<"metadata_sign">(head, event);
+}
+
 } // namespace json

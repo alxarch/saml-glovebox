@@ -67,16 +67,18 @@ def write_file(name, content):
 class Key:
     """A private key file and its certificate, made with the openssl command."""
 
-    def __init__(self, name, algorithm):
+    def __init__(self, name, algorithm, days=30):
+        self.algorithm = algorithm
         self.path = os.path.join(DIRECTORY, name + ".key")
         certificate_path = os.path.join(DIRECTORY, name + ".crt")
+        self.certificate_path = certificate_path
         command = [
             "openssl",
             "req",
             "-x509",
             "-nodes",
             "-days",
-            "30",
+            str(days),
             "-subj",
             "/CN=" + name,
         ]
@@ -99,10 +101,10 @@ class Key:
         )
 
 
-def key(name, algorithm="rsa:2048"):
+def key(name, algorithm="rsa:2048", days=30):
     """The key with this name. It is made one time for all the tests."""
     if name not in _keys:
-        _keys[name] = Key(name, algorithm)
+        _keys[name] = Key(name, algorithm, days)
     return _keys[name]
 
 

@@ -8,7 +8,7 @@ The tags are the D3 tags: `security` rules refuse an incoming message; `interop`
 enforced on outgoing messages only. The current profile covers the cryptographic rules,
 the level-of-assurance check, the response attribute typing, the typed
 `authn_request.create` member and the metadata rules below. Building and signing the
-local metadata is a separate offline command, not a profile rule; it is planned (TODO) in
+local metadata is a separate offline command, not a profile rule; it is implemented in
 `SPECIFICATION.md` section 13.4.
 
 | Rule ID | Tag | Enforcement | Tests |
@@ -63,15 +63,20 @@ This deployment is an eIDAS **Connector/SP only**. Two deliberate reductions app
   (`eidas-KEY-04`). New keys must not be P-256. This is a local policy prompted by the
   December 2026 NSA advisory, not a change to the eIDAS v1.4.1 curve list.
 
-## Not in this version
+## Limits of this version
+
+The `alg:` algorithm-support extension, UIInfo, organization and contact details are
+members of the descriptor (`SPECIFICATION.md` section 13.1). `metadata.self` and the
+offline command `saml-glovebox metadata sign` (section 13.4) write them in the signed metadata.
+The descriptor rules refuse an algorithm that the eIDAS rules do not permit
+(`eidas-ALG-01`). `eidas:SPType` and `eidas:NodeCountry` come from the `eidas` member;
+`NodeCountry` is checked as ISO 3166-1 alpha-2.
 
 - Attribute typing outside the mandatory natural-person set (for example
   `CurrentAddress`, transliteration values, legal-person typed values) is not enforced.
-- The `alg:` algorithm-support extension, UIInfo and contact details are operator duties
-  in this version. The offline metadata generator that emits them from JSON is planned
-  (TODO) in `SPECIFICATION.md` section 13.4. `eidas:NodeCountry` is read from the role
-  descriptor (eIDAS SAML Message Format 4.2) and is checked as ISO 3166-1 alpha-2.
-  `eidas:SPType` is read from the entity descriptor or from the role descriptor: Format 4.1
-  names no level, and the Connector example of 6.1 has the entity level. Two different
-  values are refused.
+- `eidas:NodeCountry` is read from the role descriptor (eIDAS SAML Message Format 4.2) and
+  is checked as ISO 3166-1 alpha-2. `eidas:SPType` is read from the entity descriptor or
+  from the role descriptor: Format 4.1 names no level, and the Connector example of 6.1 has
+  the entity level. Two different values are refused. The write of the descriptor puts
+  SPType in the entity descriptor.
 - ECDH-ES with `KA-Nonce` is not implemented; see the reduced profile above.

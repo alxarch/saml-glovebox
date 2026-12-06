@@ -247,6 +247,22 @@ bool sia_value_is_valid(const std::string &value) {
     return sia_part(text.substr(0, at), false) && sia_part(text.substr(at + 1), true);
 }
 
+void check_saml2int_entity(const RoleDescriptor &entity) {
+    if (!absolute_uri(entity.entity_id)) {
+        throw StartError{"saml2int-SDP-G04: the entityID must be an absolute URI of at most 256 "
+                         "bytes"};
+    }
+    if (entity.key_descriptors_without_x509 != 0) {
+        throw StartError{"saml2int-SDP-MD05: a KeyDescriptor must have an X509Certificate"};
+    }
+    check_local_metadata(entity, MIN_RSA_BITS, MIN_EC_BITS, false, "saml2int-SDP-MD06",
+                         "saml2int-SDP-MD07");
+    if (entity.role == Role::IDP && (entity.scopes.empty() || entity.scope_regexp)) {
+        throw StartError{
+            "saml2int-SDP-IDP14: an idp descriptor must have a shibmd:Scope without regexp"};
+    }
+}
+
 void check_saml2int_start(const Settings &settings, const RoleDescriptor &entity) {
     if (settings.clock_skew_seconds < 180 || settings.clock_skew_seconds > 300) {
         throw StartError{"saml2int-SDP-G01: checks.clock_skew_seconds must be 180 to 300"};
@@ -274,30 +290,15 @@ void check_saml2int_start(const Settings &settings, const RoleDescriptor &entity
             throw StartError{"saml2int-SDP-ALG01: response.key_transport must be rsa-oaep-mgf1p"};
         }
     }
-    if (!absolute_uri(entity.entity_id)) {
-        throw StartError{"saml2int-SDP-G04: the entityID must be an absolute URI of at most 256 "
-                         "bytes"};
-    }
-    if (entity.key_descriptors_without_x509 != 0) {
-        throw StartError{"saml2int-SDP-MD05: a KeyDescriptor must have an X509Certificate"};
-    }
-    check_local_metadata(entity, MIN_RSA_BITS, MIN_EC_BITS, false, "saml2int-SDP-MD06",
-                         "saml2int-SDP-MD07");
-    if (entity.role == Role::IDP && (entity.scopes.empty() || entity.scope_regexp)) {
-        throw StartError{
-            "saml2int-SDP-IDP14: an idp descriptor must have a shibmd:Scope without regexp"};
-    }
+    check_saml2int_entity(entity);
 }
 
-void check_eidas_start(const Settings &settings, const RoleDescriptor &entity) {
+void check_eidas_entity(const RoleDescriptor &entity) {
     if (entity.role == Role::SP && !entity.authn_requests_signed) {
         throw StartError{"eidas-REQ-01: an sp descriptor must have AuthnRequestsSigned true"};
     }
     if (entity.role == Role::IDP && !entity.want_authn_requests_signed) {
         throw StartError{"eidas-REQ-01: an idp descriptor must have WantAuthnRequestsSigned true"};
-    }
-    if (!settings.metadata_require_valid_until) {
-        throw StartError{"eidas-MD-01: metadata.require_valid_until must be true"};
     }
     if (entity.key_descriptors_without_use != 0) {
         throw StartError{"eidas-MD-02: every KeyDescriptor must have a use"};
@@ -312,6 +313,31 @@ void check_eidas_start(const Settings &settings, const RoleDescriptor &entity) {
     }
     if (!entity.node_country.has_value()) {
         throw StartError{"eidas-MD-05: the local metadata must have eidas:NodeCountry"};
+    }
+    if (signing_key_is_rsa(entity) && !signing_key_suits_pss(entity)) {
+        throw StartError{"eidas-SIG-02: the RSA signing key must be at least 3072 bits"};
+    }
+    for (const Certificate &certificate : entity.certificates) {
+        check_certificate_size(certificate, MIN_EIDAS_RSA_BITS, MIN_EC_BITS, true, "eidas-KEY-01",
+                               "eidas-KEY-02", true);
+        Pkey key = certificate_public_key(certificate);
+        if (key != nullptr && EVP_PKEY_get_base_id(key.get()) == EVP_PKEY_EC &&
+            EVP_PKEY_get_bits(key.get()) < 384) {
+            throw StartError{
+                "eidas-KEY-04: a local EC key must be P-384 or P-521; P-256 is inbound only"};
+        }
+    }
+    if (entity.role == Role::SP && !has_encryption_certificate(entity)) {
+        throw StartError{"eidas-KEY-02: an sp descriptor must have an encryption certificate"};
+    }
+    if (entity.role == Role::IDP && !has_signing_certificate(entity)) {
+        throw StartError{"eidas-SIG-03: an idp descriptor must have a signing key"};
+    }
+}
+
+void check_eidas_start(const Settings &settings, const RoleDescriptor &entity) {
+    if (!settings.metadata_require_valid_until) {
+        throw StartError{"eidas-MD-01: metadata.require_valid_until must be true"};
     }
     if (entity.role == Role::IDP) {
         if (settings.response_signing == ResponseSign::ASSERTIONS) {
@@ -331,30 +357,10 @@ void check_eidas_start(const Settings &settings, const RoleDescriptor &entity) {
                 "eidas-KEY-03: response.key_transport must be rsa-oaep-sha256 or ecdh-es"};
         }
     }
-    if (signing_key_is_rsa(entity)) {
-        if (settings.signature_rsa_padding != RsaPadding::PSS) {
-            throw StartError{"eidas-SIG-02: signature.rsa_padding must be pss for an RSA key"};
-        }
-        if (!signing_key_suits_pss(entity)) {
-            throw StartError{"eidas-SIG-02: the RSA signing key must be at least 3072 bits"};
-        }
+    if (signing_key_is_rsa(entity) && settings.signature_rsa_padding != RsaPadding::PSS) {
+        throw StartError{"eidas-SIG-02: signature.rsa_padding must be pss for an RSA key"};
     }
-    for (const Certificate &certificate : entity.certificates) {
-        check_certificate_size(certificate, MIN_EIDAS_RSA_BITS, MIN_EC_BITS, true, "eidas-KEY-01",
-                               "eidas-KEY-02", true);
-        Pkey key = certificate_public_key(certificate);
-        if (key != nullptr && EVP_PKEY_get_base_id(key.get()) == EVP_PKEY_EC &&
-            EVP_PKEY_get_bits(key.get()) < 384) {
-            throw StartError{
-                "eidas-KEY-04: a local EC key must be P-384 or P-521; P-256 is inbound only"};
-        }
-    }
-    if (entity.role == Role::SP && !has_encryption_certificate(entity)) {
-        throw StartError{"eidas-KEY-02: an sp descriptor must have an encryption certificate"};
-    }
-    if (entity.role == Role::IDP && !has_signing_certificate(entity)) {
-        throw StartError{"eidas-SIG-03: an idp descriptor must have a signing key"};
-    }
+    check_eidas_entity(entity);
 }
 
 } // namespace
@@ -526,6 +532,19 @@ void check_start(const Settings &settings, const RoleDescriptor &entity) {
     }
     if (named(settings.profile, Profile::EIDAS)) {
         check_eidas_start(settings, entity);
+    }
+}
+
+void check_local_entity(Profile profile, const RoleDescriptor &entity) {
+    switch (profile) {
+    case Profile::WEB_SSO:
+        return;
+    case Profile::SAML2INT:
+        check_saml2int_entity(entity);
+        return;
+    case Profile::EIDAS:
+        check_eidas_entity(entity);
+        return;
     }
 }
 

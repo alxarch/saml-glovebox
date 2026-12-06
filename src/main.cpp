@@ -16,6 +16,7 @@
 #include "libraries.hpp"
 #include "limits.hpp"
 #include "log.hpp"
+#include "metadata_command.hpp"
 #include "migrations.hpp"
 #include "process.hpp"
 #include "refusal.hpp"
@@ -161,6 +162,9 @@ static int32_t run(const std::vector<std::string> &arguments) {
         start_process(std::get<JsonrpcSelfTest>(command).settings);
         run_self_test();
         return print("saml-glovebox: the self-test passed\n");
+    case MetadataSign::name:
+        start_libraries();
+        return run_metadata_sign(std::get<MetadataSign>(command));
     case PrintMigrations::name:
         return print(migrations_output(std::get<PrintMigrations>(command).format));
     case PrintSqlSchemaVersion::name:

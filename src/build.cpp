@@ -123,46 +123,42 @@ static xmlSecTransformId signing_transform(SignatureMethod method) {
     return xmlSecTransformIdUnknown;
 }
 
-// A new ds:Signature element with no values, out of the tree: exclusive canonicalization
-// and the signing algorithm of the settings and the key. The caller puts it in the tree and
-// then calls sign_with_template.
-static xmlNode *new_signature_template(xmlDoc *document) {
-    xmlNode *signature = xmlSecTmplSignatureCreateNsPref(
-        document, xmlSecTransformExclC14NId, signing_transform(signing_signature_method()), nullptr,
-        BAD_CAST "ds");
+xmlNode *signature_template(xmlDoc *document, const SignatureTemplate &shape) {
+    // The signature element with no values: exclusive canonicalization, the signature
+    // algorithm, one reference with the two transforms, and a place for the certificate.
+    xmlNode *signature =
+        xmlSecTmplSignatureCreateNsPref(document, xmlSecTransformExclC14NId,
+                                        signing_transform(shape.method), nullptr, BAD_CAST "ds");
     if (signature == nullptr) {
         throw internal_error("sign", "xmlsec cannot make a signature element");
     }
-    return signature;
-}
-
-// Adds to the signature template one reference with the URI `uri` and the two transforms,
-// and a place for the certificate. Then signs with the signing key of the local entity.
-static void sign_with_template(xmlNode *signature, const std::string &uri) {
-    xmlNode *reference = xmlSecTmplSignatureAddReference(signature, xmlSecTransformSha256Id,
-                                                         nullptr, BAD_CAST uri.c_str(), nullptr);
+    XmlNodeOwner owner(signature);
+    xmlNode *reference = xmlSecTmplSignatureAddReference(
+        signature, xmlSecTransformSha256Id, nullptr, BAD_CAST shape.uri.c_str(), nullptr);
     if (reference == nullptr ||
         xmlSecTmplReferenceAddTransform(reference, xmlSecTransformEnvelopedId) == nullptr) {
         throw internal_error("sign", "xmlsec cannot make the reference of a signature");
     }
-    // The type of a typed attribute value has the prefix "xs" (create.cpp and the
-    // descriptor). Only a value uses it, so exclusive canonicalization covers its
-    // declaration only if the PrefixList has it.
     xmlNode *canonicalization =
         xmlSecTmplReferenceAddTransform(reference, xmlSecTransformExclC14NId);
-    if (canonicalization == nullptr ||
-        xmlSecTmplTransformAddC14NInclNamespaces(canonicalization, BAD_CAST "xs") < 0) {
+    if (canonicalization == nullptr) {
+        throw internal_error("sign", "xmlsec cannot make the reference of a signature");
+    }
+    if (shape.inclusive_prefixes.has_value() &&
+        xmlSecTmplTransformAddC14NInclNamespaces(
+            canonicalization, BAD_CAST shape.inclusive_prefixes.value().c_str()) < 0) {
         throw internal_error("sign", "xmlsec cannot make the reference of a signature");
     }
     xmlNode *key_info = xmlSecTmplSignatureEnsureKeyInfo(signature, nullptr);
     if (key_info == nullptr || xmlSecTmplKeyInfoAddX509Data(key_info) == nullptr) {
         throw internal_error("sign", "xmlsec cannot make the key information of a signature");
     }
+    return owner.release();
+}
 
-    // The key with its certificate, for xmlsec.
-    LocalSigningKey signing = signing_key();
-    const std::string &pem = signing.key.pem;
-    const std::string &der = signing.certificate.der;
+void sign_template(xmlNode *signature, const SigningMaterial &material) {
+    const std::string &pem = material.key_pem;
+    const std::string &der = material.certificate_der;
     XmlSecKey loaded(xmlSecCryptoAppKeyLoadMemory(
         reinterpret_cast<const xmlSecByte *>(pem.data()), static_cast<xmlSecSize>(pem.size()),
         xmlSecKeyDataFormatPem, nullptr, nullptr, nullptr));
@@ -193,22 +189,42 @@ void sign_element(xmlDoc *document, const std::string &id) {
     }
     xmlNode *element = id_attribute->parent;
 
-    xmlNode *signature = new_signature_template(document);
+    // The type of a typed attribute value has the prefix "xs" (create.cpp). Only a value
+    // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
+    // has it.
+    xmlNode *signature = signature_template(document, {
+                                                          .method = signing_signature_method(),
+                                                          .uri = "#" + id,
+                                                          .inclusive_prefixes = "xs",
+                                                      });
     // SAML: the signature is after the issuer.
     std::optional<xml::Node> issuer = xml::Node(element).find_one_child(xml::SAML.Issuer);
     if (!issuer.has_value() || xmlAddNextSibling(issuer.value().raw, signature) == nullptr) {
         xmlFreeNode(signature);
         throw internal_error("sign", "the element to sign has no issuer");
     }
-    sign_with_template(signature, "#" + id);
+
+    // The key with its certificate, for xmlsec.
+    LocalSigningKey signing = signing_key();
+    sign_template(signature, {
+                                 .key_pem = signing.key.pem,
+                                 .certificate_der = signing.certificate.der,
+                             });
 }
 
-void sign_root(xmlDoc *document) {
+void sign_root_with_key(xmlDoc *document, SignatureMethod method, const SigningMaterial &material) {
     xmlNode *root = xmlDocGetRootElement(document);
     if (root == nullptr) {
         throw internal_error("sign", "the document has no root element");
     }
-    xmlNode *signature = new_signature_template(document);
+    // The type of a typed attribute value of the descriptor has the prefix "xs". Only a value
+    // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
+    // has it.
+    xmlNode *signature = signature_template(document, {
+                                                          .method = method,
+                                                          .uri = "",
+                                                          .inclusive_prefixes = "xs",
+                                                      });
     // The signature is the first child of the root.
     xmlNode *first = xmlFirstElementChild(root);
     xmlNode *added = nullptr;
@@ -221,7 +237,17 @@ void sign_root(xmlDoc *document) {
         xmlFreeNode(signature);
         throw internal_error("sign", "the signature cannot be put in the document");
     }
-    sign_with_template(signature, "");
+    sign_template(signature, material);
+}
+
+void sign_root(xmlDoc *document) {
+    // The key with its certificate, for xmlsec.
+    LocalSigningKey signing = signing_key();
+    sign_root_with_key(document, signing_signature_method(),
+                       {
+                           .key_pem = signing.key.pem,
+                           .certificate_der = signing.certificate.der,
+                       });
 }
 
 Certificate signing_certificate() {

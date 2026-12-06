@@ -18,6 +18,7 @@ enum class CommandName : uint8_t {
     JSONRPC_CHECK,
     JSONRPC_SELF_TEST,
     SCHEMA,
+    METADATA_SIGN,
     SQL_MIGRATIONS,
     SQL_SCHEMA_VERSION,
     VERSION,
@@ -29,6 +30,14 @@ enum class SchemaName : uint8_t {
     OPENRPC,
     SETTINGS,
     DESCRIPTOR,
+};
+
+// What `saml-glovebox metadata sign` does with an output file that exists.
+enum class ExistingOutput : uint8_t {
+    // The command stops with a start error, and the file stays as it was.
+    REFUSE,
+    // The command replaces the file atomically. It does not skip a check.
+    REPLACE,
 };
 
 // The forms of the output of `saml-glovebox sql migrations`.
@@ -72,6 +81,19 @@ struct PrintSchema {
     SchemaName schema;
 };
 
+// saml-glovebox metadata sign: the signed metadata of the descriptor, in a file (SPECIFICATION.md,
+// section 13.4).
+struct MetadataSign {
+    static constexpr CommandName name = CommandName::METADATA_SIGN;
+    std::string descriptor;
+    std::string key;
+    // validUntil, in seconds since 1970 (UTC): in the future, and at most 366 days after the
+    // start.
+    int64_t valid_until = 0;
+    std::string out;
+    ExistingOutput existing;
+};
+
 // saml-glovebox sql migrations: the SQL that the gate installs (SPECIFICATION.md, section 6.6).
 struct PrintMigrations {
     static constexpr CommandName name = CommandName::SQL_MIGRATIONS;
@@ -95,7 +117,7 @@ struct PrintHelp {
     std::optional<CommandName> command;
 };
 
-using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema,
+using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema, MetadataSign,
                              PrintMigrations, PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
 inline CommandName name_of(const Command &command) {
     return std::visit([](const auto &form) { return form.name; }, command);

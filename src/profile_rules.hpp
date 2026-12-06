@@ -48,6 +48,12 @@ std::string algorithm_rule(Profile profile);
 // Start-time rules of the local entity. Throws StartError.
 void check_start(const Settings &settings, const RoleDescriptor &entity);
 
+// The start rules of `profile` that need the local entity and no setting: the rules of its
+// keys, its certificates and its role descriptor. has_key of each certificate tells which
+// certificates have a private key. check_start applies them too; `saml-glovebox metadata sign`
+// applies them for each profile of conforms_to. Throws StartError.
+void check_local_entity(Profile profile, const RoleDescriptor &entity);
+
 // Rules of one metadata file of a peer. `root` is the md:EntityDescriptor. Throws
 // metadata_error.
 void check_peer_metadata(Profile profile, xml::Node root, const RoleDescriptor &role,

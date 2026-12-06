@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <ctime>
 #include <string>
+#include <vector>
 
 #include <unistd.h>
 
@@ -87,4 +88,15 @@ void log_stop(const std::string &cause) {
 
 void log_max_requests(int64_t requests) {
     write_log(json::max_requests_log_line(head("info"), {.requests = requests}));
+}
+
+void log_metadata_sign(const std::string &output, const std::string &sha256,
+                       const std::vector<std::string> &conforms_to,
+                       const std::string &valid_until) {
+    write_log(json::metadata_sign_log_line(head("info"), {
+                                                             .output = output,
+                                                             .sha256 = sha256,
+                                                             .conforms_to = conforms_to,
+                                                             .valid_until = valid_until,
+                                                         }));
 }

@@ -1,7 +1,7 @@
-// metadata.self of create.hpp: the signed md:EntityDescriptor of the local entity. It is
-// the one method of create.hpp that uses the structs of descriptor_model.hpp, so it is in
-// a file of its own: create.cpp does not compile again when a struct of the descriptor
-// changes.
+// metadata.self of create.hpp: the signed md:EntityDescriptor of the local entity, and its
+// check (create_metadata.hpp). It is the one method of create.hpp that uses the structs of
+// descriptor_model.hpp, so it is in a file of its own: create.cpp does not compile again
+// when a struct of the descriptor changes.
 #include "create.hpp"
 
 #include <cstdint>
@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "build.hpp"
+#include "create_metadata.hpp"
 #include "descriptor_model.hpp"
 #include "descriptor_xml.hpp"
 #include "files.hpp"
@@ -60,6 +61,27 @@ static int64_t self_metadata_valid_until(int64_t now, int64_t period) {
     return valid_until;
 }
 
+void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
+                        const DescriptorIssuance &issuance, const Certificate &certificate) {
+    // descriptor-SELF-01: the strict reader gives the descriptor and the issuance data again.
+    std::optional<std::string> problem = descriptor_self_problem(xml, resolved, issuance);
+    if (problem.has_value()) {
+        throw descriptor_internal_error("descriptor", "descriptor-SELF-01", problem.value());
+    }
+
+    // The signature verifies with the signing certificate, with the rules for a signature of
+    // a peer.
+    xml::Doc parsed = xml::parse_own(xml, MAX_METADATA_BYTES);
+    xml::Node root = xml::root_of(parsed.get());
+    std::optional<xml::Node> signature = root.find_child(xml::DSIG.Signature);
+    std::vector<Certificate> own = {certificate};
+    SigningCertificates certificates = prepare_certificates(own);
+    if (!signature.has_value() || std::holds_alternative<InvalidSignature>(verify_signature(
+                                      root, signature.value(), true, certificates))) {
+        throw internal_error("own_signature", "the process cannot verify its own signature");
+    }
+}
+
 SelfMetadata metadata_self() {
     const ProcessState &state = process_state();
     if (!state.settings.self_metadata_valid_for_seconds.has_value()) {
@@ -71,25 +93,8 @@ SelfMetadata metadata_self() {
     xml::Doc document = write_descriptor(local_descriptor(), issuance);
     sign_root(document.get());
     std::string xml = serialize(document.get());
-
-    // descriptor-SELF-01: the strict reader gives the descriptor and the issuance data again.
     issuance.signed_root = true;
-    std::optional<std::string> problem = descriptor_self_problem(xml, local_descriptor(), issuance);
-    if (problem.has_value()) {
-        throw descriptor_internal_error("descriptor", "descriptor-SELF-01", problem.value());
-    }
-
-    // The signature verifies with the signing certificate, with the rules for a signature of
-    // a peer.
-    xml::Doc parsed = xml::parse_own(xml, MAX_METADATA_BYTES);
-    xml::Node root = xml::root_of(parsed.get());
-    std::optional<xml::Node> signature = root.find_child(xml::DSIG.Signature);
-    std::vector<Certificate> own = {signing_certificate()};
-    SigningCertificates certificates = prepare_certificates(own);
-    if (!signature.has_value() || std::holds_alternative<InvalidSignature>(verify_signature(
-                                      root, signature.value(), true, certificates))) {
-        throw internal_error("own_signature", "the process cannot verify its own signature");
-    }
+    check_own_metadata(xml, local_descriptor(), issuance, signing_certificate());
 
     SelfMetadata result = {
         .xml = xml,

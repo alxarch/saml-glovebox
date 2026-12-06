@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace json {
 
@@ -39,11 +40,20 @@ struct MaxRequestsLog {
     int64_t requests = 0;
 };
 
-// The JSON text of a line with the event "start", "request", "stop" or "max_requests",
-// with no line feed. "" if the line cannot be written.
+// `saml-glovebox metadata sign` wrote a file. The line has no key material.
+struct MetadataSignLog {
+    std::string output;
+    std::string sha256;
+    std::vector<std::string> conforms_to;
+    std::string valid_until;
+};
+
+// The JSON text of a line with the event "start", "request", "stop", "max_requests" or
+// "metadata_sign", with no line feed. "" if the line cannot be written.
 std::string start_log_line(const LogHead &head, const StartLog &event);
 std::string request_log_line(const LogHead &head, const RequestLog &event);
 std::string stop_log_line(const LogHead &head, const StopLog &event);
 std::string max_requests_log_line(const LogHead &head, const MaxRequestsLog &event);
+std::string metadata_sign_log_line(const LogHead &head, const MetadataSignLog &event);
 
 } // namespace json

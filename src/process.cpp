@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "build.hpp"
+#include "descriptor_file.hpp"
 #include "descriptor_model.hpp"
 #include "descriptor_rules.hpp"
 #include "descriptor_xml.hpp"
@@ -13,7 +14,6 @@
 #include "profile_rules.hpp"
 #include "refusal.hpp"
 #include "xml/xml.hpp"
-#include "json/descriptor.hpp"
 
 static ProcessState state;
 
@@ -37,24 +37,6 @@ void expect_role(Role role) {
 
 const Limits &limits() {
     return state.settings.limits;
-}
-
-// The text of the problems of the descriptor in a start error. The message starts with the
-// code of the first problem.
-static std::string problems_text(const std::string &path,
-                                 const std::vector<DescriptorProblem> &problems) {
-    std::string text;
-    for (const DescriptorProblem &problem : problems) {
-        if (!text.empty()) {
-            text += "; ";
-        }
-        text += problem.code + ": ";
-        if (!problem.pointer.empty()) {
-            text += "at " + problem.pointer + ": ";
-        }
-        text += problem.message;
-    }
-    return text + " (the descriptor " + path + ")";
 }
 
 // descriptor-CONFORM-01: each profile that the settings name, for the default or for a
@@ -95,36 +77,9 @@ static void read_local_descriptor() {
     std::string text = read_file(path, MAX_METADATA_BYTES + 1, "the descriptor");
     state.descriptor_sha256 = sha256_hex(text);
 
-    Descriptor decoded;
-    try {
-        decoded = json::decode_descriptor(text);
-    } catch (const DescriptorError &error) {
-        throw StartError{problems_text(path, {error.problem})};
-    }
-    SamlDescriptor descriptor;
-    switch (protocol_of(decoded)) {
-    case SamlDescriptor::protocol:
-        descriptor = std::get<SamlDescriptor>(decoded);
-        break;
-    }
-    std::vector<DescriptorProblem> problems = descriptor_rule_problems(descriptor);
-    for (const DescriptorProblem &problem : descriptor_profile_problems(descriptor)) {
-        problems.push_back(problem);
-    }
-    if (!problems.empty()) {
-        throw StartError{problems_text(path, problems)};
-    }
+    SamlDescriptor descriptor = checked_descriptor(path, text);
     expect_profiles_in_conforms_to(state.settings.profile, descriptor);
-
-    try {
-        local_entity_descriptor = resolve_descriptor(descriptor, directory_of(path));
-    } catch (const DescriptorError &error) {
-        throw StartError{problems_text(path, {error.problem})};
-    }
-    problems = descriptor_certificate_problems(local_entity_descriptor);
-    if (!problems.empty()) {
-        throw StartError{problems_text(path, problems)};
-    }
+    local_entity_descriptor = resolved_descriptor(path, descriptor);
 
     // The writer applies the limits of the settings to the namespaces of the extension
     // elements, as for the elements of a caller.
@@ -175,7 +130,7 @@ void start_process(const Settings &settings) {
     std::vector<DescriptorProblem> problems = descriptor_signing_method_problems(
         local_entity_descriptor, signing_signature_method(), signing_key_bits());
     if (!problems.empty()) {
-        throw StartError{problems_text(state.settings.descriptor, problems)};
+        throw StartError{descriptor_problems_text(state.settings.descriptor, problems)};
     }
 
     state.metadata_dir = prepare_metadata_dir(state.settings.metadata_dir);

@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "refusal.hpp"
+#include "times.hpp"
 
 const std::vector<SchemaName> &schema_names() {
     static const std::vector<SchemaName> names = {
@@ -80,6 +81,60 @@ const std::vector<CommandDefinition> &command_definitions() {
                 "Writes a JSON Schema that the executable has: openrpc is the interface\n"
                 "of jsonrpc serve (the method rpc.discover gives it too), settings is\n"
                 "the settings file and descriptor is the descriptor file.",
+        },
+        {
+            .name = CommandName::METADATA_SIGN,
+            .words = {"metadata", "sign"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options =
+                {
+                    {
+                        .name = "--descriptor",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The descriptor, the file that jsonrpc serve reads.",
+                    },
+                    {
+                        .name = "--key",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The PEM private key that signs the metadata. It is\n"
+                                       "      never in a text or in a log.",
+                    },
+                    {
+                        .name = "--valid-until",
+                        .value = "TIME",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "validUntil as an absolute UTC time, for example\n"
+                                       "      2030-01-01T00:00:00Z. It must be in the future and\n"
+                                       "      at most 366 days ahead.",
+                    },
+                    {
+                        .name = "--out",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The XML file to write. stdout stays empty.",
+                    },
+                    {
+                        .name = "--existing",
+                        .value = "ACTION",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {"refuse", "replace"},
+                        .description = "What to do with an --out file that exists: refuse (the\n"
+                                       "      default) or replace it. replace does not skip a\n"
+                                       "      check.",
+                    },
+                },
+            .description = "Reads the descriptor, checks it with the rules of each profile of\n"
+                           "conforms_to, writes its md:EntityDescriptor with validUntil, signs\n"
+                           "the root, checks the result and writes the XML atomically. The key\n"
+                           "and conforms_to give the signature method. It reads no settings.",
         },
         {
             .name = CommandName::SQL_MIGRATIONS,
@@ -264,12 +319,61 @@ static ListedOptions read_listed_options(const CommandDefinition &definition,
     return result;
 }
 
+// The value of an option that read_listed_options found: a REQUIRED option, or an OPTIONAL
+// option that `options` has.
+static std::string one_value(const ListedOptions &options, const std::string &name) {
+    return options.at(name)[0];
+}
+
+// The latest validUntil of `saml-glovebox metadata sign`: 366 days after the present time.
+static const int64_t MAX_VALID_UNTIL_SECONDS = int64_t{366} * 86400;
+
+// The time of --valid-until, in seconds since 1970 (UTC). Throws StartError if it is not an
+// absolute UTC time with no leap second, in the future and at most 366 days ahead.
+static int64_t valid_until_seconds(const std::string &text) {
+    if (text.size() != 20 || text[4] != '-' || text[7] != '-' || text[10] != 'T' ||
+        text[13] != ':' || text[16] != ':' || text[19] != 'Z') {
+        throw StartError{"--valid-until must be an absolute UTC time, for example "
+                         "2030-01-01T00:00:00Z"};
+    }
+    if (text[17] == '6' && text[18] == '0') {
+        throw StartError{"--valid-until must not have a leap second"};
+    }
+    std::optional<int64_t> seconds = parse_utc_time(text);
+    if (!seconds.has_value()) {
+        throw StartError{"--valid-until is not a correct UTC time"};
+    }
+    int64_t now = now_seconds();
+    if (seconds.value() <= now) {
+        throw StartError{"--valid-until must be in the future"};
+    }
+    if (seconds.value() > now + MAX_VALID_UNTIL_SECONDS) {
+        throw StartError{"--valid-until must be at most 366 days after the start"};
+    }
+    return seconds.value();
+}
+
+// The ExistingOutput of the option --existing. No option: REFUSE.
+static ExistingOutput existing_output(const ListedOptions &options) {
+    if (!options.contains("--existing")) {
+        return ExistingOutput::REFUSE;
+    }
+    std::string word = one_value(options, "--existing");
+    if (word == "refuse") {
+        return ExistingOutput::REFUSE;
+    }
+    if (word == "replace") {
+        return ExistingOutput::REPLACE;
+    }
+    throw std::logic_error("the parser accepted an --existing that is not known: " + word);
+}
+
 // The MigrationsFormat of the option --format. No option: SQL.
 static MigrationsFormat migrations_format(const ListedOptions &options) {
     if (!options.contains("--format")) {
         return MigrationsFormat::SQL;
     }
-    const std::string &word = options.at("--format")[0];
+    std::string word = one_value(options, "--format");
     if (word == "sql") {
         return MigrationsFormat::SQL;
     }
@@ -325,6 +429,16 @@ Command parse_command(const std::vector<std::string> &arguments) {
         SchemaName schema = schema_name_from_text(read_argument(definition, rest));
         read_listed_options(definition, rest);
         return PrintSchema{.schema = schema};
+    }
+    case MetadataSign::name: {
+        ListedOptions options = read_listed_options(definition, rest);
+        return MetadataSign{
+            .descriptor = one_value(options, "--descriptor"),
+            .key = one_value(options, "--key"),
+            .valid_until = valid_until_seconds(one_value(options, "--valid-until")),
+            .out = one_value(options, "--out"),
+            .existing = existing_output(options),
+        };
     }
     case PrintMigrations::name:
         return PrintMigrations{.format = migrations_format(read_listed_options(definition, rest))};
