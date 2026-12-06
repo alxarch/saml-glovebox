@@ -837,6 +837,47 @@ class ResponseCreateTest(IdpTestCase):
             *options,
         )
 
+    def test_encrypted_assertion_decrypts_out_of_the_message(self):
+        # A service provider can decrypt the xenc:EncryptedData with no ancestor: the
+        # plaintext declares each prefix that it uses, and the signature of the assertion
+        # verifies in the decrypted document.
+        result = self.result({"assertions": [ASSERTION]})
+        root = ElementTree.fromstring(base64.b64decode(result["encoded"]))
+        data = root.find(
+            "{urn:oasis:names:tc:SAML:2.0:assertion}EncryptedAssertion/"
+            "{http://www.w3.org/2001/04/xmlenc#}EncryptedData"
+        )
+        self.assertIsNotNone(data)
+        path = os.path.join(DIRECTORY, "encrypted-data.xml")
+        with open(path, "wb") as file:
+            file.write(ElementTree.tostring(data))
+        decrypted = subprocess.run(
+            ["xmlsec1", "--decrypt", "--privkey-pem", self.sp.path, path],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(decrypted.returncode, 0, decrypted.stderr)
+        assertion = ElementTree.fromstring(decrypted.stdout)
+        self.assertEqual(
+            assertion.tag, "{urn:oasis:names:tc:SAML:2.0:assertion}Assertion"
+        )
+        path = os.path.join(DIRECTORY, "decrypted-assertion.xml")
+        with open(path, "wb") as file:
+            file.write(decrypted.stdout)
+        command = [
+            "xmlsec1",
+            "--verify",
+            "--pubkey-cert-pem",
+            self.main.path.replace(".key", ".crt"),
+            "--id-attr:ID",
+            "urn:oasis:names:tc:SAML:2.0:assertion:Assertion",
+            "--node-id",
+            assertion.get("ID"),
+            path,
+        ]
+        verified = subprocess.run(command, capture_output=True, check=False)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+
     def test_signed_and_encrypted_response(self):
         result = self.result({"assertions": [ASSERTION]})
         self.assertEqual(

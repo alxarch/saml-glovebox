@@ -582,6 +582,36 @@ static xmlNode *add_ecdh_agreement(xmlNode *key_info, EVP_PKEY *ephemeral,
     return agreement;
 }
 
+// Declares on `element` each namespace that is in scope at `element` and that an ancestor
+// declares. The encrypted data is then XML that a reader can parse with no ancestor: a
+// service provider decrypts it out of the message. The declarations include the prefixes
+// that only a value uses (the "xs" of a typed attribute value), which the PrefixList of the
+// signature names. Exclusive canonicalization writes a declaration only where a node uses
+// it or where the PrefixList names it, so the signature of the element does not change.
+static void declare_namespaces_in_scope(xmlNode *element) {
+    xmlNs **in_scope = xmlGetNsList(element->doc, element);
+    if (in_scope == nullptr) {
+        return;
+    }
+    for (size_t i = 0; in_scope[i] != nullptr; i++) {
+        const xmlNs *ns = in_scope[i];
+        if (ns->prefix != nullptr && xmlStrEqual(ns->prefix, BAD_CAST "xml")) {
+            continue;
+        }
+        bool declared_here = false;
+        for (const xmlNs *own = element->nsDef; own != nullptr; own = own->next) {
+            if (xmlStrEqual(own->prefix, ns->prefix)) {
+                declared_here = true;
+            }
+        }
+        if (!declared_here && xmlNewNs(element, ns->href, ns->prefix) == nullptr) {
+            xmlFree(static_cast<void *>(in_scope));
+            throw internal_error("out_of_memory", "no memory for the message");
+        }
+    }
+    xmlFree(static_cast<void *>(in_scope));
+}
+
 void encrypt_element(xmlNode *element, const char *wrapper_name, const Certificate &certificate,
                      DataEncryption data_algorithm, KeyTransportAlgorithm key_transport) {
     // The algorithm of the data, and the size of its key in bits. The compiler stops if
@@ -619,6 +649,9 @@ void encrypt_element(xmlNode *element, const char *wrapper_name, const Certifica
     }
     xmlUnlinkNode(element);
     xmlAddChild(wrapper, element);
+    // After the wrapper has its namespace: the encryption releases the element and its
+    // declarations, so no node outside the element can use them.
+    declare_namespaces_in_scope(element);
 
     // The key transport of the random key: the legacy RSA-OAEP with MGF1 and SHA-1, the
     // eIDAS form with SHA-256 and MGF1-SHA256, or the eIDAS ECDH-ES key agreement with an
