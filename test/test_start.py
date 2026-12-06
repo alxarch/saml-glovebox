@@ -3,6 +3,7 @@
 SPECIFICATION.md, section 13.
 """
 
+import copy
 import hashlib
 import json
 import os
@@ -11,21 +12,32 @@ import subprocess
 import unittest
 import xml.etree.ElementTree
 
+import saml
 import schema
 from harness import (
     BINDING_POST,
     BINDING_REDIRECT,
     DIRECTORY,
+    EIDAS_ALGORITHM_SUPPORT,
     EXECUTABLE,
+    EXIT_UNEXPECTED,
     Process,
+    certificate_source,
+    descriptor_file,
+    eidas_encryption_key,
+    encryption_key,
     entity_descriptor,
+    idp_descriptor,
     idp_role,
     key,
     key_descriptor,
     metadata_dir,
-    sp_role,
+    signing_and_encryption_key,
+    signing_key,
+    sp_descriptor,
     write_file,
 )
+from test_descriptor_xml import rich_idp, rich_sp
 
 
 def start(*options, environment=None):
@@ -61,6 +73,12 @@ def info(*options):
     return response["result"]
 
 
+def main_sp(name="sp.json", **members):
+    """The file of a service provider with the key "main" for the two uses."""
+    keys = [signing_and_encryption_key(key("main").certificate)]
+    return descriptor_file(name, sp_descriptor(keys, **members))
+
+
 class StartTest(unittest.TestCase):
     def assert_start_error(self, result, text):
         status, error, output = result
@@ -70,14 +88,10 @@ class StartTest(unittest.TestCase):
 
     def test_self_test(self):
         main = key("main")
-        descriptor = write_file(
-            "self-test-sp.xml",
-            entity_descriptor(sp_role(key_descriptor(main.certificate))),
-        )
         status, error, output = start(
             "--self-test",
             "--descriptor",
-            descriptor,
+            main_sp("self-test-sp.json"),
             "--key",
             main.path,
             "--metadata-trust",
@@ -88,13 +102,9 @@ class StartTest(unittest.TestCase):
 
     def test_service_provider(self):
         main = key("main")
-        content = entity_descriptor(
-            sp_role(
-                key_descriptor(main.certificate),
-                ' AuthnRequestsSigned="true" WantAssertionsSigned="1"',
-            )
-        )
-        descriptor = write_file("sp.xml", content)
+        descriptor = main_sp(authn_requests_signed=True, want_assertions_signed=True)
+        with open(descriptor, "rb") as file:
+            content = file.read()
         result = info("--descriptor", descriptor, "--key", main.path)
         entity = result["entity"]
         self.assertEqual(entity["entity_id"], "https://sp.example.org/sp")
@@ -103,7 +113,7 @@ class StartTest(unittest.TestCase):
             entity["descriptor_sha256"], hashlib.sha256(content).hexdigest()
         )
         self.assertEqual(entity["retired_keys"], 0)
-        # A key descriptor with no use is for signatures and for encryption.
+        # A key for the two uses is a signing and a decryption certificate.
         self.assertEqual(len(entity["signing"]), 1)
         self.assertEqual(entity["signing"], entity["decryption"])
         certificate = entity["signing"][0]
@@ -168,14 +178,14 @@ class StartTest(unittest.TestCase):
     def test_info_agrees_with_the_schema(self):
         main = key("main")
         second = key("second")
-        keys = key_descriptor(main.certificate) + key_descriptor(
-            second.certificate, "signing"
-        )
-        for roles, role in [(sp_role(keys), "sp"), (idp_role(keys), "idp")]:
-            descriptor = write_file("schema.xml", entity_descriptor(roles))
+        keys = [
+            signing_and_encryption_key(main.certificate),
+            signing_key(second.certificate),
+        ]
+        for value, role in [(sp_descriptor(keys), "sp"), (idp_descriptor(keys), "idp")]:
             result = info(
                 "--descriptor",
-                descriptor,
+                descriptor_file("schema.json", value),
                 "--key",
                 main.path,
                 "--retired-key",
@@ -195,10 +205,7 @@ class StartTest(unittest.TestCase):
 
     def test_info_has_no_key_and_no_path_of_a_key(self):
         main = key("main")
-        descriptor = write_file(
-            "sp.xml", entity_descriptor(sp_role(key_descriptor(main.certificate)))
-        )
-        text = json.dumps(info("--descriptor", descriptor, "--key", main.path))
+        text = json.dumps(info("--descriptor", main_sp(), "--key", main.path))
         self.assertNotIn(main.path, text)
         self.assertNotIn("PRIVATE", text)
         with open(main.path) as file:
@@ -207,15 +214,13 @@ class StartTest(unittest.TestCase):
 
     def test_identity_provider(self):
         main = key("main")
-        content = entity_descriptor(
-            idp_role(
-                key_descriptor(main.certificate, "signing"),
-                ' WantAuthnRequestsSigned="true"',
-            ),
-            "https://idp.example.org/idp",
+        value = idp_descriptor(
+            [signing_key(main.certificate)],
+            entity_id="https://idp.example.org/idp",
+            want_authn_requests_signed=True,
         )
         result = info(
-            "--descriptor", write_file("idp.xml", content), "--key", main.path
+            "--descriptor", descriptor_file("idp.json", value), "--key", main.path
         )
         entity = result["entity"]
         self.assertEqual(entity["role"], "idp")
@@ -231,16 +236,14 @@ class StartTest(unittest.TestCase):
 
     def test_ec_key(self):
         ec = key("ec", "ec:P-256")
-        descriptor = write_file(
-            "ec.xml", entity_descriptor(sp_role(key_descriptor(ec.certificate)))
+        descriptor = descriptor_file(
+            "ec.json", sp_descriptor([signing_and_encryption_key(ec.certificate)])
         )
         self.assertEqual(check("--descriptor", descriptor, "--key", ec.path)[0], 0)
 
     def test_check_gives_status_0_and_does_not_read_stdin(self):
         main = key("main")
-        descriptor = write_file(
-            "sp.xml", entity_descriptor(sp_role(key_descriptor(main.certificate)))
-        )
+        descriptor = main_sp()
         status, error, output = check("--descriptor", descriptor, "--key", main.path)
         self.assertEqual((status, error), (0, ""))
         self.assertIn("correct", output)
@@ -260,9 +263,7 @@ class StartTest(unittest.TestCase):
 
     def test_descriptor_and_key_are_necessary(self):
         main = key("main")
-        descriptor = write_file(
-            "sp.xml", entity_descriptor(sp_role(key_descriptor(main.certificate)))
-        )
+        descriptor = main_sp()
         self.assert_start_error(start(), "--descriptor is necessary")
         self.assert_start_error(check("--key", main.path), "--descriptor is necessary")
         self.assert_start_error(check("--descriptor", descriptor), "--key")
@@ -275,73 +276,41 @@ class StartTest(unittest.TestCase):
 
 
 class RoleTest(unittest.TestCase):
+    """The role is the member `role` of the descriptor. There is no setting `role`."""
+
     def setUp(self):
         self.main = key("main")
-        keys = key_descriptor(self.main.certificate)
-        self.both = write_file(
-            "both.xml", entity_descriptor(sp_role(keys) + idp_role(keys))
-        )
-        self.sp = write_file("sp.xml", entity_descriptor(sp_role(keys)))
+        self.keys = [signing_and_encryption_key(self.main.certificate)]
 
-    def test_two_roles_need_the_role_option(self):
-        status, error, _ = check("--descriptor", self.both, "--key", self.main.path)
-        self.assertEqual(status, 2)
-        self.assertIn("exactly one role", error)
-
-    def test_role_option_selects_the_role(self):
-        for role in ["sp", "idp"]:
-            result = info(
-                "--descriptor", self.both, "--key", self.main.path, "--role", role
-            )
+    def test_role_of_the_descriptor(self):
+        for value, role in [
+            (sp_descriptor(self.keys), "sp"),
+            (idp_descriptor(self.keys), "idp"),
+        ]:
+            descriptor = descriptor_file("role.json", value)
+            result = info("--descriptor", descriptor, "--key", self.main.path)
             self.assertEqual(result["entity"]["role"], role)
 
-    def test_role_that_the_descriptor_does_not_have(self):
+    def test_role_option_is_removed(self):
+        descriptor = descriptor_file("sp.json", sp_descriptor(self.keys))
         status, error, _ = check(
-            "--descriptor", self.sp, "--key", self.main.path, "--role", "idp"
+            "--descriptor", descriptor, "--key", self.main.path, "--role", "sp"
         )
-        self.assertEqual(status, 2)
-        self.assertIn("no IDPSSODescriptor", error)
-
-    def test_role_option_with_a_wrong_value(self):
+        self.assertEqual(status, 2, error)
+        self.assertIn("the option is not known: --role", error)
+        path = write_file("settings.json", json.dumps({"role": "sp"}))
         status, error, _ = check(
-            "--descriptor", self.sp, "--key", self.main.path, "--role", "any"
+            "--descriptor", descriptor, "--key", self.main.path, "--settings", path
         )
-        self.assertEqual(status, 2)
-        self.assertIn("--role must be one of: sp, idp", error)
-
-    def test_protocols_with_more_white_space_between_them(self):
-        keys = key_descriptor(self.main.certificate)
-        saml_protocol = '"urn:oasis:names:tc:SAML:2.0:protocol"'
-        role = sp_role(keys).replace(
-            saml_protocol,
-            '"urn:other  urn:oasis:names:tc:SAML:2.0:protocol\n urn:more"',
-        )
-        descriptor = write_file("spaces.xml", entity_descriptor(role))
-        self.assertEqual(
-            info("--descriptor", descriptor, "--key", self.main.path)["entity"]["role"],
-            "sp",
-        )
-        # A protocol that only has the SAML protocol as a part of its name does not count.
-        role = sp_role(keys).replace(
-            saml_protocol, '"urn:oasis:names:tc:SAML:2.0:protocol2"'
-        )
-        descriptor = write_file("other-protocol.xml", entity_descriptor(role))
-        self.assertEqual(
-            check("--descriptor", descriptor, "--key", self.main.path)[0], 2
-        )
-
-    def test_role_descriptor_of_a_different_protocol_is_ignored(self):
-        keys = key_descriptor(self.main.certificate)
-        other = '<md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:1.1:protocol"/>'
-        descriptor = write_file("other.xml", entity_descriptor(sp_role(keys) + other))
-        self.assertEqual(
-            info("--descriptor", descriptor, "--key", self.main.path)["entity"]["role"],
-            "sp",
-        )
+        self.assertEqual(status, 2, error)
+        self.assertIn("has a field that is not known: role", error)
+        status, _, output = start("--settings-schema")
+        self.assertNotIn("role", json.loads(output)["properties"])
 
 
 class KeyPairingTest(unittest.TestCase):
-    """SPECIFICATION.md, section 13.2."""
+    """SPECIFICATION.md, section 13.2: the codes descriptor-PAIR-01 to -04 and
+    descriptor-CERT-02."""
 
     def setUp(self):
         self.main = key("main")
@@ -349,14 +318,16 @@ class KeyPairingTest(unittest.TestCase):
         self.other = key("other")
 
     def descriptor(self, name, keys):
-        return write_file(name, entity_descriptor(sp_role(keys)))
+        return descriptor_file(name, sp_descriptor(keys))
 
     def assert_error(self, result, text):
         self.assertEqual(result[0], 2, result[1])
         self.assertIn(text, result[1])
 
     def test_key_with_no_certificate(self):
-        descriptor = self.descriptor("one.xml", key_descriptor(self.main.certificate))
+        descriptor = self.descriptor(
+            "one.json", [signing_and_encryption_key(self.main.certificate)]
+        )
         result = check(
             "--descriptor",
             descriptor,
@@ -366,29 +337,33 @@ class KeyPairingTest(unittest.TestCase):
             self.other.path,
         )
         self.assert_error(
-            result, "no certificate of the descriptor has the public key of the key"
+            result,
+            "saml-glovebox: descriptor-PAIR-01: no certificate of the descriptor has the public "
+            "key of the key",
         )
         result = check("--descriptor", descriptor, "--key", self.other.path)
-        self.assert_error(
-            result, "no certificate of the descriptor has the public key of the key"
-        )
+        self.assert_error(result, "descriptor-PAIR-01")
 
     def test_encryption_certificate_with_no_key(self):
-        for use in ["encryption", None]:
-            keys = key_descriptor(self.main.certificate, "signing") + key_descriptor(
-                self.second.certificate, use
-            )
-            descriptor = self.descriptor("enc.xml", keys)
+        for second in [
+            encryption_key(self.second.certificate),
+            signing_and_encryption_key(self.second.certificate),
+        ]:
+            keys = [signing_key(self.main.certificate), second]
+            descriptor = self.descriptor("enc.json", keys)
             result = check("--descriptor", descriptor, "--key", self.main.path)
-            self.assert_error(result, "encryption certificate with no key")
+            self.assert_error(
+                result, "saml-glovebox: descriptor-PAIR-02: the descriptor has an encryption"
+            )
 
     def test_signing_certificate_with_no_key_is_permitted(self):
         # The state at the start of a key rotation: the new certificate is in the metadata,
         # and its key is not yet deployed.
-        keys = key_descriptor(self.main.certificate) + key_descriptor(
-            self.second.certificate, "signing"
-        )
-        descriptor = self.descriptor("rotation.xml", keys)
+        keys = [
+            signing_and_encryption_key(self.main.certificate),
+            signing_key(self.second.certificate),
+        ]
+        descriptor = self.descriptor("rotation.json", keys)
         result = info("--descriptor", descriptor, "--key", self.main.path)
         signing = result["entity"]["signing"]
         self.assertEqual(
@@ -400,7 +375,7 @@ class KeyPairingTest(unittest.TestCase):
         for name, algorithm in [("ec-pss", "ec:P-256"), ("rsa-2048-pss", "rsa:2048")]:
             signer = key(name, algorithm)
             descriptor = self.descriptor(
-                name + ".xml", key_descriptor(signer.certificate, "signing")
+                name + ".json", [signing_key(signer.certificate)]
             )
             result = check(
                 "--descriptor",
@@ -413,18 +388,23 @@ class KeyPairingTest(unittest.TestCase):
             self.assert_error(result, "signing key is not an RSA key")
 
     def test_no_signing_certificate_with_a_key(self):
-        keys = key_descriptor(self.main.certificate, "encryption") + key_descriptor(
-            self.second.certificate, "signing"
-        )
-        descriptor = self.descriptor("nosign.xml", keys)
+        keys = [
+            encryption_key(self.main.certificate),
+            signing_key(self.second.certificate),
+        ]
+        descriptor = self.descriptor("nosign.json", keys)
         result = check("--descriptor", descriptor, "--key", self.main.path)
-        self.assert_error(result, "no signing certificate of the descriptor has a key")
+        self.assert_error(
+            result,
+            "saml-glovebox: descriptor-PAIR-03: no signing certificate of the descriptor has a key",
+        )
 
     def test_two_keys(self):
-        keys = key_descriptor(self.main.certificate, "signing") + key_descriptor(
-            self.second.certificate, "encryption"
-        )
-        descriptor = self.descriptor("two.xml", keys)
+        keys = [
+            signing_key(self.main.certificate),
+            encryption_key(self.second.certificate),
+        ]
+        descriptor = self.descriptor("two.json", keys)
         result = info(
             "--descriptor",
             descriptor,
@@ -440,17 +420,47 @@ class KeyPairingTest(unittest.TestCase):
             result["entity"]["decryption"][0]["certificate"], self.second.certificate
         )
 
-    def test_one_certificate_two_times_is_one_certificate(self):
-        keys = key_descriptor(self.main.certificate, "signing") + key_descriptor(
-            self.main.certificate, "encryption"
-        )
-        descriptor = self.descriptor("twice.xml", keys)
+    def test_one_certificate_in_a_signing_and_an_encryption_key(self):
+        keys = [
+            signing_key(self.main.certificate),
+            encryption_key(self.main.certificate),
+        ]
+        descriptor = self.descriptor("twice.json", keys)
         result = info("--descriptor", descriptor, "--key", self.main.path)
         self.assertEqual(len(result["entity"]["signing"]), 1)
         self.assertEqual(len(result["entity"]["decryption"]), 1)
 
+    def test_one_certificate_in_two_keys_with_a_use_in_common(self):
+        # descriptor-CERT-02 on the text of the two sources.
+        keys = [
+            signing_key(self.main.certificate),
+            signing_and_encryption_key(self.main.certificate),
+        ]
+        result = check(
+            "--descriptor",
+            self.descriptor("common.json", keys),
+            "--key",
+            self.main.path,
+        )
+        self.assert_error(result, "saml-glovebox: descriptor-CERT-02: at /keys/1")
+        # descriptor-CERT-02 on the DER bytes: a file and an inline copy of the certificate.
+        path = self.main.path.replace(".key", ".crt")
+        keys = [
+            signing_key(self.main.certificate),
+            {"use": "signing", "certificate": {"source": "file", "path": path}},
+        ]
+        result = check(
+            "--descriptor",
+            self.descriptor("common.json", keys),
+            "--key",
+            self.main.path,
+        )
+        self.assert_error(result, "saml-glovebox: descriptor-CERT-02: at /keys/1")
+
     def test_retired_key(self):
-        descriptor = self.descriptor("one.xml", key_descriptor(self.main.certificate))
+        descriptor = self.descriptor(
+            "one.json", [signing_and_encryption_key(self.main.certificate)]
+        )
         result = info(
             "--descriptor",
             descriptor,
@@ -462,10 +472,11 @@ class KeyPairingTest(unittest.TestCase):
         self.assertEqual(result["entity"]["retired_keys"], 1)
 
     def test_retired_key_that_the_descriptor_has(self):
-        keys = key_descriptor(self.main.certificate) + key_descriptor(
-            self.second.certificate, "signing"
-        )
-        descriptor = self.descriptor("rotation.xml", keys)
+        keys = [
+            signing_and_encryption_key(self.main.certificate),
+            signing_key(self.second.certificate),
+        ]
+        descriptor = self.descriptor("rotation.json", keys)
         result = check(
             "--descriptor",
             descriptor,
@@ -474,10 +485,15 @@ class KeyPairingTest(unittest.TestCase):
             "--retired-key",
             self.second.path,
         )
-        self.assert_error(result, "a certificate of the descriptor has the retired key")
+        self.assert_error(
+            result,
+            "saml-glovebox: descriptor-PAIR-04: a certificate of the descriptor has the retired key",
+        )
 
     def test_key_given_two_times(self):
-        descriptor = self.descriptor("one.xml", key_descriptor(self.main.certificate))
+        descriptor = self.descriptor(
+            "one.json", [signing_and_encryption_key(self.main.certificate)]
+        )
         result = check(
             "--descriptor", descriptor, "--key", self.main.path, "--key", self.main.path
         )
@@ -485,7 +501,9 @@ class KeyPairingTest(unittest.TestCase):
 
     def test_key_that_is_too_small(self):
         small = key("small", "rsa:1024")
-        descriptor = self.descriptor("small.xml", key_descriptor(small.certificate))
+        descriptor = self.descriptor(
+            "small.json", [signing_and_encryption_key(small.certificate)]
+        )
         self.assert_error(
             check("--descriptor", descriptor, "--key", small.path),
             "the RSA key is too small",
@@ -493,14 +511,18 @@ class KeyPairingTest(unittest.TestCase):
 
     def test_key_of_a_type_that_is_not_permitted(self):
         ed = key("ed", "ed25519")
-        descriptor = self.descriptor("ed.xml", key_descriptor(ed.certificate))
+        descriptor = self.descriptor(
+            "ed.json", [signing_and_encryption_key(ed.certificate)]
+        )
         self.assert_error(
             check("--descriptor", descriptor, "--key", ed.path),
             "not an RSA key or an EC key",
         )
 
     def test_key_file_that_is_not_a_key(self):
-        descriptor = self.descriptor("one.xml", key_descriptor(self.main.certificate))
+        descriptor = self.descriptor(
+            "one.json", [signing_and_encryption_key(self.main.certificate)]
+        )
         for content in [
             "",
             "not a key",
@@ -529,26 +551,198 @@ class KeyPairingTest(unittest.TestCase):
             check=True,
             capture_output=True,
         )
-        descriptor = self.descriptor("one.xml", key_descriptor(self.main.certificate))
+        descriptor = self.descriptor(
+            "one.json", [signing_and_encryption_key(self.main.certificate)]
+        )
         self.assert_error(
             check("--descriptor", descriptor, "--key", encrypted),
             "not a PEM private key",
         )
 
 
-class DescriptorRulesTest(unittest.TestCase):
-    """The descriptor goes through the XML rules of SPECIFICATION.md, section 6.3."""
+class DescriptorFileTest(unittest.TestCase):
+    """The descriptor file: SPECIFICATION.md, sections 13.1.1, 13.1.3 and 13.1.5. A start
+    error starts with the code of the rule."""
 
     def setUp(self):
         self.main = key("main")
-        self.keys = key_descriptor(self.main.certificate)
-        self.good = entity_descriptor(sp_role(self.keys))
+        self.keys = [signing_and_encryption_key(self.main.certificate)]
+        self.good = sp_descriptor(self.keys)
+
+    def start_with(self, value, *options, name="descriptor.json"):
+        descriptor = descriptor_file(name, value)
+        return check("--descriptor", descriptor, "--key", self.main.path, *options)
+
+    def assert_refused(self, value, code, *options):
+        status, error, output = self.start_with(value, *options)
+        self.assertEqual(status, 2, error)
+        self.assertEqual(output, "")
+        self.assertTrue(error.startswith("saml-glovebox: " + code + ": "), error)
+        # Two lines: the cause, and the line that names --help.
+        self.assertEqual(len(error.splitlines()), 2, error)
+        return error
+
+    def test_valid_descriptor(self):
+        status, error, _ = self.start_with(self.good)
+        self.assertEqual(status, 0, error)
+
+    def test_text_that_is_not_strict_json(self):
+        text = json.dumps(self.good)
+        for content in ["", "not json", text + " {}", text.replace("{", "{ // x\n", 1)]:
+            with self.subTest(content=content[:20]):
+                self.assert_refused(content, "descriptor-JSON-01")
+        twice = text.replace('"role": "sp"', '"role": "sp", "role": "sp"', 1)
+        self.assert_refused(twice, "descriptor-JSON-01")
+
+    def test_file_that_is_too_large(self):
+        text = json.dumps(self.good, indent=2)
+        padding = " " * (1024 * 1024 - len(text))
+        status, error, _ = self.start_with(text + padding)
+        self.assertEqual(status, 0, error)
+        self.assert_refused(text + padding + " ", "descriptor-JSON-01")
+
+    def test_form_of_the_schema(self):
+        value = copy.deepcopy(self.good)
+        value["other"] = 1
+        error = self.assert_refused(value, "descriptor-JSON-02")
+        self.assertIn("/other", error)
+        value = copy.deepcopy(self.good)
+        value["keys"][0]["use"] = "other"
+        error = self.assert_refused(value, "descriptor-JSON-02")
+        self.assertIn("/keys/0", error)
+
+    def test_version_and_protocol(self):
+        self.assert_refused({**self.good, "version": 2}, "descriptor-VERSION-01")
+        self.assert_refused({**self.good, "protocol": "oidc"}, "descriptor-PROTOCOL-01")
+
+    def test_rule_with_a_code(self):
+        services = {
+            "default_index": 3,
+            "endpoints": [
+                {
+                    "index": 0,
+                    "binding": "post",
+                    "location": "https://sp.example.org/acs",
+                }
+            ],
+        }
+        value = sp_descriptor(self.keys, assertion_consumer_services=services)
+        error = self.assert_refused(value, "descriptor-INDEX-02")
+        self.assertIn("/assertion_consumer_services/default_index", error)
+
+    def test_profile_rule_of_conforms_to(self):
+        # The descriptor obeys each profile of its list, also if no setting names it.
+        value = sp_descriptor(self.keys, entity_id="urn:sp", conforms_to=["eidas"])
+        self.assert_refused(value, "eidas-MD-04")
+
+    def test_profiles_of_the_settings_are_in_conforms_to(self):
+        settings = write_file(
+            "conform-settings.json",
+            json.dumps(
+                {
+                    "profile": {
+                        "default": {"name": "web_sso"},
+                        "peers": {saml.IDP: {"name": "saml2int"}},
+                    },
+                    "checks": {"clock_skew_seconds": 180},
+                    "metadata": {"require_valid_until": True},
+                }
+            ),
+        )
+        error = self.assert_refused(
+            self.good, "descriptor-CONFORM-01", "--settings", settings
+        )
+        self.assertIn("saml2int", error)
+        value = sp_descriptor(self.keys, conforms_to=["saml2int"])
+        status, error, _ = self.start_with(value, "--settings", settings)
+        self.assertEqual(status, 0, error)
+        # A profile of the list that no setting names is permitted: it only adds checks.
+        status, error, _ = self.start_with(value)
+        self.assertEqual(status, 0, error)
+
+    def test_certificate_that_cannot_be_read(self):
+        for source in [
+            {"source": "inline", "der_base64": "AAAA"},
+            {"source": "inline", "der_base64": self.main.certificate[:-8]},
+            {"source": "file", "path": "/no/such/file.pem"},
+            {"source": "file", "path": self.main.path},
+        ]:
+            with self.subTest(source=source):
+                value = sp_descriptor(
+                    [{"use": "signing_and_encryption", "certificate": source}]
+                )
+                error = self.assert_refused(value, "descriptor-CERT-01")
+                self.assertIn("/keys/0/certificate", error)
+
+    def test_relative_certificate_path(self):
+        # A relative path is relative to the directory of the descriptor file.
+        with open(self.main.path.replace(".key", ".crt")) as file:
+            write_file("relative/certs/main.pem", file.read())
+        source = {"source": "file", "path": "certs/main.pem"}
+        value = sp_descriptor(
+            [{"use": "signing_and_encryption", "certificate": source}]
+        )
+        descriptor = descriptor_file("relative/sp.json", value)
+        result = info("--descriptor", descriptor, "--key", self.main.path)
+        self.assertEqual(
+            result["entity"]["signing"][0]["certificate"], self.main.certificate
+        )
+        # The directory of the process is not the base.
+        status, error, _ = start(
+            "--check",
+            "--descriptor",
+            descriptor_file("other/sp.json", value),
+            "--key",
+            self.main.path,
+            "--metadata-dir",
+            metadata_dir(),
+            "--metadata-trust",
+            "source",
+        )
+        self.assertEqual(status, 2, error)
+        self.assertIn("descriptor-CERT-01", error)
+
+    def test_descriptor_with_each_member_reads_back(self):
+        # descriptor-SELF-01: the start writes the XML of the descriptor and reads it back
+        # with the strict reader. A difference stops the start with the status 133; a
+        # descriptor with each member must start.
+        for name, value in [("rich-sp", rich_sp()), ("rich-idp", rich_idp())]:
+            with self.subTest(name=name):
+                options = []
+                for index, item in enumerate(value["keys"]):
+                    pair = key(f"{name}-{index}")
+                    item["certificate"] = certificate_source(pair.certificate)
+                    options += ["--key", pair.path]
+                descriptor = descriptor_file(name + ".json", value)
+                status, error, _ = check("--descriptor", descriptor, *options)
+                self.assertEqual(status, 0, error)
+                self.assertNotEqual(status, EXIT_UNEXPECTED)
+
+
+class PeerMetadataParserTest(unittest.TestCase):
+    """The metadata of a peer goes through the XML rules of SPECIFICATION.md, section 6.3."""
+
+    def setUp(self):
+        self.main = key("main")
+        saml.clear_metadata()
+        self.good = entity_descriptor(
+            idp_role(key_descriptor(self.main.certificate, "signing")), saml.IDP
+        )
+
+    def describe(self, content):
+        saml.write_metadata([], entity_id=saml.IDP, content=content)
+        with Process() as process:
+            return process.request("metadata.describe", {"entity": saml.IDP})
 
     def assert_refused(self, content, text):
-        descriptor = write_file("bad.xml", content)
-        status, error, _ = check("--descriptor", descriptor, "--key", self.main.path)
-        self.assertEqual(status, 2, error)
-        self.assertIn(text, error)
+        response = self.describe(content)
+        self.assertIn("error", response, response)
+        self.assertEqual(response["error"]["code"], -32004, response)
+        self.assertIn(text, response["error"]["message"])
+
+    def assert_accepted(self, content):
+        response = self.describe(content)
+        self.assertIn("result", response, response)
 
     def test_not_xml(self):
         for content in [b"", b"   ", b"text", b"<a>", b"<a></b>", b"{}"]:
@@ -582,10 +776,7 @@ class DescriptorRulesTest(unittest.TestCase):
             b"<md:Extensions>", b"<!--" + padding + b"-->" + b"<md:Extensions>"
         )
         self.assertEqual(len(content), 1024 * 1024)
-        descriptor = write_file("large.xml", content)
-        self.assertEqual(
-            check("--descriptor", descriptor, "--key", self.main.path)[0], 0
-        )
+        self.assert_accepted(content)
 
     def test_too_many_elements(self):
         def with_elements(count):
@@ -594,10 +785,7 @@ class DescriptorRulesTest(unittest.TestCase):
             )
 
         present = len(list(xml.etree.ElementTree.fromstring(self.good).iter()))
-        descriptor = write_file("many.xml", with_elements(10000 - present))
-        self.assertEqual(
-            check("--descriptor", descriptor, "--key", self.main.path)[0], 0
-        )
+        self.assert_accepted(with_elements(10000 - present))
         self.assert_refused(with_elements(10000 - present + 1), "too many elements")
         # Before the parser: more than 20000 `<` bytes.
         self.assert_refused(with_elements(20001), "too many elements")
@@ -609,13 +797,10 @@ class DescriptorRulesTest(unittest.TestCase):
                 b"<md:Extensions>", f"<md:Extensions><a{attributes}/>".encode()
             )
 
-        descriptor = write_file("attributes.xml", element(64))
-        self.assertEqual(
-            check("--descriptor", descriptor, "--key", self.main.path)[0], 0
-        )
+        self.assert_accepted(element(64))
         self.assert_refused(element(65), "too many attributes")
         # 10000 attributes in all the document: 1000 elements with 10 attributes are over
-        # the limit with the attributes that the descriptor has.
+        # the limit with the attributes that the document has.
         many = b"<a" + b"".join(b' a%d="x"' % number for number in range(10)) + b"/>"
         self.assert_refused(
             self.good.replace(b"<md:Extensions>", b"<md:Extensions>" + many * 1000),
@@ -630,10 +815,7 @@ class DescriptorRulesTest(unittest.TestCase):
                 b"<md:Extensions>" + b"<a>" * depth + b"</a>" * depth,
             )
 
-        descriptor = write_file("deep.xml", nested(62))
-        self.assertEqual(
-            check("--descriptor", descriptor, "--key", self.main.path)[0], 0
-        )
+        self.assert_accepted(nested(62))
         self.assert_refused(nested(63), "too many levels")
         # The parser has its own limit of 256 levels.
         self.assert_refused(nested(300), "limit of the XML parser")
@@ -648,10 +830,7 @@ class DescriptorRulesTest(unittest.TestCase):
             )
 
         # The root has 2 declarations.
-        descriptor = write_file("namespaces.xml", element(30))
-        self.assertEqual(
-            check("--descriptor", descriptor, "--key", self.main.path)[0], 0
-        )
+        self.assert_accepted(element(30))
         self.assert_refused(element(31), "too many namespace declarations")
 
     def test_root_that_is_not_an_entity_descriptor(self):
@@ -665,88 +844,58 @@ class DescriptorRulesTest(unittest.TestCase):
         )
         self.assert_refused(aggregate, "not an md:EntityDescriptor")
 
-    def test_entity_id(self):
-        self.assert_refused(
-            self.good.replace(b' entityID="https://sp.example.org/sp"', b""), "entityID"
-        )
-        self.assert_refused(entity_descriptor(sp_role(self.keys), ""), "entityID")
-        self.assert_refused(
-            entity_descriptor(sp_role(self.keys), "x" * 1025), "entityID"
-        )
-
-    def test_certificate_that_cannot_be_read(self):
-        for certificate in [
-            "",
-            "AAAA",
-            "not base64!",
-            self.main.certificate[:-8],
-            self.main.certificate + "AAAA",
-        ]:
-            content = entity_descriptor(sp_role(key_descriptor(certificate)))
-            self.assert_refused(content, "certificate")
-
     def test_certificate_with_white_space(self):
         spaced = "\n   ".join(
             self.main.certificate[i : i + 64]
             for i in range(0, len(self.main.certificate), 64)
         )
-        descriptor = write_file(
-            "spaced.xml",
-            entity_descriptor(sp_role(key_descriptor("\n" + spaced + "\n"))),
-        )
-        result = info("--descriptor", descriptor, "--key", self.main.path)
-        self.assertEqual(
-            result["entity"]["signing"][0]["certificate"], self.main.certificate
-        )
-
-    def test_key_use_that_is_not_known(self):
         content = entity_descriptor(
-            sp_role(key_descriptor(self.main.certificate, "other"))
+            idp_role(key_descriptor("\n" + spaced + "\n", "signing")), saml.IDP
         )
-        self.assert_refused(content, "use that is not signing or encryption")
-
-    def test_no_usable_endpoint(self):
-        endpoints = '<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact" Location="https://sp.example.org/art" index="0"/>'
-        self.assert_refused(
-            entity_descriptor(sp_role(self.keys, endpoints=endpoints)), "no endpoint"
-        )
+        self.assert_accepted(content)
 
     def test_boolean_attribute_that_is_not_an_xs_boolean(self):
         # SPECIFICATION.md, section 6.3.1: such a value is not silently false.
         for attributes in [
-            ' AuthnRequestsSigned="yes"',
-            ' WantAssertionsSigned="TRUE"',
-            ' WantAssertionsSigned=""',
+            ' WantAuthnRequestsSigned="yes"',
+            ' WantAuthnRequestsSigned="TRUE"',
+            ' WantAuthnRequestsSigned=""',
         ]:
             with self.subTest(attributes=attributes):
-                self.assert_refused(
-                    entity_descriptor(sp_role(self.keys, attributes)),
-                    "is not true, false, 1 or 0",
+                content = entity_descriptor(
+                    idp_role(
+                        key_descriptor(self.main.certificate, "signing"), attributes
+                    ),
+                    saml.IDP,
                 )
-        endpoints = f'<md:AssertionConsumerService Binding="{BINDING_POST}" Location="https://x/acs" index="0" isDefault="yes"/>'
+                self.assert_refused(content, "is not true, false, 1 or 0")
+        sso = b'Location="https://idp.example.org/sso"'
         self.assert_refused(
-            entity_descriptor(sp_role(self.keys, endpoints=endpoints)),
+            self.good.replace(sso, sso + b' isDefault="yes"'),
             "isDefault of the metadata is not true, false, 1 or 0",
         )
 
-    def test_endpoint_with_no_location(self):
-        endpoints = f'<md:AssertionConsumerService Binding="{BINDING_POST}" index="0"/>'
+    def test_entity_id(self):
         self.assert_refused(
-            entity_descriptor(sp_role(self.keys, endpoints=endpoints)), "no Location"
+            entity_descriptor(idp_role(key_descriptor(self.main.certificate)), ""),
+            "entityID",
+        )
+
+    def test_key_use_that_is_not_known(self):
+        content = entity_descriptor(
+            idp_role(key_descriptor(self.main.certificate, "other")), saml.IDP
+        )
+        self.assert_refused(content, "use that is not signing or encryption")
+
+    def test_endpoint_with_no_location(self):
+        self.assert_refused(
+            self.good.replace(b' Location="https://idp.example.org/sso"', b""),
+            "no Location",
         )
 
     def test_endpoint_with_an_index_that_is_not_a_number(self):
-        endpoints = f'<md:AssertionConsumerService Binding="{BINDING_POST}" Location="https://x/acs" index="-1"/>'
-        self.assert_refused(
-            entity_descriptor(sp_role(self.keys, endpoints=endpoints)), "index"
-        )
-
-    def test_xml_errors_are_not_on_stderr(self):
-        descriptor = write_file("bad.xml", b"<a><b></a>")
-        status, error, _ = check("--descriptor", descriptor, "--key", self.main.path)
-        self.assertEqual(status, 2)
-        # Two lines: the cause, and the line that names --help.
-        self.assertEqual(len(error.splitlines()), 2, error)
+        sso = b'Location="https://idp.example.org/sso"'
+        self.assert_refused(self.good.replace(sso, sso + b' index="-1"'), "index")
 
 
 class SettingsTest(unittest.TestCase):
@@ -754,9 +903,8 @@ class SettingsTest(unittest.TestCase):
 
     def setUp(self):
         self.main = key("main")
-        self.descriptor = write_file(
-            "sp.xml", entity_descriptor(sp_role(key_descriptor(self.main.certificate)))
-        )
+        # conforms_to has saml2int: the settings of a test can name that profile.
+        self.descriptor = main_sp(conforms_to=["saml2int"])
         self.base = ["--descriptor", self.descriptor, "--key", self.main.path]
 
     def assert_error(self, result, text):
@@ -773,22 +921,22 @@ class SettingsTest(unittest.TestCase):
         value.update(overrides)
         return write_file("saml2int-settings.json", json.dumps(value))
 
-    def eidas_sp(self):
-        eidas = key("eidas", "ec:P-384")
+    def eidas_sp(self, signer=None):
+        eidas = signer or key("eidas", "ec:P-384")
         encryption = key("eidas-encryption", "rsa:3072")
-        descriptor = write_file(
-            "eidas-sp.xml",
-            entity_descriptor(
-                sp_role(
-                    key_descriptor(eidas.certificate, "signing")
-                    + key_descriptor(encryption.certificate, "encryption"),
-                    attributes=' AuthnRequestsSigned="true"',
-                    extensions=(
-                        '<eidas:NodeCountry xmlns:eidas="http://eidas.europa.eu/saml-extensions">'
-                        "SE</eidas:NodeCountry>"
-                    ),
-                )
-            ),
+        value = sp_descriptor(
+            [
+                signing_key(eidas.certificate),
+                eidas_encryption_key(encryption.certificate),
+            ],
+            entity_id="https://sp.example.org/sp",
+            conforms_to=["eidas"],
+            authn_requests_signed=True,
+            eidas={"node_country": "SE", "sp_type": "public"},
+            algorithm_support=EIDAS_ALGORITHM_SUPPORT,
+        )
+        descriptor = descriptor_file(
+            f"eidas-sp-{eidas.path.split('/')[-1]}.json", value
         )
         return eidas, encryption, descriptor
 
@@ -951,13 +1099,14 @@ class SettingsTest(unittest.TestCase):
         self.assert_error(check(*self.base, "--settings", bad), "saml2int-SDP-ALG01")
         # A certificate key below 2048 bits is refused.
         weak = key("weak", "rsa:1024")
-        descriptor = write_file(
-            "weak.xml",
-            entity_descriptor(
-                sp_role(
-                    key_descriptor(self.main.certificate)
-                    + key_descriptor(weak.certificate, "signing")
-                )
+        descriptor = descriptor_file(
+            "weak.json",
+            sp_descriptor(
+                [
+                    signing_and_encryption_key(self.main.certificate),
+                    signing_key(weak.certificate),
+                ],
+                conforms_to=["saml2int"],
             ),
         )
         self.assert_error(
@@ -992,26 +1141,15 @@ class SettingsTest(unittest.TestCase):
             ("eidas-rsa-2048", "rsa:2048", "eidas-SIG-02"),
             ("eidas-rsa-3072", "rsa:3072", "eidas-SIG-02"),
         ]:
-            signer = key(name, algorithm)
-            port = write_file(
-                name + ".xml",
-                entity_descriptor(
-                    sp_role(
-                        key_descriptor(signer.certificate, "signing"),
-                        attributes=' AuthnRequestsSigned="true"',
-                        extensions=(
-                            '<eidas:NodeCountry xmlns:eidas="http://eidas.europa.eu/saml-extensions">'
-                            "SE</eidas:NodeCountry>"
-                        ),
-                    )
-                ),
-            )
+            signer, encryption, port = self.eidas_sp(key(name, algorithm))
             self.assert_error(
                 check(
                     "--descriptor",
                     port,
                     "--key",
                     signer.path,
+                    "--key",
+                    encryption.path,
                     "--settings",
                     settings,
                 ),
@@ -1044,7 +1182,7 @@ class SettingsTest(unittest.TestCase):
 
     def test_file_with_all_the_settings(self):
         settings = {
-            "descriptor": "sp.xml",
+            "descriptor": "sp.json",
             "key": ["main.key"],
             "limits": {"request_ms": 300},
             "metadata": {"dir": "metadata", "max_age_seconds": 60},
@@ -1126,7 +1264,6 @@ class SettingsTest(unittest.TestCase):
             ({"limits": {"request_ms": 10}}, "must be from 50 to 5000"),
             ({"key": "main.key"}, "key of the settings file must be a list of text"),
             ({"key": [1]}, "must be a list of text"),
-            ({"role": "any"}, "must be one of: sp, idp"),
             (
                 {"signature": {"rsa_padding": "any"}},
                 "must be one of: pkcs1, pss",
@@ -1155,7 +1292,7 @@ class SettingsTest(unittest.TestCase):
     def test_help_has_each_setting(self):
         status, error, output = start("--help")
         self.assertEqual((status, error), (0, ""))
-        for option in ["--descriptor", "--key", "--retired-key", "--role", "--limits-request-ms",
+        for option in ["--descriptor", "--key", "--retired-key", "--limits-request-ms",
                        "--metadata-dir", "--metadata-trust", "--metadata-max-age-seconds",
                        "--verification-signature-policy", "--response-signing",
                        "--response-encryption", "--response-encryption-algorithm",
@@ -1183,9 +1320,7 @@ class MetadataDirectoryTest(unittest.TestCase):
 
     def setUp(self):
         self.main = key("main")
-        descriptor = write_file(
-            "sp.xml", entity_descriptor(sp_role(key_descriptor(self.main.certificate)))
-        )
+        descriptor = main_sp()
         self.base = [
             "--descriptor",
             descriptor,
@@ -1280,10 +1415,7 @@ class MetadataTrustTest(unittest.TestCase):
     def setUp(self):
         self.main = key("main")
         self.federation = key("federation")
-        descriptor = write_file(
-            "trust-sp.xml",
-            entity_descriptor(sp_role(key_descriptor(self.main.certificate))),
-        )
+        descriptor = main_sp("trust-sp.json")
         self.base = [
             "--descriptor",
             descriptor,

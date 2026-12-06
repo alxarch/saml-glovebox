@@ -21,9 +21,9 @@ that call it are the next step.
 
 ```sh
 saml-glovebox --help
-saml-glovebox --check --descriptor sp.xml --key sp.key --metadata-trust source
-saml-glovebox --self-test --descriptor sp.xml --key sp.key --metadata-trust source
-echo '{"jsonrpc":"2.0","id":1,"method":"process.info"}' | saml-glovebox --descriptor sp.xml --key sp.key --metadata-trust source
+saml-glovebox --check --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox --self-test --descriptor sp.json --key sp.key --metadata-trust source
+echo '{"jsonrpc":"2.0","id":1,"method":"process.info"}' | saml-glovebox --descriptor sp.json --key sp.key --metadata-trust source
 ```
 
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
@@ -40,8 +40,9 @@ does not return: the endpoints, the name ID formats, the requested attributes, t
 organization, the contacts, and the elements of `md:Extensions` that the caller names. The
 caller does not parse the XML of the metadata.
 
-The process starts with the metadata document of its entity (`--descriptor`) and the
-private keys of the certificates in it (`--key`). It refuses to start if a key and the
+The process starts with the descriptor of its entity (`--descriptor`, a JSON file of
+[descriptor.schema.json](descriptor.schema.json)) and the private keys of the certificates
+in it (`--key`). It refuses to start if a key and the
 descriptor do not agree. Each other setting is an option, and `--settings FILE` can give
 the same settings as JSON ([settings.schema.json](settings.schema.json)).
 

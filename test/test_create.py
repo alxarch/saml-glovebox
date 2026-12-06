@@ -23,11 +23,15 @@ from harness import (
     TEST_EXECUTABLE,
     Process,
     check_error,
+    descriptor_file,
     entity_descriptor,
+    idp_descriptor,
     idp_role,
     key,
     key_descriptor,
     metadata_dir,
+    signing_and_encryption_key,
+    sp_descriptor,
     sp_role,
     write_file,
 )
@@ -48,6 +52,28 @@ def idp_metadata_role(keys, attributes="", endpoints=SSO_ENDPOINTS):
     return (
         '<md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"'
         f"{attributes}>{keys}{endpoints}</md:IDPSSODescriptor>"
+    )
+
+
+def local_idp(name, certificate):
+    """The descriptor file of a local identity provider with the two endpoints of
+    SSO_ENDPOINTS and one key for the two uses."""
+    value = idp_descriptor(
+        [signing_and_encryption_key(certificate)],
+        entity_id=IDP,
+        single_sign_on_services=[
+            {"binding": "redirect", "location": "https://idp.example.org/sso"},
+            {"binding": "post", "location": "https://idp.example.org/sso-post"},
+        ],
+        single_logout_services=None,
+    )
+    return descriptor_file(name, value)
+
+
+def local_sp(name, certificate, **members):
+    """The descriptor file of a local service provider with one key for the two uses."""
+    return descriptor_file(
+        name, sp_descriptor([signing_and_encryption_key(certificate)], **members)
     )
 
 
@@ -118,11 +144,9 @@ class AuthnRequestCreateTest(unittest.TestCase):
         saml.clear_metadata()
         self.write_idp_metadata()
         # The local service provider signs its requests.
-        keys = key_descriptor(self.main.certificate)
-        self.unsigned = write_file("sp-unsigned.xml", entity_descriptor(sp_role(keys)))
-        self.signed = write_file(
-            "sp-signed.xml",
-            entity_descriptor(sp_role(keys, ' AuthnRequestsSigned="true"')),
+        self.unsigned = local_sp("sp-unsigned.json", self.main.certificate)
+        self.signed = local_sp(
+            "sp-signed.json", self.main.certificate, authn_requests_signed=True
         )
 
     def write_idp_metadata(self, attributes="", endpoints=SSO_ENDPOINTS):
@@ -161,12 +185,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
             entity_id=SP,
             role=sp_role(key_descriptor(self.main.certificate, "signing")),
         )
-        descriptor = write_file(
-            "peer-idp.xml",
-            entity_descriptor(
-                idp_metadata_role(key_descriptor(self.idp.certificate)), IDP
-            ),
-        )
+        descriptor = local_idp("peer-idp.json", self.idp.certificate)
         options = [
             "--descriptor",
             descriptor,
@@ -268,12 +287,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
 
     def test_ec_key(self):
         ec = key("ec", "ec:P-256")
-        descriptor = write_file(
-            "sp-ec.xml",
-            entity_descriptor(
-                sp_role(key_descriptor(ec.certificate), ' AuthnRequestsSigned="true"')
-            ),
-        )
+        descriptor = local_sp("sp-ec.json", ec.certificate, authn_requests_signed=True)
         options = [
             "--descriptor",
             descriptor,
@@ -285,15 +299,10 @@ class AuthnRequestCreateTest(unittest.TestCase):
         saml.write_metadata(
             [], entity_id=SP, role=sp_role(key_descriptor(ec.certificate, "signing"))
         )
-        idp_descriptor = write_file(
-            "peer-idp.xml",
-            entity_descriptor(
-                idp_metadata_role(key_descriptor(self.idp.certificate)), IDP
-            ),
-        )
+        idp_file = local_idp("peer-idp.json", self.idp.certificate)
         idp_options = [
             "--descriptor",
-            idp_descriptor,
+            idp_file,
             "--key",
             self.idp.path,
             "--metadata-dir",
@@ -320,15 +329,10 @@ class AuthnRequestCreateTest(unittest.TestCase):
         # The eIDAS cryptographic profile needs an RSA key of 3072 bits at least.
         self.write_idp_metadata(attributes=' WantAuthnRequestsSigned="true"')
         pss = key("pss", "rsa:3072")
-        idp_descriptor = write_file(
-            "peer-idp.xml",
-            entity_descriptor(
-                idp_metadata_role(key_descriptor(self.idp.certificate)), IDP
-            ),
-        )
+        idp_file = local_idp("peer-idp.json", self.idp.certificate)
         idp_options = [
             "--descriptor",
-            idp_descriptor,
+            idp_file,
             "--key",
             self.idp.path,
             "--metadata-dir",
@@ -337,11 +341,8 @@ class AuthnRequestCreateTest(unittest.TestCase):
         saml.write_metadata(
             [], entity_id=SP, role=sp_role(key_descriptor(pss.certificate, "signing"))
         )
-        pss_descriptor = write_file(
-            "sp-pss.xml",
-            entity_descriptor(
-                sp_role(key_descriptor(pss.certificate), ' AuthnRequestsSigned="true"')
-            ),
+        pss_descriptor = local_sp(
+            "sp-pss.json", pss.certificate, authn_requests_signed=True
         )
         options = [
             "--descriptor",
@@ -606,11 +607,11 @@ class AuthnRequestCreateTest(unittest.TestCase):
         )
 
     def test_method_is_for_a_service_provider(self):
-        descriptor = write_file(
-            "idp-local.xml",
-            entity_descriptor(
-                idp_role(key_descriptor(self.main.certificate)),
-                "https://idp2.example.org/idp",
+        descriptor = descriptor_file(
+            "idp-local.json",
+            idp_descriptor(
+                [signing_and_encryption_key(self.main.certificate)],
+                entity_id="https://idp2.example.org/idp",
             ),
         )
         with Process(
@@ -706,16 +707,15 @@ class IdpTestCase(unittest.TestCase):
         self.write_sp_metadata()
         # The metadata of the identity provider, for the process with the role sp.
         saml.write_metadata([self.main])
-        keys = key_descriptor(self.main.certificate)
-        idp = (
-            '<md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">'
-            f"{keys}"
-            f'<md:SingleLogoutService Binding="{BINDING_REDIRECT}" Location="https://idp.example.org/slo"/>'
-            f'<md:SingleLogoutService Binding="{BINDING_POST}" Location="https://idp.example.org/slo-post"/>'
-            f'<md:SingleSignOnService Binding="{BINDING_REDIRECT}" Location="https://idp.example.org/sso"/>'
-            "</md:IDPSSODescriptor>"
+        idp = idp_descriptor(
+            [signing_and_encryption_key(self.main.certificate)],
+            entity_id=IDP,
+            single_logout_services=[
+                {"binding": "redirect", "location": "https://idp.example.org/slo"},
+                {"binding": "post", "location": "https://idp.example.org/slo-post"},
+            ],
         )
-        descriptor = write_file("create-idp.xml", entity_descriptor(idp, IDP))
+        descriptor = descriptor_file("create-idp.json", idp)
         self.idp_options = [
             "--descriptor",
             descriptor,
@@ -724,13 +724,9 @@ class IdpTestCase(unittest.TestCase):
             "--metadata-dir",
             metadata_dir(),
         ]
-        sp_descriptor = write_file(
-            "create-sp.xml",
-            entity_descriptor(sp_role(key_descriptor(self.sp.certificate))),
-        )
         self.sp_options = [
             "--descriptor",
-            sp_descriptor,
+            local_sp("create-sp.json", self.sp.certificate),
             "--key",
             self.sp.path,
             "--metadata-dir",
@@ -996,10 +992,7 @@ class ResponseCreateTest(IdpTestCase):
     def test_rsa_pss_signing(self):
         # The eIDAS cryptographic profile needs an RSA key of 3072 bits at least.
         pss = key("pss", "rsa:3072")
-        descriptor = write_file(
-            "create-idp-pss.xml",
-            entity_descriptor(idp_metadata_role(key_descriptor(pss.certificate)), IDP),
-        )
+        descriptor = local_idp("create-idp-pss.json", pss.certificate)
         options = [
             "--descriptor",
             descriptor,
@@ -1050,10 +1043,7 @@ class ResponseCreateTest(IdpTestCase):
         # is AES-GCM and the process verifies it.
         self.assertEqual(len(saml.oaep_sha256_unwrap(document, encryption)), 16)
         # A process with the encryption key verifies the response as the service provider.
-        descriptor = write_file(
-            "create-sp-encryption.xml",
-            entity_descriptor(sp_role(key_descriptor(encryption.certificate))),
-        )
+        descriptor = local_sp("create-sp-encryption.json", encryption.certificate)
         options = [
             "--descriptor",
             descriptor,
@@ -1127,10 +1117,7 @@ class ResponseCreateTest(IdpTestCase):
         # the libraries of saml-glovebox.
         self.assertEqual(len(saml.ecdh_unwrap(document, encryption)), 16)
 
-        descriptor = write_file(
-            "create-sp-ecdh.xml",
-            entity_descriptor(sp_role(key_descriptor(encryption.certificate))),
-        )
+        descriptor = local_sp("create-sp-ecdh.json", encryption.certificate)
         options = [
             "--descriptor",
             descriptor,
@@ -1215,9 +1202,8 @@ class ResponseCreateTest(IdpTestCase):
             document = base64.b64decode(result["encoded"]).decode()
             self.assertIn(saml.KW_AES256, document)
             self.assertEqual(len(saml.ecdh_unwrap(document, encryption)), 32)
-            descriptor = write_file(
-                f"create-sp-ecdh-{index}.xml",
-                entity_descriptor(sp_role(key_descriptor(encryption.certificate))),
+            descriptor = local_sp(
+                f"create-sp-ecdh-{index}.json", encryption.certificate
             )
             options = [
                 "--descriptor",

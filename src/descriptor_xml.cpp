@@ -12,6 +12,7 @@
 #include "limits.hpp"
 #include "refusal.hpp"
 #include "xml/writer.hpp"
+#include "xml/xml.hpp"
 
 // The value of protocolSupportEnumeration: SAML 2.0.
 static const char SAML_PROTOCOL[] = "urn:oasis:names:tc:SAML:2.0:protocol";
@@ -670,4 +671,25 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
         root.children.push_back(contact_element(contact));
     }
     return xml::build_document(root);
+}
+
+// ---- the check of the start and of metadata.self ----
+
+std::optional<std::string> descriptor_self_problem(const std::string &xml,
+                                                   const SamlDescriptor &resolved) {
+    ReadDescriptor read;
+    try {
+        xml::Doc document = xml::parse_own(xml, MAX_METADATA_BYTES);
+        read = read_descriptor(xml::root_of(document.get()), resolved.conforms_to);
+    } catch (const DescriptorError &error) {
+        return "the strict reader refuses the XML of the descriptor: " + error.problem.code + ": " +
+               error.problem.message;
+    } catch (const Refusal &refusal) {
+        return "the XML of the descriptor cannot be parsed: " + refusal.message;
+    }
+    if (read.descriptor != resolved) {
+        return std::string("the strict reader gives a different descriptor from the XML of the "
+                           "descriptor");
+    }
+    return std::nullopt;
 }

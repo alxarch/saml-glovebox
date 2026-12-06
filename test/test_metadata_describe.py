@@ -3,6 +3,7 @@
 import json
 import unittest
 
+import harness
 import saml
 import schema
 from harness import (
@@ -10,11 +11,13 @@ from harness import (
     BINDING_REDIRECT,
     Process,
     check_error,
+    descriptor_file,
     entity_descriptor,
     idp_role,
     key,
     key_descriptor,
     metadata_dir,
+    signing_and_encryption_key,
     write_file,
 )
 from saml import IDP, SP
@@ -141,9 +144,11 @@ class DescribeTestCase(unittest.TestCase):
         self.main = key("main")
         self.peer = key("peer")
         saml.clear_metadata()
-        idp = write_file(
-            "describe-idp.xml",
-            entity_descriptor(idp_role(key_descriptor(self.main.certificate)), IDP),
+        idp = descriptor_file(
+            "describe-idp.json",
+            harness.idp_descriptor(
+                [signing_and_encryption_key(self.main.certificate)], entity_id=IDP
+            ),
         )
         self.idp_options = [
             "--descriptor",

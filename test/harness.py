@@ -92,6 +92,129 @@ def key(name, algorithm="rsa:2048"):
     return _keys[name]
 
 
+# The local descriptor is JSON (descriptor.schema.json). The functions that follow build it
+# as data. The metadata of peers is XML: key_descriptor, sp_role, idp_role and
+# entity_descriptor build it.
+
+LOCAL_ENTITY_ID = "https://sp.example.org/sp"
+
+
+def certificate_source(certificate):
+    """The certificate of a key of the descriptor: the base64 text of its DER bytes."""
+    return {"source": "inline", "der_base64": certificate}
+
+
+def signing_key(certificate):
+    """A key of the descriptor that signs."""
+    return {"use": "signing", "certificate": certificate_source(certificate)}
+
+
+def encryption_key(certificate, **methods):
+    """A key of the descriptor that encrypts. `methods` are content_encryption_methods and
+    key_transport_methods."""
+    return {
+        "use": "encryption",
+        "certificate": certificate_source(certificate),
+        **methods,
+    }
+
+
+def signing_and_encryption_key(certificate, **methods):
+    """A key of the descriptor for the two uses: an md:KeyDescriptor with no use."""
+    return {
+        "use": "signing_and_encryption",
+        "certificate": certificate_source(certificate),
+        **methods,
+    }
+
+
+# The algorithm_support of an eIDAS descriptor (eidas-ALG-01): the methods of the
+# signatures that the process makes with an EC key and with an RSA key.
+EIDAS_ALGORITHM_SUPPORT = {
+    "digest_methods": ["sha256"],
+    "signing_methods": [{"method": "ecdsa-sha256"}, {"method": "rsa-pss-sha256"}],
+}
+
+
+def eidas_encryption_key(certificate):
+    """A key of an eIDAS descriptor that encrypts, with the algorithms of eidas-ALG-01."""
+    return encryption_key(
+        certificate,
+        content_encryption_methods=["aes256-gcm", "aes128-gcm"],
+        key_transport_methods=["rsa-oaep-sha256"],
+    )
+
+
+def _descriptor(role, keys, entity_id, conforms_to, members):
+    value = {
+        "document": "saml-glovebox-descriptor",
+        "version": 1,
+        "protocol": "saml",
+        "conforms_to": list(conforms_to),
+        "role": role,
+        "entity_id": entity_id,
+        "keys": keys,
+    }
+    for name, member in members.items():
+        if member is None:
+            value.pop(name, None)
+        else:
+            value[name] = member
+    return value
+
+
+def sp_descriptor(keys, entity_id=LOCAL_ENTITY_ID, conforms_to=("web_sso",), **members):
+    """The descriptor JSON of a service provider, as a dict. `keys` is the list of its keys.
+    A member in `members` replaces the default one; None removes it."""
+    defaults = {
+        "authn_requests_signed": False,
+        "want_assertions_signed": False,
+        "assertion_consumer_services": {
+            "default_index": 0,
+            "endpoints": [
+                {
+                    "index": 0,
+                    "binding": "post",
+                    "location": "https://sp.example.org/acs",
+                }
+            ],
+        },
+        "single_logout_services": [
+            {"binding": "redirect", "location": "https://sp.example.org/slo"}
+        ],
+    }
+    return _descriptor("sp", keys, entity_id, conforms_to, {**defaults, **members})
+
+
+def idp_descriptor(
+    keys, entity_id=LOCAL_ENTITY_ID, conforms_to=("web_sso",), **members
+):
+    """The descriptor JSON of an identity provider, as a dict. `keys` is the list of its
+    keys. A member in `members` replaces the default one; None removes it."""
+    defaults = {
+        "want_authn_requests_signed": False,
+        "single_sign_on_services": [
+            {"binding": "redirect", "location": "https://idp.example.org/sso"}
+        ],
+        "single_logout_services": [
+            {
+                "binding": "post",
+                "location": "https://idp.example.org/slo",
+                "response_location": "https://idp.example.org/slo-response",
+            }
+        ],
+    }
+    return _descriptor("idp", keys, entity_id, conforms_to, {**defaults, **members})
+
+
+def descriptor_file(name, value):
+    """Writes a descriptor (a dict, or JSON text) in the test directory and returns its
+    path."""
+    if not isinstance(value, (str, bytes)):
+        value = json.dumps(value, indent=2) + "\n"
+    return write_file(name, value)
+
+
 def key_descriptor(certificate, use=None):
     """The XML of one md:KeyDescriptor."""
     use_attribute = f' use="{use}"' if use else ""
@@ -156,8 +279,8 @@ def metadata_dir():
 def default_options():
     """The options of a correct start: a service provider with one key."""
     main = key("main")
-    descriptor = write_file(
-        "default-sp.xml", entity_descriptor(sp_role(key_descriptor(main.certificate)))
+    descriptor = descriptor_file(
+        "default-sp.json", sp_descriptor([signing_and_encryption_key(main.certificate)])
     )
     return [
         "--descriptor",

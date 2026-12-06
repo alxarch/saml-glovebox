@@ -15,10 +15,13 @@ import saml
 from harness import (
     TEST_EXECUTABLE,
     Process,
+    descriptor_file,
     entity_descriptor,
     key,
     key_descriptor,
     metadata_dir,
+    signing_and_encryption_key,
+    sp_descriptor,
     sp_role,
     write_file,
 )
@@ -529,10 +532,8 @@ class WorstEncryptedMessageTest(unittest.TestCase):
         saml.write_metadata([cls.idp])
         # A service provider with 8 keys. The key "main" is the last one.
         cls.keys = [key(f"extra{number}") for number in range(7)] + [key("main")]
-        descriptors = "".join(key_descriptor(item.certificate) for item in cls.keys)
-        descriptor = write_file(
-            "eight-keys.xml", entity_descriptor(sp_role(descriptors))
-        )
+        keys = [signing_and_encryption_key(item.certificate) for item in cls.keys]
+        descriptor = descriptor_file("eight-keys.json", sp_descriptor(keys))
         cls.options = ["--descriptor", descriptor, "--metadata-dir", metadata_dir()]
         for item in cls.keys:
             cls.options += ["--key", item.path]

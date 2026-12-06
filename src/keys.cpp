@@ -149,7 +149,8 @@ void pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
             }
         }
         if (!found) {
-            throw StartError{"no certificate of the descriptor has the public key of the key: " +
+            throw StartError{"descriptor-PAIR-01: no certificate of the descriptor has the public "
+                             "key of the key: " +
                              key.path};
         }
     }
@@ -157,8 +158,10 @@ void pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
     for (const PrivateKey &key : retired_keys) {
         for (const Certificate &certificate : entity.certificates) {
             if (key_matches_certificate(key, certificate)) {
-                throw StartError{"a certificate of the descriptor has the retired key: " +
-                                 key.path};
+                throw StartError{
+                    "descriptor-PAIR-04: a certificate of the descriptor has the retired "
+                    "key: " +
+                    key.path};
             }
         }
         for (const PrivateKey &other : keys) {
@@ -171,7 +174,8 @@ void pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
     bool can_sign = false;
     for (const Certificate &certificate : entity.certificates) {
         if (certificate.for_encryption && !certificate.has_key) {
-            throw StartError{"the descriptor has an encryption certificate with no key (SHA-256 " +
+            throw StartError{"descriptor-PAIR-02: the descriptor has an encryption certificate "
+                             "with no key (SHA-256 " +
                              certificate.sha256 + ")"};
         }
         if (certificate.for_signing && certificate.has_key) {
@@ -179,7 +183,7 @@ void pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
         }
     }
     if (!can_sign) {
-        throw StartError{"no signing certificate of the descriptor has a key"};
+        throw StartError{"descriptor-PAIR-03: no signing certificate of the descriptor has a key"};
     }
 }
 

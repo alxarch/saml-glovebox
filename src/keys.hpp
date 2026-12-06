@@ -50,10 +50,10 @@ std::vector<Certificate> load_certificate_files(const std::vector<std::string> &
 
 // Pairs the keys with the certificates of the local entity, and sets has_key of each
 // certificate that has a key. Throws StartError for each state that SPECIFICATION.md,
-// section 13.2, refuses:
-// - a key that no certificate of the descriptor has,
-// - an encryption certificate with no key,
-// - no signing certificate with a key,
-// - a retired key that a certificate of the descriptor has.
+// section 13.2, refuses. The message starts with the code:
+// - descriptor-PAIR-01: a key that no certificate of the descriptor has,
+// - descriptor-PAIR-02: an encryption certificate with no key,
+// - descriptor-PAIR-03: no signing certificate with a key,
+// - descriptor-PAIR-04: a retired key that a certificate of the descriptor has.
 void pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
                const std::vector<PrivateKey> &retired_keys);

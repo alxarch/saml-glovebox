@@ -16,11 +16,14 @@ from harness import (
     BINDING_REDIRECT,
     Process,
     check_error,
+    descriptor_file,
     entity_descriptor,
+    idp_descriptor,
     idp_role,
     key,
     key_descriptor,
     metadata_dir,
+    signing_and_encryption_key,
     sp_role,
     write_file,
 )
@@ -55,10 +58,10 @@ class RequestTestCase(unittest.TestCase):
         self.other = key("other")
         saml.clear_metadata()
         self.write_sp_metadata()
-        content = entity_descriptor(
-            idp_role(key_descriptor(self.main.certificate)), IDP
+        content = idp_descriptor(
+            [signing_and_encryption_key(self.main.certificate)], entity_id=IDP
         )
-        descriptor = write_file("local-idp.xml", content)
+        descriptor = descriptor_file("local-idp.json", content)
         self.options = [
             "--descriptor",
             descriptor,
@@ -402,13 +405,12 @@ class AuthnRequestPostTest(RequestTestCase):
         self.assertIn("result", self.post(document))
 
     def test_local_entity_that_wants_signed_requests(self):
-        content = entity_descriptor(
-            idp_role(
-                key_descriptor(self.main.certificate), ' WantAuthnRequestsSigned="true"'
-            ),
-            IDP,
+        content = idp_descriptor(
+            [signing_and_encryption_key(self.main.certificate)],
+            entity_id=IDP,
+            want_authn_requests_signed=True,
         )
-        self.options[1] = write_file("local-idp-signed.xml", content)
+        self.options[1] = descriptor_file("local-idp-signed.json", content)
         check_error(self, self.post(authn_request()), -32003, "not_signed", 1)
         document = sign(
             authn_request(signature=signature_template("_q1")), self.sp, "_q1"

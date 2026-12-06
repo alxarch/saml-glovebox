@@ -17,8 +17,9 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          0,
          {},
-         "The md:EntityDescriptor of the local entity: the file that is published as its "
-         "metadata. Necessary."},
+         "The descriptor of the local entity: a JSON file of descriptor.schema.json "
+         "(saml-glovebox --descriptor-schema). A relative path in it is relative to its directory. "
+         "Necessary."},
         {"key",
          SettingType::PATH_LIST,
          "",
@@ -33,13 +34,6 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          {},
          "A private key that only decrypts and that no certificate of the descriptor has."},
-        {"role",
-         SettingType::CHOICE,
-         "",
-         0,
-         0,
-         {"sp", "idp"},
-         "The role of the local entity. Necessary only if the descriptor has the two roles."},
         {"profile",
          SettingType::PROFILE,
          "",
@@ -658,7 +652,6 @@ Settings read_settings(const std::vector<std::string> &options) {
         .descriptor = value_of("descriptor", from_options, from_file),
         .keys = list_of("key", from_options, from_file),
         .retired_keys = list_of("retired_key", from_options, from_file),
-        .role = role_from_text(value_of("role", from_options, from_file)),
         .request_ms = std::stol(value_of("limits.request_ms", from_options, from_file)),
     };
     settings.limits.elements = std::stol(value_of("limits.elements", from_options, from_file));

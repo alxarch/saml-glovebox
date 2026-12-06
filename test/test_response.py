@@ -11,11 +11,15 @@ import schema
 from harness import (
     Process,
     check_error,
+    descriptor_file,
     entity_descriptor,
+    idp_descriptor,
     idp_role,
     key,
     key_descriptor,
     metadata_dir,
+    signing_and_encryption_key,
+    sp_descriptor,
     write_file,
 )
 from saml import (
@@ -968,15 +972,11 @@ class PolicyAndRoleTest(ResponseTestCase):
         )
 
     def test_want_assertions_signed_of_the_descriptor(self):
-        from harness import sp_role
-
-        descriptor = write_file(
-            "want.xml",
-            entity_descriptor(
-                sp_role(
-                    key_descriptor(self.main.certificate),
-                    ' WantAssertionsSigned="true"',
-                )
+        descriptor = descriptor_file(
+            "want.json",
+            sp_descriptor(
+                [signing_and_encryption_key(self.main.certificate)],
+                want_assertions_signed=True,
             ),
         )
         options = [
@@ -1122,11 +1122,11 @@ class PolicyAndRoleTest(ResponseTestCase):
                 refused({"message": message, "require": solicited}, detail)
 
     def test_method_is_for_a_service_provider(self):
-        content = entity_descriptor(
-            idp_role(key_descriptor(self.main.certificate)),
-            "https://idp2.example.org/idp",
+        content = idp_descriptor(
+            [signing_and_encryption_key(self.main.certificate)],
+            entity_id="https://idp2.example.org/idp",
         )
-        descriptor = write_file("idp.xml", content)
+        descriptor = descriptor_file("idp.json", content)
         options = [
             "--descriptor",
             descriptor,

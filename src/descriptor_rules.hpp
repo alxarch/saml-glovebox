@@ -21,6 +21,11 @@
 // checks descriptor-CERT-02 again on the DER bytes of the certificates.
 std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &descriptor);
 
+// descriptor-CERT-02 on the DER bytes of the certificates of a resolved descriptor
+// (resolve_descriptor): a certificate is not in two keys that have a use in common. Two
+// sources with different text can give the same certificate: a file and an inline copy.
+std::vector<DescriptorProblem> descriptor_certificate_problems(const SamlDescriptor &resolved);
+
 // The rules of each profile of `conforms_to` that need no key and no certificate: the
 // rules that descriptor.schema.json applies in saml2int_rules and eidas_rules. The code of
 // a problem is the ID of the profile rule (saml2int-SDP-G04, eidas-MD-04) or

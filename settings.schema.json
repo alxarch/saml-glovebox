@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "properties": {
     "descriptor": {
-      "description": "The md:EntityDescriptor of the local entity: the file that is published as its metadata. Necessary.",
+      "description": "The descriptor of the local entity: a JSON file of descriptor.schema.json (saml-glovebox --descriptor-schema). A relative path in it is relative to its directory. Necessary.",
       "type": "string",
       "minLength": 1
     },
@@ -25,14 +25,6 @@
         "type": "string",
         "minLength": 1
       }
-    },
-    "role": {
-      "description": "The role of the local entity. Necessary only if the descriptor has the two roles.",
-      "type": "string",
-      "enum": [
-        "sp",
-        "idp"
-      ]
     },
     "profile": {
       "description": "The interoperability profile of each peer: `web_sso` (default), `saml2int` or `eidas`. The value is an object with an optional `default` profile and an exact peer map: {\"default\": {\"name\": \"saml2int\"}, \"peers\": {\"https://idp.example.org/metadata\": {\"name\": \"web_sso\"}}}. The caller never selects a profile. A profile that the process cannot enforce refuses the start. The setting is only in the settings file; it has no command line option.",

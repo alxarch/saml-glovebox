@@ -12,16 +12,21 @@ import urllib.parse
 import xml.etree.ElementTree as ElementTree
 import zlib
 
+import harness
 import saml
 import schema
 from harness import (
+    EIDAS_ALGORITHM_SUPPORT,
     EXECUTABLE,
     Process,
-    entity_descriptor,
+    descriptor_file,
+    eidas_encryption_key,
     idp_role,
     key,
     key_descriptor,
     metadata_dir,
+    signing_and_encryption_key,
+    signing_key,
     sp_role,
     write_file,
 )
@@ -99,75 +104,54 @@ def eidas_sp_encryption():
     return key("eidas-sp-encryption", "rsa:3072")
 
 
-def eidas_extensions(sp_type="public", node_country="SE"):
-    parts = []
-    if sp_type is not None:
-        parts.append(
-            f'<eidas:SPType xmlns:eidas="http://eidas.europa.eu/saml-extensions">'
-            f"{sp_type}</eidas:SPType>"
-        )
-    if node_country is not None:
-        parts.append(
-            f'<eidas:NodeCountry xmlns:eidas="http://eidas.europa.eu/saml-extensions">'
-            f"{node_country}</eidas:NodeCountry>"
-        )
-    return "".join(parts)
-
-
 def sp_descriptor(
     key_item=None,
-    key_xml=None,
+    keys=None,
     sp_type="public",
-    encryption_key=None,
+    encryption=None,
     node_country="SE",
-    entity_sp_type=None,
+    **members,
 ):
-    """`sp_type` goes in the role descriptor, `entity_sp_type` in the entity descriptor."""
+    """The file of a local eIDAS service provider. `keys` replaces the signing key of
+    `key_item` and the encryption key of `encryption`."""
     key_item = key_item or eidas_sp()
-    encryption = encryption_key or eidas_sp_encryption()
-    keys = (
-        key_xml
-        if key_xml is not None
-        else key_descriptor(key_item.certificate, "signing")
-        + key_descriptor(encryption.certificate, "encryption")
+    encryption = encryption or eidas_sp_encryption()
+    if keys is None:
+        keys = [
+            signing_key(key_item.certificate),
+            eidas_encryption_key(encryption.certificate),
+        ]
+    eidas = {}
+    if node_country is not None:
+        eidas["node_country"] = node_country
+    if sp_type is not None:
+        eidas["sp_type"] = sp_type
+    value = harness.sp_descriptor(
+        keys,
+        entity_id="https://sp.example.org/sp",
+        conforms_to=["eidas"],
+        authn_requests_signed=True,
+        eidas=eidas,
+        algorithm_support=EIDAS_ALGORITHM_SUPPORT,
     )
-    extensions = eidas_extensions(sp_type, node_country)
-    content = entity_descriptor(
-        sp_role(
-            keys,
-            attributes=' AuthnRequestsSigned="true"',
-            extensions=extensions,
-        ),
-        "https://sp.example.org/sp",
-    )
-    if entity_sp_type is not None:
-        # The first md:Extensions is the one of the entity descriptor.
-        content = content.replace(
-            b"</md:Extensions>",
-            eidas_extensions(entity_sp_type, None).encode() + b"</md:Extensions>",
-            1,
-        )
-    return write_file(f"eidas-sp-{next(_ids)}.xml", content)
+    value.update(members)
+    return descriptor_file(f"eidas-sp-{next(_ids)}.json", value)
 
 
-def idp_descriptor(key_item=None, key_xml=None, node_country="SE"):
+def idp_descriptor(key_item=None, keys=None, node_country="SE"):
+    """The file of a local eIDAS identity provider with the signing key of `key_item`."""
     key_item = key_item or eidas_idp()
-    keys = (
-        key_xml
-        if key_xml is not None
-        else key_descriptor(key_item.certificate, "signing")
+    if keys is None:
+        keys = [signing_key(key_item.certificate)]
+    value = harness.idp_descriptor(
+        keys,
+        entity_id=IDP_EIDAS,
+        conforms_to=["eidas"],
+        want_authn_requests_signed=True,
+        eidas={"node_country": node_country},
+        algorithm_support=EIDAS_ALGORITHM_SUPPORT,
     )
-    return write_file(
-        f"eidas-idp-{next(_ids)}.xml",
-        entity_descriptor(
-            idp_role(
-                keys,
-                attributes=' WantAuthnRequestsSigned="true"',
-                extensions=eidas_extensions(None, node_country),
-            ),
-            IDP_EIDAS,
-        ),
-    )
+    return descriptor_file(f"eidas-idp-{next(_ids)}.json", value)
 
 
 def valid_metadata(keys, role=None):
@@ -216,7 +200,7 @@ class StartRulesTest(unittest.TestCase):
 
     @rule("eidas-MD-02")
     def test_md02_key_descriptor_use(self):
-        keys = key_descriptor(self.sp_key.certificate)
+        keys = [signing_and_encryption_key(self.sp_key.certificate)]
         descriptor = sp_descriptor(self.sp_key, keys)
         status, error, _ = self.check(descriptor, self.sp_key)
         self.assertEqual(status, 2, error)
@@ -224,9 +208,10 @@ class StartRulesTest(unittest.TestCase):
 
     @rule("eidas-MD-03")
     def test_md03_different_keys(self):
-        keys = key_descriptor(self.sp_key.certificate, "signing") + key_descriptor(
-            self.sp_key.certificate, "encryption"
-        )
+        keys = [
+            signing_key(self.sp_key.certificate),
+            eidas_encryption_key(self.sp_key.certificate),
+        ]
         descriptor = sp_descriptor(self.sp_key, keys)
         status, error, _ = self.check(descriptor, self.sp_key)
         self.assertEqual(status, 2, error)
@@ -234,20 +219,7 @@ class StartRulesTest(unittest.TestCase):
 
     @rule("eidas-MD-04")
     def test_md04_https_entity_id(self):
-        keys = key_descriptor(self.sp_key.certificate, "signing") + key_descriptor(
-            self.sp_encryption.certificate, "encryption"
-        )
-        descriptor = write_file(
-            "eidas-sp-http.xml",
-            entity_descriptor(
-                sp_role(
-                    keys,
-                    attributes=' AuthnRequestsSigned="true"',
-                    extensions=eidas_extensions(),
-                ),
-                "http://sp.example.org/sp",
-            ),
-        )
+        descriptor = sp_descriptor(self.sp_key, entity_id="http://sp.example.org/sp")
         status, error, _ = self.check(
             descriptor, self.sp_key, encryption_key=self.sp_encryption
         )
@@ -275,14 +247,7 @@ class StartRulesTest(unittest.TestCase):
 
     @rule("eidas-REQ-01")
     def test_req01_signed_request(self):
-        extensions = eidas_extensions()
-        descriptor = write_file(
-            "eidas-sp-no-signature.xml",
-            entity_descriptor(
-                sp_role(key_descriptor(self.sp_key.certificate), extensions=extensions),
-                "https://sp.example.org/sp",
-            ),
-        )
+        descriptor = sp_descriptor(self.sp_key, authn_requests_signed=False)
         status, error, _ = check(
             "--descriptor",
             descriptor,
@@ -327,8 +292,9 @@ class StartRulesTest(unittest.TestCase):
 
     @rule("eidas-SIG-03")
     def test_sig03_idp_needs_signing_key(self):
-        keys = key_descriptor(self.idp_key.certificate, "encryption")
-        descriptor = idp_descriptor(self.idp_key, key_xml=keys)
+        # The schema refuses a descriptor with no key that signs.
+        keys = [eidas_encryption_key(self.idp_key.certificate)]
+        descriptor = idp_descriptor(self.idp_key, keys=keys)
         status, error, _ = self.check(descriptor, self.idp_key)
         self.assertEqual(status, 2, error)
 
@@ -367,25 +333,33 @@ class StartRulesTest(unittest.TestCase):
     @rule("eidas-KEY-01")
     def test_key01_rsa_size(self):
         small = key("eidas-sp-2048", "rsa:2048")
-        keys = key_descriptor(self.sp_key.certificate, "signing") + key_descriptor(
-            small.certificate, "signing"
-        )
+        keys = [
+            signing_key(self.sp_key.certificate),
+            signing_key(small.certificate),
+            eidas_encryption_key(self.sp_encryption.certificate),
+        ]
         descriptor = sp_descriptor(self.sp_key, keys)
-        status, error, _ = self.check(descriptor, self.sp_key)
+        status, error, _ = self.check(
+            descriptor, self.sp_key, encryption_key=self.sp_encryption
+        )
         self.assertEqual(status, 2, error)
         self.assertIn("eidas-KEY-01", error)
 
     @rule("eidas-KEY-02")
     def test_key02_ec_size_and_encryption_certificate(self):
         tiny = key("eidas-ec224", "ec:secp224r1")
-        keys = key_descriptor(self.sp_key.certificate, "signing") + key_descriptor(
-            tiny.certificate, "signing"
-        )
+        keys = [
+            signing_key(self.sp_key.certificate),
+            signing_key(tiny.certificate),
+            eidas_encryption_key(self.sp_encryption.certificate),
+        ]
         descriptor = sp_descriptor(self.sp_key, keys)
-        status, error, _ = self.check(descriptor, self.sp_key)
+        status, error, _ = self.check(
+            descriptor, self.sp_key, encryption_key=self.sp_encryption
+        )
         self.assertEqual(status, 2, error)
         self.assertIn("eidas-KEY-02", error)
-        signing_only = key_descriptor(self.sp_key.certificate, "signing")
+        signing_only = [signing_key(self.sp_key.certificate)]
         descriptor = sp_descriptor(self.sp_key, signing_only)
         status, error, _ = self.check(descriptor, self.sp_key)
         self.assertEqual(status, 2, error)
@@ -798,7 +772,6 @@ class CreateRequestRulesTest(unittest.TestCase):
         valid_metadata([self.idp_key])
         self.settings = settings(signature={})
         self.sp_descriptor = sp_descriptor(self.sp_key)
-        self.no_sp_type = sp_descriptor(self.sp_key, sp_type=None)
 
     def options(self):
         return {
@@ -840,29 +813,11 @@ class CreateRequestRulesTest(unittest.TestCase):
         extensions = ElementTree.fromstring(document).find("samlp:Extensions", NS)
         return extensions.find("eidas:SPType", NS).text
 
-    def test_sp_type_in_the_entity_descriptor(self):
-        # eIDAS SAML Message Format 4.1 names no level; its example has the entity level.
-        descriptor = sp_descriptor(self.sp_key, sp_type=None, entity_sp_type="private")
+    def test_sp_type_of_the_descriptor(self):
+        # The descriptor writes eidas:SPType in the entity descriptor, as the example of
+        # eIDAS SAML Message Format 4.1 has it.
+        descriptor = sp_descriptor(self.sp_key, sp_type="private")
         self.assertEqual(self.sp_type_of_request(descriptor), "private")
-        same = sp_descriptor(self.sp_key, sp_type="private", entity_sp_type="private")
-        self.assertEqual(self.sp_type_of_request(same), "private")
-
-    def test_sp_type_with_two_different_values_is_refused(self):
-        descriptor = sp_descriptor(
-            self.sp_key, sp_type="public", entity_sp_type="private"
-        )
-        status, error, _ = check(
-            "--descriptor",
-            descriptor,
-            "--key",
-            self.sp_key.path,
-            "--key",
-            self.sp_encryption.path,
-            "--settings",
-            self.settings,
-        )
-        self.assertEqual(status, 2, error)
-        self.assertIn("are different", error)
 
     @rule("eidas-REQ-04")
     def test_valid_request(self):
@@ -954,13 +909,20 @@ class CreateRequestRulesTest(unittest.TestCase):
         options = self.options()
         options["eidas"]["sp_type"] = "public"
         assert_error(self, self.create(options), -32602, "eidas-REQ-07", "sp_type")
-        assert_error(
-            self,
-            self.create(self.options(), self.no_sp_type),
-            -32602,
-            "eidas-REQ-07",
-            "sp_type",
+        # A descriptor with no sp_type is refused at the start: an eIDAS service provider
+        # has it in its metadata.
+        status, error, _ = check(
+            "--descriptor",
+            sp_descriptor(self.sp_key, sp_type=None),
+            "--key",
+            self.sp_key.path,
+            "--key",
+            self.sp_encryption.path,
+            "--settings",
+            self.settings,
         )
+        self.assertEqual(status, 2, error)
+        self.assertIn("eidas-REQ-07", error)
 
     @rule("eidas-REQ-08")
     def test_req08_requested_attributes(self):

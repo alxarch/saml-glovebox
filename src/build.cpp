@@ -47,14 +47,14 @@ const std::vector<xml::Namespace> MESSAGE_NAMESPACES = {{"samlp", xml::NS_SAMLP}
                                                         {"saml", xml::NS_SAML}};
 
 // The signing key of the local entity, with its certificate.
-struct SigningKey {
+struct LocalSigningKey {
     PrivateKey key;
     Certificate certificate;
 };
 
 // The signing key of the local entity: the key of the first signing certificate of the
 // descriptor that has a key, and that certificate.
-static SigningKey signing_key() {
+static LocalSigningKey signing_key() {
     const ProcessState &state = process_state();
     for (const Certificate &candidate : state.entity.certificates) {
         if (!candidate.for_signing || !candidate.has_key) {
@@ -71,7 +71,7 @@ static SigningKey signing_key() {
 
 // The signing key as an OpenSSL key.
 static Pkey signing_pkey() {
-    SigningKey signing = signing_key();
+    LocalSigningKey signing = signing_key();
     Bio input(
         BIO_new_mem_buf(signing.key.pem.data(), static_cast<int32_t>(signing.key.pem.size())));
     Pkey parsed(PEM_read_bio_PrivateKey(input.get(), nullptr, nullptr, nullptr));
@@ -171,7 +171,7 @@ void sign_element(xmlDoc *document, const std::string &id) {
     }
 
     // The key with its certificate, for xmlsec.
-    SigningKey signing = signing_key();
+    LocalSigningKey signing = signing_key();
     const std::string &pem = signing.key.pem;
     const std::string &der = signing.certificate.der;
     XmlSecKey loaded(xmlSecCryptoAppKeyLoadMemory(

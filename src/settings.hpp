@@ -64,8 +64,6 @@ struct Settings {
     std::string descriptor;
     std::vector<std::string> keys;
     std::vector<std::string> retired_keys;
-    // Nothing: the one role that the descriptor has.
-    std::optional<Role> role;
     int64_t request_ms = 0;
     Limits limits;
     // The requests after which the process stops. 0 is no limit.

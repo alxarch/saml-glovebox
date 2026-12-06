@@ -38,6 +38,12 @@ Doc parse(const std::string &bytes, size_t max_bytes);
 // The same, and adds the counts of the document to `counts`.
 Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts);
 
+// Parses XML that the process wrote itself, to read it back: the descriptor of the local
+// entity. The rules of parse on the bytes and on the form of the document apply. The limits
+// of the settings do not apply: they are for the XML of other parties, and the descriptor
+// XML has more namespace declarations than the smallest limit.
+Doc parse_own(const std::string &bytes, size_t max_bytes);
+
 // Examines text before a parser reads it into a document that has `counts` already, and
 // adds the `<` and `=` bytes of the text to `counts`. Throws a Refusal ("limit") if the sum
 // is more than 2 times the element limit or the attribute limit. Decrypted data goes

@@ -141,13 +141,10 @@ Doc parse(const std::string &bytes, size_t max_bytes) {
     return parse_counted(bytes, max_bytes, counts);
 }
 
-Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts) {
-    if (bytes.size() > max_bytes) {
-        throw limit_error("document_too_large", "the document is too large");
-    }
-    check_bytes(bytes);
-    count_markup(bytes, counts);
-
+// Parses the bytes into a document, after the checks of the bytes. Throws a Refusal for
+// text that is not XML with namespaces, for a document type declaration and for a document
+// with no root element. The caller examines the tree.
+static Doc parse_bytes(const std::string &bytes) {
     // xmlSecParseMemory uses the parser options that start_libraries set: no network, and
     // the limits of the parser itself are on.
     xmlResetLastError();
@@ -170,12 +167,29 @@ Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts) {
     if (warning != nullptr && warning->level >= XML_ERR_ERROR) {
         throw malformed("not_xml", "the document is not correct XML with namespaces");
     }
-    xmlNode *root = xmlDocGetRootElement(document.get());
-    if (root == nullptr) {
+    if (xmlDocGetRootElement(document.get()) == nullptr) {
         throw malformed("not_xml", "the document has no root element");
     }
-    check_tree(root, 1, 0, counts);
     return document;
+}
+
+Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts) {
+    if (bytes.size() > max_bytes) {
+        throw limit_error("document_too_large", "the document is too large");
+    }
+    check_bytes(bytes);
+    count_markup(bytes, counts);
+    Doc document = parse_bytes(bytes);
+    check_tree(xmlDocGetRootElement(document.get()), 1, 0, counts);
+    return document;
+}
+
+Doc parse_own(const std::string &bytes, size_t max_bytes) {
+    if (bytes.size() > max_bytes) {
+        throw limit_error("document_too_large", "the document is too large");
+    }
+    check_bytes(bytes);
+    return parse_bytes(bytes);
 }
 
 static void collect_ids(xmlNode *element, std::vector<xmlAttr *> &ids);

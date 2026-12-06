@@ -12,6 +12,7 @@ import subprocess
 import unittest
 import xml.etree.ElementTree as ElementTree
 
+import harness
 import saml
 import schema
 from harness import (
@@ -19,11 +20,14 @@ from harness import (
     BINDING_REDIRECT,
     EXECUTABLE,
     Process,
+    descriptor_file,
     entity_descriptor,
     idp_role,
     key,
     key_descriptor,
     metadata_dir,
+    signing_and_encryption_key,
+    signing_key,
     sp_role,
     write_file,
 )
@@ -99,24 +103,40 @@ def info(*options):
         return process.request("process.info")["result"]
 
 
-def sp_descriptor(main, entity_id=SP, attributes="", key_xml=None):
-    keys = key_xml if key_xml is not None else key_descriptor(main.certificate)
-    return write_file(
-        f"saml2int-sp-{next(_ids)}.xml",
-        entity_descriptor(sp_role(keys, attributes), entity_id),
-    )
+def sp_descriptor(main, entity_id=SP, keys=None):
+    """The file of a local service provider that names saml2int in conforms_to."""
+    if keys is None:
+        keys = [signing_and_encryption_key(main.certificate)]
+    value = harness.sp_descriptor(keys, entity_id=entity_id, conforms_to=["saml2int"])
+    return descriptor_file(f"saml2int-sp-{next(_ids)}.json", value)
 
 
-def idp_descriptor(main, scope=True, entity_id=IDP, key_xml=None):
-    keys = key_xml if key_xml is not None else key_descriptor(main.certificate)
-    extensions = (
-        '<shibmd:Scope xmlns:shibmd="urn:mace:shibboleth:metadata:1.0">example.org</shibmd:Scope>'
-        if scope
-        else ""
+def idp_descriptor(main, scope=True, entity_id=IDP, keys=None, scopes=None):
+    """The file of a local identity provider that names saml2int in conforms_to. It has the
+    literal scope example.org, or `scopes`, or no scope."""
+    if keys is None:
+        keys = [signing_and_encryption_key(main.certificate)]
+    if scopes is None and scope:
+        scopes = [{"match": "literal", "value": "example.org"}]
+    value = harness.idp_descriptor(
+        keys, entity_id=entity_id, conforms_to=["saml2int"], scopes=scopes
     )
-    return write_file(
-        f"saml2int-idp-{next(_ids)}.xml",
-        entity_descriptor(idp_role(keys, extensions=extensions), entity_id),
+    return descriptor_file(f"saml2int-idp-{next(_ids)}.json", value)
+
+
+def saml2int_process(*options):
+    """The default process of the tests, with a descriptor that names saml2int in
+    conforms_to: the settings of the test name that profile."""
+    main = key("main")
+    return Process(
+        "--descriptor",
+        sp_descriptor(main),
+        "--key",
+        main.path,
+        "--metadata-dir",
+        metadata_dir(),
+        *options,
+        entity=False,
     )
 
 
@@ -174,7 +194,9 @@ class StartRulesTest(unittest.TestCase):
                 settings(),
             )
             self.assertEqual(status, 0, error)
-        for entity_id in ("sp.example.org", "https://sp.example.org/" + "a" * 240):
+        # An entity ID that is not an absolute URI does not have the form of the schema
+        # (descriptor-JSON-02); the test of the length is the test of the profile rule.
+        for entity_id in ("https://sp.example.org/" + "a" * 240,):
             descriptor = sp_descriptor(self.main, entity_id=entity_id)
             status, error, _ = check(
                 "--descriptor",
@@ -196,31 +218,14 @@ class StartRulesTest(unittest.TestCase):
         self.assertEqual(status, 2, error)
         self.assertIn("saml2int-SDP-MD03", error)
 
-    @rule("saml2int-SDP-MD05")
-    def test_md05_start(self):
-        key_value = (
-            key_descriptor(self.main.certificate)
-            + "<md:KeyDescriptor><ds:KeyInfo><ds:KeyValue/></ds:KeyInfo></md:KeyDescriptor>"
-        )
-        descriptor = sp_descriptor(self.main, key_xml=key_value)
-        status, error, _ = check(
-            "--descriptor",
-            descriptor,
-            "--key",
-            self.main.path,
-            "--settings",
-            settings(),
-        )
-        self.assertEqual(status, 2, error)
-        self.assertIn("saml2int-SDP-MD05", error)
-
     @rule("saml2int-SDP-MD06")
     def test_md06_start(self):
         weak = key("saml2int-weak", "rsa:1024")
-        keys = key_descriptor(self.main.certificate) + key_descriptor(
-            weak.certificate, "signing"
-        )
-        descriptor = sp_descriptor(self.main, key_xml=keys)
+        keys = [
+            signing_and_encryption_key(self.main.certificate),
+            signing_key(weak.certificate),
+        ]
+        descriptor = sp_descriptor(self.main, keys=keys)
         status, error, _ = check(
             "--descriptor",
             descriptor,
@@ -235,10 +240,11 @@ class StartRulesTest(unittest.TestCase):
     @rule("saml2int-SDP-MD07")
     def test_md07_start(self):
         small = key("saml2int-ec224", "ec:secp224r1")
-        keys = key_descriptor(self.main.certificate) + key_descriptor(
-            small.certificate, "signing"
-        )
-        descriptor = sp_descriptor(self.main, key_xml=keys)
+        keys = [
+            signing_and_encryption_key(self.main.certificate),
+            signing_key(small.certificate),
+        ]
+        descriptor = sp_descriptor(self.main, keys=keys)
         status, error, _ = check(
             "--descriptor",
             descriptor,
@@ -253,8 +259,7 @@ class StartRulesTest(unittest.TestCase):
     @rule("saml2int-SDP-MD08")
     def test_md08_start(self):
         # A local SP with a signing-only key has no encryption certificate.
-        signing = key_descriptor(self.main.certificate, "signing")
-        descriptor = sp_descriptor(self.main, key_xml=signing)
+        descriptor = sp_descriptor(self.main, keys=[signing_key(self.main.certificate)])
         status, error, _ = check(
             "--descriptor",
             descriptor,
@@ -268,7 +273,6 @@ class StartRulesTest(unittest.TestCase):
 
     @rule("saml2int-SDP-IDP14")
     def test_idp14_start(self):
-        keys = key_descriptor(self.idp.certificate)
         for scope, expected in ((True, 0), (False, 2)):
             descriptor = idp_descriptor(self.idp, scope=scope)
             status, error, _ = check(
@@ -282,12 +286,9 @@ class StartRulesTest(unittest.TestCase):
             self.assertEqual(status, expected, error)
             if expected:
                 self.assertIn("saml2int-SDP-IDP14", error)
-        regexp = (
-            '<shibmd:Scope xmlns:shibmd="urn:mace:shibboleth:metadata:1.0"'
-            ' regexp="true">example.org</shibmd:Scope>'
+        descriptor = idp_descriptor(
+            self.idp, scopes=[{"match": "regexp", "pattern": "^example\\.org$"}]
         )
-        role = idp_role(keys, extensions=regexp)
-        descriptor = write_file("saml2int-idp-regexp.xml", entity_descriptor(role, IDP))
         status, error, _ = check(
             "--descriptor", descriptor, "--key", self.idp.path, "--settings", settings()
         )
@@ -371,7 +372,7 @@ class ResponseRulesTest(unittest.TestCase):
                 **require,
             },
         }
-        with Process("--settings", self.settings) as process:
+        with saml2int_process("--settings", self.settings) as process:
             return process.request("response.verify", params)
 
     def valid(
@@ -586,7 +587,7 @@ class ResponseRulesTest(unittest.TestCase):
                 "recipient": ACS,
             },
         }
-        with Process("--settings", self.settings) as process:
+        with saml2int_process("--settings", self.settings) as process:
             response = process.request("response.verify", params)
         assert_error(self, response, -32602)
 
@@ -609,7 +610,7 @@ class ResponseRulesTest(unittest.TestCase):
                 "recipient": ACS,
             },
         }
-        with Process("--settings", path) as process:
+        with saml2int_process("--settings", path) as process:
             response = process.request("response.verify", params)
         assert_error(self, response, -32003, "saml2int-SDP-IDP09", "not_signed")
 
@@ -632,7 +633,7 @@ class ResponseRulesTest(unittest.TestCase):
                 "recipient": ACS,
             },
         }
-        with Process("--settings", path) as process:
+        with saml2int_process("--settings", path) as process:
             response = process.request("response.verify", params)
         self.assertIn("result", response, response)
 
@@ -651,7 +652,7 @@ class ResponseRulesTest(unittest.TestCase):
                 "recipient": ACS,
             },
         }
-        with Process("--settings", self.settings) as process:
+        with saml2int_process("--settings", self.settings) as process:
             response = process.request("response.verify", params)
         error = assert_error(self, response, -32003, detail="not_verified")
         self.assertEqual(error["data"]["reason"], "signature")

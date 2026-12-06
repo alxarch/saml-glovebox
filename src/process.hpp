@@ -6,12 +6,16 @@
 #include <vector>
 
 #include "descriptor.hpp"
+#include "descriptor_model.hpp"
 #include "keys.hpp"
 #include "settings.hpp"
 
 struct ProcessState {
     Settings settings;
-    // The local entity, as the descriptor has it, with has_key on each certificate.
+    // The descriptor of the local entity, with each certificate inline (resolve_descriptor).
+    SamlDescriptor descriptor;
+    // The local entity, as the XML of the descriptor has it, with has_key on each
+    // certificate. The requests use this view.
     RoleDescriptor entity;
     // The SHA-256 of the bytes of the descriptor file.
     std::string descriptor_sha256;

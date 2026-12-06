@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "base64.hpp"
+
 // The name of the eIDAS entity attribute with the algorithms for the data that an identity
 // provider accepts. eIDAS SAML Message Format 1.4.1, section 4.3.3.
 static const char SUPPORTED_ENCRYPTION_ALGORITHMS[] =
@@ -200,6 +202,33 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
                 (key_signs(key) && key_signs(other)) || (key_encrypts(key) && key_encrypts(other));
             if (common_use &&
                 source_text(key_certificate(key)) == source_text(key_certificate(other))) {
+                found.push_back(problem("descriptor-CERT-02", "/keys/" + std::to_string(i),
+                                        "the certificate is in two keys with a use in common"));
+            }
+        }
+    }
+    return found;
+}
+
+// The DER bytes of a certificate source of a resolved descriptor. A source that is not
+// base64 text gives its text: resolve_descriptor refuses such a source first.
+static std::string source_der(const CertificateSource &source) {
+    if (const CertificateInline *inline_source = std::get_if<CertificateInline>(&source)) {
+        return decode_base64(inline_source->der_base64).value_or(inline_source->der_base64);
+    }
+    return "file:" + std::get<CertificateFile>(source).path;
+}
+
+std::vector<DescriptorProblem> descriptor_certificate_problems(const SamlDescriptor &resolved) {
+    std::vector<DescriptorProblem> found;
+    for (size_t i = 0; i < resolved.keys.size(); i++) {
+        for (size_t j = 0; j < i; j++) {
+            const DescriptorKey &key = resolved.keys[i];
+            const DescriptorKey &other = resolved.keys[j];
+            bool common_use =
+                (key_signs(key) && key_signs(other)) || (key_encrypts(key) && key_encrypts(other));
+            if (common_use &&
+                source_der(key_certificate(key)) == source_der(key_certificate(other))) {
                 found.push_back(problem("descriptor-CERT-02", "/keys/" + std::to_string(i),
                                         "the certificate is in two keys with a use in common"));
             }

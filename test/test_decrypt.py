@@ -12,10 +12,14 @@ from harness import (
     TEST_EXECUTABLE,
     Process,
     check_error,
+    descriptor_file,
+    encryption_key,
     entity_descriptor,
     key,
     key_descriptor,
     metadata_dir,
+    signing_key,
+    sp_descriptor,
     sp_role,
     write_file,
 )
@@ -139,10 +143,8 @@ class DecryptTest(DecryptTestCase):
 
     def test_key_of_a_signing_certificate_does_not_decrypt(self):
         second = key("second")
-        keys = key_descriptor(self.main.certificate, "signing") + key_descriptor(
-            second.certificate, "encryption"
-        )
-        descriptor = write_file("split.xml", entity_descriptor(sp_role(keys)))
+        keys = [signing_key(self.main.certificate), encryption_key(second.certificate)]
+        descriptor = descriptor_file("split.json", sp_descriptor(keys))
         options = [
             "--descriptor",
             descriptor,
