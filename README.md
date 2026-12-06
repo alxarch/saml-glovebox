@@ -90,6 +90,18 @@ a reviewer who writes Go, Python or JavaScript can read: plain structs, `std::op
 chains, an `enum class` for each list of fixed words and permitted algorithms, and a
 namespace for each directory with its prefix at each use.
 
+## Python package
+
+`python/` has the SATOSA frontend and backend that call saml-glovebox, and the JSON-RPC client,
+the process transport and the metadata directory that they use. The package is `saml-glovebox`
+under `python/src/`. It is a separate distribution. `satosa-serve` installs it with a path
+dependency and keeps only the SATOSA modules that are not specific to saml-glovebox. Run its tests
+from `python/`:
+
+```sh
+uv run --group dev pytest
+```
+
 ## Build
 
 ```sh

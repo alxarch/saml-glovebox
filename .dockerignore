@@ -4,3 +4,8 @@ docs
 *.md
 tools
 .headers
+python/.venv
+python/build
+python/src/*.egg-info
+**/__pycache__
+**/.pytest_cache

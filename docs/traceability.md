@@ -71,7 +71,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Root type, version, issuer, one issuer for all signatures | `test_response.py`; `test_requests.py`; `test_advisories.py`, `ConditionTest` |
 | Destination and `InResponseTo` | `test_response.py`; `test_requests.py`; `test_advisories.py` |
 | Status and no assertion after a non-success status | `test_response.py`; `test_create.py` |
-| Replay key and expirations in each accepted assertion; the shared atomic cache is an integration gate | `test_response.py`, `ContentTest.test_result_has_the_replay_key_and_expiry` |
+| Replay key and expirations in each accepted assertion; the shared atomic cache is an integration gate | `test_response.py`, `ContentTest.test_result_has_the_replay_key_and_expiry`; `docs/satosa-integration-plan.md`, section 2.1 |
 | Message age, issue time, conditions, clock skew | `test_response.py`; `test_requests.py`; `test_advisories.py`, `ConditionTest` |
 | Audience, subject confirmation, bearer method, recipient | `test_response.py`; `test_advisories.py`, `ConditionTest` |
 | Authentication statement and session end | `test_response.py` |
