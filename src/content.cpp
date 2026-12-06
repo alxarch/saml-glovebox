@@ -831,10 +831,10 @@ static std::vector<std::string> own_texts(xml::Node parent, const xml::Name &nam
 }
 
 // The texts with a language of each child with this name.
-static std::vector<LocalizedText> localized_texts(xml::Node parent, const xml::Name &name) {
-    std::vector<LocalizedText> texts;
+static std::vector<DescribedText> localized_texts(xml::Node parent, const xml::Name &name) {
+    std::vector<DescribedText> texts;
     for (xml::Node child : parent.children(name)) {
-        texts.push_back(LocalizedText::from_element(child));
+        texts.push_back(DescribedText::from_element(child));
     }
     return texts;
 }
@@ -849,16 +849,17 @@ static std::optional<int64_t> whole_number(std::string_view text) {
     return std::stoll(std::string(text));
 }
 
-LocalizedText LocalizedText::from_element(xml::Node element) {
-    LocalizedText result = {
+DescribedText DescribedText::from_element(xml::Node element) {
+    DescribedText result = {
         .lang = element.attr(xml::XML.lang).transform(trim).transform(copy_text).value_or(""),
         .text = own_trimmed_text(element),
     };
     return result;
 }
 
-std::optional<RequestedAttribute> RequestedAttribute::from_element(xml::Node element) {
-    RequestedAttribute result = {
+std::optional<DescribedRequestedAttribute>
+DescribedRequestedAttribute::from_element(xml::Node element) {
+    DescribedRequestedAttribute result = {
         .name = element.attr("Name").transform(trim).transform(copy_text).value_or(""),
         .name_format = element.attr("NameFormat").transform(trim).transform(copy_text),
         .friendly_name = element.attr("FriendlyName").transform(trim).transform(copy_text),
@@ -870,20 +871,21 @@ std::optional<RequestedAttribute> RequestedAttribute::from_element(xml::Node ele
     return result;
 }
 
-std::optional<AttributeConsumingService>
-AttributeConsumingService::from_element(xml::Node element) {
+std::optional<DescribedAttributeConsumingService>
+DescribedAttributeConsumingService::from_element(xml::Node element) {
     // and_then is transform for a function that gives an optional.
     std::optional<int64_t> index = element.attr("index").transform(trim).and_then(whole_number);
     if (!index.has_value()) {
         return std::nullopt;
     }
-    AttributeConsumingService result = {
+    DescribedAttributeConsumingService result = {
         .index = index.value(),
         .is_default = element.attr("isDefault").transform(expect_boolean).value_or(false),
         .names = localized_texts(element, xml::MD.ServiceName),
     };
     for (xml::Node child : element.children(xml::MD.RequestedAttribute)) {
-        std::optional<RequestedAttribute> attribute = RequestedAttribute::from_element(child);
+        std::optional<DescribedRequestedAttribute> attribute =
+            DescribedRequestedAttribute::from_element(child);
         if (attribute.has_value()) {
             result.requested_attributes.push_back(attribute.value());
         }
@@ -891,8 +893,8 @@ AttributeConsumingService::from_element(xml::Node element) {
     return result;
 }
 
-Organization Organization::from_element(xml::Node element) {
-    Organization result = {
+DescribedOrganization DescribedOrganization::from_element(xml::Node element) {
+    DescribedOrganization result = {
         .names = localized_texts(element, xml::MD.OrganizationName),
         .display_names = localized_texts(element, xml::MD.OrganizationDisplayName),
         .urls = localized_texts(element, xml::MD.OrganizationURL),
@@ -995,8 +997,8 @@ MetadataDescription metadata_description(const PeerDocument &peer,
         result.authn_requests_signed = role.authn_requests_signed;
         result.want_assertions_signed = role.want_assertions_signed;
         for (xml::Node child : role_element.children(xml::MD.AttributeConsumingService)) {
-            std::optional<AttributeConsumingService> service =
-                AttributeConsumingService::from_element(child);
+            std::optional<DescribedAttributeConsumingService> service =
+                DescribedAttributeConsumingService::from_element(child);
             if (service.has_value()) {
                 result.attribute_consuming_services.push_back(service.value());
             }
@@ -1008,7 +1010,7 @@ MetadataDescription metadata_description(const PeerDocument &peer,
     }
     // The first md:Organization: the schema permits one.
     result.organization =
-        root.find_child(xml::MD.Organization).transform(Organization::from_element);
+        root.find_child(xml::MD.Organization).transform(DescribedOrganization::from_element);
     for (xml::Node contact : root.children(xml::MD.ContactPerson)) {
         result.contacts.push_back(ContactPerson::from_element(contact));
     }

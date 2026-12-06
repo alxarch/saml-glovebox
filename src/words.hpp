@@ -78,6 +78,34 @@ enum class EndpointKind {
 // "single_sign_on_service" or "single_logout_service".
 std::string_view endpoint_kind_text(EndpointKind kind);
 
+// The contactType of an md:ContactPerson.
+enum class ContactType {
+    TECHNICAL,
+    SUPPORT,
+    ADMINISTRATIVE,
+    BILLING,
+    OTHER,
+};
+
+// The word of a contact type in the descriptor and in the XML: "technical", "support",
+// "administrative", "billing" or "other".
+std::string_view contact_type_text(ContactType type);
+
+// The contact type of a word, or nothing if the text is not one of the five words.
+std::optional<ContactType> contact_type_from_text(std::string_view text);
+
+// The types of XML Schema that an attribute value of the descriptor can have in xsi:type.
+enum class XsiType {
+    STRING,  // xs:string
+    ANY_URI, // xs:anyURI
+};
+
+// The local name of a type in the namespace of XML Schema: "string" or "anyURI".
+std::string_view xsi_type_name(XsiType type);
+
+// The type of a local name, or nothing if the text is not "string" or "anyURI".
+std::optional<XsiType> xsi_type_from_name(std::string_view name);
+
 // The word of the setting response.signing: what the process signs in a response.
 enum class ResponseSign {
     BOTH,       // The response and each assertion.

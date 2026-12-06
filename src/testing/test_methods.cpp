@@ -7,6 +7,8 @@
 #include <stdexcept>
 
 #include "../algorithms.hpp"
+#include "../descriptor_rules.hpp"
+#include "../json/descriptor.hpp"
 #include "../json/params.hpp"
 #include "../refusal.hpp"
 #include "../verify.hpp"
@@ -112,6 +114,43 @@ static yyjson_mut_val *test_verify_signatures(yyjson_val *params, yyjson_mut_doc
     return result;
 }
 
+// test.descriptor: reads the JSON text of a descriptor as the start reads it. The result
+// has `problems`, each with `code`, `pointer` and `message`: the error of the decoder, or
+// the problems of the rules with a code and of the profile rules. With no error of the
+// decoder, `json` is the JSON text that json::encode_descriptor gives for the descriptor.
+static yyjson_mut_val *test_descriptor(yyjson_val *params, yyjson_mut_doc *response) {
+    json::allow_params(params, {"text"});
+    std::string text = json::require_text(params, "text");
+    std::vector<DescriptorProblem> problems;
+    std::optional<std::string> encoded;
+    try {
+        SamlDescriptor descriptor = json::decode_descriptor(text);
+        problems = descriptor_rule_problems(descriptor);
+        for (const DescriptorProblem &problem : descriptor_profile_problems(descriptor)) {
+            problems.push_back(problem);
+        }
+        encoded = json::encode_descriptor(descriptor);
+    } catch (const DescriptorError &error) {
+        problems.push_back(error.problem);
+    }
+    yyjson_mut_val *result = yyjson_mut_obj(response);
+    yyjson_mut_val *list = yyjson_mut_obj_add_arr(response, result, "problems");
+    for (const DescriptorProblem &problem : problems) {
+        yyjson_mut_val *item = yyjson_mut_arr_add_obj(response, list);
+        yyjson_mut_obj_add_strncpy(response, item, "code", problem.code.data(),
+                                   problem.code.size());
+        yyjson_mut_obj_add_strncpy(response, item, "pointer", problem.pointer.data(),
+                                   problem.pointer.size());
+        yyjson_mut_obj_add_strncpy(response, item, "message", problem.message.data(),
+                                   problem.message.size());
+    }
+    if (encoded.has_value()) {
+        yyjson_mut_obj_add_strncpy(response, result, "json", encoded.value().data(),
+                                   encoded.value().size());
+    }
+    return result;
+}
+
 yyjson_mut_val *call_test_method(const std::string &name, yyjson_val *params,
                                  yyjson_mut_doc *response) {
     if (name == "test.throw") {
@@ -127,6 +166,9 @@ yyjson_mut_val *call_test_method(const std::string &name, yyjson_val *params,
     }
     if (name == "test.verify_signatures") {
         return test_verify_signatures(params, response);
+    }
+    if (name == "test.descriptor") {
+        return test_descriptor(params, response);
     }
     return nullptr;
 }

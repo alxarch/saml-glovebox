@@ -38,6 +38,13 @@ std::string_view signature_method_uri(SignatureMethod method);
 // The signature algorithm of a URI, or nothing if the URI is not a permitted algorithm.
 std::optional<SignatureMethod> signature_method_from_uri(std::string_view uri);
 
+// The word of a signature algorithm in the descriptor: "rsa-sha256", "rsa-pss-sha256",
+// "ecdsa-sha256" and the others.
+std::string_view signature_method_word(SignatureMethod method);
+
+// The signature algorithm of a word of the descriptor, or nothing.
+std::optional<SignatureMethod> signature_method_from_word(std::string_view word);
+
 // True for an algorithm with an elliptic curve key (ECDSA), false for one with an RSA key.
 bool signature_method_is_elliptic(SignatureMethod method);
 
@@ -63,6 +70,13 @@ std::string_view digest_method_uri(DigestMethod method);
 
 // The digest algorithm of a URI, or nothing if the URI is not a permitted algorithm.
 std::optional<DigestMethod> digest_method_from_uri(std::string_view uri);
+
+// The word of a digest algorithm in the descriptor: "sha1", "sha224", "sha256", "sha384"
+// or "sha512".
+std::string_view digest_method_word(DigestMethod method);
+
+// The digest algorithm of a word of the descriptor, or nothing.
+std::optional<DigestMethod> digest_method_from_word(std::string_view word);
 
 // The canonicalization algorithms that the process permits: exclusive, with and without
 // comments. Inclusive canonicalization is not in the list: its time increases with the
@@ -99,8 +113,21 @@ enum class EncryptionMethod {
     TRIPLE_DES_CBC,
 };
 
+// Each data algorithm, for a loop.
+extern const std::vector<EncryptionMethod> ALL_ENCRYPTION_METHODS;
+
+// The URI of a data algorithm.
+std::string_view encryption_method_uri(EncryptionMethod method);
+
 // The data algorithm of a URI, or nothing if the URI is not a permitted algorithm.
 std::optional<EncryptionMethod> encryption_method_from_uri(std::string_view uri);
+
+// The word of a data algorithm in the descriptor: "aes128-cbc", "aes256-gcm",
+// "tripledes-cbc" and the others.
+std::string_view encryption_method_word(EncryptionMethod method);
+
+// The data algorithm of a word of the descriptor, or nothing.
+std::optional<EncryptionMethod> encryption_method_from_word(std::string_view word);
 
 // The algorithms that the process permits for an encrypted key: the values of the Algorithm
 // attribute of the xenc:EncryptionMethod of xenc:EncryptedKey.

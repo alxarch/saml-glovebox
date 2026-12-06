@@ -780,47 +780,47 @@ struct MetadataDescribeParams {
 };
 
 // A text with its language: the shape `LocalizedText`.
-struct LocalizedText {
+struct DescribedText {
     // The value of xml:lang, or "" if the element has none.
     std::string lang;
     std::string text;
 
     // The text that is directly in a metadata element, and its xml:lang. The text of a
     // child element is not in it.
-    static LocalizedText from_element(xml::Node element);
+    static DescribedText from_element(xml::Node element);
 };
 
 // An md:RequestedAttribute.
-struct RequestedAttribute {
+struct DescribedRequestedAttribute {
     std::string name;
     std::optional<std::string> name_format;
     std::optional<std::string> friendly_name;
     bool is_required = false;
 
     // Nothing if the element has no Name.
-    static std::optional<RequestedAttribute> from_element(xml::Node element);
+    static std::optional<DescribedRequestedAttribute> from_element(xml::Node element);
 };
 
 // An md:AttributeConsumingService.
-struct AttributeConsumingService {
+struct DescribedAttributeConsumingService {
     int64_t index = 0;
     bool is_default = false;
     // The md:ServiceName elements.
-    std::vector<LocalizedText> names;
-    std::vector<RequestedAttribute> requested_attributes;
+    std::vector<DescribedText> names;
+    std::vector<DescribedRequestedAttribute> requested_attributes;
 
     // Nothing if the element has no index that is a number. A requested attribute with no
     // Name is not in the result.
-    static std::optional<AttributeConsumingService> from_element(xml::Node element);
+    static std::optional<DescribedAttributeConsumingService> from_element(xml::Node element);
 };
 
 // The md:Organization of an entity.
-struct Organization {
-    std::vector<LocalizedText> names;
-    std::vector<LocalizedText> display_names;
-    std::vector<LocalizedText> urls;
+struct DescribedOrganization {
+    std::vector<DescribedText> names;
+    std::vector<DescribedText> display_names;
+    std::vector<DescribedText> urls;
 
-    static Organization from_element(xml::Node element);
+    static DescribedOrganization from_element(xml::Node element);
 };
 
 // An md:ContactPerson of an entity.
@@ -849,9 +849,9 @@ struct MetadataDescription {
     // For the role idp only.
     std::optional<bool> want_authn_requests_signed;
     // Empty for the role idp.
-    std::vector<AttributeConsumingService> attribute_consuming_services;
+    std::vector<DescribedAttributeConsumingService> attribute_consuming_services;
     // Nothing if the document has no md:Organization.
-    std::optional<Organization> organization;
+    std::optional<DescribedOrganization> organization;
     std::vector<ContactPerson> contacts;
     // The selected elements of md:Extensions of the entity descriptor and of the role
     // descriptor.

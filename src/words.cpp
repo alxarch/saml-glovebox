@@ -327,3 +327,50 @@ std::optional<Comparison> comparison_from_text(std::string_view text) {
     }
     return std::nullopt;
 }
+
+std::string_view contact_type_text(ContactType type) {
+    switch (type) {
+    case ContactType::TECHNICAL:
+        return "technical";
+    case ContactType::SUPPORT:
+        return "support";
+    case ContactType::ADMINISTRATIVE:
+        return "administrative";
+    case ContactType::BILLING:
+        return "billing";
+    case ContactType::OTHER:
+        return "other";
+    }
+    return "";
+}
+
+std::optional<ContactType> contact_type_from_text(std::string_view text) {
+    for (ContactType type :
+         {ContactType::TECHNICAL, ContactType::SUPPORT, ContactType::ADMINISTRATIVE,
+          ContactType::BILLING, ContactType::OTHER}) {
+        if (text == contact_type_text(type)) {
+            return type;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string_view xsi_type_name(XsiType type) {
+    switch (type) {
+    case XsiType::STRING:
+        return "string";
+    case XsiType::ANY_URI:
+        return "anyURI";
+    }
+    return "";
+}
+
+std::optional<XsiType> xsi_type_from_name(std::string_view name) {
+    if (name == "string") {
+        return XsiType::STRING;
+    }
+    if (name == "anyURI") {
+        return XsiType::ANY_URI;
+    }
+    return std::nullopt;
+}

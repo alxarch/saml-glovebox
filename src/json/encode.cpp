@@ -620,9 +620,9 @@ yyjson_mut_val *encode_process_info(yyjson_mut_doc *doc, const ProcessInfo &info
 
 // A list of the shape `LocalizedText`.
 static yyjson_mut_val *encode_localized_texts(yyjson_mut_doc *doc,
-                                              const std::vector<LocalizedText> &texts) {
+                                              const std::vector<DescribedText> &texts) {
     yyjson_mut_val *array = yyjson_mut_arr(doc);
-    for (const LocalizedText &text : texts) {
+    for (const DescribedText &text : texts) {
         yyjson_mut_val *entry = yyjson_mut_arr_add_obj(doc, array);
         put_text(doc, entry, "lang", text.lang);
         put_text(doc, entry, "text", text.text);
@@ -631,13 +631,14 @@ static yyjson_mut_val *encode_localized_texts(yyjson_mut_doc *doc,
 }
 
 static yyjson_mut_val *
-encode_attribute_consuming_service(yyjson_mut_doc *doc, const AttributeConsumingService &service) {
+encode_attribute_consuming_service(yyjson_mut_doc *doc,
+                                   const DescribedAttributeConsumingService &service) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     yyjson_mut_obj_add_int(doc, object, "index", service.index);
     yyjson_mut_obj_add_bool(doc, object, "is_default", service.is_default);
     yyjson_mut_obj_add_val(doc, object, "names", encode_localized_texts(doc, service.names));
     yyjson_mut_val *attributes = yyjson_mut_obj_add_arr(doc, object, "requested_attributes");
-    for (const RequestedAttribute &attribute : service.requested_attributes) {
+    for (const DescribedRequestedAttribute &attribute : service.requested_attributes) {
         yyjson_mut_val *entry = yyjson_mut_arr_add_obj(doc, attributes);
         put_text(doc, entry, "name", attribute.name);
         put_optional_text(doc, entry, "name_format", attribute.name_format);
@@ -674,11 +675,12 @@ yyjson_mut_val *encode_metadata_description(yyjson_mut_doc *doc,
     put_optional_bool(doc, object, "want_authn_requests_signed",
                       description.want_authn_requests_signed);
     yyjson_mut_val *services = yyjson_mut_obj_add_arr(doc, object, "attribute_consuming_services");
-    for (const AttributeConsumingService &service : description.attribute_consuming_services) {
+    for (const DescribedAttributeConsumingService &service :
+         description.attribute_consuming_services) {
         yyjson_mut_arr_append(services, encode_attribute_consuming_service(doc, service));
     }
     if (description.organization.has_value()) {
-        const Organization &organization = description.organization.value();
+        const DescribedOrganization &organization = description.organization.value();
         yyjson_mut_val *entry = yyjson_mut_obj_add_obj(doc, object, "organization");
         yyjson_mut_obj_add_val(doc, entry, "names",
                                encode_localized_texts(doc, organization.names));
