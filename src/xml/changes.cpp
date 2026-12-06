@@ -1,0 +1,209 @@
+#include "changes.hpp"
+
+#include <vector>
+
+#include "../refusal.hpp"
+#include "../text.hpp"
+#include "names.hpp"
+#include "xml.hpp"
+
+namespace xml {
+
+xmlNode *ensure_extensions(xmlDoc *document) {
+    Node root = root_of(document);
+    std::optional<Node> existing = root.find_child(MD.Extensions);
+    if (existing.has_value()) {
+        return existing.value().raw;
+    }
+    xmlNode *extensions = xmlNewDocNode(document, root.raw->ns, BAD_CAST "Extensions", nullptr);
+    if (extensions == nullptr) {
+        throw internal_error("extensions", "libxml2 cannot make an element");
+    }
+    xmlNode *last_signature = nullptr;
+    xmlNode *first_other = nullptr;
+    for (Node child : root.children()) {
+        if (first_other != nullptr) {
+            break;
+        }
+        if (child.name() == DSIG.Signature) {
+            last_signature = child.raw;
+        } else {
+            first_other = child.raw;
+        }
+    }
+    if (last_signature != nullptr) {
+        xmlAddNextSibling(last_signature, extensions);
+    } else if (first_other != nullptr) {
+        xmlAddPrevSibling(first_other, extensions);
+    } else {
+        xmlAddChild(root.raw, extensions);
+    }
+    return extensions;
+}
+
+// Removes `node` from its document and frees it.
+static void remove_node(xmlNode *node) {
+    xmlUnlinkNode(node);
+    xmlFreeNode(node);
+}
+
+// Removes each comment and processing instruction in the list that starts at `first`, and
+// in the elements of the list.
+static void remove_comments(xmlNode *first) {
+    std::vector<xmlNode *> removed;
+    for (xmlNode *node = first; node != nullptr; node = node->next) {
+        if (node->type == XML_COMMENT_NODE || node->type == XML_PI_NODE) {
+            removed.push_back(node);
+        } else if (node->type == XML_ELEMENT_NODE) {
+            remove_comments(node->children);
+        }
+    }
+    for (xmlNode *node : removed) {
+        remove_node(node);
+    }
+}
+
+void prepare_descriptor(xmlDoc *document, const std::string &valid_until) {
+    Node root = root_of(document);
+    std::vector<xmlNode *> signatures;
+    for (Node child : root.children(DSIG.Signature)) {
+        signatures.push_back(child.raw);
+    }
+    for (xmlNode *signature : signatures) {
+        remove_node(signature);
+    }
+    xmlUnsetProp(root.raw, BAD_CAST "cacheDuration");
+    if (xmlSetProp(root.raw, BAD_CAST "validUntil", BAD_CAST valid_until.c_str()) == nullptr) {
+        throw internal_error("valid_until", "libxml2 cannot set validUntil");
+    }
+    remove_comments(document->children);
+}
+
+// A new element in the mdrpi namespace, with a declaration of the prefix "mdrpi" on it.
+static xmlNode *new_mdrpi_element(xmlDoc *document, const char *local_name) {
+    xmlNode *element = xmlNewDocNode(document, nullptr, BAD_CAST local_name, nullptr);
+    if (element == nullptr) {
+        throw internal_error("mdrpi", "libxml2 cannot make an element");
+    }
+    xmlNs *ns = xmlNewNs(element, BAD_CAST NS_MDRPI, BAD_CAST "mdrpi");
+    if (ns == nullptr) {
+        xmlFreeNode(element);
+        throw internal_error("mdrpi", "libxml2 cannot declare a namespace");
+    }
+    xmlSetNs(element, ns);
+    return element;
+}
+
+// Sets the attributes of an mdrpi:PublicationInfo or mdrpi:Publication element. MDRPI,
+// section 2.3.2: the prose names the attribute of mdrpi:Publication "publisher", which
+// OpenSAML reads.
+static void set_publication_attributes(xmlNode *element, const PublicationValues &values) {
+    xmlSetProp(element, BAD_CAST "publisher", BAD_CAST values.publisher.c_str());
+    if (values.creation_instant.has_value()) {
+        xmlSetProp(element, BAD_CAST "creationInstant",
+                   BAD_CAST values.creation_instant.value().c_str());
+    }
+    if (values.publication_id.has_value()) {
+        xmlSetProp(element, BAD_CAST "publicationId",
+                   BAD_CAST values.publication_id.value().c_str());
+    }
+}
+
+std::optional<PublicationValues> add_publication(xmlDoc *document, const PublicationValues &ours,
+                                                 const std::optional<PublicationValues> &source) {
+    xmlNode *extensions = ensure_extensions(document);
+    Node extensions_node(extensions);
+
+    std::optional<PublicationValues> removed;
+    std::optional<Node> own_info = extensions_node.find_child(MDRPI.PublicationInfo);
+    if (own_info.has_value()) {
+        removed = publication_values(own_info.value().raw);
+        remove_node(own_info.value().raw);
+    }
+    xmlNode *info = new_mdrpi_element(document, "PublicationInfo");
+    set_publication_attributes(info, ours);
+    xmlAddChild(extensions, info);
+
+    std::optional<Node> old_path = extensions_node.find_child(MDRPI.PublicationPath);
+    std::vector<PublicationValues> publications;
+    if (source.has_value()) {
+        publications.push_back(source.value());
+    }
+    if (old_path.has_value()) {
+        for (Node publication : old_path.value().children(MDRPI.Publication)) {
+            std::optional<PublicationValues> values = publication_values(publication.raw);
+            if (values.has_value()) {
+                publications.push_back(values.value());
+            }
+        }
+        remove_node(old_path.value().raw);
+    }
+    if (publications.empty()) {
+        return removed;
+    }
+    xmlNode *path = new_mdrpi_element(document, "PublicationPath");
+    for (const PublicationValues &values : publications) {
+        xmlNode *publication = xmlNewChild(path, path->ns, BAD_CAST "Publication", nullptr);
+        if (publication == nullptr) {
+            xmlFreeNode(path);
+            throw internal_error("mdrpi", "libxml2 cannot make an element");
+        }
+        set_publication_attributes(publication, values);
+    }
+    xmlAddChild(extensions, path);
+    return removed;
+}
+
+// Each mdui:Logo of mdui:UIInfo in md:Extensions of each SAML role descriptor of the root.
+static std::vector<Node> logo_elements(xmlDoc *document) {
+    std::vector<Node> logos;
+    for (Node role : root_of(document).children()) {
+        if (role.name() != MD.IDPSSODescriptor && role.name() != MD.SPSSODescriptor) {
+            continue;
+        }
+        std::optional<Node> extensions = role.find_child(MD.Extensions);
+        if (!extensions.has_value()) {
+            continue;
+        }
+        for (Node info : extensions.value().children(MDUI.UIInfo)) {
+            for (Node logo : info.children(MDUI.Logo)) {
+                logos.push_back(logo);
+            }
+        }
+    }
+    return logos;
+}
+
+std::vector<std::string> logo_texts(xmlDoc *document) {
+    std::vector<std::string> texts;
+    for (Node logo : logo_elements(document)) {
+        texts.emplace_back(trim(logo.own_text()));
+    }
+    return texts;
+}
+
+void replace_logos(xmlDoc *document,
+                   const std::function<std::optional<std::string>(const std::string &)> &new_url) {
+    for (Node logo : logo_elements(document)) {
+        std::optional<std::string> url = new_url(std::string(trim(logo.own_text())));
+        if (!url.has_value()) {
+            continue;
+        }
+        // xmlNodeSetContent with no content removes the children. xmlNodeAddContentLen adds
+        // the URL as text: it does not read "&" as the start of an entity.
+        xmlNodeSetContent(logo.raw, nullptr);
+        xmlNodeAddContentLen(logo.raw, BAD_CAST url.value().data(),
+                             static_cast<int>(url.value().size()));
+    }
+}
+
+void put_root_signature(xmlDoc *document, xmlNode *signature) {
+    Node root = root_of(document);
+    for (Node child : root.children()) {
+        xmlAddPrevSibling(child.raw, signature);
+        return;
+    }
+    xmlAddChild(root.raw, signature);
+}
+
+} // namespace xml

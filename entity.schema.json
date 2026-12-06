@@ -1,0 +1,1055 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://saml-glovebox.invalid/entity.schema.json",
+  "title": "entities/<sha1>.json of a manifest of saml-glovebox publish",
+  "description": "The facts of one published md:EntityDescriptor for discovery and display (SPECIFICATION.md, section 13.5.9). The file is a projection of the descriptor (descriptor.schema.json): each member has the name and the form of the descriptor, and each definition with the name of a definition of the descriptor schema is that definition. `idp` and `sp` are members, because a published entity can have the two roles. The file has no keys, no flags of a role, no extension element with no type and no `conforms_to`. saml-glovebox leaves out a value that does not have its form, and a list with no item.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "protocol",
+    "entity_id"
+  ],
+  "anyOf": [
+    {
+      "required": [
+        "idp"
+      ]
+    },
+    {
+      "required": [
+        "sp"
+      ]
+    }
+  ],
+  "properties": {
+    "version": {
+      "description": "The version of this shape. It is also the number in the name of the file in the store (entity-2.json).",
+      "const": 2
+    },
+    "protocol": {
+      "description": "The protocol of the entity, the word of `protocol` of the descriptor. A file of another protocol has another word and its own members.",
+      "const": "saml"
+    },
+    "entity_id": {
+      "$ref": "#/definitions/published_entity_id"
+    },
+    "organization": {
+      "$ref": "#/definitions/organization"
+    },
+    "contacts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/contact"
+      }
+    },
+    "registration": {
+      "$ref": "#/definitions/registration"
+    },
+    "entity_attributes": {
+      "description": "The saml:Attribute elements of mdattr:EntityAttributes. A name with its name format is there one time (descriptor-ATTR-01).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/definitions/attribute"
+      }
+    },
+    "algorithm_support": {
+      "$ref": "#/definitions/algorithm_support"
+    },
+    "idp": {
+      "$ref": "#/definitions/idp"
+    },
+    "sp": {
+      "$ref": "#/definitions/sp"
+    }
+  },
+  "definitions": {
+    "text": {
+      "description": "A text of an element or of an attribute. It is not empty, it has no white space (space, tab, CR, LF) at its start or at its end, and it has no control character that XML 1.0 cannot have. The process also refuses U+FFFE and U+FFFF in each text (descriptor-TEXT-02). The XML has exactly this text.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+$"
+    },
+    "uri": {
+      "description": "An absolute URI: a scheme, ':' and a part with no white space.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$"
+    },
+    "http_url": {
+      "description": "An http or https URL with no white space and no control character.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![\\s\\S]*\\n$)https?://[^\\u0000-\\u0020\\u007f]+$"
+    },
+    "lang": {
+      "description": "A language tag, the value of xml:lang. The XML has exactly this text.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$"
+    },
+    "utc_time": {
+      "description": "A time in UTC with seconds, for example 2026-12-06T10:00:00Z.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(?![\\s\\S]*\\n$)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "localized_text": {
+      "description": "A text with its language.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lang",
+        "text"
+      ],
+      "properties": {
+        "lang": {
+          "$ref": "#/definitions/lang"
+        },
+        "text": {
+          "$ref": "#/definitions/text"
+        }
+      }
+    },
+    "localized_texts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/localized_text"
+      }
+    },
+    "localized_url": {
+      "description": "A URL with its language.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lang",
+        "url"
+      ],
+      "properties": {
+        "lang": {
+          "$ref": "#/definitions/lang"
+        },
+        "url": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "localized_urls": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/localized_url"
+      }
+    },
+    "organization": {
+      "description": "md:Organization. The XML schema needs one item at least in each list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "names",
+        "display_names",
+        "urls"
+      ],
+      "properties": {
+        "names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "display_names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "urls": {
+          "$ref": "#/definitions/localized_urls"
+        }
+      }
+    },
+    "contact": {
+      "description": "md:ContactPerson.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "description": "contactType.",
+          "enum": [
+            "technical",
+            "support",
+            "administrative",
+            "billing",
+            "other"
+          ]
+        },
+        "company": {
+          "$ref": "#/definitions/text"
+        },
+        "given_name": {
+          "$ref": "#/definitions/text"
+        },
+        "sur_name": {
+          "$ref": "#/definitions/text"
+        },
+        "email_addresses": {
+          "description": "md:EmailAddress. Each one is a mailto: URI, as SAML metadata defines it.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "pattern": "^(?![\\s\\S]*\\n$)mailto:[^\\u0000-\\u0020\\u007f]+$"
+          }
+        },
+        "telephone_numbers": {
+          "description": "md:TelephoneNumber.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/text"
+          }
+        }
+      }
+    },
+    "attribute_value": {
+      "description": "One saml:AttributeValue. `type` is the tag.",
+      "oneOf": [
+        {
+          "description": "A value with no xsi:type.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 4096,
+              "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+            }
+          }
+        },
+        {
+          "description": "A value with an xsi:type. The JSON has the namespace and the local name of the type, never a prefix. Version 1 has the types xs:string and xs:anyURI.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "xsi_type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "typed_text"
+            },
+            "xsi_type": {
+              "description": "The type, with its prefix resolved.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "namespace",
+                "name"
+              ],
+              "properties": {
+                "namespace": {
+                  "const": "http://www.w3.org/2001/XMLSchema"
+                },
+                "name": {
+                  "enum": [
+                    "string",
+                    "anyURI"
+                  ]
+                }
+              }
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 4096,
+              "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+            }
+          }
+        }
+      ]
+    },
+    "attribute_values": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/definitions/attribute_value"
+      }
+    },
+    "attribute": {
+      "description": "A saml:Attribute with values: an entity attribute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "values"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/text"
+        },
+        "name_format": {
+          "$ref": "#/definitions/uri"
+        },
+        "friendly_name": {
+          "$ref": "#/definitions/text"
+        },
+        "values": {
+          "$ref": "#/definitions/attribute_values"
+        }
+      }
+    },
+    "attribute_declaration": {
+      "description": "A saml:Attribute of md:IDPSSODescriptor: an attribute that the identity provider can give. `values`, if present, are the values that it can give.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/text"
+        },
+        "name_format": {
+          "$ref": "#/definitions/uri"
+        },
+        "friendly_name": {
+          "$ref": "#/definitions/text"
+        },
+        "values": {
+          "$ref": "#/definitions/attribute_values"
+        }
+      }
+    },
+    "requested_attribute": {
+      "description": "md:RequestedAttribute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "is_required"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/text"
+        },
+        "name_format": {
+          "$ref": "#/definitions/uri"
+        },
+        "friendly_name": {
+          "$ref": "#/definitions/text"
+        },
+        "is_required": {
+          "description": "isRequired. It is always in the JSON and in the XML: there is no default.",
+          "type": "boolean"
+        },
+        "values": {
+          "$ref": "#/definitions/attribute_values"
+        }
+      }
+    },
+    "index": {
+      "description": "The index of an indexed endpoint or service: xs:unsignedShort.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "attribute_consuming_service": {
+      "description": "md:AttributeConsumingService.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "names",
+        "requested_attributes"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/definitions/index"
+        },
+        "names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "descriptions": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "requested_attributes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/requested_attribute"
+          }
+        }
+      }
+    },
+    "attribute_consuming_services": {
+      "description": "The md:AttributeConsumingService elements and the one that is the default. The XML has isDefault=\"true\" on the default and no isDefault on the others. The indexes are different (descriptor-INDEX-01) and `default_index` is one of them (descriptor-INDEX-02).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_index",
+        "services"
+      ],
+      "properties": {
+        "default_index": {
+          "$ref": "#/definitions/index"
+        },
+        "services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/attribute_consuming_service"
+          }
+        }
+      }
+    },
+    "assertion_consumer_service": {
+      "description": "md:AssertionConsumerService. The binding is HTTP-POST: the process reads a response from no other binding. The element has no ResponseLocation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "binding",
+        "location"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/definitions/index"
+        },
+        "binding": {
+          "const": "post"
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "assertion_consumer_services": {
+      "description": "The md:AssertionConsumerService elements and the one that is the default. The XML has isDefault=\"true\" on the default and no isDefault on the others. The indexes are different (descriptor-INDEX-01), `default_index` is one of them (descriptor-INDEX-02) and no location is there two times (descriptor-ENDPOINT-01).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_index",
+        "endpoints"
+      ],
+      "properties": {
+        "default_index": {
+          "$ref": "#/definitions/index"
+        },
+        "endpoints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/assertion_consumer_service"
+          }
+        }
+      }
+    },
+    "single_sign_on_service": {
+      "description": "md:SingleSignOnService. The element has no index and no ResponseLocation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "binding",
+        "location"
+      ],
+      "properties": {
+        "binding": {
+          "description": "The binding. `post` is HTTP-POST, `redirect` is HTTP-Redirect.",
+          "enum": [
+            "post",
+            "redirect"
+          ]
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "single_logout_service": {
+      "description": "md:SingleLogoutService.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "binding",
+        "location"
+      ],
+      "properties": {
+        "binding": {
+          "description": "The binding. `post` is HTTP-POST, `redirect` is HTTP-Redirect.",
+          "enum": [
+            "post",
+            "redirect"
+          ]
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        },
+        "response_location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "discovery_response": {
+      "description": "idpdisc:DiscoveryResponse. The XML has the binding of the discovery protocol.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "location"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/definitions/index"
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "discovery_responses": {
+      "description": "The idpdisc:DiscoveryResponse elements and the default, with the rules of assertion_consumer_services.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_index",
+        "endpoints"
+      ],
+      "properties": {
+        "default_index": {
+          "$ref": "#/definitions/index"
+        },
+        "endpoints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/discovery_response"
+          }
+        }
+      }
+    },
+    "logo": {
+      "description": "mdui:Logo. The MDUI schema needs the width and the height.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "width_pixels",
+        "height_pixels"
+      ],
+      "properties": {
+        "url": {
+          "description": "An http or https URL, or a data URL of a PNG, JPEG, GIF or WebP image.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "pattern": "^(?![\\s\\S]*\\n$)(https?://[^\\u0000-\\u0020\\u007f]+|data:image/(png|jpeg|gif|webp)[;,][^\\u0000-\\u0020\\u007f]*)$"
+        },
+        "width_pixels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "height_pixels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "lang": {
+          "$ref": "#/definitions/lang"
+        }
+      }
+    },
+    "keywords": {
+      "description": "mdui:Keywords of one language.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lang",
+        "words"
+      ],
+      "properties": {
+        "lang": {
+          "$ref": "#/definitions/lang"
+        },
+        "words": {
+          "description": "The keywords. A keyword can have single spaces; the XML has '+' in their place. A keyword cannot have '+'.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^(?![\\s\\S]*\\n$)[^ \\t\\r\\n+\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+( [^ \\t\\r\\n+\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+)*$"
+          }
+        }
+      }
+    },
+    "ui_info": {
+      "description": "mdui:UIInfo of the role. Each list has one item at most for a language (descriptor-LANG-01).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "display_names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "descriptions": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "keywords": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/keywords"
+          }
+        },
+        "information_urls": {
+          "$ref": "#/definitions/localized_urls"
+        },
+        "privacy_statement_urls": {
+          "$ref": "#/definitions/localized_urls"
+        },
+        "logos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/logo"
+          }
+        }
+      },
+      "minProperties": 1
+    },
+    "disco_hints": {
+      "description": "mdui:DiscoHints of an identity provider.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ip_hints": {
+          "description": "mdui:IPHint: networks in CIDR form.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+          }
+        },
+        "domain_hints": {
+          "description": "mdui:DomainHint.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+          }
+        },
+        "geolocation_hints": {
+          "description": "mdui:GeolocationHint: geo: URIs.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$"
+          }
+        }
+      },
+      "minProperties": 1
+    },
+    "scope": {
+      "description": "One shibmd:Scope. `match` is the tag. A literal scope and a regular expression have different member names, so one cannot become the other by a change of one flag.",
+      "oneOf": [
+        {
+          "description": "regexp=\"false\": the scope is this text.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "match",
+            "value"
+          ],
+          "properties": {
+            "match": {
+              "const": "literal"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+            }
+          }
+        },
+        {
+          "description": "regexp=\"true\": the scope is each text that the expression agrees with.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "match",
+            "pattern"
+          ],
+          "properties": {
+            "match": {
+              "const": "regexp"
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+            }
+          }
+        }
+      ]
+    },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/definitions/scope"
+      }
+    },
+    "sp_eidas": {
+      "description": "The eIDAS facts of a service provider. The XML has eidas:NodeCountry in md:Extensions of the role descriptor and eidas:SPType in md:Extensions of the entity descriptor (eIDAS SAML Message Format, 4.2 and the example of 6.1). A descriptor with this member names eidas in conforms_to, and the eIDAS rules need the two members.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "node_country": {
+          "description": "eidas:NodeCountry: ISO 3166-1 alpha-2.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2,
+          "pattern": "^(?![\\s\\S]*\\n$)[A-Z]{2}$"
+        },
+        "sp_type": {
+          "description": "eidas:SPType.",
+          "enum": [
+            "public",
+            "private"
+          ]
+        }
+      },
+      "minProperties": 1
+    },
+    "idp_eidas": {
+      "description": "The eIDAS facts of an identity provider. The XML has eidas:NodeCountry in md:Extensions of the role descriptor. A descriptor with this member names eidas in conforms_to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_country"
+      ],
+      "properties": {
+        "node_country": {
+          "description": "eidas:NodeCountry: ISO 3166-1 alpha-2.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2,
+          "pattern": "^(?![\\s\\S]*\\n$)[A-Z]{2}$"
+        }
+      }
+    },
+    "signing_method": {
+      "description": "alg:SigningMethod.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "rsa-sha1",
+            "rsa-sha224",
+            "rsa-sha256",
+            "rsa-sha384",
+            "rsa-sha512",
+            "rsa-pss-sha256",
+            "rsa-pss-sha384",
+            "rsa-pss-sha512",
+            "ecdsa-sha1",
+            "ecdsa-sha224",
+            "ecdsa-sha256",
+            "ecdsa-sha384",
+            "ecdsa-sha512"
+          ]
+        },
+        "min_key_bits": {
+          "description": "MinKeySize, in bits.",
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 16384
+        },
+        "max_key_bits": {
+          "description": "MaxKeySize, in bits. Not less than min_key_bits (descriptor-ALG-02).",
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 16384
+        }
+      }
+    },
+    "algorithm_support": {
+      "description": "The alg:DigestMethod and alg:SigningMethod elements of the entity: the algorithms that the entity can verify, the preferred one first. The encryption algorithms are members of the encryption keys.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "digest_methods": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "sha1",
+              "sha224",
+              "sha256",
+              "sha384",
+              "sha512"
+            ]
+          }
+        },
+        "signing_methods": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/signing_method"
+          }
+        }
+      },
+      "minProperties": 1
+    },
+    "registration": {
+      "description": "mdrpi:RegistrationInfo: who registered the entity. A registrar writes it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority"
+      ],
+      "properties": {
+        "authority": {
+          "$ref": "#/definitions/uri"
+        },
+        "instant": {
+          "$ref": "#/definitions/utc_time"
+        },
+        "policies": {
+          "$ref": "#/definitions/localized_urls"
+        }
+      }
+    },
+    "published_entity_id": {
+      "description": "The entityID of the descriptor: 1 to 1024 bytes, with no white space at its start or its end.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^[^ \\t\\r\\n]([\\s\\S]*[^ \\t\\r\\n])?$"
+    },
+    "other_endpoint": {
+      "description": "An endpoint with a binding that the endpoint list of its kind does not have: for example an md:SingleSignOnService with HTTP-Artifact, or an md:AssertionConsumerService with HTTP-Redirect. The model of the descriptor has no such endpoint.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "binding_uri",
+        "location"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "single_sign_on_service",
+            "single_logout_service",
+            "assertion_consumer_service"
+          ]
+        },
+        "binding_uri": {
+          "$ref": "#/definitions/uri"
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "idp": {
+      "description": "The first SAML 2.0 md:IDPSSODescriptor: the members of the role level of an identity provider descriptor, with the same names and forms, without the flags and `keys`, and the endpoints of other bindings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "single_sign_on_services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/single_sign_on_service"
+          }
+        },
+        "single_logout_services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/single_logout_service"
+          }
+        },
+        "name_id_formats": {
+          "description": "md:NameIDFormat.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/uri"
+          }
+        },
+        "ui_info": {
+          "$ref": "#/definitions/ui_info"
+        },
+        "attributes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/attribute_declaration"
+          }
+        },
+        "scopes": {
+          "$ref": "#/definitions/scopes"
+        },
+        "disco_hints": {
+          "$ref": "#/definitions/disco_hints"
+        },
+        "eidas": {
+          "$ref": "#/definitions/idp_eidas"
+        },
+        "other_endpoints": {
+          "description": "The endpoints of the role whose binding the endpoint list of their kind does not have, the kinds in this order and each kind in the order of the document.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/definitions/other_endpoint"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "single_sign_on_service",
+                      "single_logout_service"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "sp": {
+      "description": "The first SAML 2.0 md:SPSSODescriptor: the members of the role level of a service provider descriptor, with the same names and forms, without the flags and `keys`, and the endpoints of other bindings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assertion_consumer_services": {
+          "$ref": "#/definitions/assertion_consumer_services"
+        },
+        "single_logout_services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/single_logout_service"
+          }
+        },
+        "name_id_formats": {
+          "description": "md:NameIDFormat.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/uri"
+          }
+        },
+        "ui_info": {
+          "$ref": "#/definitions/ui_info"
+        },
+        "attribute_consuming_services": {
+          "$ref": "#/definitions/attribute_consuming_services"
+        },
+        "discovery_responses": {
+          "$ref": "#/definitions/discovery_responses"
+        },
+        "eidas": {
+          "$ref": "#/definitions/sp_eidas"
+        },
+        "other_endpoints": {
+          "description": "The endpoints of the role whose binding the endpoint list of their kind does not have, the kinds in this order and each kind in the order of the document.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/definitions/other_endpoint"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "assertion_consumer_service",
+                      "single_logout_service"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

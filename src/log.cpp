@@ -100,3 +100,15 @@ void log_metadata_sign(const std::string &output, const std::string &sha256,
                                                              .valid_until = valid_until,
                                                          }));
 }
+
+void log_event(const char *level, const char *event, const std::vector<LogField> &fields) {
+    std::vector<json::EventField> members;
+    for (const LogField &field : fields) {
+        members.push_back({
+            .name = field.name,
+            .text = request_text(field.text),
+            .number = field.number,
+        });
+    }
+    write_log(json::event_log_line(head(level), event, members));
+}

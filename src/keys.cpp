@@ -187,30 +187,38 @@ void pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
     }
 }
 
+std::optional<Certificate> certificate_from_pem(const std::string &pem) {
+    Bio input(BIO_new_mem_buf(pem.data(), static_cast<int32_t>(pem.size())));
+    if (input == nullptr) {
+        return std::nullopt;
+    }
+    X509Certificate parsed(PEM_read_bio_X509(input.get(), nullptr, no_password, nullptr));
+    if (parsed == nullptr) {
+        return std::nullopt;
+    }
+    // The DER bytes of the certificate. OpenSSL makes the buffer, and OPENSSL_free releases
+    // it.
+    uint8_t *der = nullptr;
+    int32_t size = i2d_X509(parsed.get(), &der);
+    if (size <= 0) {
+        return std::nullopt;
+    }
+    std::string bytes(reinterpret_cast<char *>(der), static_cast<size_t>(size));
+    OPENSSL_free(der);
+    Certificate certificate = certificate_from_der(bytes);
+    certificate.for_signing = true;
+    return certificate;
+}
+
 std::vector<Certificate> load_certificate_files(const std::vector<std::string> &paths) {
     std::vector<Certificate> certificates;
     for (const std::string &path : paths) {
         std::string pem = read_file(path, MAX_KEY_BYTES, "the certificate file");
-        Bio input(BIO_new_mem_buf(pem.data(), static_cast<int32_t>(pem.size())));
-        if (input == nullptr) {
-            throw StartError{"the certificate file cannot be read: " + path};
-        }
-        X509Certificate parsed(PEM_read_bio_X509(input.get(), nullptr, no_password, nullptr));
-        if (parsed == nullptr) {
+        std::optional<Certificate> certificate = certificate_from_pem(pem);
+        if (!certificate.has_value()) {
             throw StartError{"the certificate file is not a PEM certificate: " + path};
         }
-        // The DER bytes of the certificate. OpenSSL makes the buffer, and OPENSSL_free
-        // releases it.
-        uint8_t *der = nullptr;
-        int32_t size = i2d_X509(parsed.get(), &der);
-        if (size <= 0) {
-            throw StartError{"the certificate file cannot be read: " + path};
-        }
-        std::string bytes(reinterpret_cast<char *>(der), static_cast<size_t>(size));
-        OPENSSL_free(der);
-        Certificate certificate = certificate_from_der(bytes);
-        certificate.for_signing = true;
-        certificates.push_back(certificate);
+        certificates.push_back(certificate.value());
     }
     return certificates;
 }

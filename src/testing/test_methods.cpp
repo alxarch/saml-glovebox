@@ -218,3 +218,7 @@ std::optional<std::string> call_test_method(const std::string &name, const std::
     }
     return std::nullopt;
 }
+
+bool test_clock_permitted() {
+    return true;
+}

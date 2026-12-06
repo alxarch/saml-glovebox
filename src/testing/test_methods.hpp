@@ -11,3 +11,8 @@
 // method.
 std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
                                             const std::string &id);
+
+// True only in the test executable: `saml-glovebox publish` and `saml-glovebox feed verify` accept --now
+// there, a fixed time for a test. The real executable refuses the option, so that an
+// operator cannot give a false time to the publisher.
+bool test_clock_permitted();

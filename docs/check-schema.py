@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Checks openrpc.json.
+"""Checks openrpc.json and publish-request.schema.json.
 
 - Each "$ref" points to a definition that exists.
 - Each method has a summary, a description, and one example at least.
 - Each parameter and each schema property has a description.
 - Each example agrees with the schemas of its method: the parameters and the result.
 - Each object schema refuses properties that it does not name.
+- publish-request.schema.json is a valid draft-07 schema, each of its object schemas
+  refuses properties that it does not name, each property has a description, and its
+  examples agree with it.
 
 Run it with the jsonschema package:
 
@@ -19,6 +22,9 @@ import sys
 import jsonschema
 
 PATH = pathlib.Path(__file__).resolve().parent.parent / "openrpc.json"
+PUBLISH_PATH = (
+    pathlib.Path(__file__).resolve().parent.parent / "publish-request.schema.json"
+)
 
 
 def resolve(document, reference):
@@ -38,6 +44,38 @@ def walk(node, path, visit):
     elif isinstance(node, list):
         for index, value in enumerate(node):
             walk(value, f"{path}/{index}", visit)
+
+
+def check_publish_request(problems):
+    """Adds the problems of publish-request.schema.json to problems."""
+    schema = json.loads(PUBLISH_PATH.read_text())
+    try:
+        jsonschema.Draft7Validator.check_schema(schema)
+    except jsonschema.SchemaError as error:
+        problems.append(f"publish request: {error.message[:200]}")
+        return
+
+    def check_node(node, path):
+        if node.get("type") == "object" and "/examples/" not in path:
+            if node.get("additionalProperties") is not False:
+                problems.append(
+                    f"publish request {path}: additionalProperties is not false"
+                )
+            for name, property_schema in node.get("properties", {}).items():
+                if (
+                    "description" not in property_schema
+                    and "$ref" not in property_schema
+                ):
+                    problems.append(
+                        f"publish request {path}/properties/{name}: no description"
+                    )
+
+    walk(schema, "#", check_node)
+    if not schema.get("examples"):
+        problems.append("publish request: no example")
+    for index, example in enumerate(schema.get("examples", [])):
+        for error in jsonschema.Draft7Validator(schema).iter_errors(example):
+            problems.append(f"publish request example {index}: {error.message[:200]}")
 
 
 def main():
@@ -105,6 +143,8 @@ def main():
                 example["result"]["value"]
             ):
                 problems.append(f"{where}: result: {error.message[:200]}")
+
+    check_publish_request(problems)
 
     for problem in problems:
         print(problem)

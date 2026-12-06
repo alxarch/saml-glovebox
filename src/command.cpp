@@ -4,7 +4,9 @@
 #include <map>
 #include <stdexcept>
 
+#include "publish_common.hpp"
 #include "refusal.hpp"
+#include "testing/test_methods.hpp"
 #include "times.hpp"
 
 const std::vector<SchemaName> &schema_names() {
@@ -12,6 +14,7 @@ const std::vector<SchemaName> &schema_names() {
         SchemaName::OPENRPC,
         SchemaName::SETTINGS,
         SchemaName::DESCRIPTOR,
+        SchemaName::PUBLISH_REQUEST,
     };
     return names;
 }
@@ -24,6 +27,8 @@ std::string_view schema_name_text(SchemaName name) {
         return "settings";
     case SchemaName::DESCRIPTOR:
         return "descriptor";
+    case SchemaName::PUBLISH_REQUEST:
+        return "publish-request";
     }
     throw std::logic_error("a SchemaName with no text");
 }
@@ -80,7 +85,8 @@ const std::vector<CommandDefinition> &command_definitions() {
             .description =
                 "Writes a JSON Schema that the executable has: openrpc is the interface\n"
                 "of jsonrpc serve (the method rpc.discover gives it too), settings is\n"
-                "the settings file and descriptor is the descriptor file.",
+                "the settings file, descriptor is the descriptor file and\n"
+                "publish-request is the request of feed verify and publish.",
         },
         {
             .name = CommandName::METADATA_SIGN,
@@ -135,6 +141,123 @@ const std::vector<CommandDefinition> &command_definitions() {
                            "conforms_to, writes its md:EntityDescriptor with validUntil, signs\n"
                            "the root, checks the result and writes the XML atomically. The key\n"
                            "and conforms_to give the signature method. It reads no settings.",
+        },
+        {
+            .name = CommandName::FEED_VERIFY,
+            .words = {"feed", "verify"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options =
+                {
+                    {
+                        .name = "--request",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The request (schema publish-request).",
+                    },
+                    {
+                        .name = "--url",
+                        .value = "URL",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The URL of a source of the request.",
+                    },
+                    {
+                        .name = "--body",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The downloaded body of the source.",
+                    },
+                    {
+                        .name = "--verified",
+                        .value = "DIR",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The directory of the verified bodies.",
+                    },
+                    {
+                        .name = "--now",
+                        .value = "TIME",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "The time of the run, in UTC, in the place of the clock.",
+                        .use = OptionUse::TEST_ONLY,
+                    },
+                },
+            .description = "Stage A of the publication: verifies one body of one feed and writes\n"
+                           "the result to the directory of the verified bodies.",
+        },
+        {
+            .name = CommandName::PUBLISH,
+            .words = {"publish"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options =
+                {
+                    {
+                        .name = "--request",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The request (schema publish-request).",
+                    },
+                    {
+                        .name = "--downloads",
+                        .value = "DIR",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The directory of the downloaded bodies.",
+                    },
+                    {
+                        .name = "--verified",
+                        .value = "DIR",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The directory of the verified bodies.",
+                    },
+                    {
+                        .name = "--key",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The PEM private key of the publisher.",
+                    },
+                    {
+                        .name = "--certificate",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The certificate of the publisher key.",
+                    },
+                    {
+                        .name = "--out",
+                        .value = "DIR",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The output directory.",
+                    },
+                    {
+                        .name = "--channel",
+                        .value = "NAME",
+                        .count = OptionCount::REPEATED,
+                        .choices = {},
+                        .description = "A channel of the request to publish. None: each channel.",
+                    },
+                    {
+                        .name = "--now",
+                        .value = "TIME",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "The time of the run, in UTC, in the place of the clock.",
+                        .use = OptionUse::TEST_ONLY,
+                    },
+                },
+            .description = "Stage B of the publication: the signed descriptors and the manifest\n"
+                           "of each channel, from verified bodies only.",
         },
         {
             .name = CommandName::SQL_MIGRATIONS,
@@ -271,11 +394,23 @@ static const CommandDefinition &definition_of_words(const std::vector<std::strin
     return definition;
 }
 
-// The definition of an option of `definition`, or nothing.
+// True if this executable has the option: each option, but a TEST_ONLY option only in the
+// test executable.
+static bool has_option(const OptionDefinition &option) {
+    switch (option.use) {
+    case OptionUse::ALL:
+        return true;
+    case OptionUse::TEST_ONLY:
+        return test_clock_permitted();
+    }
+    throw std::logic_error("an OptionUse with no rule");
+}
+
+// The definition of an option of `definition` that this executable has, or nothing.
 static std::optional<OptionDefinition> option_of(const CommandDefinition &definition,
                                                  const std::string &name) {
     for (const OptionDefinition &option : definition.options) {
-        if (option.name == name) {
+        if (option.name == name && has_option(option)) {
             return option;
         }
     }
@@ -351,6 +486,27 @@ static int64_t valid_until_seconds(const std::string &text) {
         throw StartError{"--valid-until must be at most 366 days after the start"};
     }
     return seconds.value();
+}
+
+// The time of the run: --now if `options` has it, or else the clock.
+static std::chrono::sys_seconds run_time(const ListedOptions &options) {
+    if (!options.contains("--now")) {
+        return std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
+    }
+    std::string text = one_value(options, "--now");
+    std::optional<Time> time = parse_time(text);
+    if (!time.has_value()) {
+        throw StartError{"--now is not a time in UTC: " + text};
+    }
+    return time.value();
+}
+
+// The values of a REPEATED option: empty if `options` does not have it.
+static std::vector<std::string> all_values(const ListedOptions &options, const std::string &name) {
+    if (!options.contains(name)) {
+        return {};
+    }
+    return options.at(name);
 }
 
 // The ExistingOutput of the option --existing. No option: REFUSE.
@@ -440,6 +596,29 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .existing = existing_output(options),
         };
     }
+    case FeedVerify::name: {
+        ListedOptions options = read_listed_options(definition, rest);
+        return FeedVerify{
+            .request = one_value(options, "--request"),
+            .url = one_value(options, "--url"),
+            .body = one_value(options, "--body"),
+            .verified = one_value(options, "--verified"),
+            .now = run_time(options),
+        };
+    }
+    case Publish::name: {
+        ListedOptions options = read_listed_options(definition, rest);
+        return Publish{
+            .request = one_value(options, "--request"),
+            .downloads = one_value(options, "--downloads"),
+            .verified = one_value(options, "--verified"),
+            .key = one_value(options, "--key"),
+            .certificate = one_value(options, "--certificate"),
+            .out = one_value(options, "--out"),
+            .channels = all_values(options, "--channel"),
+            .now = run_time(options),
+        };
+    }
     case PrintMigrations::name:
         return PrintMigrations{.format = migrations_format(read_listed_options(definition, rest))};
     case PrintSqlSchemaVersion::name:
@@ -473,6 +652,9 @@ static std::string usage_text(const CommandDefinition &definition) {
         break;
     }
     for (const OptionDefinition &option : definition.options) {
+        if (!has_option(option)) {
+            continue;
+        }
         switch (option.count) {
         case OptionCount::REQUIRED:
             text += " " + option.name + " " + option.value;
@@ -504,6 +686,9 @@ static std::string details_text(const CommandDefinition &definition) {
     }
     text += "\n";
     for (const OptionDefinition &option : definition.options) {
+        if (!has_option(option)) {
+            continue;
+        }
         text += "  " + option.name + " " + option.value + "\n      " + option.description;
         if (!option.choices.empty()) {
             text += " One of: " + choices_text(option.choices) + ".";

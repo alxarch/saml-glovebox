@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "descriptor.hpp"
 #include "xml/doc.hpp"
@@ -49,3 +50,14 @@ struct PeerDocument {
 // the errors of load_peer_metadata. A document without that role is "invalid". The result
 // has the parsed document, for the facts that PeerMetadata does not have.
 PeerDocument load_peer_document(const std::string &entity_id, Role peer);
+
+// Examines a metadata document with the rules that the process uses for the file of a peer
+// (SPECIFICATION.md, sections 9.4 and 9.6), with the limits of the settings: the XML rules,
+// a root md:EntityDescriptor with the entity ID `entity_id`, a SAML 2.0 role descriptor
+// that read_role_descriptor accepts (each one that the document has), a validUntil that is
+// a time in UTC, and a valid signature of the root with one of `trust`. Throws a Refusal for
+// the first rule that the document breaks. `saml-glovebox publish` calls it for each file that it
+// signed (SPECIFICATION.md, section 13.5.8), so that it never publishes a file that the
+// process refuses.
+void check_metadata_document(const std::string &bytes, const std::string &entity_id,
+                             const std::vector<Certificate> &trust);

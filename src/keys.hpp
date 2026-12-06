@@ -1,6 +1,7 @@
 // The private keys of the local entity. SPECIFICATION.md, sections 10.1 and 13.2.
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,10 @@ bool signing_key_is_rsa(const RoleDescriptor &entity);
 // eIDAS cryptographic profile. That is the certificate whose key signs a message
 // (build.cpp). pair_keys has set has_key of each certificate before this function is called.
 bool signing_key_suits_pss(const RoleDescriptor &entity);
+
+// The first certificate of PEM text, as a signing certificate. Nothing if OpenSSL cannot
+// read it. certificate_from_der refuses DER bytes that are not one certificate.
+std::optional<Certificate> certificate_from_pem(const std::string &pem);
 
 // Reads certificate files (PEM): the certificates that sign the metadata of peers. Each one
 // is a signing certificate. Throws StartError if a file is not one PEM certificate.

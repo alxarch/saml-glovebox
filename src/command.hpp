@@ -4,6 +4,7 @@
 // table, so the help cannot be different from what the parser accepts.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -19,6 +20,8 @@ enum class CommandName : uint8_t {
     JSONRPC_SELF_TEST,
     SCHEMA,
     METADATA_SIGN,
+    FEED_VERIFY,
+    PUBLISH,
     SQL_MIGRATIONS,
     SQL_SCHEMA_VERSION,
     VERSION,
@@ -30,6 +33,7 @@ enum class SchemaName : uint8_t {
     OPENRPC,
     SETTINGS,
     DESCRIPTOR,
+    PUBLISH_REQUEST,
 };
 
 // What `saml-glovebox metadata sign` does with an output file that exists.
@@ -94,6 +98,35 @@ struct MetadataSign {
     ExistingOutput existing;
 };
 
+// saml-glovebox feed verify: stage A of the publication, one body of one feed (SPECIFICATION.md,
+// section 13.5).
+struct FeedVerify {
+    static constexpr CommandName name = CommandName::FEED_VERIFY;
+    std::string request;
+    // The URL of a source of the request.
+    std::string url;
+    std::string body;
+    std::string verified;
+    // The time of the run: the clock, or --now in the test executable.
+    std::chrono::sys_seconds now;
+};
+
+// saml-glovebox publish: stage B of the publication, the manifests of the channels (SPECIFICATION.md,
+// section 13.5).
+struct Publish {
+    static constexpr CommandName name = CommandName::PUBLISH;
+    std::string request;
+    std::string downloads;
+    std::string verified;
+    std::string key;
+    std::string certificate;
+    std::string out;
+    // The names of the channels to publish. Empty: each channel of the request.
+    std::vector<std::string> channels;
+    // The time of the run: the clock, or --now in the test executable.
+    std::chrono::sys_seconds now;
+};
+
 // saml-glovebox sql migrations: the SQL that the gate installs (SPECIFICATION.md, section 6.6).
 struct PrintMigrations {
     static constexpr CommandName name = CommandName::SQL_MIGRATIONS;
@@ -117,8 +150,9 @@ struct PrintHelp {
     std::optional<CommandName> command;
 };
 
-using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema, MetadataSign,
-                             PrintMigrations, PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
+using Command =
+    std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema, MetadataSign, FeedVerify,
+                 Publish, PrintMigrations, PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
 inline CommandName name_of(const Command &command) {
     return std::visit([](const auto &form) { return form.name; }, command);
 }
@@ -143,6 +177,15 @@ enum class OptionCount : uint8_t {
     REPEATED,
 };
 
+// Who can give an option.
+enum class OptionUse : uint8_t {
+    // Each executable.
+    ALL,
+    // Only the test executable (src/testing/). For the real executable the option is not
+    // known, and the help does not show it.
+    TEST_ONLY,
+};
+
 struct OptionDefinition {
     // With the two dashes: "--out".
     std::string name;
@@ -152,6 +195,7 @@ struct OptionDefinition {
     // The permitted values. Empty: each value that is not empty.
     std::vector<std::string> choices;
     std::string description;
+    OptionUse use = OptionUse::ALL;
 };
 
 struct CommandDefinition {

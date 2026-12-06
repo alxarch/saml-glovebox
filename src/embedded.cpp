@@ -19,6 +19,10 @@ static const char replay_v1_sql_file[] = {
 #embed "../sql/replay/0001_replay.sql"
 };
 
+static const char publish_request_schema_file[] = {
+#embed "../publish-request.schema.json"
+};
+
 std::string_view openrpc_bytes() {
     return {openrpc_file, sizeof(openrpc_file)};
 }
@@ -33,4 +37,8 @@ std::string_view settings_schema_bytes() {
 
 std::string_view replay_v1_sql_bytes() {
     return {replay_v1_sql_file, sizeof(replay_v1_sql_file)};
+}
+
+std::string_view publish_request_schema_bytes() {
+    return {publish_request_schema_file, sizeof(publish_request_schema_file)};
 }

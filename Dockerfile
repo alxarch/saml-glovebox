@@ -247,7 +247,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends ccache \
     && rm -rf /var/lib/apt/lists/*
 ARG VERSION=0.0.0
-COPY Makefile openrpc.json descriptor.schema.json settings.schema.json /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json /project/
 COPY src /project/src
 COPY sql /project/sql
 RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
@@ -263,7 +263,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends clang-format clang-tidy cppcheck \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /project
-COPY Makefile openrpc.json descriptor.schema.json settings.schema.json .clang-format .clang-tidy /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy /project/
 COPY src /project/src
 COPY sql /project/sql
 RUN --network=none make lint TIDY_TARGET="--target=$(cat /etc/filc-triple)" && touch /lint-passed
@@ -306,7 +306,7 @@ COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test
 COPY sql /test/sql
-COPY openrpc.json settings.schema.json descriptor.schema.json /test/
+COPY openrpc.json settings.schema.json descriptor.schema.json publish-request.schema.json entity.schema.json /test/
 ARG VERSION=0.0.0
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
 ARG MUTATION_ROUNDS=4000
@@ -342,7 +342,7 @@ COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test
 COPY sql /test/sql
-COPY openrpc.json settings.schema.json descriptor.schema.json /test/
+COPY openrpc.json settings.schema.json descriptor.schema.json publish-request.schema.json entity.schema.json /test/
 ARG VERSION=0.0.0
 RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \

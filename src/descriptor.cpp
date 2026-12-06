@@ -231,10 +231,7 @@ static void read_endpoints(xml::Node role_element, const xml::Name &name, Endpoi
     }
 }
 
-// The role descriptors for SAML 2.0 with the element name `name`, in document order. An
-// entity can have a descriptor for a different protocol with the same element name: it is
-// ignored.
-static std::vector<xml::Node> saml2_role_elements(xml::Node root, const xml::Name &name) {
+std::vector<xml::Node> saml2_role_elements(xml::Node root, const xml::Name &name) {
     std::vector<xml::Node> elements;
     for (xml::Node child : root.children(name)) {
         std::string protocols = child.attr("protocolSupportEnumeration")

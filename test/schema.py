@@ -2,7 +2,7 @@
 
 The test image has only the standard library of Python, so this file has a small checker
 for the parts of JSON Schema that the schemas of this repository use: openrpc.json, the
-settings schema and descriptor.schema.json. It is not a general
+settings schema, descriptor.schema.json and entity.schema.json. It is not a general
 validator. A keyword that the checker does not know is an error, so that a schema cannot
 have a rule that no test checks.
 """
@@ -13,6 +13,46 @@ import re
 
 with open(os.path.join(os.path.dirname(__file__), "openrpc.json")) as _file:
     DOCUMENT = json.load(_file)
+with open(os.path.join(os.path.dirname(__file__), "entity.schema.json")) as _file:
+    ENTITY_SCHEMA = json.load(_file)
+
+# The keywords that problems() checks, and the keywords that only describe.
+KNOWN = {
+    "$ref",
+    "allOf",
+    "anyOf",
+    "oneOf",
+    "not",
+    "if",
+    "then",
+    "else",
+    "enum",
+    "const",
+    "type",
+    "pattern",
+    "minLength",
+    "maxLength",
+    "minimum",
+    "maximum",
+    "items",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "contains",
+    "properties",
+    "required",
+    "additionalProperties",
+    "propertyNames",
+    "minProperties",
+    "maxProperties",
+    "description",
+    "title",
+    "$schema",
+    "$id",
+    "definitions",
+    "examples",
+    "default",
+}
 
 # The keywords that problems() checks, and the keywords that only describe.
 KNOWN = {

@@ -47,4 +47,22 @@ std::string metadata_sign_log_line(const LogHead &head, const MetadataSignLog &e
     return log_line<"metadata_sign">(head, event);
 }
 
+// The members of the event are known only at run time: the line is an object of generic
+// values, in the order of the members.
+std::string event_log_line(const LogHead &head, const std::string &event,
+                           const std::vector<EventField> &fields) {
+    rfl::Object<rfl::Generic> line;
+    line["time"] = head.time;
+    line["level"] = head.level;
+    line["event"] = event;
+    for (const EventField &field : fields) {
+        if (field.number.has_value()) {
+            line[field.name] = field.number.value();
+        } else {
+            line[field.name] = field.text;
+        }
+    }
+    return write_json(line, YYJSON_WRITE_ALLOW_INVALID_UNICODE).value_or("");
+}
+
 } // namespace json

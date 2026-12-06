@@ -1,0 +1,327 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://saml-glovebox.invalid/publish-request.schema.json",
+  "title": "saml-glovebox publish request",
+  "description": "The input of `saml-glovebox feed verify` and `saml-glovebox publish` (SPECIFICATION.md 13.5). The host writes it from its TOML files. Each member is required: the host sets the defaults, the executable has none. The executable also checks each rule that this schema cannot state (13.5.3).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "settings",
+    "sources",
+    "channels"
+  ],
+  "properties": {
+    "version": {
+      "description": "The version of this shape. A different value is refused.",
+      "const": 1
+    },
+    "settings": {
+      "$ref": "#/definitions/Settings"
+    },
+    "sources": {
+      "description": "Each feed URL one time, with its trust decision. A URL that more than one channel uses is read and verified one time in a run. The URLs are different (checked by the executable).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "$ref": "#/definitions/Source"
+      }
+    },
+    "channels": {
+      "description": "The channels to publish. The names are different (checked by the executable).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/definitions/Channel"
+      }
+    }
+  },
+  "definitions": {
+    "Seconds": {
+      "description": "A duration in whole seconds: 1 hour to 366 days.",
+      "type": "integer",
+      "minimum": 3600,
+      "maximum": 31622400
+    },
+    "Settings": {
+      "description": "The settings of the publisher, from the publish file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "valid_for_seconds",
+        "republish_before_seconds",
+        "keep_manifests",
+        "mdrpi"
+      ],
+      "properties": {
+        "valid_for_seconds": {
+          "description": "The longest validity of a published descriptor: validUntil is at most the publish time and this (13.5.8). From 1 hour to 30 days.",
+          "type": "integer",
+          "minimum": 3600,
+          "maximum": 2592000
+        },
+        "republish_before_seconds": {
+          "description": "A descriptor is signed again when less than this is left of its validity (13.5.8). From 1 hour to 30 days, and smaller than valid_for_seconds (checked by the executable).",
+          "type": "integer",
+          "minimum": 3600,
+          "maximum": 2592000
+        },
+        "keep_manifests": {
+          "description": "The manifests that are kept for each channel, with the current one.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "mdrpi": {
+          "description": "null: no MDRPI element of the publisher. An object: each descriptor gets mdrpi:PublicationInfo of the publisher and an mdrpi:PublicationPath (13.5.7).",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/Mdrpi"
+            }
+          ]
+        }
+      }
+    },
+    "Mdrpi": {
+      "description": "The MDRPI publication data of the publisher.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "publisher"
+      ],
+      "properties": {
+        "publisher": {
+          "description": "The publisher attribute of mdrpi:PublicationInfo: a URI that names the publisher.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      }
+    },
+    "Source": {
+      "description": "One feed and its trust decision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "trust",
+        "max_validity_seconds",
+        "max_stale_seconds"
+      ],
+      "properties": {
+        "url": {
+          "description": "The URL of the feed, as in the TOML file after the substitution of variables. The download directory is the SHA-256 of these bytes.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^(https?|file)://"
+        },
+        "trust": {
+          "description": "The trust decision of the feed: one of two shapes by `mode` (13.5.3).",
+          "oneOf": [
+            {
+              "$ref": "#/definitions/SignatureTrust"
+            },
+            {
+              "$ref": "#/definitions/ConfiguredTrust"
+            }
+          ]
+        },
+        "max_validity_seconds": {
+          "description": "Refuse a feed whose validUntil is more than this after the publish time.",
+          "$ref": "#/definitions/Seconds"
+        },
+        "max_stale_seconds": {
+          "description": "A body can be published until its confirmed_at and this (13.5.6).",
+          "$ref": "#/definitions/Seconds"
+        }
+      }
+    },
+    "Channel": {
+      "description": "One channel: its name and its sources in the order of the configuration.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "sources",
+        "assets_base_url"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name of the channel. It is a directory name under --out and a part of the URL path.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+        },
+        "sources": {
+          "description": "The sources of the channel. The order is the order of the configuration; it decides a tie (13.5.5).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "$ref": "#/definitions/ChannelSource"
+          }
+        },
+        "assets_base_url": {
+          "description": "null, or the URL under which the server of the release serves the logos of the channel: http or https, at most 1024 bytes, ending with / and with no ? and no # (checked by the executable). Each logo with a path gets the URL assets_base_url + path (13.5.14).",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 1024,
+              "pattern": "^https?://[^/?#\\s][^?#\\s]*/$"
+            }
+          ]
+        }
+      }
+    },
+    "ChannelSource": {
+      "description": "A source in a channel.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "priority",
+        "omit"
+      ],
+      "properties": {
+        "url": {
+          "description": "The url of an entry of sources (checked by the executable).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "priority": {
+          "description": "The highest priority wins, as in mdstore. The default of the TOML file is 0.",
+          "type": "number",
+          "minimum": -1000000000.0,
+          "maximum": 1000000000.0
+        },
+        "omit": {
+          "description": "Entity IDs that this source does not give to this channel: the omit list of the source and the omit list of the channel in the TOML file, together.",
+          "type": "array",
+          "maxItems": 100000,
+          "items": {
+            "description": "One entity ID.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        }
+      }
+    },
+    "SignatureTrust": {
+      "description": "The root of the feed must have a signature that verifies with one of the pinned certificates.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "certificates",
+        "require_valid_until"
+      ],
+      "properties": {
+        "mode": {
+          "description": "The shape: signature.",
+          "const": "signature"
+        },
+        "certificates": {
+          "description": "The pinned certificates, each one PEM certificate as text.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "description": "One certificate in PEM.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "pattern": "^-----BEGIN CERTIFICATE-----"
+          }
+        },
+        "require_valid_until": {
+          "description": "Refuse a feed whose root has no validUntil.",
+          "type": "boolean"
+        }
+      }
+    },
+    "ConfiguredTrust": {
+      "description": "No signature is examined; the operator vouches for the source.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "require_valid_until"
+      ],
+      "properties": {
+        "mode": {
+          "description": "The shape: configured.",
+          "const": "configured"
+        },
+        "require_valid_until": {
+          "description": "Refuse a feed whose root has no validUntil.",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "version": 1,
+      "settings": {
+        "valid_for_seconds": 345600,
+        "republish_before_seconds": 259200,
+        "keep_manifests": 3,
+        "mdrpi": null
+      },
+      "sources": [
+        {
+          "url": "https://mds.edugain.org/edugain-v2.xml",
+          "trust": {
+            "mode": "signature",
+            "certificates": [
+              "-----BEGIN CERTIFICATE-----\nMIIF...\n-----END CERTIFICATE-----\n"
+            ],
+            "require_valid_until": true
+          },
+          "max_validity_seconds": 2419200,
+          "max_stale_seconds": 604800
+        },
+        {
+          "url": "http://simplesaml/simplesaml/module.php/saml/sp/metadata.php/default-sp",
+          "trust": {
+            "mode": "configured",
+            "require_valid_until": false
+          },
+          "max_validity_seconds": 2419200,
+          "max_stale_seconds": 604800
+        }
+      ],
+      "channels": [
+        {
+          "name": "default",
+          "sources": [
+            {
+              "url": "http://simplesaml/simplesaml/module.php/saml/sp/metadata.php/default-sp",
+              "priority": 100,
+              "omit": []
+            },
+            {
+              "url": "https://mds.edugain.org/edugain-v2.xml",
+              "priority": 0,
+              "omit": [
+                "https://bad.example.org/idp"
+              ]
+            }
+          ],
+          "assets_base_url": "https://mdq.example.org/channel/default/logos/"
+        }
+      ]
+    }
+  ]
+}

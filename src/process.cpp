@@ -110,6 +110,21 @@ static void read_local_descriptor() {
     }
 }
 
+void use_default_limits() {
+    state.settings.limits = {
+        .elements = DEFAULT_ELEMENTS,
+        .attributes = DEFAULT_ATTRIBUTES,
+        .namespaces = DEFAULT_NAMESPACES,
+        .namespace_uri_bytes = DEFAULT_NAMESPACE_URI_BYTES,
+        .namespace_prefix_bytes = DEFAULT_NAMESPACE_PREFIX_BYTES,
+        .inclusive_prefixes = DEFAULT_INCLUSIVE_PREFIXES,
+        .signatures = DEFAULT_SIGNATURES,
+        .nested_levels = DEFAULT_NESTED_LEVELS,
+        .encrypted_in_child = DEFAULT_ENCRYPTED_IN_CHILD,
+        .certificates = DEFAULT_CERTIFICATES,
+    };
+}
+
 void start_process(const Settings &settings) {
     state.settings = settings;
     read_local_descriptor();

@@ -19,6 +19,7 @@
 #include "metadata_command.hpp"
 #include "migrations.hpp"
 #include "process.hpp"
+#include "publish.hpp"
 #include "refusal.hpp"
 #include "rpc/dispatch.hpp"
 #include "rpc/rpc.hpp"
@@ -122,6 +123,8 @@ static std::string schema_text(SchemaName name) {
         return settings_schema_text();
     case SchemaName::DESCRIPTOR:
         return std::string(descriptor_schema_bytes());
+    case SchemaName::PUBLISH_REQUEST:
+        return std::string(publish_request_schema_bytes());
     }
     throw std::logic_error("a SchemaName with no schema");
 }
@@ -165,6 +168,12 @@ static int32_t run(const std::vector<std::string> &arguments) {
     case MetadataSign::name:
         start_libraries();
         return run_metadata_sign(std::get<MetadataSign>(command));
+    case FeedVerify::name:
+        start_libraries();
+        return exit_code(run_feed_verify(std::get<FeedVerify>(command)));
+    case Publish::name:
+        start_libraries();
+        return exit_code(run_publish(std::get<Publish>(command)));
     case PrintMigrations::name:
         return print(migrations_output(std::get<PrintMigrations>(command).format));
     case PrintSqlSchemaVersion::name:

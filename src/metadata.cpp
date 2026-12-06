@@ -184,3 +184,40 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     metadata.role = role;
     return result;
 }
+
+void check_metadata_document(const std::string &bytes, const std::string &entity_id,
+                             const std::vector<Certificate> &trust) {
+    xml::Doc document = xml::parse(bytes, MAX_METADATA_BYTES);
+    xml::Node root = xml::root_of(document.get());
+    std::vector<Role> roles;
+    for (Role role : {Role::SP, Role::IDP}) {
+        try {
+            RoleDescriptor descriptor = read_role_descriptor(root, role);
+            if (descriptor.entity_id != entity_id) {
+                throw malformed("entity_id", "the document is for a different entity");
+            }
+            roles.push_back(role);
+        } catch (const Refusal &refusal) {
+            if (refusal.detail != "no_role") {
+                throw;
+            }
+        }
+    }
+    if (roles.empty()) {
+        throw malformed("no_role", "the document has no SAML 2.0 role descriptor");
+    }
+    std::optional<std::string_view> valid_until = root.attr("validUntil").transform(trim);
+    if (valid_until.has_value() && !parse_utc_time(valid_until.value()).has_value()) {
+        throw malformed("valid_until", "the validUntil of the metadata is not a time in UTC");
+    }
+    xml::register_ids(document.get());
+    std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
+    if (!signature.has_value()) {
+        throw signature_error("missing", "the document has no signature of its root");
+    }
+    SigningCertificates certificates = prepare_certificates(trust);
+    SignatureResult result = verify_signature(root, signature.value(), true, certificates);
+    if (std::holds_alternative<InvalidSignature>(result)) {
+        throw signature_error("invalid", "the signature of the root is not valid");
+    }
+}

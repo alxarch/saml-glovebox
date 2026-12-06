@@ -4,6 +4,7 @@
 
 namespace xml {
 
+struct Name;
 struct Node;
 
 } // namespace xml

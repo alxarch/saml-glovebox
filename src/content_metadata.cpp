@@ -1,4 +1,5 @@
-// The description of the metadata document of a peer: metadata_description of content.hpp.
+// The description of the metadata document of a peer: metadata_description of content.hpp,
+// and the facts of a published entity: entity_facts of entity_facts.hpp.
 #include "content.hpp"
 
 #include <cstdint>
@@ -6,7 +7,10 @@
 
 #include "content_extensions.hpp"
 #include "descriptor_forms.hpp"
+#include "entity_facts.hpp"
+#include "limits.hpp"
 #include "metadata_description.hpp"
+#include "refusal.hpp"
 #include "xml/parts.hpp"
 #include "xml/xml.hpp"
 
@@ -928,10 +932,13 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
     return idp;
 }
 
-MetadataDescription metadata_description(const PeerDocument &peer,
-                                         const std::vector<ExtensionName> &extension_names) {
-    const RoleDescriptor &role = peer.metadata.role;
-    xml::Node root = xml::root_of(peer.document.get());
+// The content of the role `role` of the md:EntityDescriptor `root`, with the names and the
+// forms of the descriptor. The elements of md:Extensions with no type are those whose names
+// are in `extension_names`. It refuses nothing: a value that does not have its form is not
+// in the result. metadata.describe (SPECIFICATION.md, section 9.8) and the JSON file of a
+// published entity (section 13.5.9) use it.
+static SamlDescriptor describe_descriptor(xml::Node root, const RoleDescriptor &role,
+                                          const std::vector<ExtensionName> &extension_names) {
     xml::Node role_element = expect_role_element(root, role.role);
     // The first md:Extensions of each level: the schema permits one. No md:Extensions is
     // correct: MISSING has no child.
@@ -972,6 +979,22 @@ MetadataDescription metadata_description(const PeerDocument &peer,
         .algorithm_support = describe_algorithm_support(entity_extensions),
         .entity_extensions = selected_extensions(entity_extensions, extension_names),
     };
+    SamlDescriptor descriptor;
+    // The compiler stops if a role has no `case` here.
+    switch (role.role) {
+    case Role::SP:
+        descriptor.form = describe_sp(common, role, role_element, role_extensions);
+        break;
+    case Role::IDP:
+        descriptor.form = describe_idp(common, role, role_element, role_extensions);
+        break;
+    }
+    return descriptor;
+}
+
+MetadataDescription metadata_description(const PeerDocument &peer,
+                                         const std::vector<ExtensionName> &extension_names) {
+    xml::Node root = xml::root_of(peer.document.get());
     MetadataDescription result = {
         .metadata =
             {
@@ -979,15 +1002,92 @@ MetadataDescription metadata_description(const PeerDocument &peer,
                 .valid_until = peer.metadata.valid_until,
                 .age_seconds = peer.metadata.age_seconds,
             },
+        .descriptor = describe_descriptor(root, peer.metadata.role, extension_names),
     };
+    return result;
+}
+
+// ---- The JSON file of a published entity ----
+
+// True if the endpoint list of the model for the kind `kind` has the binding `binding`:
+// HTTP-POST for an assertion consumer service, HTTP-POST and HTTP-Redirect for the other
+// kinds. `binding` is nothing for a binding that the process does not use.
+static bool model_has_binding(EndpointKind kind, std::optional<Binding> binding) {
+    // The compiler stops if a kind has no `case` here.
+    switch (kind) {
+    case EndpointKind::ASSERTION_CONSUMER_SERVICE:
+        return binding == Binding::POST;
+    case EndpointKind::SINGLE_SIGN_ON_SERVICE:
+    case EndpointKind::SINGLE_LOGOUT_SERVICE:
+        return binding.has_value();
+    }
+    return false;
+}
+
+// Adds to `endpoints` each child of `role_element` with the name `name` whose binding the
+// endpoint list of the model for the kind `kind` does not have: 64 endpoints at most in
+// `endpoints`. An endpoint whose Binding is not a URI, or whose Location is not an http or
+// https URL, is not added.
+static void add_other_endpoints(xml::Node role_element, const xml::Name &name, EndpointKind kind,
+                                std::vector<OtherEndpoint> &endpoints) {
+    for (xml::Node element : role_element.children(name)) {
+        std::optional<std::string_view> binding = element.attr("Binding").transform(trim);
+        if (!binding.has_value() || model_has_binding(kind, binding.and_then(binding_from_uri))) {
+            continue;
+        }
+        std::optional<std::string> binding_uri = uri_value(binding.value());
+        std::optional<std::string> location =
+            element.attr("Location").transform(trim).and_then(http_url_value);
+        if (!binding_uri.has_value() || !location.has_value() || endpoints.size() >= 64) {
+            continue;
+        }
+        endpoints.push_back(
+            {.kind = kind, .binding_uri = binding_uri.value(), .location = location.value()});
+    }
+}
+
+// One SAML 2.0 role of a published entity: the content of metadata.describe for the role,
+// with no element of md:Extensions with no type, and the endpoints of other bindings.
+static PublishedRole published_role(xml::Node root, Role role) {
+    // check_metadata_document accepted each role of the document with read_role_descriptor
+    // before: so it refuses nothing here.
+    RoleDescriptor read = read_role_descriptor(root, role);
+    PublishedRole result = {.descriptor = describe_descriptor(root, read, {})};
+    xml::Node role_element = expect_role_element(root, role);
     // The compiler stops if a role has no `case` here.
-    switch (role.role) {
+    switch (role) {
     case Role::SP:
-        result.descriptor.form = describe_sp(common, role, role_element, role_extensions);
+        add_other_endpoints(role_element, xml::MD.AssertionConsumerService,
+                            EndpointKind::ASSERTION_CONSUMER_SERVICE, result.other_endpoints);
         break;
     case Role::IDP:
-        result.descriptor.form = describe_idp(common, role, role_element, role_extensions);
+        add_other_endpoints(role_element, xml::MD.SingleSignOnService,
+                            EndpointKind::SINGLE_SIGN_ON_SERVICE, result.other_endpoints);
         break;
     }
+    add_other_endpoints(role_element, xml::MD.SingleLogoutService,
+                        EndpointKind::SINGLE_LOGOUT_SERVICE, result.other_endpoints);
     return result;
+}
+
+EntityFacts entity_facts(xml::Node root, const std::string &entity_id) {
+    std::string in_document =
+        root.attr("entityID").transform(trim).transform(copy_text).value_or("");
+    if (root.name() != xml::MD.EntityDescriptor || in_document != entity_id || entity_id.empty() ||
+        entity_id.size() > MAX_ENTITY_ID_BYTES) {
+        throw malformed("entity_id", "the document is not the descriptor of the entity");
+    }
+    bool idp = !saml2_role_elements(root, xml::MD.IDPSSODescriptor).empty();
+    bool sp = !saml2_role_elements(root, xml::MD.SPSSODescriptor).empty();
+    if (idp && sp) {
+        return {.roles = EntityIdpAndSp{.idp = published_role(root, Role::IDP),
+                                        .sp = published_role(root, Role::SP)}};
+    }
+    if (idp) {
+        return {.roles = EntityIdpOnly{.idp = published_role(root, Role::IDP)}};
+    }
+    if (sp) {
+        return {.roles = EntitySpOnly{.sp = published_role(root, Role::SP)}};
+    }
+    throw malformed("no_role", "the document has no SAML 2.0 role descriptor");
 }

@@ -48,3 +48,8 @@ void expect_role(Role role);
 
 // The limits of the settings of the process.
 const Limits &limits();
+
+// Gives the limits of the settings their default values (SPECIFICATION.md, section 11), for
+// a command that reads XML with the rules of the process but does not start it:
+// `saml-glovebox publish`.
+void use_default_limits();

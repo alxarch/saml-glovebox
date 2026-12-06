@@ -48,9 +48,9 @@ inline constexpr char NS_XML[] = "http://www.w3.org/XML/1998/namespace";
 inline constexpr char NS_SHIBMD[] = "urn:mace:shibboleth:metadata:1.0";
 inline constexpr char NS_EIDAS[] = "http://eidas.europa.eu/saml-extensions";
 inline constexpr char NS_ALG[] = "urn:oasis:names:tc:SAML:metadata:algsupport";
-inline constexpr char NS_MDATTR[] = "urn:oasis:names:tc:SAML:metadata:attribute";
-inline constexpr char NS_MDUI[] = "urn:oasis:names:tc:SAML:metadata:ui";
 inline constexpr char NS_MDRPI[] = "urn:oasis:names:tc:SAML:metadata:rpi";
+inline constexpr char NS_MDUI[] = "urn:oasis:names:tc:SAML:metadata:ui";
+inline constexpr char NS_MDATTR[] = "urn:oasis:names:tc:SAML:metadata:attribute";
 inline constexpr char NS_IDPDISC[] = "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
 inline constexpr char NS_XS[] = "http://www.w3.org/2001/XMLSchema";
 
@@ -117,6 +117,7 @@ struct MdNames {
     Name ContactPerson = {"ContactPerson", NS_METADATA};
     Name EmailAddress = {"EmailAddress", NS_METADATA};
     Name EncryptionMethod = {"EncryptionMethod", NS_METADATA};
+    Name EntitiesDescriptor = {"EntitiesDescriptor", NS_METADATA};
     Name EntityDescriptor = {"EntityDescriptor", NS_METADATA};
     Name Extensions = {"Extensions", NS_METADATA};
     Name GivenName = {"GivenName", NS_METADATA};
@@ -170,7 +171,9 @@ inline constexpr MduiNames MDUI = {};
 
 // The registration and publication extension of SAML metadata.
 struct MdrpiNames {
+    Name Publication = {"Publication", NS_MDRPI};
     Name PublicationInfo = {"PublicationInfo", NS_MDRPI};
+    Name PublicationPath = {"PublicationPath", NS_MDRPI};
     Name RegistrationInfo = {"RegistrationInfo", NS_MDRPI};
     Name RegistrationPolicy = {"RegistrationPolicy", NS_MDRPI};
 };
@@ -196,7 +199,6 @@ struct EidasNames {
     Name SPType = {"SPType", NS_EIDAS};
 };
 inline constexpr EidasNames EIDAS = {};
-
 // The elements of XML Signature (ds:) that the code reads or writes.
 struct DsigNames {
     Name CanonicalizationMethod = {"CanonicalizationMethod", NS_DSIG};

@@ -79,6 +79,11 @@ struct RoleDescriptor {
 // certificate cannot be read.
 RoleDescriptor read_role_descriptor(xml::Node root, std::optional<Role> role);
 
+// The role descriptors for SAML 2.0 with the element name `name` (md:SPSSODescriptor or
+// md:IDPSSODescriptor), in document order. An entity can have a descriptor for a different
+// protocol with the same element name: it is not in the result.
+std::vector<xml::Node> saml2_role_elements(xml::Node root, const xml::Name &name);
+
 // The first role descriptor of `role` in an md:EntityDescriptor: md:SPSSODescriptor or
 // md:IDPSSODescriptor for SAML 2.0. Throws a Refusal ("malformed", detail "no_role") if
 // the document has none. read_role_descriptor refuses a document with two descriptors of one role.

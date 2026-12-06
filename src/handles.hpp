@@ -12,6 +12,7 @@
 // At the end of the block, or when an exception leaves it, BIO_free runs.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include <libxml/tree.h>
@@ -98,3 +99,63 @@ struct ReleaseXmlNode {
 // An XML node that is not in a document yet. When the node is put in a document, the
 // document owns it: call .release() so that this variable does not release it.
 using XmlNodeOwner = std::unique_ptr<xmlNode, ReleaseXmlNode>;
+
+#include <libxml/parser.h>
+#include <libxml/xmlreader.h>
+
+struct ReleaseParserContext {
+    void operator()(xmlParserCtxt *context) const {
+        xmlFreeParserCtxt(context);
+    }
+};
+// The state of the XML parser of libxml2 for one document.
+using ParserContext = std::unique_ptr<xmlParserCtxt, ReleaseParserContext>;
+
+struct ReleaseTextReader {
+    void operator()(xmlTextReader *reader) const {
+        xmlFreeTextReader(reader);
+    }
+};
+// The reader of libxml2: it reads a document one node at a time, and keeps only the nodes
+// around the present one.
+using TextReader = std::unique_ptr<xmlTextReader, ReleaseTextReader>;
+
+struct ReleaseDigestContext {
+    void operator()(EVP_MD_CTX *context) const {
+        EVP_MD_CTX_free(context);
+    }
+};
+// The state of a digest of OpenSSL, for example a SHA-256 of a file that is read in parts.
+using DigestContext = std::unique_ptr<EVP_MD_CTX, ReleaseDigestContext>;
+
+#include <unistd.h>
+
+// A file descriptor of the system. It is closed at the end of its scope. It can be moved and
+// not copied, as a std::unique_ptr: one variable owns the descriptor.
+struct FileDescriptor {
+    int32_t value = -1;
+
+    FileDescriptor() = default;
+    explicit FileDescriptor(int32_t descriptor) : value(descriptor) {
+    }
+    FileDescriptor(const FileDescriptor &) = delete;
+    FileDescriptor &operator=(const FileDescriptor &) = delete;
+    FileDescriptor(FileDescriptor &&other) noexcept : value(other.value) {
+        other.value = -1;
+    }
+    FileDescriptor &operator=(FileDescriptor &&other) noexcept {
+        if (this != &other) {
+            if (value >= 0) {
+                close(value);
+            }
+            value = other.value;
+            other.value = -1;
+        }
+        return *this;
+    }
+    ~FileDescriptor() {
+        if (value >= 0) {
+            close(value);
+        }
+    }
+};
