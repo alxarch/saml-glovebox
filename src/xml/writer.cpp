@@ -133,6 +133,14 @@ void add_element(xmlNode *parent, const CallerElement &value) {
 // element is not in scope. Throws an internal error if there is none: the code of a
 // message did not declare the namespace.
 xmlNs *namespace_in_scope(xmlNode *element, std::string_view uri) {
+    // The XML namespace has the prefix "xml" without a declaration. libxml2 has it for
+    // each document, and it cannot be declared again.
+    if (uri == NS_XML) {
+        xmlNs *implicit_namespace = xmlSearchNs(element->doc, element, BAD_CAST "xml");
+        if (implicit_namespace != nullptr) {
+            return implicit_namespace;
+        }
+    }
     for (xmlNode *node = element; node != nullptr && node->type == XML_ELEMENT_NODE;
          node = node->parent) {
         for (xmlNs *item = node->nsDef; item != nullptr; item = item->next) {

@@ -44,3 +44,12 @@ std::optional<std::string> decode_base64(std::string_view text) {
     decoded.resize(static_cast<size_t>(size) - padding);
     return decoded;
 }
+
+std::string encode_base64(std::string_view bytes) {
+    std::string encoded((bytes.size() + 2) / 3 * 4 + 1, '\0');
+    int32_t size = EVP_EncodeBlock(reinterpret_cast<uint8_t *>(encoded.data()),
+                                   reinterpret_cast<const uint8_t *>(bytes.data()),
+                                   static_cast<int32_t>(bytes.size()));
+    encoded.resize(static_cast<size_t>(size));
+    return encoded;
+}

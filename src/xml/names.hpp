@@ -47,6 +47,12 @@ inline constexpr char NS_XSI[] = "http://www.w3.org/2001/XMLSchema-instance";
 inline constexpr char NS_XML[] = "http://www.w3.org/XML/1998/namespace";
 inline constexpr char NS_SHIBMD[] = "urn:mace:shibboleth:metadata:1.0";
 inline constexpr char NS_EIDAS[] = "http://eidas.europa.eu/saml-extensions";
+inline constexpr char NS_ALG[] = "urn:oasis:names:tc:SAML:metadata:algsupport";
+inline constexpr char NS_MDATTR[] = "urn:oasis:names:tc:SAML:metadata:attribute";
+inline constexpr char NS_MDUI[] = "urn:oasis:names:tc:SAML:metadata:ui";
+inline constexpr char NS_MDRPI[] = "urn:oasis:names:tc:SAML:metadata:rpi";
+inline constexpr char NS_IDPDISC[] = "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
+inline constexpr char NS_XS[] = "http://www.w3.org/2001/XMLSchema";
 
 // The elements of SAML assertions (saml:) that the code reads or writes.
 struct SamlNames {
@@ -110,6 +116,7 @@ struct MdNames {
     Name Company = {"Company", NS_METADATA};
     Name ContactPerson = {"ContactPerson", NS_METADATA};
     Name EmailAddress = {"EmailAddress", NS_METADATA};
+    Name EncryptionMethod = {"EncryptionMethod", NS_METADATA};
     Name EntityDescriptor = {"EntityDescriptor", NS_METADATA};
     Name Extensions = {"Extensions", NS_METADATA};
     Name GivenName = {"GivenName", NS_METADATA};
@@ -122,6 +129,7 @@ struct MdNames {
     Name OrganizationURL = {"OrganizationURL", NS_METADATA};
     Name RequestedAttribute = {"RequestedAttribute", NS_METADATA};
     Name SPSSODescriptor = {"SPSSODescriptor", NS_METADATA};
+    Name ServiceDescription = {"ServiceDescription", NS_METADATA};
     Name ServiceName = {"ServiceName", NS_METADATA};
     Name SingleLogoutService = {"SingleLogoutService", NS_METADATA};
     Name SingleSignOnService = {"SingleSignOnService", NS_METADATA};
@@ -129,6 +137,50 @@ struct MdNames {
     Name TelephoneNumber = {"TelephoneNumber", NS_METADATA};
 };
 inline constexpr MdNames MD = {};
+
+// The algorithm-support extension of SAML metadata. It has only these two elements: the
+// encryption methods are md:EncryptionMethod in an md:KeyDescriptor (sections 2.2 and 2.3).
+struct AlgNames {
+    Name DigestMethod = {"DigestMethod", NS_ALG};
+    Name SigningMethod = {"SigningMethod", NS_ALG};
+};
+inline constexpr AlgNames ALG = {};
+
+// The entity-attribute extension of SAML metadata.
+struct MdattrNames {
+    Name EntityAttributes = {"EntityAttributes", NS_MDATTR};
+};
+inline constexpr MdattrNames MDATTR = {};
+
+// The metadata UI extension.
+struct MduiNames {
+    Name Description = {"Description", NS_MDUI};
+    Name DiscoHints = {"DiscoHints", NS_MDUI};
+    Name DisplayName = {"DisplayName", NS_MDUI};
+    Name DomainHint = {"DomainHint", NS_MDUI};
+    Name GeolocationHint = {"GeolocationHint", NS_MDUI};
+    Name IPHint = {"IPHint", NS_MDUI};
+    Name InformationURL = {"InformationURL", NS_MDUI};
+    Name Keywords = {"Keywords", NS_MDUI};
+    Name Logo = {"Logo", NS_MDUI};
+    Name PrivacyStatementURL = {"PrivacyStatementURL", NS_MDUI};
+    Name UIInfo = {"UIInfo", NS_MDUI};
+};
+inline constexpr MduiNames MDUI = {};
+
+// The registration and publication extension of SAML metadata.
+struct MdrpiNames {
+    Name PublicationInfo = {"PublicationInfo", NS_MDRPI};
+    Name RegistrationInfo = {"RegistrationInfo", NS_MDRPI};
+    Name RegistrationPolicy = {"RegistrationPolicy", NS_MDRPI};
+};
+inline constexpr MdrpiNames MDRPI = {};
+
+// The discovery protocol of SAML metadata.
+struct IdpdiscNames {
+    Name DiscoveryResponse = {"DiscoveryResponse", NS_IDPDISC};
+};
+inline constexpr IdpdiscNames IDPDISC = {};
 
 // The shibmd:Scope element of the SAML metadata extension of Shibboleth.
 struct ShibmdNames {

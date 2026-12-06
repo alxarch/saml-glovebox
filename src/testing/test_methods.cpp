@@ -7,9 +7,13 @@
 #include <stdexcept>
 
 #include "../algorithms.hpp"
+#include "../build.hpp"
 #include "../descriptor_rules.hpp"
+#include "../descriptor_xml.hpp"
 #include "../json/descriptor.hpp"
 #include "../json/params.hpp"
+#include "../limits.hpp"
+#include "../profiles.hpp"
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/xml.hpp"
@@ -151,6 +155,76 @@ static yyjson_mut_val *test_descriptor(yyjson_val *params, yyjson_mut_doc *respo
     return result;
 }
 
+// test.descriptor_xml: the md:EntityDescriptor that the process writes for the JSON text of
+// a descriptor. `directory` is the directory of the certificate files; `valid_until` is
+// optional. The result has `xml`, or `problems` with the error of the decoder or of
+// resolve_descriptor.
+static yyjson_mut_val *test_descriptor_xml(yyjson_val *params, yyjson_mut_doc *response) {
+    json::allow_params(params, {"text", "directory", "valid_until"});
+    std::string text = json::require_text(params, "text");
+    std::string directory = json::require_text(params, "directory");
+    DescriptorIssuance issuance = {
+        .valid_until = json::optional_text(params, "valid_until", 64),
+    };
+    yyjson_mut_val *result = yyjson_mut_obj(response);
+    try {
+        SamlDescriptor descriptor = resolve_descriptor(json::decode_descriptor(text), directory);
+        std::string xml = serialize(write_descriptor(descriptor, issuance).get());
+        yyjson_mut_obj_add_strncpy(response, result, "xml", xml.data(), xml.size());
+    } catch (const DescriptorError &error) {
+        yyjson_mut_val *list = yyjson_mut_obj_add_arr(response, result, "problems");
+        yyjson_mut_val *item = yyjson_mut_arr_add_obj(response, list);
+        yyjson_mut_obj_add_strcpy(response, item, "code", error.problem.code.c_str());
+        yyjson_mut_obj_add_strcpy(response, item, "pointer", error.problem.pointer.c_str());
+        yyjson_mut_obj_add_strcpy(response, item, "message", error.problem.message.c_str());
+    }
+    return result;
+}
+
+// test.descriptor_read: the strict reader of the descriptor. `xml` is an
+// md:EntityDescriptor and `conforms_to` the list of profiles that the XML does not have.
+// The result has `json`, the JSON text of the descriptor, and `issuance` (`valid_until`,
+// `cache_duration`, `id`, `signed_root`); or `problems` with the error of the reader.
+static yyjson_mut_val *test_descriptor_read(yyjson_val *params, yyjson_mut_doc *response) {
+    json::allow_params(params, {"xml", "conforms_to"});
+    std::string text = json::require_text(params, "xml");
+    std::vector<profiles::Profile> conforms_to;
+    for (const std::string &name : json::optional_texts(params, "conforms_to", 64)) {
+        std::optional<profiles::Profile> profile = profiles::from_text(name);
+        if (!profile.has_value()) {
+            throw invalid_params("conforms_to", "a profile is not known");
+        }
+        conforms_to.push_back(profile.value());
+    }
+    yyjson_mut_val *result = yyjson_mut_obj(response);
+    try {
+        xml::Doc document = xml::parse(text, MAX_METADATA_BYTES);
+        ReadDescriptor read = read_descriptor(xml::root_of(document.get()), conforms_to);
+        std::string encoded = json::encode_descriptor(read.descriptor);
+        yyjson_mut_obj_add_strncpy(response, result, "json", encoded.data(), encoded.size());
+        yyjson_mut_val *issuance = yyjson_mut_obj_add_obj(response, result, "issuance");
+        if (read.issuance.valid_until.has_value()) {
+            yyjson_mut_obj_add_strcpy(response, issuance, "valid_until",
+                                      read.issuance.valid_until.value().c_str());
+        }
+        if (read.issuance.cache_duration.has_value()) {
+            yyjson_mut_obj_add_strcpy(response, issuance, "cache_duration",
+                                      read.issuance.cache_duration.value().c_str());
+        }
+        if (read.issuance.id.has_value()) {
+            yyjson_mut_obj_add_strcpy(response, issuance, "id", read.issuance.id.value().c_str());
+        }
+        yyjson_mut_obj_add_bool(response, issuance, "signed_root", read.issuance.signed_root);
+    } catch (const DescriptorError &error) {
+        yyjson_mut_val *list = yyjson_mut_obj_add_arr(response, result, "problems");
+        yyjson_mut_val *item = yyjson_mut_arr_add_obj(response, list);
+        yyjson_mut_obj_add_strcpy(response, item, "code", error.problem.code.c_str());
+        yyjson_mut_obj_add_strcpy(response, item, "pointer", error.problem.pointer.c_str());
+        yyjson_mut_obj_add_strcpy(response, item, "message", error.problem.message.c_str());
+    }
+    return result;
+}
+
 yyjson_mut_val *call_test_method(const std::string &name, yyjson_val *params,
                                  yyjson_mut_doc *response) {
     if (name == "test.throw") {
@@ -169,6 +243,12 @@ yyjson_mut_val *call_test_method(const std::string &name, yyjson_val *params,
     }
     if (name == "test.descriptor") {
         return test_descriptor(params, response);
+    }
+    if (name == "test.descriptor_xml") {
+        return test_descriptor_xml(params, response);
+    }
+    if (name == "test.descriptor_read") {
+        return test_descriptor_read(params, response);
     }
     return nullptr;
 }
