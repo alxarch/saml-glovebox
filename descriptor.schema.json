@@ -1,0 +1,2107 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://saml-glovebox.invalid/descriptor.schema.json",
+  "title": "saml-glovebox descriptor",
+  "description": "The descriptor of the local entity of saml-glovebox. `protocol` is the tag of the document: each protocol has its own form, and the list of the protocols is closed. The one protocol is `saml`: the JSON form of one md:EntityDescriptor with one SAML 2.0 role, where `role` is the tag of the service provider form and the identity provider form. The process reads the descriptor at its start, `metadata.self` and `saml-glovebox metadata sign` write it as signed XML, and the XML gives the same JSON again. Each object is closed. A member that is absent means that the XML has no such element or attribute: no member has a default, no list is empty and no value is null. `conforms_to` names the profiles that the descriptor obeys. The validity (validUntil) and the signature are not in the descriptor. Rules that this schema cannot state have a code (descriptor-...) in design.md.",
+  "type": "object",
+  "required": [
+    "protocol"
+  ],
+  "properties": {
+    "protocol": {
+      "enum": [
+        "saml"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "description": "The form of the protocol saml.",
+      "if": {
+        "properties": {
+          "protocol": {
+            "const": "saml"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      },
+      "then": {
+        "$ref": "#/definitions/saml_descriptor"
+      }
+    }
+  ],
+  "definitions": {
+    "text": {
+      "description": "A text of an element or of an attribute. It is not empty, it has no white space (space, tab, CR, LF) at its start or at its end, and it has no control character that XML 1.0 cannot have. The process also refuses U+FFFE and U+FFFF in each text (descriptor-TEXT-02). The XML has exactly this text.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+$"
+    },
+    "uri": {
+      "description": "An absolute URI: a scheme, ':' and a part with no white space.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$"
+    },
+    "http_url": {
+      "description": "An http or https URL with no white space and no control character.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![\\s\\S]*\\n$)https?://[^\\u0000-\\u0020\\u007f]+$"
+    },
+    "entity_id": {
+      "description": "The entityID. An absolute URI. The process also refuses more than 1024 bytes (descriptor-ID-01): this schema counts characters.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$"
+    },
+    "lang": {
+      "description": "A language tag, the value of xml:lang. The XML has exactly this text.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$"
+    },
+    "utc_time": {
+      "description": "A time in UTC with seconds, for example 2026-12-06T10:00:00Z.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20,
+      "pattern": "^(?![\\s\\S]*\\n$)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "localized_text": {
+      "description": "A text with its language.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lang",
+        "text"
+      ],
+      "properties": {
+        "lang": {
+          "$ref": "#/definitions/lang"
+        },
+        "text": {
+          "$ref": "#/definitions/text"
+        }
+      }
+    },
+    "localized_texts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/localized_text"
+      }
+    },
+    "localized_url": {
+      "description": "A URL with its language.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lang",
+        "url"
+      ],
+      "properties": {
+        "lang": {
+          "$ref": "#/definitions/lang"
+        },
+        "url": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "localized_urls": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/localized_url"
+      }
+    },
+    "organization": {
+      "description": "md:Organization. The XML schema needs one item at least in each list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "names",
+        "display_names",
+        "urls"
+      ],
+      "properties": {
+        "names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "display_names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "urls": {
+          "$ref": "#/definitions/localized_urls"
+        }
+      }
+    },
+    "contact": {
+      "description": "md:ContactPerson.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "description": "contactType.",
+          "enum": [
+            "technical",
+            "support",
+            "administrative",
+            "billing",
+            "other"
+          ]
+        },
+        "company": {
+          "$ref": "#/definitions/text"
+        },
+        "given_name": {
+          "$ref": "#/definitions/text"
+        },
+        "sur_name": {
+          "$ref": "#/definitions/text"
+        },
+        "email_addresses": {
+          "description": "md:EmailAddress. Each one is a mailto: URI, as SAML metadata defines it.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "pattern": "^(?![\\s\\S]*\\n$)mailto:[^\\u0000-\\u0020\\u007f]+$"
+          }
+        },
+        "telephone_numbers": {
+          "description": "md:TelephoneNumber.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/text"
+          }
+        }
+      }
+    },
+    "attribute_value": {
+      "description": "One saml:AttributeValue. `type` is the tag.",
+      "oneOf": [
+        {
+          "description": "A value with no xsi:type.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 4096,
+              "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+            }
+          }
+        },
+        {
+          "description": "A value with an xsi:type. The JSON has the namespace and the local name of the type, never a prefix. Version 1 has the types xs:string and xs:anyURI.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "xsi_type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "typed_text"
+            },
+            "xsi_type": {
+              "description": "The type, with its prefix resolved.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "namespace",
+                "name"
+              ],
+              "properties": {
+                "namespace": {
+                  "const": "http://www.w3.org/2001/XMLSchema"
+                },
+                "name": {
+                  "enum": [
+                    "string",
+                    "anyURI"
+                  ]
+                }
+              }
+            },
+            "text": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 4096,
+              "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+            }
+          }
+        }
+      ]
+    },
+    "attribute_values": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/definitions/attribute_value"
+      }
+    },
+    "attribute": {
+      "description": "A saml:Attribute with values: an entity attribute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "values"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/text"
+        },
+        "name_format": {
+          "$ref": "#/definitions/uri"
+        },
+        "friendly_name": {
+          "$ref": "#/definitions/text"
+        },
+        "values": {
+          "$ref": "#/definitions/attribute_values"
+        }
+      }
+    },
+    "attribute_declaration": {
+      "description": "A saml:Attribute of md:IDPSSODescriptor: an attribute that the identity provider can give. `values`, if present, are the values that it can give.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/text"
+        },
+        "name_format": {
+          "$ref": "#/definitions/uri"
+        },
+        "friendly_name": {
+          "$ref": "#/definitions/text"
+        },
+        "values": {
+          "$ref": "#/definitions/attribute_values"
+        }
+      }
+    },
+    "requested_attribute": {
+      "description": "md:RequestedAttribute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "is_required"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/text"
+        },
+        "name_format": {
+          "$ref": "#/definitions/uri"
+        },
+        "friendly_name": {
+          "$ref": "#/definitions/text"
+        },
+        "is_required": {
+          "description": "isRequired. It is always in the JSON and in the XML: there is no default.",
+          "type": "boolean"
+        },
+        "values": {
+          "$ref": "#/definitions/attribute_values"
+        }
+      }
+    },
+    "index": {
+      "description": "The index of an indexed endpoint or service: xs:unsignedShort.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "attribute_consuming_service": {
+      "description": "md:AttributeConsumingService.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "names",
+        "requested_attributes"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/definitions/index"
+        },
+        "names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "descriptions": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "requested_attributes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/requested_attribute"
+          }
+        }
+      }
+    },
+    "attribute_consuming_services": {
+      "description": "The md:AttributeConsumingService elements and the one that is the default. The XML has isDefault=\"true\" on the default and no isDefault on the others. The indexes are different (descriptor-INDEX-01) and `default_index` is one of them (descriptor-INDEX-02).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_index",
+        "services"
+      ],
+      "properties": {
+        "default_index": {
+          "$ref": "#/definitions/index"
+        },
+        "services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/attribute_consuming_service"
+          }
+        }
+      }
+    },
+    "assertion_consumer_service": {
+      "description": "md:AssertionConsumerService. The binding is HTTP-POST: the process reads a response from no other binding. The element has no ResponseLocation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "binding",
+        "location"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/definitions/index"
+        },
+        "binding": {
+          "const": "post"
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "assertion_consumer_services": {
+      "description": "The md:AssertionConsumerService elements and the one that is the default. The XML has isDefault=\"true\" on the default and no isDefault on the others. The indexes are different (descriptor-INDEX-01), `default_index` is one of them (descriptor-INDEX-02) and no location is there two times (descriptor-ENDPOINT-01).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_index",
+        "endpoints"
+      ],
+      "properties": {
+        "default_index": {
+          "$ref": "#/definitions/index"
+        },
+        "endpoints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/assertion_consumer_service"
+          }
+        }
+      }
+    },
+    "single_sign_on_service": {
+      "description": "md:SingleSignOnService. The element has no index and no ResponseLocation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "binding",
+        "location"
+      ],
+      "properties": {
+        "binding": {
+          "description": "The binding. `post` is HTTP-POST, `redirect` is HTTP-Redirect.",
+          "enum": [
+            "post",
+            "redirect"
+          ]
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "single_logout_service": {
+      "description": "md:SingleLogoutService.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "binding",
+        "location"
+      ],
+      "properties": {
+        "binding": {
+          "description": "The binding. `post` is HTTP-POST, `redirect` is HTTP-Redirect.",
+          "enum": [
+            "post",
+            "redirect"
+          ]
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        },
+        "response_location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "discovery_response": {
+      "description": "idpdisc:DiscoveryResponse. The XML has the binding of the discovery protocol.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "location"
+      ],
+      "properties": {
+        "index": {
+          "$ref": "#/definitions/index"
+        },
+        "location": {
+          "$ref": "#/definitions/http_url"
+        }
+      }
+    },
+    "discovery_responses": {
+      "description": "The idpdisc:DiscoveryResponse elements and the default, with the rules of assertion_consumer_services.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_index",
+        "endpoints"
+      ],
+      "properties": {
+        "default_index": {
+          "$ref": "#/definitions/index"
+        },
+        "endpoints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/discovery_response"
+          }
+        }
+      }
+    },
+    "certificate": {
+      "description": "Where the certificate of a key comes from. `source` is the tag. The source must give exactly one X.509 certificate (descriptor-CERT-01).",
+      "oneOf": [
+        {
+          "description": "A file with one certificate, PEM or DER. A relative path is relative to the directory of the descriptor file.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "path"
+          ],
+          "properties": {
+            "source": {
+              "const": "file"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+$"
+            }
+          }
+        },
+        {
+          "description": "The certificate in the descriptor: the base64 text of its DER bytes, with no white space. This is the form that a descriptor made from XML has.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "der_base64"
+          ],
+          "properties": {
+            "source": {
+              "const": "inline"
+            },
+            "der_base64": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16384,
+              "pattern": "^(?![\\s\\S]*\\n$)([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+            }
+          }
+        }
+      ]
+    },
+    "key": {
+      "description": "md:KeyDescriptor with one ds:X509Certificate. `use` is the tag. The three uses are three different XML documents.",
+      "oneOf": [
+        {
+          "description": "use=\"signing\".",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "use",
+            "certificate"
+          ],
+          "properties": {
+            "use": {
+              "const": "signing"
+            },
+            "certificate": {
+              "$ref": "#/definitions/certificate"
+            }
+          }
+        },
+        {
+          "description": "use=\"encryption\".",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "use",
+            "certificate"
+          ],
+          "properties": {
+            "use": {
+              "const": "encryption"
+            },
+            "certificate": {
+              "$ref": "#/definitions/certificate"
+            },
+            "content_encryption_methods": {
+              "description": "md:EncryptionMethod for the data: the algorithms that a peer can use to encrypt an assertion for this key, the preferred one first.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "aes128-cbc",
+                  "aes192-cbc",
+                  "aes256-cbc",
+                  "aes128-gcm",
+                  "aes192-gcm",
+                  "aes256-gcm",
+                  "tripledes-cbc"
+                ]
+              }
+            },
+            "key_transport_methods": {
+              "description": "md:EncryptionMethod for the key: the algorithms that a peer can use to encrypt the data key for this key, the preferred one first.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "rsa-oaep-mgf1p",
+                  "rsa-oaep-sha256"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "No use attribute: the key is for signatures and for encryption.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "use",
+            "certificate"
+          ],
+          "properties": {
+            "use": {
+              "const": "signing_and_encryption"
+            },
+            "certificate": {
+              "$ref": "#/definitions/certificate"
+            },
+            "content_encryption_methods": {
+              "description": "md:EncryptionMethod for the data: the algorithms that a peer can use to encrypt an assertion for this key, the preferred one first.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "aes128-cbc",
+                  "aes192-cbc",
+                  "aes256-cbc",
+                  "aes128-gcm",
+                  "aes192-gcm",
+                  "aes256-gcm",
+                  "tripledes-cbc"
+                ]
+              }
+            },
+            "key_transport_methods": {
+              "description": "md:EncryptionMethod for the key: the algorithms that a peer can use to encrypt the data key for this key, the preferred one first.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "rsa-oaep-mgf1p",
+                  "rsa-oaep-sha256"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "keys": {
+      "description": "The md:KeyDescriptor elements in document order. One key at least can sign: the process signs with it (SPECIFICATION.md 13.2).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/definitions/key"
+      },
+      "contains": {
+        "properties": {
+          "use": {
+            "enum": [
+              "signing",
+              "signing_and_encryption"
+            ]
+          }
+        },
+        "required": [
+          "use"
+        ]
+      }
+    },
+    "logo": {
+      "description": "mdui:Logo. The MDUI schema needs the width and the height.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "width_pixels",
+        "height_pixels"
+      ],
+      "properties": {
+        "url": {
+          "description": "An http or https URL, or a data URL of a PNG, JPEG, GIF or WebP image.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "pattern": "^(?![\\s\\S]*\\n$)(https?://[^\\u0000-\\u0020\\u007f]+|data:image/(png|jpeg|gif|webp)[;,][^\\u0000-\\u0020\\u007f]*)$"
+        },
+        "width_pixels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "height_pixels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "lang": {
+          "$ref": "#/definitions/lang"
+        }
+      }
+    },
+    "keywords": {
+      "description": "mdui:Keywords of one language.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lang",
+        "words"
+      ],
+      "properties": {
+        "lang": {
+          "$ref": "#/definitions/lang"
+        },
+        "words": {
+          "description": "The keywords. A keyword can have single spaces; the XML has '+' in their place. A keyword cannot have '+'.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^(?![\\s\\S]*\\n$)[^ \\t\\r\\n+\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+( [^ \\t\\r\\n+\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+)*$"
+          }
+        }
+      }
+    },
+    "ui_info": {
+      "description": "mdui:UIInfo of the role. Each list has one item at most for a language (descriptor-LANG-01).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "display_names": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "descriptions": {
+          "$ref": "#/definitions/localized_texts"
+        },
+        "keywords": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/keywords"
+          }
+        },
+        "information_urls": {
+          "$ref": "#/definitions/localized_urls"
+        },
+        "privacy_statement_urls": {
+          "$ref": "#/definitions/localized_urls"
+        },
+        "logos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/logo"
+          }
+        }
+      },
+      "minProperties": 1
+    },
+    "disco_hints": {
+      "description": "mdui:DiscoHints of an identity provider.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ip_hints": {
+          "description": "mdui:IPHint: networks in CIDR form.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+          }
+        },
+        "domain_hints": {
+          "description": "mdui:DomainHint.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+          }
+        },
+        "geolocation_hints": {
+          "description": "mdui:GeolocationHint: geo: URIs.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$"
+          }
+        }
+      },
+      "minProperties": 1
+    },
+    "scope": {
+      "description": "One shibmd:Scope. `match` is the tag. A literal scope and a regular expression have different member names, so one cannot become the other by a change of one flag.",
+      "oneOf": [
+        {
+          "description": "regexp=\"false\": the scope is this text.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "match",
+            "value"
+          ],
+          "properties": {
+            "match": {
+              "const": "literal"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+            }
+          }
+        },
+        {
+          "description": "regexp=\"true\": the scope is each text that the expression agrees with.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "match",
+            "pattern"
+          ],
+          "properties": {
+            "match": {
+              "const": "regexp"
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+            }
+          }
+        }
+      ]
+    },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/definitions/scope"
+      }
+    },
+    "sp_eidas": {
+      "description": "The eIDAS facts of a service provider. The XML has eidas:NodeCountry in md:Extensions of the role descriptor and eidas:SPType in md:Extensions of the entity descriptor (eIDAS SAML Message Format, 4.2 and the example of 6.1). A descriptor with this member names eidas in conforms_to, and the eIDAS rules need the two members.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "node_country": {
+          "description": "eidas:NodeCountry: ISO 3166-1 alpha-2.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2,
+          "pattern": "^(?![\\s\\S]*\\n$)[A-Z]{2}$"
+        },
+        "sp_type": {
+          "description": "eidas:SPType.",
+          "enum": [
+            "public",
+            "private"
+          ]
+        }
+      },
+      "minProperties": 1
+    },
+    "idp_eidas": {
+      "description": "The eIDAS facts of an identity provider. The XML has eidas:NodeCountry in md:Extensions of the role descriptor. A descriptor with this member names eidas in conforms_to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_country"
+      ],
+      "properties": {
+        "node_country": {
+          "description": "eidas:NodeCountry: ISO 3166-1 alpha-2.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2,
+          "pattern": "^(?![\\s\\S]*\\n$)[A-Z]{2}$"
+        }
+      }
+    },
+    "signing_method": {
+      "description": "alg:SigningMethod.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "rsa-sha1",
+            "rsa-sha224",
+            "rsa-sha256",
+            "rsa-sha384",
+            "rsa-sha512",
+            "rsa-pss-sha256",
+            "rsa-pss-sha384",
+            "rsa-pss-sha512",
+            "ecdsa-sha1",
+            "ecdsa-sha224",
+            "ecdsa-sha256",
+            "ecdsa-sha384",
+            "ecdsa-sha512"
+          ]
+        },
+        "min_key_bits": {
+          "description": "MinKeySize, in bits.",
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 16384
+        },
+        "max_key_bits": {
+          "description": "MaxKeySize, in bits. Not less than min_key_bits (descriptor-ALG-02).",
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 16384
+        }
+      }
+    },
+    "algorithm_support": {
+      "description": "The alg:DigestMethod and alg:SigningMethod elements of the entity: the algorithms that the entity can verify, the preferred one first. The encryption algorithms are members of the encryption keys.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "digest_methods": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "sha1",
+              "sha224",
+              "sha256",
+              "sha384",
+              "sha512"
+            ]
+          }
+        },
+        "signing_methods": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/signing_method"
+          }
+        }
+      },
+      "minProperties": 1
+    },
+    "registration": {
+      "description": "mdrpi:RegistrationInfo: who registered the entity. A registrar writes it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority"
+      ],
+      "properties": {
+        "authority": {
+          "$ref": "#/definitions/uri"
+        },
+        "instant": {
+          "$ref": "#/definitions/utc_time"
+        },
+        "policies": {
+          "$ref": "#/definitions/localized_urls"
+        }
+      }
+    },
+    "extension_namespace": {
+      "description": "The namespace URI of an extension element with no type. It is not a namespace that this schema has a type for, or keeps for a later type: a construct with a type cannot be written with no type.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$",
+      "not": {
+        "enum": [
+          "urn:oasis:names:tc:SAML:2.0:metadata",
+          "urn:oasis:names:tc:SAML:2.0:assertion",
+          "urn:oasis:names:tc:SAML:2.0:protocol",
+          "http://www.w3.org/2000/09/xmldsig#",
+          "http://www.w3.org/2009/xmldsig11#",
+          "http://www.w3.org/2007/05/xmldsig-more#",
+          "http://www.w3.org/2001/04/xmlenc#",
+          "http://www.w3.org/2009/xmlenc11#",
+          "urn:oasis:names:tc:SAML:metadata:algsupport",
+          "urn:oasis:names:tc:SAML:metadata:ui",
+          "urn:oasis:names:tc:SAML:metadata:attribute",
+          "urn:oasis:names:tc:SAML:metadata:rpi",
+          "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol",
+          "urn:oasis:names:tc:SAML:profiles:SSO:request-init",
+          "urn:mace:shibboleth:metadata:1.0",
+          "http://eidas.europa.eu/saml-extensions",
+          "http://refeds.org/metadata",
+          "http://www.w3.org/2001/XMLSchema-instance",
+          "http://www.w3.org/2001/XMLSchema",
+          "http://www.w3.org/XML/1998/namespace",
+          "http://www.w3.org/2000/xmlns/"
+        ]
+      }
+    },
+    "extension_name": {
+      "description": "A local name.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z_][A-Za-z0-9._-]*$"
+    },
+    "extension_value": {
+      "description": "A text of an extension element, exactly as the XML has it. It must not look like a QName with a prefix of the XML writer: the JSON has no prefixes, so the value cannot keep that meaning.",
+      "type": "string",
+      "maxLength": 4096,
+      "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$|^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*\\n$",
+      "not": {
+        "pattern": "^[ \\t\\r\\n]*(md|ds|saml|samlp|alg|mdui|mdattr|shibmd|eidas|mdrpi|idpdisc|xenc|xsi|xs|xml|xmlns|x[0-9]+):[A-Za-z_][A-Za-z0-9._-]*[ \\t\\r\\n]*$"
+      }
+    },
+    "extension_attributes": {
+      "description": "The attributes: each member is the name of one attribute and its value. A name with no namespace is the local name; a name with a namespace is {namespace}local. xml:lang is the only attribute of a namespace that this schema keeps.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 16,
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 2400,
+        "pattern": "^(?![\\s\\S]*\\n$)(\\{[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f{}]+\\})?[A-Za-z_][A-Za-z0-9._-]*$",
+        "anyOf": [
+          {
+            "const": "{http://www.w3.org/XML/1998/namespace}lang"
+          },
+          {
+            "not": {
+              "pattern": "^\\{(urn:oasis:names:tc:SAML:2\\.0:metadata|urn:oasis:names:tc:SAML:2\\.0:assertion|urn:oasis:names:tc:SAML:2\\.0:protocol|http:\\/\\/www\\.w3\\.org\\/2000\\/09\\/xmldsig\\#|http:\\/\\/www\\.w3\\.org\\/2009\\/xmldsig11\\#|http:\\/\\/www\\.w3\\.org\\/2007\\/05\\/xmldsig-more\\#|http:\\/\\/www\\.w3\\.org\\/2001\\/04\\/xmlenc\\#|http:\\/\\/www\\.w3\\.org\\/2009\\/xmlenc11\\#|urn:oasis:names:tc:SAML:metadata:algsupport|urn:oasis:names:tc:SAML:metadata:ui|urn:oasis:names:tc:SAML:metadata:attribute|urn:oasis:names:tc:SAML:metadata:rpi|urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol|urn:oasis:names:tc:SAML:profiles:SSO:request-init|urn:mace:shibboleth:metadata:1\\.0|http:\\/\\/eidas\\.europa\\.eu\\/saml-extensions|http:\\/\\/refeds\\.org\\/metadata|http:\\/\\/www\\.w3\\.org\\/2001\\/XMLSchema-instance|http:\\/\\/www\\.w3\\.org\\/2001\\/XMLSchema|http:\\/\\/www\\.w3\\.org\\/XML\\/1998\\/namespace|http:\\/\\/www\\.w3\\.org\\/2000\\/xmlns\\/)\\}"
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/extension_value"
+      }
+    },
+    "extension_element_1": {
+      "description": "An XML element with no type, at level 1 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written.",
+      "oneOf": [
+        {
+          "description": "An element with no content.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name"
+          ],
+          "properties": {
+            "content": {
+              "const": "empty"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            }
+          }
+        },
+        {
+          "description": "An element with text and no child element.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name",
+            "text"
+          ],
+          "properties": {
+            "content": {
+              "const": "text"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            },
+            "text": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/extension_value"
+                },
+                {
+                  "minLength": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "An element with child elements and no text.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name",
+            "elements"
+          ],
+          "properties": {
+            "content": {
+              "const": "elements"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            },
+            "elements": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "$ref": "#/definitions/extension_element_2"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "extension_element_2": {
+      "description": "An XML element with no type, at level 2 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written.",
+      "oneOf": [
+        {
+          "description": "An element with no content.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name"
+          ],
+          "properties": {
+            "content": {
+              "const": "empty"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            }
+          }
+        },
+        {
+          "description": "An element with text and no child element.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name",
+            "text"
+          ],
+          "properties": {
+            "content": {
+              "const": "text"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            },
+            "text": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/extension_value"
+                },
+                {
+                  "minLength": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "An element with child elements and no text.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name",
+            "elements"
+          ],
+          "properties": {
+            "content": {
+              "const": "elements"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            },
+            "elements": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "$ref": "#/definitions/extension_element_3"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "extension_element_3": {
+      "description": "An XML element with no type, at level 3 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written.",
+      "oneOf": [
+        {
+          "description": "An element with no content.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name"
+          ],
+          "properties": {
+            "content": {
+              "const": "empty"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            }
+          }
+        },
+        {
+          "description": "An element with text and no child element.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name",
+            "text"
+          ],
+          "properties": {
+            "content": {
+              "const": "text"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            },
+            "text": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/extension_value"
+                },
+                {
+                  "minLength": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "An element with child elements and no text.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name",
+            "elements"
+          ],
+          "properties": {
+            "content": {
+              "const": "elements"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            },
+            "elements": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "$ref": "#/definitions/extension_element_4"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "extension_element_4": {
+      "description": "An XML element with no type, at level 4 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written. This is the last level: it has no child elements.",
+      "oneOf": [
+        {
+          "description": "An element with no content.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name"
+          ],
+          "properties": {
+            "content": {
+              "const": "empty"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            }
+          }
+        },
+        {
+          "description": "An element with text and no child element.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "content",
+            "namespace",
+            "name",
+            "text"
+          ],
+          "properties": {
+            "content": {
+              "const": "text"
+            },
+            "namespace": {
+              "$ref": "#/definitions/extension_namespace"
+            },
+            "name": {
+              "$ref": "#/definitions/extension_name"
+            },
+            "attributes": {
+              "$ref": "#/definitions/extension_attributes"
+            },
+            "text": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/extension_value"
+                },
+                {
+                  "minLength": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "extensions": {
+      "description": "The other elements of md:Extensions, in document order. Not more than 256 elements in all levels (descriptor-EXT-01).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/extension_element_1"
+      }
+    },
+    "conforms_to": {
+      "description": "The profiles that the author says the descriptor obeys. The schema applies the rules of each one, so an editor shows a rule that the descriptor breaks, and a member that the profile needs and the descriptor does not have. `web_sso` is the base profile with no more rules; it is alone in the list. The list only adds checks: it selects no content and it is not in the XML. The process also refuses a profile of its settings that is not in the list (descriptor-CONFORM-01).",
+      "enum": [
+        [
+          "web_sso"
+        ],
+        [
+          "saml2int"
+        ],
+        [
+          "eidas"
+        ],
+        [
+          "saml2int",
+          "eidas"
+        ]
+      ]
+    },
+    "sp_descriptor": {
+      "description": "The descriptor of a service provider: an md:EntityDescriptor with one md:SPSSODescriptor for SAML 2.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document",
+        "version",
+        "protocol",
+        "conforms_to",
+        "role",
+        "entity_id",
+        "authn_requests_signed",
+        "want_assertions_signed",
+        "keys",
+        "assertion_consumer_services"
+      ],
+      "properties": {
+        "document": {
+          "description": "What this file is. A settings file, a publish request or the JSON file of a published entity is not a descriptor.",
+          "const": "saml-glovebox-descriptor"
+        },
+        "version": {
+          "description": "The version of this shape. A reader refuses a version that it does not know (descriptor-VERSION-01).",
+          "const": 1
+        },
+        "protocol": {
+          "description": "The tag of the document: the protocol of the entity. Each protocol has its own form of the descriptor, with its own members. The word is the one that the JSON file of a published entity has.",
+          "const": "saml"
+        },
+        "conforms_to": {
+          "$ref": "#/definitions/conforms_to"
+        },
+        "role": {
+          "description": "The tag of the SAML form: this is the descriptor of a service provider.",
+          "const": "sp"
+        },
+        "entity_id": {
+          "$ref": "#/definitions/entity_id"
+        },
+        "authn_requests_signed": {
+          "description": "AuthnRequestsSigned. It is always in the JSON and in the XML: there is no default.",
+          "type": "boolean"
+        },
+        "want_assertions_signed": {
+          "description": "WantAssertionsSigned. It is always in the JSON and in the XML: there is no default.",
+          "type": "boolean"
+        },
+        "keys": {
+          "$ref": "#/definitions/keys"
+        },
+        "assertion_consumer_services": {
+          "$ref": "#/definitions/assertion_consumer_services"
+        },
+        "single_logout_services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/single_logout_service"
+          }
+        },
+        "name_id_formats": {
+          "description": "md:NameIDFormat.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/uri"
+          }
+        },
+        "ui_info": {
+          "$ref": "#/definitions/ui_info"
+        },
+        "attribute_consuming_services": {
+          "$ref": "#/definitions/attribute_consuming_services"
+        },
+        "discovery_responses": {
+          "$ref": "#/definitions/discovery_responses"
+        },
+        "eidas": {
+          "$ref": "#/definitions/sp_eidas"
+        },
+        "role_extensions": {
+          "$ref": "#/definitions/extensions"
+        },
+        "organization": {
+          "$ref": "#/definitions/organization"
+        },
+        "contacts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/contact"
+          }
+        },
+        "registration": {
+          "$ref": "#/definitions/registration"
+        },
+        "entity_attributes": {
+          "description": "The saml:Attribute elements of mdattr:EntityAttributes. A name with its name format is there one time (descriptor-ATTR-01).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/attribute"
+          }
+        },
+        "algorithm_support": {
+          "$ref": "#/definitions/algorithm_support"
+        },
+        "entity_extensions": {
+          "$ref": "#/definitions/extensions"
+        }
+      }
+    },
+    "idp_descriptor": {
+      "description": "The descriptor of an identity provider: an md:EntityDescriptor with one md:IDPSSODescriptor for SAML 2.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "document",
+        "version",
+        "protocol",
+        "conforms_to",
+        "role",
+        "entity_id",
+        "want_authn_requests_signed",
+        "keys",
+        "single_sign_on_services"
+      ],
+      "properties": {
+        "document": {
+          "description": "What this file is. A settings file, a publish request or the JSON file of a published entity is not a descriptor.",
+          "const": "saml-glovebox-descriptor"
+        },
+        "version": {
+          "description": "The version of this shape. A reader refuses a version that it does not know (descriptor-VERSION-01).",
+          "const": 1
+        },
+        "protocol": {
+          "description": "The tag of the document: the protocol of the entity. Each protocol has its own form of the descriptor, with its own members. The word is the one that the JSON file of a published entity has.",
+          "const": "saml"
+        },
+        "conforms_to": {
+          "$ref": "#/definitions/conforms_to"
+        },
+        "role": {
+          "description": "The tag of the SAML form: this is the descriptor of an identity provider.",
+          "const": "idp"
+        },
+        "entity_id": {
+          "$ref": "#/definitions/entity_id"
+        },
+        "want_authn_requests_signed": {
+          "description": "WantAuthnRequestsSigned. It is always in the JSON and in the XML: there is no default.",
+          "type": "boolean"
+        },
+        "keys": {
+          "$ref": "#/definitions/keys"
+        },
+        "single_sign_on_services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/single_sign_on_service"
+          }
+        },
+        "single_logout_services": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/single_logout_service"
+          }
+        },
+        "name_id_formats": {
+          "description": "md:NameIDFormat.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/uri"
+          }
+        },
+        "ui_info": {
+          "$ref": "#/definitions/ui_info"
+        },
+        "attributes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/attribute_declaration"
+          }
+        },
+        "scopes": {
+          "$ref": "#/definitions/scopes"
+        },
+        "disco_hints": {
+          "$ref": "#/definitions/disco_hints"
+        },
+        "eidas": {
+          "$ref": "#/definitions/idp_eidas"
+        },
+        "role_extensions": {
+          "$ref": "#/definitions/extensions"
+        },
+        "organization": {
+          "$ref": "#/definitions/organization"
+        },
+        "contacts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/contact"
+          }
+        },
+        "registration": {
+          "$ref": "#/definitions/registration"
+        },
+        "entity_attributes": {
+          "description": "The saml:Attribute elements of mdattr:EntityAttributes. A name with its name format is there one time (descriptor-ATTR-01).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/attribute"
+          }
+        },
+        "algorithm_support": {
+          "$ref": "#/definitions/algorithm_support"
+        },
+        "entity_extensions": {
+          "$ref": "#/definitions/extensions"
+        }
+      }
+    },
+    "web_sso_rules": {
+      "description": "The rules of the profile web_sso that this schema can state: none. The base profile adds no rule to the SAML form."
+    },
+    "saml2int_rules": {
+      "description": "The rules of the profile saml2int that this schema can state. The SAML form applies them to a descriptor that names saml2int in conforms_to. The rule IDs are those of process.info.",
+      "properties": {
+        "entity_id": {
+          "description": "saml2int-SDP-G04. The process counts bytes.",
+          "maxLength": 256
+        },
+        "algorithm_support": {
+          "description": "saml2int-SDP-ALG01.",
+          "properties": {
+            "digest_methods": {
+              "items": {
+                "enum": [
+                  "sha256"
+                ]
+              }
+            },
+            "signing_methods": {
+              "items": {
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "rsa-sha256",
+                      "ecdsa-sha256"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keys": {
+          "description": "saml2int-SDP-ALG01.",
+          "items": {
+            "properties": {
+              "content_encryption_methods": {
+                "items": {
+                  "enum": [
+                    "aes128-gcm",
+                    "aes256-gcm"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "role": {
+            "const": "sp"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "then": {
+        "description": "saml2int-SDP-MD08: an encryption key.",
+        "properties": {
+          "keys": {
+            "contains": {
+              "properties": {
+                "use": {
+                  "enum": [
+                    "encryption",
+                    "signing_and_encryption"
+                  ]
+                }
+              },
+              "required": [
+                "use"
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "description": "saml2int-SDP-IDP14: one scope at least, and no regular expression.",
+        "required": [
+          "scopes"
+        ],
+        "properties": {
+          "scopes": {
+            "items": {
+              "properties": {
+                "match": {
+                  "const": "literal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "eidas_rules": {
+      "description": "The rules of the profile eidas that this schema can state. The SAML form applies them to a descriptor that names eidas in conforms_to. The rule IDs are those of process.info.",
+      "required": [
+        "algorithm_support",
+        "eidas"
+      ],
+      "properties": {
+        "entity_id": {
+          "description": "eidas-MD-04.",
+          "pattern": "^(?![\\s\\S]*\\n$)https://[^\\u0000-\\u0020\\u007f]+$"
+        },
+        "eidas": {
+          "description": "eidas-MD-05.",
+          "required": [
+            "node_country"
+          ]
+        },
+        "algorithm_support": {
+          "description": "eidas-ALG-01.",
+          "required": [
+            "digest_methods",
+            "signing_methods"
+          ],
+          "properties": {
+            "digest_methods": {
+              "items": {
+                "enum": [
+                  "sha256",
+                  "sha384",
+                  "sha512"
+                ]
+              }
+            },
+            "signing_methods": {
+              "items": {
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "rsa-pss-sha256",
+                      "rsa-pss-sha384",
+                      "rsa-pss-sha512",
+                      "ecdsa-sha256",
+                      "ecdsa-sha384",
+                      "ecdsa-sha512"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keys": {
+          "description": "eidas-MD-02: each key has one use. eidas-ALG-01: an encryption key names its algorithms, and only algorithms that eIDAS permits.",
+          "items": {
+            "properties": {
+              "use": {
+                "enum": [
+                  "signing",
+                  "encryption"
+                ]
+              }
+            },
+            "if": {
+              "properties": {
+                "use": {
+                  "const": "encryption"
+                }
+              },
+              "required": [
+                "use"
+              ]
+            },
+            "then": {
+              "required": [
+                "content_encryption_methods",
+                "key_transport_methods"
+              ],
+              "properties": {
+                "content_encryption_methods": {
+                  "items": {
+                    "enum": [
+                      "aes128-gcm",
+                      "aes256-gcm"
+                    ]
+                  }
+                },
+                "key_transport_methods": {
+                  "items": {
+                    "enum": [
+                      "rsa-oaep-sha256"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "entity_attributes": {
+          "description": "descriptor-EIDAS-01: each value of the attribute supported-encryption-algorithms is the URI of an algorithm for the data that eIDAS permits.",
+          "items": {
+            "if": {
+              "properties": {
+                "name": {
+                  "const": "http://eidas.europa.eu/entity-attributes/supported-encryption-algorithms"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "then": {
+              "properties": {
+                "values": {
+                  "items": {
+                    "properties": {
+                      "text": {
+                        "enum": [
+                          "http://www.w3.org/2009/xmlenc11#aes128-gcm",
+                          "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "role": {
+            "const": "sp"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "then": {
+        "description": "eidas-REQ-01, eidas-REQ-07, eidas-KEY-02, and descriptor-EIDAS-01: only an identity provider has the attribute supported-encryption-algorithms (eIDAS SAML Message Format 1.4.1, 4.3.3).",
+        "properties": {
+          "authn_requests_signed": {
+            "const": true
+          },
+          "eidas": {
+            "required": [
+              "sp_type"
+            ]
+          },
+          "keys": {
+            "contains": {
+              "properties": {
+                "use": {
+                  "enum": [
+                    "encryption",
+                    "signing_and_encryption"
+                  ]
+                }
+              },
+              "required": [
+                "use"
+              ]
+            }
+          },
+          "entity_attributes": {
+            "items": {
+              "properties": {
+                "name": {
+                  "not": {
+                    "const": "http://eidas.europa.eu/entity-attributes/supported-encryption-algorithms"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "description": "eidas-REQ-01.",
+        "properties": {
+          "want_authn_requests_signed": {
+            "const": true
+          }
+        }
+      }
+    },
+    "saml_descriptor": {
+      "description": "The SAML form of the descriptor: the JSON form of one md:EntityDescriptor with one SAML 2.0 role. `role` is the tag: the document is the descriptor of a service provider or of an identity provider, and each form has only its own members. `conforms_to` names the profiles that the descriptor obeys; the definition NAME_rules has the rules of a profile that this schema can state, and this form applies them.",
+      "required": [
+        "role"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "sp",
+            "idp"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "role": {
+            "const": "sp"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "then": {
+        "$ref": "#/definitions/sp_descriptor"
+      },
+      "else": {
+        "$ref": "#/definitions/idp_descriptor"
+      },
+      "allOf": [
+        {
+          "description": "The rules of saml2int, for a descriptor that names it.",
+          "if": {
+            "properties": {
+              "conforms_to": {
+                "contains": {
+                  "const": "saml2int"
+                }
+              }
+            },
+            "required": [
+              "conforms_to"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/saml2int_rules"
+          }
+        },
+        {
+          "description": "The rules of eIDAS, for a descriptor that names it. They need the eidas member, so a descriptor that names eIDAS and has no eidas member is refused.",
+          "if": {
+            "properties": {
+              "conforms_to": {
+                "contains": {
+                  "const": "eidas"
+                }
+              }
+            },
+            "required": [
+              "conforms_to"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/eidas_rules"
+          }
+        },
+        {
+          "description": "The eidas member states eIDAS facts. A descriptor that has it names eIDAS in conforms_to, so the member and the list agree.",
+          "if": {
+            "required": [
+              "eidas"
+            ]
+          },
+          "then": {
+            "properties": {
+              "conforms_to": {
+                "contains": {
+                  "const": "eidas"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

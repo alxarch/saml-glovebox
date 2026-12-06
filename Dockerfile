@@ -212,7 +212,7 @@ RUN fetch xmlsec1 \
 # statically with the libraries.
 FROM libraries AS build
 ARG VERSION=0.0.0
-COPY Makefile openrpc.json /project/
+COPY Makefile openrpc.json descriptor.schema.json /project/
 COPY src /project/src
 RUN make -C /project -j"$(nproc)" VERSION="${VERSION}" \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
@@ -225,7 +225,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends clang-format clang-tidy cppcheck \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /project
-COPY Makefile openrpc.json .clang-format .clang-tidy /project/
+COPY Makefile openrpc.json descriptor.schema.json .clang-format .clang-tidy /project/
 COPY src /project/src
 RUN --network=none make lint TIDY_TARGET="--target=$(cat /etc/filc-triple)" && touch /lint-passed
 
@@ -265,7 +265,7 @@ COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 # The executable with the test methods. It is not in the final image.
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test
-COPY openrpc.json settings.schema.json /test/
+COPY openrpc.json settings.schema.json descriptor.schema.json /test/
 ARG VERSION=0.0.0
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
 ARG MUTATION_ROUNDS=4000
@@ -283,7 +283,7 @@ RUN apt-get update \
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test
-COPY openrpc.json settings.schema.json /test/
+COPY openrpc.json settings.schema.json descriptor.schema.json /test/
 ARG VERSION=0.0.0
 RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \

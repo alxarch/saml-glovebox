@@ -793,6 +793,7 @@ std::string help_text() {
                        "       saml-glovebox --check --descriptor FILE --key FILE [OPTION VALUE ...]\n"
                        "       saml-glovebox --self-test --descriptor FILE --key FILE [OPTION VALUE ...]\n"
                        "       saml-glovebox --version | --schema | --settings-schema | --help\n"
+                       "       saml-glovebox --descriptor-schema\n"
                        "\n"
                        "Reads JSON-RPC 2.0 requests from stdin, one for each line, and writes the\n"
                        "responses to stdout. --check examines the settings and stops. --self-test\n"

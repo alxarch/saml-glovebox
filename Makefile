@@ -39,8 +39,9 @@ build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
 
-# src/rpc/dispatch.cpp has the bytes of openrpc.json (#embed).
-build/%.o: src/%.cpp $(HEADERS) openrpc.json | $(BUILD_DIRECTORIES)
+# src/rpc/dispatch.cpp has the bytes of openrpc.json (#embed), and
+# src/descriptor_schema.cpp has the bytes of descriptor.schema.json.
+build/%.o: src/%.cpp $(HEADERS) openrpc.json descriptor.schema.json | $(BUILD_DIRECTORIES)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD_DIRECTORIES):

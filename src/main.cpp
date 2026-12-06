@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "descriptor_schema.hpp"
 #include "libraries.hpp"
 #include "limits.hpp"
 #include "log.hpp"
@@ -118,6 +119,9 @@ static int32_t run(std::vector<std::string> options) {
     }
     if (options.size() == 1 && options[0] == "--settings-schema") {
         return print(settings_schema_text());
+    }
+    if (options.size() == 1 && options[0] == "--descriptor-schema") {
+        return print(descriptor_schema_text());
     }
 
     start_libraries();

@@ -1,0 +1,139 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "eidas"
+  ],
+  "role": "idp",
+  "entity_id": "https://service.example.eu/metadata",
+  "want_authn_requests_signed": false,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "file",
+        "path": "certs/service-signing-2026.pem"
+      }
+    }
+  ],
+  "single_sign_on_services": [
+    {
+      "binding": "redirect",
+      "location": "https://service.example.eu/sso"
+    },
+    {
+      "binding": "post",
+      "location": "https://service.example.eu/sso"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "http://eidas.europa.eu/attributes/naturalperson/PersonIdentifier",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "friendly_name": "PersonIdentifier"
+    },
+    {
+      "name": "http://eidas.europa.eu/attributes/naturalperson/CurrentFamilyName",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "friendly_name": "FamilyName"
+    }
+  ],
+  "eidas": {
+    "node_country": "SE"
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://node.example.eu/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "email_addresses": [
+        "mailto:ops@example.eu"
+      ]
+    }
+  ],
+  "entity_attributes": [
+    {
+      "name": "urn:oasis:names:tc:SAML:attribute:assurance-certification",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "values": [
+        {
+          "type": "text",
+          "text": "http://eidas.europa.eu/LoA/high"
+        }
+      ]
+    },
+    {
+      "name": "http://eidas.europa.eu/entity-attributes/protocol-version",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "values": [
+        {
+          "type": "typed_text",
+          "xsi_type": {
+            "namespace": "http://www.w3.org/2001/XMLSchema",
+            "name": "string"
+          },
+          "text": "1.4"
+        }
+      ]
+    },
+    {
+      "name": "http://eidas.europa.eu/entity-attributes/supported-encryption-algorithms",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "values": [
+        {
+          "type": "typed_text",
+          "xsi_type": {
+            "namespace": "http://www.w3.org/2001/XMLSchema",
+            "name": "string"
+          },
+          "text": "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+        },
+        {
+          "type": "typed_text",
+          "xsi_type": {
+            "namespace": "http://www.w3.org/2001/XMLSchema",
+            "name": "string"
+          },
+          "text": "http://www.w3.org/2009/xmlenc11#aes128-gcm"
+        }
+      ]
+    }
+  ],
+  "algorithm_support": {
+    "digest_methods": [
+      "sha512",
+      "sha384",
+      "sha256"
+    ],
+    "signing_methods": [
+      {
+        "method": "rsa-pss-sha256",
+        "min_key_bits": 3072
+      },
+      {
+        "method": "ecdsa-sha384",
+        "min_key_bits": 384,
+        "max_key_bits": 521
+      }
+    ]
+  }
+}

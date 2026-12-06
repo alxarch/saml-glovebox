@@ -1,0 +1,105 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "eidas"
+  ],
+  "role": "sp",
+  "entity_id": "https://connector.example.eu/metadata",
+  "authn_requests_signed": true,
+  "want_assertions_signed": true,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "file",
+        "path": "certs/connector-signing-2026.pem"
+      }
+    },
+    {
+      "use": "encryption",
+      "certificate": {
+        "source": "file",
+        "path": "certs/connector-encryption-2026.pem"
+      },
+      "content_encryption_methods": [
+        "aes256-gcm",
+        "aes128-gcm"
+      ],
+      "key_transport_methods": [
+        "rsa-oaep-mgf1p"
+      ]
+    }
+  ],
+  "assertion_consumer_services": {
+    "default_index": 0,
+    "endpoints": [
+      {
+        "index": 0,
+        "binding": "post",
+        "location": "https://connector.example.eu/acs"
+      }
+    ]
+  },
+  "eidas": {
+    "node_country": "SE",
+    "sp_type": "public"
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://node.example.eu/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "email_addresses": [
+        "mailto:ops@example.eu"
+      ]
+    },
+    {
+      "type": "support",
+      "company": "Example Agency",
+      "email_addresses": [
+        "mailto:support@example.eu"
+      ],
+      "telephone_numbers": [
+        "+46 8 123 456"
+      ]
+    }
+  ],
+  "algorithm_support": {
+    "digest_methods": [
+      "sha512",
+      "sha384",
+      "sha256"
+    ],
+    "signing_methods": [
+      {
+        "method": "rsa-pss-sha256",
+        "min_key_bits": 3072
+      },
+      {
+        "method": "ecdsa-sha384",
+        "min_key_bits": 384,
+        "max_key_bits": 521
+      }
+    ]
+  }
+}

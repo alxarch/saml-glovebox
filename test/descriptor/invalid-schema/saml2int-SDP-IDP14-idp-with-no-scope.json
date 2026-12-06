@@ -1,0 +1,110 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "saml2int"
+  ],
+  "role": "idp",
+  "entity_id": "https://idp.example.org/metadata",
+  "want_authn_requests_signed": false,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "file",
+        "path": "certs/idp-signing-2026.pem"
+      }
+    },
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "file",
+        "path": "certs/idp-signing-2027.pem"
+      }
+    }
+  ],
+  "single_sign_on_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.org/sso"
+    }
+  ],
+  "single_logout_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.org/slo"
+    },
+    {
+      "binding": "post",
+      "location": "https://idp.example.org/slo"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "urn:oasis:names:tc:SAML:attribute:subject-id",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "friendly_name": "subject-id"
+    },
+    {
+      "name": "urn:oid:1.3.6.1.4.1.5923.1.1.1.9",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "friendly_name": "eduPersonScopedAffiliation",
+      "values": [
+        {
+          "type": "text",
+          "text": "member@example.org"
+        }
+      ]
+    }
+  ],
+  "ui_info": {
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ]
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://www.example.org/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "given_name": "Operations",
+      "email_addresses": [
+        "mailto:ops@example.org"
+      ]
+    }
+  ],
+  "entity_attributes": [
+    {
+      "name": "urn:oasis:names:tc:SAML:attribute:assurance-certification",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "values": [
+        {
+          "type": "text",
+          "text": "https://refeds.org/sirtfi"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "saml2int"
+  ],
+  "role": "sp",
+  "entity_id": "https://sp.example.org/metadata",
+  "authn_requests_signed": true,
+  "want_assertions_signed": false,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "file",
+        "path": "certs/sp-signing-2026.pem"
+      }
+    },
+    {
+      "use": "encryption",
+      "certificate": {
+        "source": "file",
+        "path": "certs/sp-encryption-2026.pem"
+      },
+      "content_encryption_methods": [
+        "aes256-cbc"
+      ],
+      "key_transport_methods": [
+        "rsa-oaep-mgf1p"
+      ]
+    }
+  ],
+  "assertion_consumer_services": {
+    "default_index": 1,
+    "endpoints": [
+      {
+        "index": 1,
+        "binding": "post",
+        "location": "https://sp.example.org/acs"
+      }
+    ]
+  },
+  "single_logout_services": [
+    {
+      "binding": "redirect",
+      "location": "https://sp.example.org/slo"
+    }
+  ],
+  "ui_info": {
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example service"
+      }
+    ]
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://www.example.org/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "given_name": "Operations",
+      "email_addresses": [
+        "mailto:ops@example.org"
+      ]
+    }
+  ],
+  "algorithm_support": {
+    "digest_methods": [
+      "sha256"
+    ],
+    "signing_methods": [
+      {
+        "method": "rsa-sha256",
+        "min_key_bits": 2048
+      },
+      {
+        "method": "ecdsa-sha256"
+      }
+    ]
+  }
+}
