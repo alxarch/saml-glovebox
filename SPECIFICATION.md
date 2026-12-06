@@ -1117,37 +1117,60 @@ the caller does not parse the XML of the metadata. It reads the file with the ru
 sections 9.2 to 9.5 and gives the same errors. A file that does not have the role gives
 `no_role`.
 
-- The endpoints are those that the other methods use: for `sp` the assertion consumer services,
-  then the single logout services; for `idp` the single sign-on services, then the single
-  logout services. Each kind is in document order.
 - Parameters: `entity`, the entity ID of the peer. `role`, the role descriptor to read
   (`sp` or `idp`). The default is the role that the local entity does not have.
   `extension_names`, a list of element names (`{namespace, name}`), 64 at most.
-- The result has fields with a type for the core of SAML metadata: the entity ID, the
-  role, the file (`MetadataUse`), the endpoints, `md:NameIDFormat`, the signature flags of
-  the role, the `md:AttributeConsumingService` elements with their requested attributes,
-  `md:Organization` and the `md:ContactPerson` elements of the entity descriptor. A text
-  with a language is `{lang, text}`, with `lang` from `xml:lang`, or `""`.
-- The content of `md:Extensions` is not fixed, so the process does not interpret it.
-  `entity_extensions` and `role_extensions` have the content of `md:Extensions` of the
-  entity descriptor and of the role descriptor, as `Element` values. Text directly in
-  `md:Extensions` is not in them. An element is in the
-  result only if its name is in `extension_names`, and the same rule applies at each
-  level: a child that is not in the list is not in the result, with all its content. Text
-  in a kept element is kept. A caller that names `mdui:UIInfo` and `mdui:DisplayName` gets
-  the display names without the logos, which can be large.
+- The result is a projection of the descriptor (section 13.1): the content of the file for
+  one role, with the names and the forms of `descriptor.schema.json`. It has `role` and
+  `entity_id`, the flags of the role, the endpoint lists (`assertion_consumer_services`,
+  `single_sign_on_services`, `single_logout_services`), `name_id_formats`, `ui_info`,
+  `attribute_consuming_services`, `discovery_responses`, `eidas`, `attributes`, `scopes`,
+  `disco_hints`, `organization`, `contacts`, `registration`, `entity_attributes` and
+  `algorithm_support`. It does not have `keys` and `conforms_to`. It also has `metadata`,
+  the facts of the file (`MetadataUse`), which the descriptor does not have.
+- An endpoint list has the endpoints with the bindings of the descriptor, in document
+  order. An endpoint with another binding is not in it, and an assertion consumer service
+  is in it only with the binding HTTP-POST and an `index`. `default_index` of an indexed
+  list is the index of the item that the rule of SAML Metadata 2.2.3 selects: the first item
+  with `isDefault` true, else the first one with no `isDefault`, else the first one. The
+  process uses the same function to select the default assertion consumer service.
+- `eidas` has the eIDAS facts that the process reads for the rules of the eIDAS profile:
+  `eidas:NodeCountry` of the role descriptor, and for `sp` `eidas:SPType`.
+- `entity_extensions` and `role_extensions` have the elements of `md:Extensions` of the
+  entity descriptor and of the role descriptor that the descriptor has no type for, in the
+  form of the extension element of the descriptor (section 13.1.4). An element of a
+  namespace that the descriptor has a type for (for example `mdui`, `mdattr`, `shibmd`) is
+  never in them: it is a typed member of the result. An element is in the result only if
+  its name is in `extension_names`, and the same rule applies at each level: a child that
+  is not in the list is not in the result, with all its content. An element whose child
+  elements are not in the result has the content `empty`. Text directly in
+  `md:Extensions` is not in them.
 - The interface has no XPath. An expression of the caller would run on metadata that a
   third party wrote, and its time is difficult to limit.
 - Extensions at a different place (on an endpoint, a key descriptor or a contact) are not
   in the result.
 - The result has the limit of a response (section 11).
 - The method refuses no file that the other methods accept, so that a login does not stop
-  at the description of a peer whose messages the process verifies. A value that does not
-  have its form is not in the result: an `md:AttributeConsumingService` with no `index`
-  that is a whole number, and an `md:RequestedAttribute` with no `Name`. A text is the
-  text that is directly in its element: the text of a child element is not in it.
-- With two `md:Organization` elements, or two `md:Extensions` in one parent, the result
-  has the first one. The schema permits one.
+  at the description of a peer whose messages the process verifies. The rules for each
+  value:
+  - A text has no white space at its start and its end. A text is the text that is
+    directly in its element: the text of a child element is not in it. The text of an
+    extension element is the text that the XML has.
+  - A value that does not have its form in `descriptor.schema.json` is not in the result:
+    for example a text with no `xml:lang` in a list that needs one (`lang` is never `""`),
+    an e-mail address with no `mailto:`, an `index` that is not a number of 0 to 65535, an
+    `isDefault` or an `isRequired` that is not a boolean, an algorithm that the process
+    does not permit, or an extension element with text and child elements together.
+  - An object that then does not have a necessary member is not in the result: for
+    example an `md:Organization` with no `md:OrganizationURL` that has its form, or an
+    `md:AttributeConsumingService` with no `md:RequestedAttribute` that has its form.
+  - A list with no item is not in the result. An item after the maximum of a list is not
+    in it, and an item that is equal to an earlier item of a list of unique items is not
+    in it.
+  - The rules with a code of the descriptor (section 13.1) are not applied: two items of a
+    list can have the same index or the same language.
+- With two `md:Organization` elements, two `mdui:UIInfo` elements, or two `md:Extensions`
+  in one parent, the result has the first one. The schema permits one.
 
 ## 10. Keys and algorithms
 

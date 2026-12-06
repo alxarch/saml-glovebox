@@ -1516,7 +1516,7 @@
       "examples": [
         {
           "name": "sp",
-          "summary": "The display name and the entity categories of a service provider",
+          "summary": "The display names and the entity categories of a service provider",
           "params": [
             {
               "name": "entity",
@@ -1526,24 +1526,8 @@
               "name": "extension_names",
               "value": [
                 {
-                  "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
-                  "name": "UIInfo"
-                },
-                {
-                  "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
-                  "name": "DisplayName"
-                },
-                {
-                  "namespace": "urn:oasis:names:tc:SAML:metadata:attribute",
-                  "name": "EntityAttributes"
-                },
-                {
-                  "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
-                  "name": "Attribute"
-                },
-                {
-                  "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
-                  "name": "AttributeValue"
+                  "namespace": "urn:example:federation",
+                  "name": "ServiceLevel"
                 }
               ]
             }
@@ -1551,46 +1535,63 @@
           "result": {
             "name": "result",
             "value": {
-              "entity_id": "https://sp.example.org/sp",
-              "role": "sp",
               "metadata": {
                 "path": "/tmp/saml-glovebox-1000/metadata/0f6a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2.xml",
                 "age_seconds": 120
               },
-              "endpoints": [
+              "role": "sp",
+              "entity_id": "https://sp.example.org/sp",
+              "authn_requests_signed": false,
+              "want_assertions_signed": true,
+              "assertion_consumer_services": {
+                "default_index": 0,
+                "endpoints": [
+                  {
+                    "index": 0,
+                    "binding": "post",
+                    "location": "https://sp.example.org/acs"
+                  }
+                ]
+              },
+              "single_logout_services": [
                 {
-                  "kind": "assertion_consumer_service",
-                  "binding": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST",
-                  "location": "https://sp.example.org/acs",
-                  "index": 0,
-                  "is_default": true
+                  "binding": "redirect",
+                  "location": "https://sp.example.org/slo"
                 }
               ],
               "name_id_formats": [
                 "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"
               ],
-              "authn_requests_signed": false,
-              "want_assertions_signed": true,
-              "attribute_consuming_services": [
-                {
-                  "index": 0,
-                  "is_default": true,
-                  "names": [
-                    {
-                      "lang": "en",
-                      "text": "Example service"
-                    }
-                  ],
-                  "requested_attributes": [
-                    {
-                      "name": "urn:oid:0.9.2342.19200300.100.1.3",
-                      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
-                      "friendly_name": "mail",
-                      "is_required": true
-                    }
-                  ]
-                }
-              ],
+              "ui_info": {
+                "display_names": [
+                  {
+                    "lang": "en",
+                    "text": "Example service"
+                  }
+                ]
+              },
+              "attribute_consuming_services": {
+                "default_index": 0,
+                "services": [
+                  {
+                    "index": 0,
+                    "names": [
+                      {
+                        "lang": "en",
+                        "text": "Example service"
+                      }
+                    ],
+                    "requested_attributes": [
+                      {
+                        "name": "urn:oid:0.9.2342.19200300.100.1.3",
+                        "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                        "friendly_name": "mail",
+                        "is_required": true
+                      }
+                    ]
+                  }
+                ]
+              },
               "organization": {
                 "names": [
                   {
@@ -1607,7 +1608,7 @@
                 "urls": [
                   {
                     "lang": "en",
-                    "text": "https://www.example.org/"
+                    "url": "https://www.example.org/"
                   }
                 ]
               },
@@ -1617,63 +1618,30 @@
                   "given_name": "Alex",
                   "email_addresses": [
                     "mailto:support@example.org"
-                  ],
-                  "telephone_numbers": []
+                  ]
+                }
+              ],
+              "entity_attributes": [
+                {
+                  "name": "http://macedir.org/entity-category",
+                  "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                  "values": [
+                    {
+                      "type": "text",
+                      "text": "http://refeds.org/category/research-and-scholarship"
+                    }
+                  ]
                 }
               ],
               "entity_extensions": [
                 {
-                  "namespace": "urn:oasis:names:tc:SAML:metadata:attribute",
-                  "name": "EntityAttributes",
-                  "children": [
-                    {
-                      "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
-                      "name": "Attribute",
-                      "attributes": [
-                        {
-                          "namespace": "",
-                          "name": "Name",
-                          "value": "http://macedir.org/entity-category"
-                        },
-                        {
-                          "namespace": "",
-                          "name": "NameFormat",
-                          "value": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
-                        }
-                      ],
-                      "children": [
-                        {
-                          "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
-                          "name": "AttributeValue",
-                          "children": [
-                            "http://refeds.org/category/research-and-scholarship"
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ],
-              "role_extensions": [
-                {
-                  "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
-                  "name": "UIInfo",
-                  "children": [
-                    {
-                      "namespace": "urn:oasis:names:tc:SAML:metadata:ui",
-                      "name": "DisplayName",
-                      "attributes": [
-                        {
-                          "namespace": "http://www.w3.org/XML/1998/namespace",
-                          "name": "lang",
-                          "value": "en"
-                        }
-                      ],
-                      "children": [
-                        "Example service"
-                      ]
-                    }
-                  ]
+                  "content": "text",
+                  "namespace": "urn:example:federation",
+                  "name": "ServiceLevel",
+                  "attributes": {
+                    "tier": "gold"
+                  },
+                  "text": "24x7"
                 }
               ]
             }
@@ -3178,170 +3146,13 @@
           "name"
         ]
       },
-      "LocalizedText": {
-        "type": "object",
-        "description": "A text of the metadata with its language.",
-        "additionalProperties": false,
-        "properties": {
-          "lang": {
-            "type": "string",
-            "description": "`xml:lang` of the element. Empty text if the element has none."
-          },
-          "text": {
-            "type": "string",
-            "description": "The text that is directly in the element, with no white space at its start and its end. The text of a child element is not in it."
-          }
-        },
-        "required": [
-          "lang",
-          "text"
-        ]
-      },
-      "RequestedAttribute": {
-        "type": "object",
-        "description": "An `md:RequestedAttribute`.",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "`Name`.",
-            "minLength": 1
-          },
-          "name_format": {
-            "type": "string",
-            "description": "`NameFormat`."
-          },
-          "friendly_name": {
-            "type": "string",
-            "description": "`FriendlyName`."
-          },
-          "is_required": {
-            "type": "boolean",
-            "description": "`isRequired`. False if the element has none."
-          }
-        },
-        "required": [
-          "name",
-          "is_required"
-        ]
-      },
-      "AttributeConsumingService": {
-        "type": "object",
-        "description": "An `md:AttributeConsumingService` of a service provider.",
-        "additionalProperties": false,
-        "properties": {
-          "index": {
-            "type": "integer",
-            "description": "`index`.",
-            "minimum": 0
-          },
-          "is_default": {
-            "type": "boolean",
-            "description": "`isDefault`. False if the element has none."
-          },
-          "names": {
-            "type": "array",
-            "description": "The `md:ServiceName` elements.",
-            "items": {
-              "$ref": "#/components/schemas/LocalizedText"
-            }
-          },
-          "requested_attributes": {
-            "type": "array",
-            "description": "The `md:RequestedAttribute` elements, in document order. An element with no `Name` is not in the list.",
-            "items": {
-              "$ref": "#/components/schemas/RequestedAttribute"
-            }
-          }
-        },
-        "required": [
-          "index",
-          "is_default",
-          "names",
-          "requested_attributes"
-        ]
-      },
-      "Organization": {
-        "type": "object",
-        "description": "The `md:Organization` of an entity.",
-        "additionalProperties": false,
-        "properties": {
-          "names": {
-            "type": "array",
-            "description": "The `md:OrganizationName` elements.",
-            "items": {
-              "$ref": "#/components/schemas/LocalizedText"
-            }
-          },
-          "display_names": {
-            "type": "array",
-            "description": "The `md:OrganizationDisplayName` elements.",
-            "items": {
-              "$ref": "#/components/schemas/LocalizedText"
-            }
-          },
-          "urls": {
-            "type": "array",
-            "description": "The `md:OrganizationURL` elements.",
-            "items": {
-              "$ref": "#/components/schemas/LocalizedText"
-            }
-          }
-        },
-        "required": [
-          "names",
-          "display_names",
-          "urls"
-        ]
-      },
-      "ContactPerson": {
-        "type": "object",
-        "description": "An `md:ContactPerson` of an entity.",
-        "additionalProperties": false,
-        "properties": {
-          "type": {
-            "type": "string",
-            "description": "`contactType`, for example `technical` or `support`."
-          },
-          "company": {
-            "type": "string",
-            "description": "`md:Company`."
-          },
-          "given_name": {
-            "type": "string",
-            "description": "`md:GivenName`."
-          },
-          "sur_name": {
-            "type": "string",
-            "description": "`md:SurName`."
-          },
-          "email_addresses": {
-            "type": "array",
-            "description": "The `md:EmailAddress` elements, for example `mailto:support@example.org`.",
-            "items": {
-              "type": "string"
-            }
-          },
-          "telephone_numbers": {
-            "type": "array",
-            "description": "The `md:TelephoneNumber` elements.",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "email_addresses",
-          "telephone_numbers"
-        ]
-      },
       "MetadataDescription": {
         "type": "object",
-        "description": "The facts of the metadata file of a peer, for one role. A text is the text that is directly in the element, with no white space at its start and its end: the text of a child element is not in it. The method refuses no file that the other methods accept: a value that does not have its form is not in the result.",
+        "description": "The content of the metadata file of a peer for one role, with the names and the forms of the descriptor (`descriptor.schema.json`), and the facts of the file. It has no `keys` and no `conforms_to`. The method refuses no file that the other methods accept: a value that does not have its form in the descriptor schema is not in the result, an object that then has no necessary member is not in the result, and a list with no item is not in the result. A text has no white space at its start and its end. The schemas `Descriptor...` are the definitions of the descriptor schema with their descriptions; the rules with a code of the descriptor (for example two items with one index) are not applied to the result.",
         "additionalProperties": false,
         "properties": {
-          "entity_id": {
-            "$ref": "#/components/schemas/EntityId"
+          "metadata": {
+            "$ref": "#/components/schemas/MetadataUse"
           },
           "role": {
             "type": "string",
@@ -3351,22 +3162,8 @@
             ],
             "description": "The role that the result is for."
           },
-          "metadata": {
-            "$ref": "#/components/schemas/MetadataUse"
-          },
-          "endpoints": {
-            "type": "array",
-            "description": "The endpoints of the role with the binding HTTP-POST or HTTP-Redirect. For `sp`: the assertion consumer services in document order, then the single logout services in document order. For `idp`: the single sign-on services in document order, then the single logout services in document order. An endpoint with a different binding is not in the list.",
-            "items": {
-              "$ref": "#/components/schemas/Endpoint"
-            }
-          },
-          "name_id_formats": {
-            "type": "array",
-            "description": "The `md:NameIDFormat` values of the role, in document order.",
-            "items": {
-              "type": "string"
-            }
+          "entity_id": {
+            "$ref": "#/components/schemas/EntityId"
           },
           "authn_requests_signed": {
             "type": "boolean",
@@ -3380,54 +3177,1527 @@
             "type": "boolean",
             "description": "For `idp` only: `WantAuthnRequestsSigned` of `md:IDPSSODescriptor`. False if the element has none."
           },
-          "attribute_consuming_services": {
-            "type": "array",
-            "description": "The `md:AttributeConsumingService` elements of the role, in document order. An element with no `index` that is a whole number is not in the list. Empty for `idp`.",
-            "items": {
-              "$ref": "#/components/schemas/AttributeConsumingService"
-            }
-          },
-          "organization": {
-            "description": "The first `md:Organization` of `md:EntityDescriptor`. Not there if the document has none.",
+          "assertion_consumer_services": {
+            "description": "For `sp` only: the `md:AssertionConsumerService` elements with the binding HTTP-POST and an `index`, in document order. `default_index` is the index of the endpoint that the process uses when a request names none (SAML Metadata 2.2.3). Not there if no endpoint has that form.",
             "allOf": [
               {
-                "$ref": "#/components/schemas/Organization"
+                "$ref": "#/components/schemas/DescriptorAssertionConsumerServices"
+              }
+            ]
+          },
+          "single_sign_on_services": {
+            "type": "array",
+            "description": "For `idp` only: the `md:SingleSignOnService` elements with the binding HTTP-POST or HTTP-Redirect, in document order.",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorSingleSignOnService"
+            }
+          },
+          "single_logout_services": {
+            "type": "array",
+            "description": "The `md:SingleLogoutService` elements with the binding HTTP-POST or HTTP-Redirect, in document order.",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorSingleLogoutService"
+            }
+          },
+          "name_id_formats": {
+            "type": "array",
+            "description": "The `md:NameIDFormat` values of the role, in document order.",
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorUri"
+            }
+          },
+          "ui_info": {
+            "description": "The first `mdui:UIInfo` of `md:Extensions` of the role descriptor.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorUiInfo"
+              }
+            ]
+          },
+          "attribute_consuming_services": {
+            "description": "For `sp` only: the `md:AttributeConsumingService` elements, in document order, and the index of the default one (SAML Metadata 2.2.3).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorAttributeConsumingServices"
+              }
+            ]
+          },
+          "discovery_responses": {
+            "description": "For `sp` only: the `idpdisc:DiscoveryResponse` elements of `md:Extensions` of the role descriptor, and the index of the default one.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorDiscoveryResponses"
+              }
+            ]
+          },
+          "eidas": {
+            "description": "The eIDAS facts that the process uses: `eidas:NodeCountry` of the role descriptor, and for `sp` `eidas:SPType`. The form is that of the role."
+          },
+          "attributes": {
+            "type": "array",
+            "description": "For `idp` only: the `saml:Attribute` elements of `md:IDPSSODescriptor`, in document order.",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorAttributeDeclaration"
+            }
+          },
+          "scopes": {
+            "type": "array",
+            "description": "For `idp` only: the `shibmd:Scope` elements of `md:Extensions` of the role descriptor, in document order.",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorScope"
+            }
+          },
+          "disco_hints": {
+            "description": "For `idp` only: the first `mdui:DiscoHints` of `md:Extensions` of the role descriptor.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorDiscoHints"
+              }
+            ]
+          },
+          "role_extensions": {
+            "description": "The selected elements of the first `md:Extensions` of the role descriptor that the descriptor has no type for, in the form of the extension element of the descriptor. Only the elements whose names are in `extension_names` are in it, at each level.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorExtensions"
+              }
+            ]
+          },
+          "organization": {
+            "description": "The first `md:Organization` of `md:EntityDescriptor`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorOrganization"
               }
             ]
           },
           "contacts": {
             "type": "array",
             "description": "The `md:ContactPerson` elements of `md:EntityDescriptor`, in document order. Those of the role descriptor are not in the list.",
+            "minItems": 1,
+            "maxItems": 32,
             "items": {
-              "$ref": "#/components/schemas/ContactPerson"
+              "$ref": "#/components/schemas/DescriptorContact"
             }
+          },
+          "registration": {
+            "description": "The `mdrpi:RegistrationInfo` of `md:Extensions` of the entity descriptor.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorRegistration"
+              }
+            ]
+          },
+          "entity_attributes": {
+            "type": "array",
+            "description": "The `saml:Attribute` elements of `mdattr:EntityAttributes` in `md:Extensions` of the entity descriptor, in document order: for example the entity categories.",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorAttribute"
+            }
+          },
+          "algorithm_support": {
+            "description": "The `alg:DigestMethod` and `alg:SigningMethod` elements of `md:Extensions` of the entity descriptor that the process permits.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorAlgorithmSupport"
+              }
+            ]
           },
           "entity_extensions": {
-            "type": "array",
-            "description": "The selected content of the first `md:Extensions` of `md:EntityDescriptor`. Text directly in `md:Extensions` is not in the list. Empty if the document has none, or if no name of `extension_names` agrees.",
-            "items": {
-              "$ref": "#/components/schemas/Element"
-            }
-          },
-          "role_extensions": {
-            "type": "array",
-            "description": "The selected content of the first `md:Extensions` of the role descriptor. Text directly in `md:Extensions` is not in the list. Empty if the role descriptor has none, or if no name of `extension_names` agrees.",
-            "items": {
-              "$ref": "#/components/schemas/Element"
-            }
+            "description": "The selected elements of the first `md:Extensions` of `md:EntityDescriptor` that the descriptor has no type for, with the rules of `role_extensions`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DescriptorExtensions"
+              }
+            ]
           }
         },
         "required": [
-          "entity_id",
-          "role",
           "metadata",
-          "endpoints",
-          "name_id_formats",
-          "attribute_consuming_services",
-          "contacts",
-          "entity_extensions",
-          "role_extensions"
+          "role",
+          "entity_id"
+        ],
+        "if": {
+          "properties": {
+            "role": {
+              "const": "sp"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "authn_requests_signed",
+            "want_assertions_signed"
+          ],
+          "properties": {
+            "eidas": {
+              "$ref": "#/components/schemas/DescriptorSpEidas"
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "want_authn_requests_signed"
+                ]
+              },
+              {
+                "required": [
+                  "single_sign_on_services"
+                ]
+              },
+              {
+                "required": [
+                  "attributes"
+                ]
+              },
+              {
+                "required": [
+                  "scopes"
+                ]
+              },
+              {
+                "required": [
+                  "disco_hints"
+                ]
+              }
+            ]
+          }
+        },
+        "else": {
+          "required": [
+            "want_authn_requests_signed"
+          ],
+          "properties": {
+            "eidas": {
+              "$ref": "#/components/schemas/DescriptorIdpEidas"
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "authn_requests_signed"
+                ]
+              },
+              {
+                "required": [
+                  "want_assertions_signed"
+                ]
+              },
+              {
+                "required": [
+                  "assertion_consumer_services"
+                ]
+              },
+              {
+                "required": [
+                  "attribute_consuming_services"
+                ]
+              },
+              {
+                "required": [
+                  "discovery_responses"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "DescriptorAlgorithmSupport": {
+        "description": "The alg:DigestMethod and alg:SigningMethod elements of the entity: the algorithms that the entity can verify, the preferred one first. The encryption algorithms are members of the encryption keys.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "digest_methods": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "sha1",
+                "sha224",
+                "sha256",
+                "sha384",
+                "sha512"
+              ]
+            },
+            "description": "alg:DigestMethod: the words of the digest algorithms."
+          },
+          "signing_methods": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorSigningMethod"
+            },
+            "description": "alg:SigningMethod."
+          }
+        },
+        "minProperties": 1
+      },
+      "DescriptorAssertionConsumerService": {
+        "description": "md:AssertionConsumerService. The binding is HTTP-POST: the process reads a response from no other binding. The element has no ResponseLocation.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "binding",
+          "location"
+        ],
+        "properties": {
+          "index": {
+            "$ref": "#/components/schemas/DescriptorIndex"
+          },
+          "binding": {
+            "const": "post",
+            "description": "The binding: `post` is HTTP-POST."
+          },
+          "location": {
+            "$ref": "#/components/schemas/DescriptorHttpUrl"
+          }
+        }
+      },
+      "DescriptorAssertionConsumerServices": {
+        "description": "The md:AssertionConsumerService elements and the one that is the default. The XML has isDefault=\"true\" on the default and no isDefault on the others. The indexes are different (descriptor-INDEX-01), `default_index` is one of them (descriptor-INDEX-02) and no location is there two times (descriptor-ENDPOINT-01).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "default_index",
+          "endpoints"
+        ],
+        "properties": {
+          "default_index": {
+            "$ref": "#/components/schemas/DescriptorIndex"
+          },
+          "endpoints": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorAssertionConsumerService"
+            },
+            "description": "The endpoints, in document order."
+          }
+        }
+      },
+      "DescriptorAttribute": {
+        "description": "A saml:Attribute with values: an entity attribute.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "values"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "name_format": {
+            "$ref": "#/components/schemas/DescriptorUri"
+          },
+          "friendly_name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "values": {
+            "$ref": "#/components/schemas/DescriptorAttributeValues"
+          }
+        }
+      },
+      "DescriptorAttributeConsumingService": {
+        "description": "md:AttributeConsumingService.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "names",
+          "requested_attributes"
+        ],
+        "properties": {
+          "index": {
+            "$ref": "#/components/schemas/DescriptorIndex"
+          },
+          "names": {
+            "$ref": "#/components/schemas/DescriptorLocalizedTexts"
+          },
+          "descriptions": {
+            "$ref": "#/components/schemas/DescriptorLocalizedTexts"
+          },
+          "requested_attributes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorRequestedAttribute"
+            },
+            "description": "md:RequestedAttribute, in document order."
+          }
+        }
+      },
+      "DescriptorAttributeConsumingServices": {
+        "description": "The md:AttributeConsumingService elements and the one that is the default. The XML has isDefault=\"true\" on the default and no isDefault on the others. The indexes are different (descriptor-INDEX-01) and `default_index` is one of them (descriptor-INDEX-02).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "default_index",
+          "services"
+        ],
+        "properties": {
+          "default_index": {
+            "$ref": "#/components/schemas/DescriptorIndex"
+          },
+          "services": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorAttributeConsumingService"
+            },
+            "description": "The services, in document order."
+          }
+        }
+      },
+      "DescriptorAttributeDeclaration": {
+        "description": "A saml:Attribute of md:IDPSSODescriptor: an attribute that the identity provider can give. `values`, if present, are the values that it can give.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "name_format": {
+            "$ref": "#/components/schemas/DescriptorUri"
+          },
+          "friendly_name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "values": {
+            "$ref": "#/components/schemas/DescriptorAttributeValues"
+          }
+        }
+      },
+      "DescriptorAttributeValue": {
+        "description": "One saml:AttributeValue. `type` is the tag.",
+        "oneOf": [
+          {
+            "description": "A value with no xsi:type.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text",
+                "description": "The tag of the value."
+              },
+              "text": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 4096,
+                "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$",
+                "description": "The text."
+              }
+            }
+          },
+          {
+            "description": "A value with an xsi:type. The JSON has the namespace and the local name of the type, never a prefix. Version 1 has the types xs:string and xs:anyURI.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "xsi_type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "typed_text",
+                "description": "The tag of the value."
+              },
+              "xsi_type": {
+                "description": "The type, with its prefix resolved.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "namespace",
+                  "name"
+                ],
+                "properties": {
+                  "namespace": {
+                    "const": "http://www.w3.org/2001/XMLSchema",
+                    "description": "The namespace URI."
+                  },
+                  "name": {
+                    "enum": [
+                      "string",
+                      "anyURI"
+                    ],
+                    "description": "The local name."
+                  }
+                }
+              },
+              "text": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 4096,
+                "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$",
+                "description": "The text."
+              }
+            }
+          }
         ]
+      },
+      "DescriptorAttributeValues": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 64,
+        "items": {
+          "$ref": "#/components/schemas/DescriptorAttributeValue"
+        },
+        "description": "The definition `attribute_values` of descriptor.schema.json."
+      },
+      "DescriptorContact": {
+        "description": "md:ContactPerson.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "description": "contactType.",
+            "enum": [
+              "technical",
+              "support",
+              "administrative",
+              "billing",
+              "other"
+            ]
+          },
+          "company": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "given_name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "sur_name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "email_addresses": {
+            "description": "md:EmailAddress. Each one is a mailto: URI, as SAML metadata defines it.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "pattern": "^(?![\\s\\S]*\\n$)mailto:[^\\u0000-\\u0020\\u007f]+$"
+            }
+          },
+          "telephone_numbers": {
+            "description": "md:TelephoneNumber.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorText"
+            }
+          }
+        }
+      },
+      "DescriptorDiscoHints": {
+        "description": "mdui:DiscoHints of an identity provider.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ip_hints": {
+            "description": "mdui:IPHint: networks in CIDR form.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+            }
+          },
+          "domain_hints": {
+            "description": "mdui:DomainHint.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$"
+            }
+          },
+          "geolocation_hints": {
+            "description": "mdui:GeolocationHint: geo: URIs.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$"
+            }
+          }
+        },
+        "minProperties": 1
+      },
+      "DescriptorDiscoveryResponse": {
+        "description": "idpdisc:DiscoveryResponse. The XML has the binding of the discovery protocol.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "location"
+        ],
+        "properties": {
+          "index": {
+            "$ref": "#/components/schemas/DescriptorIndex"
+          },
+          "location": {
+            "$ref": "#/components/schemas/DescriptorHttpUrl"
+          }
+        }
+      },
+      "DescriptorDiscoveryResponses": {
+        "description": "The idpdisc:DiscoveryResponse elements and the default, with the rules of assertion_consumer_services.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "default_index",
+          "endpoints"
+        ],
+        "properties": {
+          "default_index": {
+            "$ref": "#/components/schemas/DescriptorIndex"
+          },
+          "endpoints": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorDiscoveryResponse"
+            },
+            "description": "The endpoints, in document order."
+          }
+        }
+      },
+      "DescriptorExtensionAttributes": {
+        "description": "The attributes: each member is the name of one attribute and its value. A name with no namespace is the local name; a name with a namespace is {namespace}local. xml:lang is the only attribute of a namespace that this schema keeps.",
+        "type": "object",
+        "minProperties": 1,
+        "maxProperties": 16,
+        "propertyNames": {
+          "type": "string",
+          "maxLength": 2400,
+          "pattern": "^(?![\\s\\S]*\\n$)(\\{[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f{}]+\\})?[A-Za-z_][A-Za-z0-9._-]*$",
+          "anyOf": [
+            {
+              "const": "{http://www.w3.org/XML/1998/namespace}lang"
+            },
+            {
+              "not": {
+                "pattern": "^\\{(urn:oasis:names:tc:SAML:2\\.0:metadata|urn:oasis:names:tc:SAML:2\\.0:assertion|urn:oasis:names:tc:SAML:2\\.0:protocol|http:\\/\\/www\\.w3\\.org\\/2000\\/09\\/xmldsig\\#|http:\\/\\/www\\.w3\\.org\\/2009\\/xmldsig11\\#|http:\\/\\/www\\.w3\\.org\\/2007\\/05\\/xmldsig-more\\#|http:\\/\\/www\\.w3\\.org\\/2001\\/04\\/xmlenc\\#|http:\\/\\/www\\.w3\\.org\\/2009\\/xmlenc11\\#|urn:oasis:names:tc:SAML:metadata:algsupport|urn:oasis:names:tc:SAML:metadata:ui|urn:oasis:names:tc:SAML:metadata:attribute|urn:oasis:names:tc:SAML:metadata:rpi|urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol|urn:oasis:names:tc:SAML:profiles:SSO:request-init|urn:mace:shibboleth:metadata:1\\.0|http:\\/\\/eidas\\.europa\\.eu\\/saml-extensions|http:\\/\\/refeds\\.org\\/metadata|http:\\/\\/www\\.w3\\.org\\/2001\\/XMLSchema-instance|http:\\/\\/www\\.w3\\.org\\/2001\\/XMLSchema|http:\\/\\/www\\.w3\\.org\\/XML\\/1998\\/namespace|http:\\/\\/www\\.w3\\.org\\/2000\\/xmlns\\/)\\}"
+              }
+            }
+          ]
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/DescriptorExtensionValue"
+        }
+      },
+      "DescriptorExtensionElement1": {
+        "description": "An XML element with no type, at level 1 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written.",
+        "oneOf": [
+          {
+            "description": "An element with no content.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name"
+            ],
+            "properties": {
+              "content": {
+                "const": "empty",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              }
+            }
+          },
+          {
+            "description": "An element with text and no child element.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name",
+              "text"
+            ],
+            "properties": {
+              "content": {
+                "const": "text",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              },
+              "text": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DescriptorExtensionValue"
+                  },
+                  {
+                    "minLength": 1
+                  }
+                ],
+                "description": "The text."
+              }
+            }
+          },
+          {
+            "description": "An element with child elements and no text.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name",
+              "elements"
+            ],
+            "properties": {
+              "content": {
+                "const": "elements",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              },
+              "elements": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 32,
+                "items": {
+                  "$ref": "#/components/schemas/DescriptorExtensionElement2"
+                },
+                "description": "The child elements, in document order."
+              }
+            }
+          }
+        ]
+      },
+      "DescriptorExtensionElement2": {
+        "description": "An XML element with no type, at level 2 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written.",
+        "oneOf": [
+          {
+            "description": "An element with no content.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name"
+            ],
+            "properties": {
+              "content": {
+                "const": "empty",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              }
+            }
+          },
+          {
+            "description": "An element with text and no child element.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name",
+              "text"
+            ],
+            "properties": {
+              "content": {
+                "const": "text",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              },
+              "text": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DescriptorExtensionValue"
+                  },
+                  {
+                    "minLength": 1
+                  }
+                ],
+                "description": "The text."
+              }
+            }
+          },
+          {
+            "description": "An element with child elements and no text.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name",
+              "elements"
+            ],
+            "properties": {
+              "content": {
+                "const": "elements",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              },
+              "elements": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 32,
+                "items": {
+                  "$ref": "#/components/schemas/DescriptorExtensionElement3"
+                },
+                "description": "The child elements, in document order."
+              }
+            }
+          }
+        ]
+      },
+      "DescriptorExtensionElement3": {
+        "description": "An XML element with no type, at level 3 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written.",
+        "oneOf": [
+          {
+            "description": "An element with no content.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name"
+            ],
+            "properties": {
+              "content": {
+                "const": "empty",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              }
+            }
+          },
+          {
+            "description": "An element with text and no child element.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name",
+              "text"
+            ],
+            "properties": {
+              "content": {
+                "const": "text",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              },
+              "text": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DescriptorExtensionValue"
+                  },
+                  {
+                    "minLength": 1
+                  }
+                ],
+                "description": "The text."
+              }
+            }
+          },
+          {
+            "description": "An element with child elements and no text.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name",
+              "elements"
+            ],
+            "properties": {
+              "content": {
+                "const": "elements",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              },
+              "elements": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 32,
+                "items": {
+                  "$ref": "#/components/schemas/DescriptorExtensionElement4"
+                },
+                "description": "The child elements, in document order."
+              }
+            }
+          }
+        ]
+      },
+      "DescriptorExtensionElement4": {
+        "description": "An XML element with no type, at level 4 of 4 in md:Extensions. `content` is the tag. An element with text and child elements together cannot be written. This is the last level: it has no child elements.",
+        "oneOf": [
+          {
+            "description": "An element with no content.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name"
+            ],
+            "properties": {
+              "content": {
+                "const": "empty",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              }
+            }
+          },
+          {
+            "description": "An element with text and no child element.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "content",
+              "namespace",
+              "name",
+              "text"
+            ],
+            "properties": {
+              "content": {
+                "const": "text",
+                "description": "The tag of the element: `empty`, `text` or `elements`."
+              },
+              "namespace": {
+                "$ref": "#/components/schemas/DescriptorExtensionNamespace"
+              },
+              "name": {
+                "$ref": "#/components/schemas/DescriptorExtensionName"
+              },
+              "attributes": {
+                "$ref": "#/components/schemas/DescriptorExtensionAttributes"
+              },
+              "text": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DescriptorExtensionValue"
+                  },
+                  {
+                    "minLength": 1
+                  }
+                ],
+                "description": "The text."
+              }
+            }
+          }
+        ]
+      },
+      "DescriptorExtensionName": {
+        "description": "A local name.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256,
+        "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z_][A-Za-z0-9._-]*$"
+      },
+      "DescriptorExtensionNamespace": {
+        "description": "The namespace URI of an extension element with no type. It is not a namespace that this schema has a type for, or keeps for a later type: a construct with a type cannot be written with no type.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048,
+        "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$",
+        "not": {
+          "enum": [
+            "urn:oasis:names:tc:SAML:2.0:metadata",
+            "urn:oasis:names:tc:SAML:2.0:assertion",
+            "urn:oasis:names:tc:SAML:2.0:protocol",
+            "http://www.w3.org/2000/09/xmldsig#",
+            "http://www.w3.org/2009/xmldsig11#",
+            "http://www.w3.org/2007/05/xmldsig-more#",
+            "http://www.w3.org/2001/04/xmlenc#",
+            "http://www.w3.org/2009/xmlenc11#",
+            "urn:oasis:names:tc:SAML:metadata:algsupport",
+            "urn:oasis:names:tc:SAML:metadata:ui",
+            "urn:oasis:names:tc:SAML:metadata:attribute",
+            "urn:oasis:names:tc:SAML:metadata:rpi",
+            "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol",
+            "urn:oasis:names:tc:SAML:profiles:SSO:request-init",
+            "urn:mace:shibboleth:metadata:1.0",
+            "http://eidas.europa.eu/saml-extensions",
+            "http://refeds.org/metadata",
+            "http://www.w3.org/2001/XMLSchema-instance",
+            "http://www.w3.org/2001/XMLSchema",
+            "http://www.w3.org/XML/1998/namespace",
+            "http://www.w3.org/2000/xmlns/"
+          ]
+        }
+      },
+      "DescriptorExtensionValue": {
+        "description": "A text of an extension element, exactly as the XML has it. It must not look like a QName with a prefix of the XML writer: the JSON has no prefixes, so the value cannot keep that meaning.",
+        "type": "string",
+        "maxLength": 4096,
+        "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$|^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*\\n$",
+        "not": {
+          "pattern": "^[ \\t\\r\\n]*(md|ds|saml|samlp|alg|mdui|mdattr|shibmd|eidas|mdrpi|idpdisc|xenc|xsi|xs|xml|xmlns|x[0-9]+):[A-Za-z_][A-Za-z0-9._-]*[ \\t\\r\\n]*$"
+        }
+      },
+      "DescriptorExtensions": {
+        "description": "The other elements of md:Extensions, in document order. Not more than 256 elements in all levels (descriptor-EXT-01).",
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "items": {
+          "$ref": "#/components/schemas/DescriptorExtensionElement1"
+        }
+      },
+      "DescriptorHttpUrl": {
+        "description": "An http or https URL with no white space and no control character.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048,
+        "pattern": "^(?![\\s\\S]*\\n$)https?://[^\\u0000-\\u0020\\u007f]+$"
+      },
+      "DescriptorIdpEidas": {
+        "description": "The eIDAS facts of an identity provider. The XML has eidas:NodeCountry in md:Extensions of the role descriptor. A descriptor with this member names eidas in conforms_to.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "node_country"
+        ],
+        "properties": {
+          "node_country": {
+            "description": "eidas:NodeCountry: ISO 3166-1 alpha-2.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2,
+            "pattern": "^(?![\\s\\S]*\\n$)[A-Z]{2}$"
+          }
+        }
+      },
+      "DescriptorIndex": {
+        "description": "The index of an indexed endpoint or service: xs:unsignedShort.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65535
+      },
+      "DescriptorKeywords": {
+        "description": "mdui:Keywords of one language.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lang",
+          "words"
+        ],
+        "properties": {
+          "lang": {
+            "$ref": "#/components/schemas/DescriptorLang"
+          },
+          "words": {
+            "description": "The keywords. A keyword can have single spaces; the XML has '+' in their place. A keyword cannot have '+'.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^(?![\\s\\S]*\\n$)[^ \\t\\r\\n+\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+( [^ \\t\\r\\n+\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+)*$"
+            }
+          }
+        }
+      },
+      "DescriptorLang": {
+        "description": "A language tag, the value of xml:lang. The XML has exactly this text.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$"
+      },
+      "DescriptorLocalizedText": {
+        "description": "A text with its language.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lang",
+          "text"
+        ],
+        "properties": {
+          "lang": {
+            "$ref": "#/components/schemas/DescriptorLang"
+          },
+          "text": {
+            "$ref": "#/components/schemas/DescriptorText"
+          }
+        }
+      },
+      "DescriptorLocalizedTexts": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "items": {
+          "$ref": "#/components/schemas/DescriptorLocalizedText"
+        },
+        "description": "The definition `localized_texts` of descriptor.schema.json."
+      },
+      "DescriptorLocalizedUrl": {
+        "description": "A URL with its language.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lang",
+          "url"
+        ],
+        "properties": {
+          "lang": {
+            "$ref": "#/components/schemas/DescriptorLang"
+          },
+          "url": {
+            "$ref": "#/components/schemas/DescriptorHttpUrl"
+          }
+        }
+      },
+      "DescriptorLocalizedUrls": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 32,
+        "items": {
+          "$ref": "#/components/schemas/DescriptorLocalizedUrl"
+        },
+        "description": "The definition `localized_urls` of descriptor.schema.json."
+      },
+      "DescriptorLogo": {
+        "description": "mdui:Logo. The MDUI schema needs the width and the height.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url",
+          "width_pixels",
+          "height_pixels"
+        ],
+        "properties": {
+          "url": {
+            "description": "An http or https URL, or a data URL of a PNG, JPEG, GIF or WebP image.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "pattern": "^(?![\\s\\S]*\\n$)(https?://[^\\u0000-\\u0020\\u007f]+|data:image/(png|jpeg|gif|webp)[;,][^\\u0000-\\u0020\\u007f]*)$"
+          },
+          "width_pixels": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "width, in pixels."
+          },
+          "height_pixels": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "height, in pixels."
+          },
+          "lang": {
+            "$ref": "#/components/schemas/DescriptorLang"
+          }
+        }
+      },
+      "DescriptorOrganization": {
+        "description": "md:Organization. The XML schema needs one item at least in each list.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "names",
+          "display_names",
+          "urls"
+        ],
+        "properties": {
+          "names": {
+            "$ref": "#/components/schemas/DescriptorLocalizedTexts"
+          },
+          "display_names": {
+            "$ref": "#/components/schemas/DescriptorLocalizedTexts"
+          },
+          "urls": {
+            "$ref": "#/components/schemas/DescriptorLocalizedUrls"
+          }
+        }
+      },
+      "DescriptorRegistration": {
+        "description": "mdrpi:RegistrationInfo: who registered the entity. A registrar writes it.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "authority"
+        ],
+        "properties": {
+          "authority": {
+            "$ref": "#/components/schemas/DescriptorUri"
+          },
+          "instant": {
+            "$ref": "#/components/schemas/DescriptorUtcTime"
+          },
+          "policies": {
+            "$ref": "#/components/schemas/DescriptorLocalizedUrls"
+          }
+        }
+      },
+      "DescriptorRequestedAttribute": {
+        "description": "md:RequestedAttribute.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "is_required"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "name_format": {
+            "$ref": "#/components/schemas/DescriptorUri"
+          },
+          "friendly_name": {
+            "$ref": "#/components/schemas/DescriptorText"
+          },
+          "is_required": {
+            "description": "isRequired. It is always in the JSON and in the XML: there is no default.",
+            "type": "boolean"
+          },
+          "values": {
+            "$ref": "#/components/schemas/DescriptorAttributeValues"
+          }
+        }
+      },
+      "DescriptorScope": {
+        "description": "One shibmd:Scope. `match` is the tag. A literal scope and a regular expression have different member names, so one cannot become the other by a change of one flag.",
+        "oneOf": [
+          {
+            "description": "regexp=\"false\": the scope is this text.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "match",
+              "value"
+            ],
+            "properties": {
+              "match": {
+                "const": "literal",
+                "description": "The tag of the scope: `literal` or `regexp`."
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$",
+                "description": "The scope."
+              }
+            }
+          },
+          {
+            "description": "regexp=\"true\": the scope is each text that the expression agrees with.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "match",
+              "pattern"
+            ],
+            "properties": {
+              "match": {
+                "const": "regexp",
+                "description": "The tag of the scope: `literal` or `regexp`."
+              },
+              "pattern": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024,
+                "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0020\\u007f]+$",
+                "description": "The regular expression."
+              }
+            }
+          }
+        ]
+      },
+      "DescriptorSigningMethod": {
+        "description": "alg:SigningMethod.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "method": {
+            "enum": [
+              "rsa-sha1",
+              "rsa-sha224",
+              "rsa-sha256",
+              "rsa-sha384",
+              "rsa-sha512",
+              "rsa-pss-sha256",
+              "rsa-pss-sha384",
+              "rsa-pss-sha512",
+              "ecdsa-sha1",
+              "ecdsa-sha224",
+              "ecdsa-sha256",
+              "ecdsa-sha384",
+              "ecdsa-sha512"
+            ],
+            "description": "Algorithm: the word of the signature algorithm."
+          },
+          "min_key_bits": {
+            "description": "MinKeySize, in bits.",
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 16384
+          },
+          "max_key_bits": {
+            "description": "MaxKeySize, in bits. Not less than min_key_bits (descriptor-ALG-02).",
+            "type": "integer",
+            "minimum": 256,
+            "maximum": 16384
+          }
+        }
+      },
+      "DescriptorSingleLogoutService": {
+        "description": "md:SingleLogoutService.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "binding",
+          "location"
+        ],
+        "properties": {
+          "binding": {
+            "description": "The binding. `post` is HTTP-POST, `redirect` is HTTP-Redirect.",
+            "enum": [
+              "post",
+              "redirect"
+            ]
+          },
+          "location": {
+            "$ref": "#/components/schemas/DescriptorHttpUrl"
+          },
+          "response_location": {
+            "$ref": "#/components/schemas/DescriptorHttpUrl"
+          }
+        }
+      },
+      "DescriptorSingleSignOnService": {
+        "description": "md:SingleSignOnService. The element has no index and no ResponseLocation.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "binding",
+          "location"
+        ],
+        "properties": {
+          "binding": {
+            "description": "The binding. `post` is HTTP-POST, `redirect` is HTTP-Redirect.",
+            "enum": [
+              "post",
+              "redirect"
+            ]
+          },
+          "location": {
+            "$ref": "#/components/schemas/DescriptorHttpUrl"
+          }
+        }
+      },
+      "DescriptorSpEidas": {
+        "description": "The eIDAS facts of a service provider. The XML has eidas:NodeCountry in md:Extensions of the role descriptor and eidas:SPType in md:Extensions of the entity descriptor (eIDAS SAML Message Format, 4.2 and the example of 6.1). A descriptor with this member names eidas in conforms_to, and the eIDAS rules need the two members.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "node_country": {
+            "description": "eidas:NodeCountry: ISO 3166-1 alpha-2.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2,
+            "pattern": "^(?![\\s\\S]*\\n$)[A-Z]{2}$"
+          },
+          "sp_type": {
+            "description": "eidas:SPType.",
+            "enum": [
+              "public",
+              "private"
+            ]
+          }
+        },
+        "minProperties": 1
+      },
+      "DescriptorText": {
+        "description": "A text of an element or of an attribute. It is not empty, it has no white space (space, tab, CR, LF) at its start or at its end, and it has no control character that XML 1.0 cannot have. The process also refuses U+FFFE and U+FFFF in each text (descriptor-TEXT-02). The XML has exactly this text.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048,
+        "pattern": "^(?![ \\t\\r\\n])(?![\\s\\S]*[ \\t\\r\\n]$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]+$"
+      },
+      "DescriptorUiInfo": {
+        "description": "mdui:UIInfo of the role. Each list has one item at most for a language (descriptor-LANG-01).",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "display_names": {
+            "$ref": "#/components/schemas/DescriptorLocalizedTexts"
+          },
+          "descriptions": {
+            "$ref": "#/components/schemas/DescriptorLocalizedTexts"
+          },
+          "keywords": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorKeywords"
+            },
+            "description": "mdui:Keywords: one item for each language."
+          },
+          "information_urls": {
+            "$ref": "#/components/schemas/DescriptorLocalizedUrls"
+          },
+          "privacy_statement_urls": {
+            "$ref": "#/components/schemas/DescriptorLocalizedUrls"
+          },
+          "logos": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/DescriptorLogo"
+            },
+            "description": "mdui:Logo."
+          }
+        },
+        "minProperties": 1
+      },
+      "DescriptorUri": {
+        "description": "An absolute URI: a scheme, ':' and a part with no white space.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2048,
+        "pattern": "^(?![\\s\\S]*\\n$)[A-Za-z][A-Za-z0-9+.-]*:[^\\u0000-\\u0020\\u007f]+$"
+      },
+      "DescriptorUtcTime": {
+        "description": "A time in UTC with seconds, for example 2026-12-06T10:00:00Z.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 20,
+        "pattern": "^(?![\\s\\S]*\\n$)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
       },
       "ResponseFields": {
         "type": "object",

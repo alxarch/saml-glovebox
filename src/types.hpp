@@ -18,6 +18,7 @@
 
 #include "algorithms.hpp"
 #include "descriptor.hpp"
+#include "descriptor_model.hpp"
 #include "xml/forward.hpp"
 
 // A message after verification (verify.hpp).
@@ -59,10 +60,6 @@ struct CallerElement {
     // Signature or XML Encryption namespace: the result cannot represent one. Throws a
     // Refusal "limit" if the JSON of the element alone is larger than a response line.
     static std::optional<CallerElement> from_element(xml::Node element);
-
-    // The same without the response-size lower bound, for metadata.describe: its selection
-    // can drop most of a large element, so the response limit is checked after selection.
-    static std::optional<CallerElement> from_element_unlimited(xml::Node element);
 };
 
 // The shape `NameId`: a saml:NameID.
@@ -789,82 +786,13 @@ struct MetadataDescribeParams {
     std::vector<ExtensionName> extension_names;
 };
 
-// A text with its language: the shape `LocalizedText`.
-struct DescribedText {
-    // The value of xml:lang, or "" if the element has none.
-    std::string lang;
-    std::string text;
-
-    // The text that is directly in a metadata element, and its xml:lang. The text of a
-    // child element is not in it.
-    static DescribedText from_element(xml::Node element);
-};
-
-// An md:RequestedAttribute.
-struct DescribedRequestedAttribute {
-    std::string name;
-    std::optional<std::string> name_format;
-    std::optional<std::string> friendly_name;
-    bool is_required = false;
-
-    // Nothing if the element has no Name.
-    static std::optional<DescribedRequestedAttribute> from_element(xml::Node element);
-};
-
-// An md:AttributeConsumingService.
-struct DescribedAttributeConsumingService {
-    int64_t index = 0;
-    bool is_default = false;
-    // The md:ServiceName elements.
-    std::vector<DescribedText> names;
-    std::vector<DescribedRequestedAttribute> requested_attributes;
-
-    // Nothing if the element has no index that is a number. A requested attribute with no
-    // Name is not in the result.
-    static std::optional<DescribedAttributeConsumingService> from_element(xml::Node element);
-};
-
-// The md:Organization of an entity.
-struct DescribedOrganization {
-    std::vector<DescribedText> names;
-    std::vector<DescribedText> display_names;
-    std::vector<DescribedText> urls;
-
-    static DescribedOrganization from_element(xml::Node element);
-};
-
-// An md:ContactPerson of an entity.
-struct ContactPerson {
-    // The contactType attribute, for example "technical".
-    std::optional<std::string> type;
-    std::optional<std::string> company;
-    std::optional<std::string> given_name;
-    std::optional<std::string> sur_name;
-    std::vector<std::string> email_addresses;
-    std::vector<std::string> telephone_numbers;
-
-    static ContactPerson from_element(xml::Node element);
-};
-
-// The result of metadata.describe: the shape `MetadataDescription`.
+// The result of metadata.describe: the shape `MetadataDescription`. SPECIFICATION.md,
+// section 9.8.
 struct MetadataDescription {
-    std::string entity_id;
-    Role role = Role::SP;
+    // The metadata file of the peer.
     MetadataInfo metadata;
-    std::vector<Endpoint> endpoints;
-    std::vector<std::string> name_id_formats;
-    // For the role sp only.
-    std::optional<bool> authn_requests_signed;
-    std::optional<bool> want_assertions_signed;
-    // For the role idp only.
-    std::optional<bool> want_authn_requests_signed;
-    // Empty for the role idp.
-    std::vector<DescribedAttributeConsumingService> attribute_consuming_services;
-    // Nothing if the document has no md:Organization.
-    std::optional<DescribedOrganization> organization;
-    std::vector<ContactPerson> contacts;
-    // The selected elements of md:Extensions of the entity descriptor and of the role
-    // descriptor.
-    std::vector<CallerElement> entity_extensions;
-    std::vector<CallerElement> role_extensions;
+    // The content of the file for one role, with the names and the forms of the
+    // descriptor. `conforms_to` and `keys` are always empty: the result does not have them.
+    // An endpoint list with no item is not in the result.
+    SamlDescriptor descriptor;
 };

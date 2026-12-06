@@ -2,6 +2,8 @@
 
 #include "encode.hpp"
 
+#include "descriptor_members.hpp"
+
 namespace json {
 
 // Each function makes the JSON of one struct of types.hpp. The names of the JSON members
@@ -626,84 +628,11 @@ yyjson_mut_val *encode_process_info(yyjson_mut_doc *doc, const ProcessInfo &info
 
 // ---- metadata.describe ----
 
-// A list of the shape `LocalizedText`.
-static yyjson_mut_val *encode_localized_texts(yyjson_mut_doc *doc,
-                                              const std::vector<DescribedText> &texts) {
-    yyjson_mut_val *array = yyjson_mut_arr(doc);
-    for (const DescribedText &text : texts) {
-        yyjson_mut_val *entry = yyjson_mut_arr_add_obj(doc, array);
-        put_text(doc, entry, "lang", text.lang);
-        put_text(doc, entry, "text", text.text);
-    }
-    return array;
-}
-
-static yyjson_mut_val *
-encode_attribute_consuming_service(yyjson_mut_doc *doc,
-                                   const DescribedAttributeConsumingService &service) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    yyjson_mut_obj_add_int(doc, object, "index", service.index);
-    yyjson_mut_obj_add_bool(doc, object, "is_default", service.is_default);
-    yyjson_mut_obj_add_val(doc, object, "names", encode_localized_texts(doc, service.names));
-    yyjson_mut_val *attributes = yyjson_mut_obj_add_arr(doc, object, "requested_attributes");
-    for (const DescribedRequestedAttribute &attribute : service.requested_attributes) {
-        yyjson_mut_val *entry = yyjson_mut_arr_add_obj(doc, attributes);
-        put_text(doc, entry, "name", attribute.name);
-        put_optional_text(doc, entry, "name_format", attribute.name_format);
-        put_optional_text(doc, entry, "friendly_name", attribute.friendly_name);
-        yyjson_mut_obj_add_bool(doc, entry, "is_required", attribute.is_required);
-    }
-    return object;
-}
-
-static yyjson_mut_val *encode_contact(yyjson_mut_doc *doc, const ContactPerson &contact) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_optional_text(doc, object, "type", contact.type);
-    put_optional_text(doc, object, "company", contact.company);
-    put_optional_text(doc, object, "given_name", contact.given_name);
-    put_optional_text(doc, object, "sur_name", contact.sur_name);
-    put_texts(doc, object, "email_addresses", contact.email_addresses);
-    put_texts(doc, object, "telephone_numbers", contact.telephone_numbers);
-    return object;
-}
-
 yyjson_mut_val *encode_metadata_description(yyjson_mut_doc *doc,
                                             const MetadataDescription &description) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_text(doc, object, "entity_id", description.entity_id);
-    put_text(doc, object, "role", std::string(role_text(description.role)));
     yyjson_mut_obj_add_val(doc, object, "metadata", encode_metadata_use(doc, description.metadata));
-    yyjson_mut_val *endpoints = yyjson_mut_obj_add_arr(doc, object, "endpoints");
-    for (const Endpoint &endpoint : description.endpoints) {
-        yyjson_mut_arr_append(endpoints, encode_endpoint(doc, endpoint));
-    }
-    put_texts(doc, object, "name_id_formats", description.name_id_formats);
-    put_optional_bool(doc, object, "authn_requests_signed", description.authn_requests_signed);
-    put_optional_bool(doc, object, "want_assertions_signed", description.want_assertions_signed);
-    put_optional_bool(doc, object, "want_authn_requests_signed",
-                      description.want_authn_requests_signed);
-    yyjson_mut_val *services = yyjson_mut_obj_add_arr(doc, object, "attribute_consuming_services");
-    for (const DescribedAttributeConsumingService &service :
-         description.attribute_consuming_services) {
-        yyjson_mut_arr_append(services, encode_attribute_consuming_service(doc, service));
-    }
-    if (description.organization.has_value()) {
-        const DescribedOrganization &organization = description.organization.value();
-        yyjson_mut_val *entry = yyjson_mut_obj_add_obj(doc, object, "organization");
-        yyjson_mut_obj_add_val(doc, entry, "names",
-                               encode_localized_texts(doc, organization.names));
-        yyjson_mut_obj_add_val(doc, entry, "display_names",
-                               encode_localized_texts(doc, organization.display_names));
-        yyjson_mut_obj_add_val(doc, entry, "urls", encode_localized_texts(doc, organization.urls));
-    }
-    yyjson_mut_val *contacts = yyjson_mut_obj_add_arr(doc, object, "contacts");
-    for (const ContactPerson &contact : description.contacts) {
-        yyjson_mut_arr_append(contacts, encode_contact(doc, contact));
-    }
-    yyjson_mut_obj_add_val(doc, object, "entity_extensions",
-                           encode_elements(doc, description.entity_extensions));
-    yyjson_mut_obj_add_val(doc, object, "role_extensions",
-                           encode_elements(doc, description.role_extensions));
+    put_saml_descriptor_members(doc, object, description.descriptor, false);
     return object;
 }
 

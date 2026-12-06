@@ -318,19 +318,31 @@ RoleDescriptor read_role_descriptor(xml::Node root, std::optional<Role> role) {
     return result;
 }
 
-std::optional<Endpoint> default_endpoint(const std::vector<Endpoint> &endpoints) {
-    for (const Endpoint &endpoint : endpoints) {
-        if (endpoint.is_default == true) {
-            return endpoint;
+std::optional<size_t> default_position(const std::vector<std::optional<bool>> &defaults) {
+    for (size_t i = 0; i < defaults.size(); i++) {
+        if (defaults[i] == true) {
+            return i;
         }
     }
-    for (const Endpoint &endpoint : endpoints) {
-        if (!endpoint.is_default.has_value()) {
-            return endpoint;
+    for (size_t i = 0; i < defaults.size(); i++) {
+        if (!defaults[i].has_value()) {
+            return i;
         }
     }
-    if (endpoints.empty()) {
+    if (defaults.empty()) {
         return std::nullopt;
     }
-    return endpoints[0];
+    return 0;
+}
+
+std::optional<Endpoint> default_endpoint(const std::vector<Endpoint> &endpoints) {
+    std::vector<std::optional<bool>> defaults;
+    for (const Endpoint &endpoint : endpoints) {
+        defaults.push_back(endpoint.is_default);
+    }
+    std::optional<size_t> position = default_position(defaults);
+    if (!position.has_value()) {
+        return std::nullopt;
+    }
+    return endpoints[position.value()];
 }

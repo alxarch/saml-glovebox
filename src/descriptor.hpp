@@ -3,6 +3,7 @@
 // SPECIFICATION.md, sections 9.6 and 13.1. All other content of a document is ignored.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -83,7 +84,13 @@ RoleDescriptor read_role_descriptor(xml::Node root, std::optional<Role> role);
 // the document has none. read_role_descriptor refuses a document with two descriptors of one role.
 xml::Node expect_role_element(xml::Node root, Role role);
 
-// The default endpoint of `endpoints` (SAML Metadata 2.2.3): the first one with isDefault
-// true; else the first one with no isDefault; else the first one. Nothing if `endpoints` is
-// empty. The caller gives only the endpoints of one kind and binding.
+// The position of the default item of an indexed list (SAML Metadata 2.2.3): the first
+// item with isDefault true; else the first one with no isDefault; else the first one.
+// `defaults` has the isDefault attribute of each item, in the order of the list. Nothing
+// if the list is empty.
+std::optional<size_t> default_position(const std::vector<std::optional<bool>> &defaults);
+
+// The default endpoint of `endpoints`: the endpoint at the default_position of their
+// isDefault attributes. Nothing if `endpoints` is empty. The caller gives only the
+// endpoints of one kind and binding.
 std::optional<Endpoint> default_endpoint(const std::vector<Endpoint> &endpoints);

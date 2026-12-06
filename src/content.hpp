@@ -26,8 +26,9 @@ VerifiedLogoutRequest logout_request_content(const VerifiedMessage &message);
 // The content of a verified LogoutResponse. Call check_logout before this function.
 VerifiedLogoutResponse logout_response_content(const VerifiedMessage &message);
 
-// The description of the metadata document of a peer, for the role of `peer.metadata`.
-// md:Extensions gives only the elements whose names are in `extension_names`, at each
+// The description of the metadata document of a peer, for the role of `peer.metadata`,
+// with the names and the forms of the descriptor. The elements of md:Extensions that the
+// descriptor has no type for are those whose names are in `extension_names`, at each
 // level. It refuses nothing: a value that does not have its form is not in the result
 // (SPECIFICATION.md, section 9.8).
 MetadataDescription metadata_description(const PeerDocument &peer,

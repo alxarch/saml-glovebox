@@ -6,11 +6,13 @@
 
 #include "algorithms.hpp"
 #include "checks.hpp"
+#include "descriptor_forms.hpp"
 #include "limits.hpp"
 #include "process.hpp"
 #include "profile_rules.hpp"
 #include "refusal.hpp"
 #include "times.hpp"
+#include "xml/parts.hpp"
 #include "xml/xml.hpp"
 
 static const char NS_XS[] = "http://www.w3.org/2001/XMLSchema";
@@ -121,11 +123,6 @@ static std::optional<CallerElement> convert_element(xml::Node element, size_t &j
 std::optional<CallerElement> CallerElement::from_element(xml::Node element) {
     size_t json_bytes = 0;
     return convert_element(element, json_bytes, MAX_RESPONSE_BYTES);
-}
-
-std::optional<CallerElement> CallerElement::from_element_unlimited(xml::Node element) {
-    size_t json_bytes = 0;
-    return convert_element(element, json_bytes, SIZE_MAX);
 }
 
 // The child elements of `parent` in the shape `Element` of the API.
@@ -812,8 +809,102 @@ VerifiedLogoutResponse logout_response_content(const VerifiedMessage &message) {
 
 // ---- The description of a metadata document ----
 //
+// The description has the names and the forms of the descriptor (descriptor_model.hpp).
 // A metadata file that the verification accepts must also give a description: the
-// functions below refuse nothing. A value that does not have its form is not in the result.
+// functions below refuse nothing. The rules for each value (SPECIFICATION.md, section 9.8):
+// - A text has no white space at its start and its end.
+// - A value that does not have its form in descriptor.schema.json is not in the result.
+//   descriptor_forms.hpp has the forms, which the decoder of the descriptor also uses.
+// - An object that then does not have a necessary member is not in the result.
+// - A list with no item is not in the result. An item after the maximum of a list is not
+//   in it, and an item that is equal to an earlier item of a list of unique items is not
+//   in it.
+
+// The binding of idpdisc:DiscoveryResponse.
+static const char DISCOVERY_BINDING[] =
+    "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
+
+// The limits of extension elements: SPECIFICATION.md, section 13.1.4.
+static const int64_t MAX_EXTENSION_LEVELS = 4;
+static const size_t MAX_EXTENSION_CHILDREN = 32;
+static const size_t MAX_EXTENSION_ATTRIBUTES = 16;
+static const size_t MAX_EXTENSION_ELEMENTS = 256;
+
+// The definition `text` of the descriptor: 1 to 2048 characters. Nothing if the text does
+// not have that form.
+static std::optional<std::string> text_value(std::string_view text) {
+    if (text.empty() || !is_xml_text_within(text, 2048) || !is_text(text)) {
+        return std::nullopt;
+    }
+    return std::string(text);
+}
+
+// The definition `uri`: an absolute URI of 2048 characters at most.
+static std::optional<std::string> uri_value(std::string_view text) {
+    if (!is_xml_text_within(text, 2048) || !is_uri(text)) {
+        return std::nullopt;
+    }
+    return std::string(text);
+}
+
+// The definition `http_url`: an http or https URL of 2048 characters at most.
+static std::optional<std::string> http_url_value(std::string_view text) {
+    if (!is_xml_text_within(text, 2048) || !is_http_url(text)) {
+        return std::nullopt;
+    }
+    return std::string(text);
+}
+
+// The definition `lang`: a language tag. It is never "".
+static std::optional<std::string> lang_value(std::string_view text) {
+    if (!is_xml_text_within(text, 64) || !is_lang(text)) {
+        return std::nullopt;
+    }
+    return std::string(text);
+}
+
+// A token of `maximum` characters at most: text with no white space.
+static bool is_token_within(std::string_view text, size_t maximum) {
+    return is_xml_text_within(text, maximum) && is_token(text);
+}
+
+// The xs:boolean lexical space: "true", "false", "1" and "0", with or without white space
+// around the value. Nothing for another value.
+static std::optional<bool> boolean_value(std::string_view text) {
+    std::string_view value = trim(text);
+    if (value == "true" || value == "1") {
+        return true;
+    }
+    if (value == "false" || value == "0") {
+        return false;
+    }
+    return std::nullopt;
+}
+
+// A whole number of `minimum` to `maximum`, with or without white space around it.
+static std::optional<int64_t> number_in_range(std::string_view text, int64_t minimum,
+                                              int64_t maximum) {
+    std::string_view value = trim(text);
+    if (value.empty() || value.size() > 9 ||
+        value.find_first_not_of("0123456789") != std::string::npos) {
+        return std::nullopt;
+    }
+    int64_t number = std::stoll(std::string(value));
+    if (number < minimum || number > maximum) {
+        return std::nullopt;
+    }
+    return number;
+}
+
+// An index of an indexed endpoint or service: xs:unsignedShort, 0 to 65535.
+static std::optional<int64_t> index_value(std::string_view text) {
+    return number_in_range(text, 0, 65535);
+}
+
+// MinKeySize or MaxKeySize of alg:SigningMethod: 256 to 16384 bits.
+static std::optional<int64_t> key_bits_value(std::string_view text) {
+    return number_in_range(text, 256, 16384);
+}
 
 // The text that is directly in the element, with no white space at its start and its end.
 // The text of a child element is not in it.
@@ -821,157 +912,714 @@ static std::string own_trimmed_text(xml::Node element) {
     return std::string(trim(element.own_text()));
 }
 
-// own_trimmed_text of each child with this name.
-static std::vector<std::string> own_texts(xml::Node parent, const xml::Name &name) {
-    std::vector<std::string> texts;
+// Adds `text` to `list` if the list does not have it and has less than `maximum` items.
+static void add_unique(std::vector<std::string> &list, const std::string &text, size_t maximum) {
+    if (list.size() >= maximum) {
+        return;
+    }
+    for (const std::string &item : list) {
+        if (item == text) {
+            return;
+        }
+    }
+    list.push_back(text);
+}
+
+// The text and the xml:lang of an element. Nothing if one of the two does not have its
+// form: so a text with no xml:lang is not in the result.
+static std::optional<LocalizedText> localized_text(xml::Node element) {
+    std::optional<std::string> lang = element.attr(xml::XML.lang).and_then(lang_value);
+    std::optional<std::string> text = text_value(own_trimmed_text(element));
+    if (!lang.has_value() || !text.has_value()) {
+        return std::nullopt;
+    }
+    LocalizedText result = {.lang = lang.value(), .text = text.value()};
+    return result;
+}
+
+// The URL and the xml:lang of an element. Nothing if one of the two does not have its form.
+static std::optional<LocalizedUrl> localized_url(xml::Node element) {
+    std::optional<std::string> lang = element.attr(xml::XML.lang).and_then(lang_value);
+    std::optional<std::string> url = http_url_value(own_trimmed_text(element));
+    if (!lang.has_value() || !url.has_value()) {
+        return std::nullopt;
+    }
+    LocalizedUrl result = {.lang = lang.value(), .url = url.value()};
+    return result;
+}
+
+// The localized texts of the children with this name: 32 at most.
+static std::vector<LocalizedText> localized_texts(xml::Node parent, const xml::Name &name) {
+    std::vector<LocalizedText> texts;
     for (xml::Node child : parent.children(name)) {
-        texts.push_back(own_trimmed_text(child));
+        std::optional<LocalizedText> text = localized_text(child);
+        if (text.has_value() && texts.size() < 32) {
+            texts.push_back(text.value());
+        }
     }
     return texts;
 }
 
-// The texts with a language of each child with this name.
-static std::vector<DescribedText> localized_texts(xml::Node parent, const xml::Name &name) {
-    std::vector<DescribedText> texts;
+// The localized URLs of the children with this name: 32 at most.
+static std::vector<LocalizedUrl> localized_urls(xml::Node parent, const xml::Name &name) {
+    std::vector<LocalizedUrl> urls;
     for (xml::Node child : parent.children(name)) {
-        texts.push_back(DescribedText::from_element(child));
+        std::optional<LocalizedUrl> url = localized_url(child);
+        if (url.has_value() && urls.size() < 32) {
+            urls.push_back(url.value());
+        }
     }
-    return texts;
+    return urls;
 }
 
-// The number that the text is, or nothing if the text is not a whole number of 1 to 9
-// digits.
-static std::optional<int64_t> whole_number(std::string_view text) {
-    if (text.empty() || text.size() > 9 ||
-        text.find_first_not_of("0123456789") != std::string::npos) {
+// ---- Attributes ----
+
+// A saml:AttributeValue: text with no xsi:type, or with the xsi:type xs:string or
+// xs:anyURI. Nothing for a value with a child element, with xsi:nil, or with another type.
+static std::optional<DescriptorAttributeValue> describe_attribute_value(xml::Node element) {
+    xml::ElementParts parts = xml::element_parts(element);
+    if (!parts.elements.empty() || element.attr(xml::XSI.nil).has_value()) {
         return std::nullopt;
     }
-    return std::stoll(std::string(text));
-}
-
-DescribedText DescribedText::from_element(xml::Node element) {
-    DescribedText result = {
-        .lang = element.attr(xml::XML.lang).transform(trim).transform(copy_text).value_or(""),
-        .text = own_trimmed_text(element),
-    };
-    return result;
-}
-
-std::optional<DescribedRequestedAttribute>
-DescribedRequestedAttribute::from_element(xml::Node element) {
-    DescribedRequestedAttribute result = {
-        .name = element.attr("Name").transform(trim).transform(copy_text).value_or(""),
-        .name_format = element.attr("NameFormat").transform(trim).transform(copy_text),
-        .friendly_name = element.attr("FriendlyName").transform(trim).transform(copy_text),
-        .is_required = element.attr("isRequired").transform(expect_boolean).value_or(false),
-    };
-    if (result.name.empty()) {
+    std::string text(trim(parts.text));
+    if (!is_xml_text_within(text, 4096) || !is_text(text)) {
         return std::nullopt;
     }
-    return result;
+    std::optional<std::string_view> type = element.attr(xml::XSI.type);
+    if (!type.has_value()) {
+        return TextValue{.text = text};
+    }
+    std::string qname(trim(type.value()));
+    std::string prefix;
+    std::string local = qname;
+    size_t colon = qname.find(':');
+    if (colon != std::string::npos) {
+        prefix = qname.substr(0, colon);
+        local = qname.substr(colon + 1);
+    }
+    std::optional<std::string> uri = xml::prefix_namespace(element, prefix);
+    std::optional<XsiType> xsi_type = xsi_type_from_name(local);
+    if (uri != NS_XS || !xsi_type.has_value()) {
+        return std::nullopt;
+    }
+    return TypedTextValue{.xsi_type = xsi_type.value(), .text = text};
 }
 
-std::optional<DescribedAttributeConsumingService>
-DescribedAttributeConsumingService::from_element(xml::Node element) {
-    // and_then is transform for a function that gives an optional.
-    std::optional<int64_t> index = element.attr("index").transform(trim).and_then(whole_number);
+// The saml:AttributeValue children of an element: 64 at most.
+static std::vector<DescriptorAttributeValue> describe_attribute_values(xml::Node element) {
+    std::vector<DescriptorAttributeValue> values;
+    for (xml::Node child : element.children(xml::SAML.AttributeValue)) {
+        std::optional<DescriptorAttributeValue> value = describe_attribute_value(child);
+        if (value.has_value() && values.size() < 64) {
+            values.push_back(value.value());
+        }
+    }
+    return values;
+}
+
+// A saml:Attribute. Nothing if it has no Name of the form `text`.
+static std::optional<DescriptorAttribute> describe_attribute(xml::Node element) {
+    std::optional<std::string> name = element.attr("Name").transform(trim).and_then(text_value);
+    if (!name.has_value()) {
+        return std::nullopt;
+    }
+    DescriptorAttribute attribute = {
+        .name = name.value(),
+        .name_format = element.attr("NameFormat").transform(trim).and_then(uri_value),
+        .friendly_name = element.attr("FriendlyName").transform(trim).and_then(text_value),
+        .values = describe_attribute_values(element),
+    };
+    return attribute;
+}
+
+// The saml:Attribute children of `parent`: 64 at most. With `values_necessary`, an
+// attribute with no value is not in the list: an item of entity_attributes needs one.
+static std::vector<DescriptorAttribute> describe_attributes(xml::Node parent,
+                                                            bool values_necessary) {
+    std::vector<DescriptorAttribute> attributes;
+    for (xml::Node child : parent.children(xml::SAML.Attribute)) {
+        std::optional<DescriptorAttribute> attribute = describe_attribute(child);
+        if (!attribute.has_value() || attributes.size() >= 64) {
+            continue;
+        }
+        if (values_necessary && attribute.value().values.empty()) {
+            continue;
+        }
+        attributes.push_back(attribute.value());
+    }
+    return attributes;
+}
+
+// An md:RequestedAttribute. Nothing if it has no Name of the form `text`, or if its
+// isRequired is not a boolean. An element with no isRequired has false, the default of
+// the XML schema.
+static std::optional<RequestedAttribute> describe_requested_attribute(xml::Node element) {
+    std::optional<std::string> name = element.attr("Name").transform(trim).and_then(text_value);
+    std::optional<bool> is_required = false;
+    std::optional<std::string_view> required_text = element.attr("isRequired");
+    if (required_text.has_value()) {
+        is_required = boolean_value(required_text.value());
+    }
+    if (!name.has_value() || !is_required.has_value()) {
+        return std::nullopt;
+    }
+    RequestedAttribute attribute = {
+        .name = name.value(),
+        .name_format = element.attr("NameFormat").transform(trim).and_then(uri_value),
+        .friendly_name = element.attr("FriendlyName").transform(trim).and_then(text_value),
+        .is_required = is_required.value(),
+        .values = describe_attribute_values(element),
+    };
+    return attribute;
+}
+
+// ---- Endpoints and services ----
+
+// The isDefault attribute of an indexed item: nothing if the element has none. A value
+// that is not a boolean gives the error: the caller leaves the item out.
+struct DefaultFlag {
+    std::optional<bool> is_default;
+    bool correct = true;
+};
+
+static DefaultFlag default_flag(xml::Node element) {
+    std::optional<std::string_view> text = element.attr("isDefault");
+    if (!text.has_value()) {
+        return {};
+    }
+    std::optional<bool> value = boolean_value(text.value());
+    DefaultFlag flag = {.is_default = value, .correct = value.has_value()};
+    return flag;
+}
+
+// The index in `indexes` at the default position of `defaults` (SAML Metadata 2.2.3, with
+// default_position of descriptor.hpp). `indexes` is not empty.
+static int64_t default_index(const std::vector<int64_t> &indexes,
+                             const std::vector<std::optional<bool>> &defaults) {
+    return indexes[default_position(defaults).value_or(0)];
+}
+
+// The assertion consumer services of the process: the endpoints of the kind with the
+// binding HTTP-POST. An endpoint with no index is not in the list: the model needs one.
+static AssertionConsumerServices describe_assertion_consumer_services(const RoleDescriptor &role) {
+    AssertionConsumerServices services;
+    std::vector<int64_t> indexes;
+    std::vector<std::optional<bool>> defaults;
+    for (const Endpoint &endpoint : role.endpoints) {
+        if (endpoint.kind != EndpointKind::ASSERTION_CONSUMER_SERVICE ||
+            endpoint.binding != Binding::POST) {
+            continue;
+        }
+        std::optional<std::string> location = http_url_value(endpoint.location);
+        bool has_index = endpoint.index.has_value() && endpoint.index.value() <= 65535;
+        if (!location.has_value() || !has_index || services.endpoints.size() >= 64) {
+            continue;
+        }
+        services.endpoints.push_back(
+            {.index = endpoint.index.value(), .location = location.value()});
+        indexes.push_back(endpoint.index.value());
+        defaults.push_back(endpoint.is_default);
+    }
+    if (!indexes.empty()) {
+        services.default_index = default_index(indexes, defaults);
+    }
+    return services;
+}
+
+// The single sign-on services of the process: 16 at most.
+static std::vector<SingleSignOnService>
+describe_single_sign_on_services(const RoleDescriptor &role) {
+    std::vector<SingleSignOnService> services;
+    for (const Endpoint &endpoint : role.endpoints) {
+        if (endpoint.kind != EndpointKind::SINGLE_SIGN_ON_SERVICE) {
+            continue;
+        }
+        std::optional<std::string> location = http_url_value(endpoint.location);
+        if (location.has_value() && services.size() < 16) {
+            services.push_back({.binding = endpoint.binding, .location = location.value()});
+        }
+    }
+    return services;
+}
+
+// The single logout services of the process: 16 at most.
+static std::vector<SingleLogoutService>
+describe_single_logout_services(const RoleDescriptor &role) {
+    std::vector<SingleLogoutService> services;
+    for (const Endpoint &endpoint : role.endpoints) {
+        if (endpoint.kind != EndpointKind::SINGLE_LOGOUT_SERVICE) {
+            continue;
+        }
+        std::optional<std::string> location = http_url_value(endpoint.location);
+        if (!location.has_value() || services.size() >= 16) {
+            continue;
+        }
+        SingleLogoutService service = {
+            .binding = endpoint.binding,
+            .location = location.value(),
+            .response_location = endpoint.response_location.and_then(http_url_value),
+        };
+        services.push_back(service);
+    }
+    return services;
+}
+
+// An md:AttributeConsumingService. Nothing if it has no index, no name or no requested
+// attribute.
+static std::optional<AttributeConsumingService>
+describe_attribute_consuming_service(xml::Node element) {
+    std::optional<int64_t> index = element.attr("index").and_then(index_value);
     if (!index.has_value()) {
         return std::nullopt;
     }
-    DescribedAttributeConsumingService result = {
+    AttributeConsumingService service = {
         .index = index.value(),
-        .is_default = element.attr("isDefault").transform(expect_boolean).value_or(false),
         .names = localized_texts(element, xml::MD.ServiceName),
+        .descriptions = localized_texts(element, xml::MD.ServiceDescription),
     };
     for (xml::Node child : element.children(xml::MD.RequestedAttribute)) {
-        std::optional<DescribedRequestedAttribute> attribute =
-            DescribedRequestedAttribute::from_element(child);
-        if (attribute.has_value()) {
-            result.requested_attributes.push_back(attribute.value());
+        std::optional<RequestedAttribute> attribute = describe_requested_attribute(child);
+        if (attribute.has_value() && service.requested_attributes.size() < 64) {
+            service.requested_attributes.push_back(attribute.value());
         }
     }
-    return result;
+    if (service.names.empty() || service.requested_attributes.empty()) {
+        return std::nullopt;
+    }
+    return service;
 }
 
-DescribedOrganization DescribedOrganization::from_element(xml::Node element) {
-    DescribedOrganization result = {
+// The md:AttributeConsumingService elements of a service provider: 64 at most. Nothing if
+// none has its form.
+static std::optional<AttributeConsumingServices>
+describe_attribute_consuming_services(xml::Node role_element) {
+    AttributeConsumingServices services;
+    std::vector<int64_t> indexes;
+    std::vector<std::optional<bool>> defaults;
+    for (xml::Node child : role_element.children(xml::MD.AttributeConsumingService)) {
+        std::optional<AttributeConsumingService> service =
+            describe_attribute_consuming_service(child);
+        DefaultFlag flag = default_flag(child);
+        if (!service.has_value() || !flag.correct || services.services.size() >= 64) {
+            continue;
+        }
+        services.services.push_back(service.value());
+        indexes.push_back(service.value().index);
+        defaults.push_back(flag.is_default);
+    }
+    if (services.services.empty()) {
+        return std::nullopt;
+    }
+    services.default_index = default_index(indexes, defaults);
+    return services;
+}
+
+// The idpdisc:DiscoveryResponse elements of md:Extensions of a service provider: 64 at
+// most. Nothing if none has its form.
+static std::optional<DiscoveryResponses> describe_discovery_responses(xml::Node extensions) {
+    DiscoveryResponses responses;
+    std::vector<int64_t> indexes;
+    std::vector<std::optional<bool>> defaults;
+    for (xml::Node child : extensions.children(xml::IDPDISC.DiscoveryResponse)) {
+        bool binding = child.attr("Binding").transform(trim) == DISCOVERY_BINDING;
+        std::optional<int64_t> index = child.attr("index").and_then(index_value);
+        std::optional<std::string> location =
+            child.attr("Location").transform(trim).and_then(http_url_value);
+        DefaultFlag flag = default_flag(child);
+        bool correct = binding && index.has_value() && location.has_value() && flag.correct;
+        if (!correct || responses.endpoints.size() >= 64) {
+            continue;
+        }
+        responses.endpoints.push_back({.index = index.value(), .location = location.value()});
+        indexes.push_back(index.value());
+        defaults.push_back(flag.is_default);
+    }
+    if (responses.endpoints.empty()) {
+        return std::nullopt;
+    }
+    responses.default_index = default_index(indexes, defaults);
+    return responses;
+}
+
+// ---- mdui, shibmd ----
+
+// An mdui:Keywords. A '+' in a keyword of the XML is a space in the JSON. Nothing if it has
+// no xml:lang or no keyword of its form.
+static std::optional<Keywords> describe_keywords(xml::Node element) {
+    std::optional<std::string> lang = element.attr(xml::XML.lang).and_then(lang_value);
+    if (!lang.has_value()) {
+        return std::nullopt;
+    }
+    Keywords keywords = {.lang = lang.value()};
+    for (const std::string &word : split_words(element.own_text())) {
+        std::string keyword;
+        for (char character : word) {
+            if (character == '+') {
+                keyword += ' ';
+            } else {
+                keyword += character;
+            }
+        }
+        if (is_xml_text_within(keyword, 256) && is_keyword(keyword)) {
+            add_unique(keywords.words, keyword, 64);
+        }
+    }
+    if (keywords.words.empty()) {
+        return std::nullopt;
+    }
+    return keywords;
+}
+
+// The width or the height of a logo, in pixels: 1 to 100000.
+static std::optional<int64_t> pixels_value(std::string_view text) {
+    return number_in_range(text, 1, 100000);
+}
+
+// An mdui:Logo. Nothing if its URL, its width or its height does not have its form. An
+// xml:lang that does not have its form is not in the result.
+static std::optional<Logo> describe_logo(xml::Node element) {
+    std::string url = own_trimmed_text(element);
+    std::optional<int64_t> width = element.attr("width").and_then(pixels_value);
+    std::optional<int64_t> height = element.attr("height").and_then(pixels_value);
+    bool correct_url = is_xml_text_within(url, 65536) && is_logo_url(url);
+    if (!correct_url || !width.has_value() || !height.has_value()) {
+        return std::nullopt;
+    }
+    Logo logo = {
+        .url = url,
+        .width_pixels = width.value(),
+        .height_pixels = height.value(),
+        .lang = element.attr(xml::XML.lang).and_then(lang_value),
+    };
+    return logo;
+}
+
+// The mdui:UIInfo of a role. Nothing if no list has an item.
+static std::optional<UiInfo> describe_ui_info(xml::Node element) {
+    UiInfo info = {
+        .display_names = localized_texts(element, xml::MDUI.DisplayName),
+        .descriptions = localized_texts(element, xml::MDUI.Description),
+        .information_urls = localized_urls(element, xml::MDUI.InformationURL),
+        .privacy_statement_urls = localized_urls(element, xml::MDUI.PrivacyStatementURL),
+    };
+    for (xml::Node child : element.children(xml::MDUI.Keywords)) {
+        std::optional<Keywords> keywords = describe_keywords(child);
+        if (keywords.has_value() && info.keywords.size() < 32) {
+            info.keywords.push_back(keywords.value());
+        }
+    }
+    for (xml::Node child : element.children(xml::MDUI.Logo)) {
+        std::optional<Logo> logo = describe_logo(child);
+        if (logo.has_value() && info.logos.size() < 16) {
+            info.logos.push_back(logo.value());
+        }
+    }
+    bool empty = info.display_names.empty() && info.descriptions.empty() && info.keywords.empty() &&
+                 info.information_urls.empty() && info.privacy_statement_urls.empty() &&
+                 info.logos.empty();
+    if (empty) {
+        return std::nullopt;
+    }
+    return info;
+}
+
+// The mdui:DiscoHints of an identity provider. Nothing if no list has an item.
+static std::optional<DiscoHints> describe_disco_hints(xml::Node element) {
+    DiscoHints hints;
+    for (xml::Node child : element.children(xml::MDUI.IPHint)) {
+        std::string hint = own_trimmed_text(child);
+        if (is_token_within(hint, 64)) {
+            add_unique(hints.ip_hints, hint, 64);
+        }
+    }
+    for (xml::Node child : element.children(xml::MDUI.DomainHint)) {
+        std::string hint = own_trimmed_text(child);
+        if (is_token_within(hint, 255)) {
+            add_unique(hints.domain_hints, hint, 64);
+        }
+    }
+    for (xml::Node child : element.children(xml::MDUI.GeolocationHint)) {
+        std::string hint = own_trimmed_text(child);
+        if (is_xml_text_within(hint, 255) && is_uri(hint)) {
+            add_unique(hints.geolocation_hints, hint, 64);
+        }
+    }
+    if (hints.ip_hints.empty() && hints.domain_hints.empty() && hints.geolocation_hints.empty()) {
+        return std::nullopt;
+    }
+    return hints;
+}
+
+// The shibmd:Scope elements of md:Extensions of an identity provider: 64 at most, each one
+// time. Nothing for a scope whose regexp is not a boolean.
+static std::vector<Scope> describe_scopes(xml::Node extensions) {
+    std::vector<Scope> scopes;
+    for (xml::Node child : extensions.children(xml::SHIBMD.Scope)) {
+        std::optional<bool> regexp = false;
+        std::optional<std::string_view> regexp_text = child.attr("regexp");
+        if (regexp_text.has_value()) {
+            regexp = boolean_value(regexp_text.value());
+        }
+        std::string text = own_trimmed_text(child);
+        if (!regexp.has_value() || scopes.size() >= 64) {
+            continue;
+        }
+        Scope scope = LiteralScope{.value = text};
+        bool correct = is_token_within(text, 255);
+        if (regexp.value()) {
+            scope = RegexpScope{.pattern = text};
+            correct = is_token_within(text, 1024);
+        }
+        bool known = false;
+        for (const Scope &other : scopes) {
+            if (other == scope) {
+                known = true;
+            }
+        }
+        if (correct && !known) {
+            scopes.push_back(scope);
+        }
+    }
+    return scopes;
+}
+
+// ---- The entity descriptor ----
+
+// An md:Organization. Nothing if one of its three lists has no item: the model needs them.
+static std::optional<Organization> describe_organization(xml::Node element) {
+    Organization organization = {
         .names = localized_texts(element, xml::MD.OrganizationName),
         .display_names = localized_texts(element, xml::MD.OrganizationDisplayName),
-        .urls = localized_texts(element, xml::MD.OrganizationURL),
+        .urls = localized_urls(element, xml::MD.OrganizationURL),
     };
-    return result;
+    if (organization.names.empty() || organization.display_names.empty() ||
+        organization.urls.empty()) {
+        return std::nullopt;
+    }
+    return organization;
 }
 
-ContactPerson ContactPerson::from_element(xml::Node element) {
-    ContactPerson result = {
-        .type = element.attr("contactType").transform(trim).transform(copy_text),
-        .company = element.find_child(xml::MD.Company).transform(own_trimmed_text),
-        .given_name = element.find_child(xml::MD.GivenName).transform(own_trimmed_text),
-        .sur_name = element.find_child(xml::MD.SurName).transform(own_trimmed_text),
-        .email_addresses = own_texts(element, xml::MD.EmailAddress),
-        .telephone_numbers = own_texts(element, xml::MD.TelephoneNumber),
+// An md:ContactPerson. Nothing if its contactType is not a word of the model.
+static std::optional<Contact> describe_contact(xml::Node element) {
+    std::optional<ContactType> type =
+        element.attr("contactType").transform(trim).and_then(contact_type_from_text);
+    if (!type.has_value()) {
+        return std::nullopt;
+    }
+    Contact contact = {
+        .type = type.value(),
+        .company =
+            element.find_child(xml::MD.Company).transform(own_trimmed_text).and_then(text_value),
+        .given_name =
+            element.find_child(xml::MD.GivenName).transform(own_trimmed_text).and_then(text_value),
+        .sur_name =
+            element.find_child(xml::MD.SurName).transform(own_trimmed_text).and_then(text_value),
     };
-    return result;
+    for (xml::Node child : element.children(xml::MD.EmailAddress)) {
+        std::string address = own_trimmed_text(child);
+        if (is_xml_text_within(address, 1024) && is_mailto(address)) {
+            add_unique(contact.email_addresses, address, 8);
+        }
+    }
+    for (xml::Node child : element.children(xml::MD.TelephoneNumber)) {
+        std::optional<std::string> number = text_value(own_trimmed_text(child));
+        if (number.has_value()) {
+            add_unique(contact.telephone_numbers, number.value(), 8);
+        }
+    }
+    return contact;
 }
+
+// An mdrpi:RegistrationInfo. Nothing if it has no registrationAuthority of its form. A
+// registrationInstant that is not a UTC time with seconds and "Z" is not in the result.
+static std::optional<Registration> describe_registration(xml::Node element) {
+    std::optional<std::string> authority =
+        element.attr("registrationAuthority").transform(trim).and_then(uri_value);
+    if (!authority.has_value()) {
+        return std::nullopt;
+    }
+    Registration registration = {
+        .authority = authority.value(),
+        .policies = localized_urls(element, xml::MDRPI.RegistrationPolicy),
+    };
+    std::optional<std::string_view> instant = element.attr("registrationInstant").transform(trim);
+    if (instant.has_value() && is_utc_time(instant.value())) {
+        registration.instant = std::string(instant.value());
+    }
+    return registration;
+}
+
+// The alg:DigestMethod and alg:SigningMethod elements of md:Extensions of the entity. An
+// algorithm that the process does not permit is not in the result. Nothing if no list has
+// an item.
+static std::optional<AlgorithmSupport> describe_algorithm_support(xml::Node extensions) {
+    AlgorithmSupport support;
+    for (xml::Node child : extensions.children(xml::ALG.DigestMethod)) {
+        std::optional<DigestMethod> method =
+            child.attr("Algorithm").transform(trim).and_then(digest_method_from_uri);
+        bool known = false;
+        for (DigestMethod other : support.digest_methods) {
+            if (method == other) {
+                known = true;
+            }
+        }
+        if (method.has_value() && !known && support.digest_methods.size() < 8) {
+            support.digest_methods.push_back(method.value());
+        }
+    }
+    for (xml::Node child : extensions.children(xml::ALG.SigningMethod)) {
+        std::optional<SignatureMethod> method =
+            child.attr("Algorithm").transform(trim).and_then(signature_method_from_uri);
+        if (!method.has_value() || support.signing_methods.size() >= 16) {
+            continue;
+        }
+        SigningMethodSupport entry = {
+            .method = method.value(),
+            .min_key_bits = child.attr("MinKeySize").and_then(key_bits_value),
+            .max_key_bits = child.attr("MaxKeySize").and_then(key_bits_value),
+        };
+        support.signing_methods.push_back(entry);
+    }
+    if (support.digest_methods.empty() && support.signing_methods.empty()) {
+        return std::nullopt;
+    }
+    return support;
+}
+
+// ---- Extension elements ----
 
 // True if the name of the element is one of `names`.
-static bool is_selected(const CallerElement &element, const std::vector<ExtensionName> &names) {
+static bool is_selected(const xml::Name &name, const std::vector<ExtensionName> &names) {
     for (const ExtensionName &item : names) {
-        if (item.namespace_uri == element.namespace_uri && item.name == element.name) {
+        if (item.namespace_uri == name.namespace_uri && item.name == name.local_name) {
             return true;
         }
     }
     return false;
 }
 
-// A copy of `element` with only the child elements whose names are in `names`, at each
-// level. A child element that is not in `names` is not in the result, with all its content,
-// and the text before it and after it becomes one text. The function calls itself for each
-// level: the depth of the document has a limit.
-static CallerElement selected_children(const CallerElement &element,
-                                       const std::vector<ExtensionName> &names) {
-    CallerElement result = {
-        .namespace_uri = element.namespace_uri,
-        .name = element.name,
-        .attributes = element.attributes,
+// An element of md:Extensions with no type, in the form of the extension element of the
+// model (SPECIFICATION.md, section 13.1.4), at `level` (1 to 4). Only the child elements
+// whose names are in `names` are in it. `count` is the number of elements of the list in
+// all its levels: 256 at most. Nothing if the element does not have the form: a namespace
+// that the model reserves, text and child elements together, a level over 4. An attribute
+// that does not have its form is not in the result, and the same rule applies to each
+// child element. The function calls itself for each level, to the limit.
+static std::optional<ExtensionElement>
+describe_extension_element(xml::Node element, const std::vector<ExtensionName> &names,
+                           int64_t level, size_t &count) {
+    xml::Name name = element.name();
+    bool correct_name = is_xml_text_within(name.namespace_uri, 2048) &&
+                        is_uri(name.namespace_uri) && !is_reserved_namespace(name.namespace_uri) &&
+                        is_xml_text_within(name.local_name, 256) &&
+                        is_extension_name(name.local_name);
+    if (!correct_name || level > MAX_EXTENSION_LEVELS || count >= MAX_EXTENSION_ELEMENTS) {
+        return std::nullopt;
+    }
+    xml::ElementParts parts = xml::element_parts(element);
+    if (parts.processing_instruction || parts.other_node) {
+        return std::nullopt;
+    }
+    if (!parts.elements.empty() && !trim(parts.text).empty()) {
+        return std::nullopt;
+    }
+    count = count + 1;
+    ExtensionElement result = {
+        .namespace_uri = std::string(name.namespace_uri),
+        .name = std::string(name.local_name),
     };
-    result.children.reserve(element.children.size());
-    for (const CallerElementChild &child : element.children) {
-        if (const CallerText *text = std::get_if<CallerText>(&child)) {
-            if (!result.children.empty()) {
-                if (CallerText *last = std::get_if<CallerText>(&result.children.back())) {
-                    last->text += text->text;
-                    continue;
-                }
-            }
-            result.children.push_back(*text);
-        } else {
-            const std::shared_ptr<CallerElement> &item =
-                std::get<std::shared_ptr<CallerElement>>(child);
-            if (is_selected(*item, names)) {
-                result.children.push_back(
-                    std::make_shared<CallerElement>(selected_children(*item, names)));
-            }
+    for (const xml::AttributeItem &attribute : parts.attributes) {
+        std::string member(attribute.name.local_name);
+        if (!attribute.name.namespace_uri.empty()) {
+            member = "{" + std::string(attribute.name.namespace_uri) + "}" + member;
+        }
+        bool correct = is_xml_text_within(member, 2400) && is_extension_attribute_name(member) &&
+                       is_xml_text_within(attribute.value, 4096) &&
+                       is_extension_value(attribute.value);
+        if (correct && result.attributes.size() < MAX_EXTENSION_ATTRIBUTES) {
+            result.attributes[member] = attribute.value;
         }
     }
+    if (!parts.elements.empty()) {
+        ElementsContent content;
+        for (xml::Node child : parts.elements) {
+            if (!is_selected(child.name(), names) ||
+                content.elements.size() >= MAX_EXTENSION_CHILDREN) {
+                continue;
+            }
+            std::optional<ExtensionElement> item =
+                describe_extension_element(child, names, level + 1, count);
+            if (item.has_value()) {
+                content.elements.push_back(item.value());
+            }
+        }
+        result.content = EmptyContent{};
+        if (!content.elements.empty()) {
+            result.content = content;
+        }
+        return result;
+    }
+    if (parts.text.empty()) {
+        result.content = EmptyContent{};
+        return result;
+    }
+    if (!is_xml_text_within(parts.text, 4096) || !is_extension_value(parts.text)) {
+        return std::nullopt;
+    }
+    result.content = TextContent{.text = parts.text};
     return result;
 }
 
-// The elements of the first md:Extensions child of `parent` whose names are in `names`,
-// with the same selection at each level. Text directly in md:Extensions is not in the
-// result. Empty if `parent` has no md:Extensions.
-static std::vector<CallerElement> selected_extensions(xml::Node parent,
-                                                      const std::vector<ExtensionName> &names) {
-    std::vector<CallerElement> elements;
-    // No md:Extensions is correct: the result is then empty.
-    xml::Node extensions = parent.find_child(xml::MD.Extensions).value_or(xml::MISSING);
+// The elements of md:Extensions `extensions` whose names are in `names`, with the same
+// selection at each level: 32 at most. An element of a namespace that the model has a
+// type for is not in the result, because the result has it as a typed member.
+static std::vector<ExtensionElement> selected_extensions(xml::Node extensions,
+                                                         const std::vector<ExtensionName> &names) {
+    std::vector<ExtensionElement> elements;
+    size_t count = 0;
     for (xml::Node child : extensions.children()) {
-        std::optional<CallerElement> element = CallerElement::from_element_unlimited(child);
-        if (element.has_value() && is_selected(element.value(), names)) {
-            elements.push_back(selected_children(element.value(), names));
+        if (!is_selected(child.name(), names) || elements.size() >= MAX_EXTENSION_CHILDREN) {
+            continue;
+        }
+        std::optional<ExtensionElement> element =
+            describe_extension_element(child, names, 1, count);
+        if (element.has_value()) {
+            elements.push_back(element.value());
         }
     }
     return elements;
+}
+
+// ---- The roles ----
+
+static SpRole describe_sp_role(const RoleDescriptor &role, xml::Node role_element,
+                               xml::Node extensions) {
+    SpRole sp = {
+        .authn_requests_signed = role.authn_requests_signed,
+        .want_assertions_signed = role.want_assertions_signed,
+        .assertion_consumer_services = describe_assertion_consumer_services(role),
+        .attribute_consuming_services = describe_attribute_consuming_services(role_element),
+        .discovery_responses = describe_discovery_responses(extensions),
+    };
+    if (role.node_country.has_value() || role.sp_type.has_value()) {
+        sp.eidas = SpEidas{.node_country = role.node_country, .sp_type = role.sp_type};
+    }
+    return sp;
+}
+
+static IdpRole describe_idp_role(const RoleDescriptor &role, xml::Node role_element,
+                                 xml::Node extensions) {
+    IdpRole idp = {
+        .want_authn_requests_signed = role.want_authn_requests_signed,
+        .single_sign_on_services = describe_single_sign_on_services(role),
+        .attributes = describe_attributes(role_element, false),
+        .scopes = describe_scopes(extensions),
+        .disco_hints = extensions.find_child(xml::MDUI.DiscoHints).and_then(describe_disco_hints),
+    };
+    if (role.node_country.has_value()) {
+        idp.eidas = IdpEidas{.node_country = role.node_country.value()};
+    }
+    return idp;
 }
 
 MetadataDescription metadata_description(const PeerDocument &peer,
@@ -979,42 +1627,63 @@ MetadataDescription metadata_description(const PeerDocument &peer,
     const RoleDescriptor &role = peer.metadata.role;
     xml::Node root = xml::root_of(peer.document.get());
     xml::Node role_element = expect_role_element(root, role.role);
+    // The first md:Extensions of each level: the schema permits one. No md:Extensions is
+    // correct: MISSING has no child.
+    xml::Node entity_extensions = root.find_child(xml::MD.Extensions).value_or(xml::MISSING);
+    xml::Node role_extensions = role_element.find_child(xml::MD.Extensions).value_or(xml::MISSING);
+    std::vector<std::string> name_id_formats;
+    for (xml::Node child : role_element.children(xml::MD.NameIDFormat)) {
+        std::optional<std::string> format = uri_value(own_trimmed_text(child));
+        if (format.has_value()) {
+            add_unique(name_id_formats, format.value(), 16);
+        }
+    }
+    std::vector<Contact> contacts;
+    for (xml::Node child : root.children(xml::MD.ContactPerson)) {
+        std::optional<Contact> contact = describe_contact(child);
+        if (contact.has_value() && contacts.size() < 32) {
+            contacts.push_back(contact.value());
+        }
+    }
+    std::vector<DescriptorAttribute> entity_attributes;
+    std::optional<xml::Node> attributes =
+        entity_extensions.find_child(xml::MDATTR.EntityAttributes);
+    if (attributes.has_value()) {
+        entity_attributes = describe_attributes(attributes.value(), true);
+    }
     MetadataDescription result = {
-        .entity_id = role.entity_id,
-        .role = role.role,
         .metadata =
             {
                 .path = peer.metadata.path,
                 .valid_until = peer.metadata.valid_until,
                 .age_seconds = peer.metadata.age_seconds,
             },
-        .endpoints = role.endpoints,
-        .name_id_formats = own_texts(role_element, xml::MD.NameIDFormat),
+        .descriptor =
+            {
+                .entity_id = role.entity_id,
+                .single_logout_services = describe_single_logout_services(role),
+                .name_id_formats = name_id_formats,
+                .ui_info = role_extensions.find_child(xml::MDUI.UIInfo).and_then(describe_ui_info),
+                .role_extensions = selected_extensions(role_extensions, extension_names),
+                // The first md:Organization: the schema permits one.
+                .organization =
+                    root.find_child(xml::MD.Organization).and_then(describe_organization),
+                .contacts = contacts,
+                .registration = entity_extensions.find_child(xml::MDRPI.RegistrationInfo)
+                                    .and_then(describe_registration),
+                .entity_attributes = entity_attributes,
+                .algorithm_support = describe_algorithm_support(entity_extensions),
+                .entity_extensions = selected_extensions(entity_extensions, extension_names),
+            },
     };
     // The compiler stops if a role has no `case` here.
     switch (role.role) {
     case Role::SP:
-        result.authn_requests_signed = role.authn_requests_signed;
-        result.want_assertions_signed = role.want_assertions_signed;
-        for (xml::Node child : role_element.children(xml::MD.AttributeConsumingService)) {
-            std::optional<DescribedAttributeConsumingService> service =
-                DescribedAttributeConsumingService::from_element(child);
-            if (service.has_value()) {
-                result.attribute_consuming_services.push_back(service.value());
-            }
-        }
+        result.descriptor.role = describe_sp_role(role, role_element, role_extensions);
         break;
     case Role::IDP:
-        result.want_authn_requests_signed = role.want_authn_requests_signed;
+        result.descriptor.role = describe_idp_role(role, role_element, role_extensions);
         break;
     }
-    // The first md:Organization: the schema permits one.
-    result.organization =
-        root.find_child(xml::MD.Organization).transform(DescribedOrganization::from_element);
-    for (xml::Node contact : root.children(xml::MD.ContactPerson)) {
-        result.contacts.push_back(ContactPerson::from_element(contact));
-    }
-    result.entity_extensions = selected_extensions(root, extension_names);
-    result.role_extensions = selected_extensions(role_element, extension_names);
     return result;
 }
