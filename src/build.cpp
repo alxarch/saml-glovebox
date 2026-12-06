@@ -87,9 +87,7 @@ static bool signing_key_is_elliptic() {
     return EVP_PKEY_get_base_id(key.get()) == EVP_PKEY_EC;
 }
 
-// The signature algorithm of a message that the process makes. ECDSA always uses SHA-256.
-// An RSA key uses SHA-256 with the padding of the setting signature.rsa_padding.
-static SignatureMethod signing_signature_method() {
+SignatureMethod signing_signature_method() {
     if (signing_key_is_elliptic()) {
         return SignatureMethod::ECDSA_SHA256;
     }
@@ -125,40 +123,31 @@ static xmlSecTransformId signing_transform(SignatureMethod method) {
     return xmlSecTransformIdUnknown;
 }
 
-void sign_element(xmlDoc *document, const std::string &id) {
-    // The element with the ID. The ID is registered so that the reference "#id" finds it.
-    xml::register_ids(document);
-    xmlAttr *id_attribute = xmlGetID(document, BAD_CAST id.c_str());
-    if (id_attribute == nullptr || id_attribute->parent == nullptr) {
-        throw internal_error("sign", "the element to sign is not in the message");
-    }
-    xmlNode *element = id_attribute->parent;
-
-    // The signature element with no values: exclusive canonicalization, the signing
-    // algorithm of the settings and the key, one reference to the element with the two
-    // transforms, and a place for the certificate.
+// A new ds:Signature element with no values, out of the tree: exclusive canonicalization
+// and the signing algorithm of the settings and the key. The caller puts it in the tree and
+// then calls sign_with_template.
+static xmlNode *new_signature_template(xmlDoc *document) {
     xmlNode *signature = xmlSecTmplSignatureCreateNsPref(
         document, xmlSecTransformExclC14NId, signing_transform(signing_signature_method()), nullptr,
         BAD_CAST "ds");
     if (signature == nullptr) {
         throw internal_error("sign", "xmlsec cannot make a signature element");
     }
-    // SAML: the signature is after the issuer.
-    std::optional<xml::Node> issuer = xml::Node(element).find_one_child(xml::SAML.Issuer);
-    if (!issuer.has_value() || xmlAddNextSibling(issuer.value().raw, signature) == nullptr) {
-        xmlFreeNode(signature);
-        throw internal_error("sign", "the element to sign has no issuer");
-    }
-    std::string uri = "#" + id;
+    return signature;
+}
+
+// Adds to the signature template one reference with the URI `uri` and the two transforms,
+// and a place for the certificate. Then signs with the signing key of the local entity.
+static void sign_with_template(xmlNode *signature, const std::string &uri) {
     xmlNode *reference = xmlSecTmplSignatureAddReference(signature, xmlSecTransformSha256Id,
                                                          nullptr, BAD_CAST uri.c_str(), nullptr);
     if (reference == nullptr ||
         xmlSecTmplReferenceAddTransform(reference, xmlSecTransformEnvelopedId) == nullptr) {
         throw internal_error("sign", "xmlsec cannot make the reference of a signature");
     }
-    // The type of a typed attribute value has the prefix "xs" (create.cpp). Only a value
-    // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
-    // has it.
+    // The type of a typed attribute value has the prefix "xs" (create.cpp and the
+    // descriptor). Only a value uses it, so exclusive canonicalization covers its
+    // declaration only if the PrefixList has it.
     xmlNode *canonicalization =
         xmlSecTmplReferenceAddTransform(reference, xmlSecTransformExclC14NId);
     if (canonicalization == nullptr ||
@@ -193,6 +182,54 @@ void sign_element(xmlDoc *document, const std::string &id) {
     if (xmlSecDSigCtxSign(context.get(), signature) < 0) {
         throw internal_error("sign", "xmlsec cannot sign the message");
     }
+}
+
+void sign_element(xmlDoc *document, const std::string &id) {
+    // The element with the ID. The ID is registered so that the reference "#id" finds it.
+    xml::register_ids(document);
+    xmlAttr *id_attribute = xmlGetID(document, BAD_CAST id.c_str());
+    if (id_attribute == nullptr || id_attribute->parent == nullptr) {
+        throw internal_error("sign", "the element to sign is not in the message");
+    }
+    xmlNode *element = id_attribute->parent;
+
+    xmlNode *signature = new_signature_template(document);
+    // SAML: the signature is after the issuer.
+    std::optional<xml::Node> issuer = xml::Node(element).find_one_child(xml::SAML.Issuer);
+    if (!issuer.has_value() || xmlAddNextSibling(issuer.value().raw, signature) == nullptr) {
+        xmlFreeNode(signature);
+        throw internal_error("sign", "the element to sign has no issuer");
+    }
+    sign_with_template(signature, "#" + id);
+}
+
+void sign_root(xmlDoc *document) {
+    xmlNode *root = xmlDocGetRootElement(document);
+    if (root == nullptr) {
+        throw internal_error("sign", "the document has no root element");
+    }
+    xmlNode *signature = new_signature_template(document);
+    // The signature is the first child of the root.
+    xmlNode *first = xmlFirstElementChild(root);
+    xmlNode *added = nullptr;
+    if (first == nullptr) {
+        added = xmlAddChild(root, signature);
+    } else {
+        added = xmlAddPrevSibling(first, signature);
+    }
+    if (added == nullptr) {
+        xmlFreeNode(signature);
+        throw internal_error("sign", "the signature cannot be put in the document");
+    }
+    sign_with_template(signature, "");
+}
+
+Certificate signing_certificate() {
+    return signing_key().certificate;
+}
+
+int64_t signing_key_bits() {
+    return signing_key().key.bits;
 }
 
 std::string serialize(xmlDoc *document) {

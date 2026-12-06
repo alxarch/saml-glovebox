@@ -509,6 +509,14 @@ yyjson_mut_val *encode_encoded_message(yyjson_mut_doc *doc, const EncodedMessage
     return object;
 }
 
+yyjson_mut_val *encode_self_metadata(yyjson_mut_doc *doc, const SelfMetadata &metadata) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "xml", metadata.xml);
+    put_text(doc, object, "valid_until", metadata.valid_until);
+    put_text(doc, object, "sha256", metadata.sha256);
+    return object;
+}
+
 static yyjson_mut_val *encode_certificate(yyjson_mut_doc *doc, const CertificateInfo &certificate) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "sha256", certificate.sha256);

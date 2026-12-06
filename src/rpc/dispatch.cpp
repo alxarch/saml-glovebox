@@ -90,6 +90,10 @@ yyjson_mut_val *call_method(const std::string &name, yyjson_val *params, yyjson_
         MetadataDescribeParams decoded = json::decode_metadata_describe_params(params);
         return json::encode_metadata_description(response, metadata_describe(decoded));
     }
+    if (name == "metadata.self") {
+        json::decode_no_params(params);
+        return json::encode_self_metadata(response, metadata_self());
+    }
     yyjson_mut_val *test_result = call_test_method(name, params, response);
     if (test_result != nullptr) {
         return test_result;

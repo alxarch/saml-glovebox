@@ -79,6 +79,9 @@ struct Settings {
     // The certificates that sign the metadata of peers. Signed mode needs one at least.
     std::vector<std::string> metadata_trust_certificates;
     bool decrypt_signed_only = false;
+    // The period of the metadata of metadata.self, in seconds. Nothing: the process does
+    // not have the method.
+    std::optional<int64_t> self_metadata_valid_for_seconds;
     // The padding of an RSA signature that the process makes. ECDSA signatures do not use
     // it. PSS is checked against the type of the signing key at start.
     RsaPadding signature_rsa_padding = RsaPadding::PKCS1;

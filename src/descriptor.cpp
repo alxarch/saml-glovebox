@@ -38,11 +38,11 @@ static bool flag(xml::Node element, const char *name) {
     return optional_flag(element, name).value_or(false);
 }
 
-// The end of the validity of a certificate as text in UTC.
-static std::string not_after_text(X509 *certificate) {
+// A time of a certificate as text in UTC. `what` names the time in a refusal.
+static std::string certificate_time_text(const ASN1_TIME *time, const std::string &what) {
     std::tm parts = {};
-    if (ASN1_TIME_to_tm(X509_get0_notAfter(certificate), &parts) != 1) {
-        throw malformed("certificate", "a certificate of the metadata has no correct end time");
+    if (ASN1_TIME_to_tm(time, &parts) != 1) {
+        throw malformed("certificate", "a certificate of the metadata has no correct " + what);
     }
     char text[32];
     std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &parts);
@@ -81,7 +81,8 @@ Certificate certificate_from_der(const std::string &der) {
         throw malformed("certificate", "a certificate cannot be read");
     }
     certificate.sha256 = sha256_hex(der);
-    certificate.not_after = not_after_text(parsed.get());
+    certificate.not_before = certificate_time_text(X509_get0_notBefore(parsed.get()), "start time");
+    certificate.not_after = certificate_time_text(X509_get0_notAfter(parsed.get()), "end time");
     return certificate;
 }
 

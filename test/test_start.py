@@ -705,12 +705,16 @@ class DescriptorFileTest(unittest.TestCase):
     def test_descriptor_with_each_member_reads_back(self):
         # descriptor-SELF-01: the start writes the XML of the descriptor and reads it back
         # with the strict reader. A difference stops the start with the status 133; a
-        # descriptor with each member must start.
-        for name, value in [("rich-sp", rich_sp()), ("rich-idp", rich_idp())]:
+        # descriptor with each member must start. The identity provider advertises
+        # RSA-PSS for a key of 3072 bits (descriptor-ALG-01).
+        for name, value, algorithm, settings in [
+            ("rich-sp", rich_sp(), "rsa:2048", []),
+            ("rich-idp", rich_idp(), "rsa:3072", ["--signature-rsa-padding", "pss"]),
+        ]:
             with self.subTest(name=name):
-                options = []
+                options = list(settings)
                 for index, item in enumerate(value["keys"]):
-                    pair = key(f"{name}-{index}")
+                    pair = key(f"{name}-{index}", algorithm)
                     item["certificate"] = certificate_source(pair.certificate)
                     options += ["--key", pair.path]
                 descriptor = descriptor_file(name + ".json", value)

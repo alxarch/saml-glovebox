@@ -287,6 +287,15 @@ const std::vector<SettingDefinition> &setting_definitions() {
          "256 bits at least. Both eIDAS forms, rsa-oaep-sha256 and ecdh-es, require AES-GCM "
          "content encryption; the start fails with another algorithm. Default: "
          "rsa-oaep-mgf1p."},
+        {"self_metadata.valid_for_seconds",
+         SettingType::INTEGER,
+         "",
+         3600,
+         31622400,
+         {},
+         "The period of the metadata that metadata.self gives: its validUntil is the time of "
+         "the call and this period, and not after the end of a certificate of the descriptor. "
+         "No default: with no value, the process does not have the method metadata.self."},
         {"decryption.signed_only",
          SettingType::BOOLEAN,
          "false",
@@ -744,6 +753,11 @@ Settings read_settings(const std::vector<std::string> &options) {
     }
     settings.decrypt_signed_only =
         value_of("decryption.signed_only", from_options, from_file) == "true";
+    std::string self_metadata_period =
+        value_of("self_metadata.valid_for_seconds", from_options, from_file);
+    if (!self_metadata_period.empty()) {
+        settings.self_metadata_valid_for_seconds = std::stol(self_metadata_period);
+    }
     std::optional<RsaPadding> rsa_padding =
         rsa_padding_from_text(value_of("signature.rsa_padding", from_options, from_file));
     if (!rsa_padding.has_value()) {
@@ -822,8 +836,10 @@ std::string help_text() {
         text += "      " + definition.description;
         if (definition.type == SettingType::INTEGER) {
             text += " From " + std::to_string(definition.minimum) + " to " +
-                    std::to_string(definition.maximum) + ". Default: " + definition.default_value +
-                    ".";
+                    std::to_string(definition.maximum) + ".";
+            if (!definition.default_value.empty()) {
+                text += " Default: " + definition.default_value + ".";
+            }
         }
         text += "\n      In the settings file: " + definition.path + "\n";
     }
@@ -839,7 +855,10 @@ static yyjson_mut_val *setting_schema(yyjson_mut_doc *document,
         yyjson_mut_obj_add_str(document, schema, "type", "integer");
         yyjson_mut_obj_add_int(document, schema, "minimum", definition.minimum);
         yyjson_mut_obj_add_int(document, schema, "maximum", definition.maximum);
-        yyjson_mut_obj_add_int(document, schema, "default", std::stol(definition.default_value));
+        if (!definition.default_value.empty()) {
+            yyjson_mut_obj_add_int(document, schema, "default",
+                                   std::stol(definition.default_value));
+        }
     } else if (definition.type == SettingType::BOOLEAN) {
         yyjson_mut_obj_add_str(document, schema, "type", "boolean");
         yyjson_mut_obj_add_bool(document, schema, "default", definition.default_value == "true");

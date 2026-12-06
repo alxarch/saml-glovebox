@@ -676,6 +676,16 @@ struct EncodedMessage {
     std::optional<bool> encrypted;
 };
 
+// The result of metadata.self: the shape `SelfMetadata`.
+struct SelfMetadata {
+    // The signed md:EntityDescriptor as text.
+    std::string xml;
+    // The validUntil of the document.
+    std::string valid_until;
+    // The SHA-256 of the UTF-8 bytes of `xml`, 64 hexadecimal digits.
+    std::string sha256;
+};
+
 // ---- The result of process.info ----
 
 struct LibraryInfo {

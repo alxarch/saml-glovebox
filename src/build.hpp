@@ -31,6 +31,23 @@ extern const std::vector<xml::Namespace> MESSAGE_NAMESPACES;
 // the local entity in ds:KeyInfo. The signature element is put after the saml:Issuer child.
 void sign_element(xmlDoc *document, const std::string &id);
 
+// Signs the root of the document: an enveloped signature with exclusive canonicalization,
+// one reference with an empty URI (the whole document), and the signing certificate of the
+// local entity in ds:KeyInfo. The signature is the first child of the root.
+// SPECIFICATION.md, section 13.1.6.
+void sign_root(xmlDoc *document);
+
+// The algorithm of each signature that the process makes. ECDSA always uses SHA-256. An RSA
+// key uses SHA-256 with the padding of the setting signature.rsa_padding.
+SignatureMethod signing_signature_method();
+
+// The certificate of the signing key of the local entity: the first signing certificate of
+// the descriptor that has a key.
+Certificate signing_certificate();
+
+// The size in bits of the signing key of the local entity.
+int64_t signing_key_bits();
+
 // The document as XML text in UTF-8.
 std::string serialize(xmlDoc *document);
 

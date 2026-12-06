@@ -318,6 +318,18 @@
         }
       }
     },
+    "self_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "valid_for_seconds": {
+          "description": "The period of the metadata that metadata.self gives: its validUntil is the time of the call and this period, and not after the end of a certificate of the descriptor. No default: with no value, the process does not have the method metadata.self.",
+          "type": "integer",
+          "minimum": 3600,
+          "maximum": 31622400
+        }
+      }
+    },
     "decryption": {
       "type": "object",
       "additionalProperties": false,

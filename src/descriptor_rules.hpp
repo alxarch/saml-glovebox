@@ -26,6 +26,14 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
 // sources with different text can give the same certificate: a file and an inline copy.
 std::vector<DescriptorProblem> descriptor_certificate_problems(const SamlDescriptor &resolved);
 
+// descriptor-ALG-01: if algorithm_support has signing_methods, one of them is `method`, the
+// algorithm of the signatures of the process and of the metadata, and `key_bits`, the size
+// of the signing key, is in its min_key_bits to max_key_bits. The metadata must advertise
+// the method that signs it.
+std::vector<DescriptorProblem> descriptor_signing_method_problems(const SamlDescriptor &descriptor,
+                                                                  SignatureMethod method,
+                                                                  int64_t key_bits);
+
 // The rules of each profile of `conforms_to` that need no key and no certificate: the
 // rules that descriptor.schema.json applies in saml2int_rules and eidas_rules. The code of
 // a problem is the ID of the profile rule (saml2int-SDP-G04, eidas-MD-04) or

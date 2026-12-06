@@ -24,6 +24,9 @@ std::vector<std::string> method_names() {
     names.push_back("logout_request.create");
     names.push_back("logout_response.create");
     names.push_back("metadata.describe");
+    if (process_state().settings.self_metadata_valid_for_seconds.has_value()) {
+        names.push_back("metadata.self");
+    }
     return names;
 }
 

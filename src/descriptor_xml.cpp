@@ -676,7 +676,8 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
 // ---- the check of the start and of metadata.self ----
 
 std::optional<std::string> descriptor_self_problem(const std::string &xml,
-                                                   const SamlDescriptor &resolved) {
+                                                   const SamlDescriptor &resolved,
+                                                   const DescriptorIssuance &issuance) {
     ReadDescriptor read;
     try {
         xml::Doc document = xml::parse_own(xml, MAX_METADATA_BYTES);
@@ -689,6 +690,14 @@ std::optional<std::string> descriptor_self_problem(const std::string &xml,
     }
     if (read.descriptor != resolved) {
         return std::string("the strict reader gives a different descriptor from the XML of the "
+                           "descriptor");
+    }
+    bool same_issuance = read.issuance.valid_until == issuance.valid_until &&
+                         read.issuance.cache_duration == issuance.cache_duration &&
+                         read.issuance.id == issuance.id &&
+                         read.issuance.signed_root == issuance.signed_root;
+    if (!same_issuance) {
+        return std::string("the strict reader gives different issuance data from the XML of the "
                            "descriptor");
     }
     return std::nullopt;

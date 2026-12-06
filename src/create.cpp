@@ -3,12 +3,15 @@
 #include "create.hpp"
 
 #include "build.hpp"
+#include "descriptor_xml.hpp"
+#include "files.hpp"
 #include "keys.hpp"
 #include "limits.hpp"
 #include "metadata.hpp"
 #include "process.hpp"
 #include "profile_rules.hpp"
 #include "refusal.hpp"
+#include "signature.hpp"
 #include "times.hpp"
 #include "xml/xml.hpp"
 
@@ -870,4 +873,81 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
         // A logout message is always signed.
         .sign = true,
     });
+}
+
+// ---- metadata.self ----
+
+// An internal error with the code of a rule of the descriptor in data.rule.
+static Refusal descriptor_internal_error(const std::string &detail, const std::string &rule,
+                                         const std::string &message) {
+    Refusal refusal = internal_error(detail, rule + ": " + message);
+    refusal.rule = rule;
+    return refusal;
+}
+
+// The validUntil of the metadata of the local entity: the present time and the period of the
+// settings, and not after the end of a certificate of the descriptor. Throws an internal
+// error with descriptor-CERT-03 if a certificate is not valid at the present time, and with
+// descriptor-ISSUE-01 if the time is not after the present time.
+static int64_t self_metadata_valid_until(int64_t now, int64_t period) {
+    int64_t valid_until = now + period;
+    for (const Certificate &certificate : process_state().entity.certificates) {
+        std::optional<int64_t> start = parse_utc_time(certificate.not_before);
+        std::optional<int64_t> end = parse_utc_time(certificate.not_after);
+        if (!start.has_value() || !end.has_value()) {
+            throw internal_error("certificate", "a certificate of the descriptor has no time");
+        }
+        if (now < start.value() || now > end.value()) {
+            throw descriptor_internal_error("certificate", "descriptor-CERT-03",
+                                            "the certificate with the SHA-256 " +
+                                                certificate.sha256 + " is not valid at this time");
+        }
+        if (end.value() < valid_until) {
+            valid_until = end.value();
+        }
+    }
+    if (valid_until <= now) {
+        throw descriptor_internal_error("valid_until", "descriptor-ISSUE-01",
+                                        "validUntil is not after the present time");
+    }
+    return valid_until;
+}
+
+SelfMetadata metadata_self() {
+    const ProcessState &state = process_state();
+    if (!state.settings.self_metadata_valid_for_seconds.has_value()) {
+        throw method_not_found();
+    }
+    int64_t valid_until = self_metadata_valid_until(
+        now_seconds(), state.settings.self_metadata_valid_for_seconds.value());
+    DescriptorIssuance issuance = {.valid_until = utc_seconds_text(valid_until)};
+    xml::Doc document = write_descriptor(state.descriptor, issuance);
+    sign_root(document.get());
+    std::string xml = serialize(document.get());
+
+    // descriptor-SELF-01: the strict reader gives the descriptor and the issuance data again.
+    issuance.signed_root = true;
+    std::optional<std::string> problem = descriptor_self_problem(xml, state.descriptor, issuance);
+    if (problem.has_value()) {
+        throw descriptor_internal_error("descriptor", "descriptor-SELF-01", problem.value());
+    }
+
+    // The signature verifies with the signing certificate, with the rules for a signature of
+    // a peer.
+    xml::Doc parsed = xml::parse_own(xml, MAX_METADATA_BYTES);
+    xml::Node root = xml::root_of(parsed.get());
+    std::optional<xml::Node> signature = root.find_child(xml::DSIG.Signature);
+    std::vector<Certificate> own = {signing_certificate()};
+    SigningCertificates certificates = prepare_certificates(own);
+    if (!signature.has_value() || std::holds_alternative<InvalidSignature>(verify_signature(
+                                      root, signature.value(), true, certificates))) {
+        throw internal_error("own_signature", "the process cannot verify its own signature");
+    }
+
+    SelfMetadata result = {
+        .xml = xml,
+        .valid_until = issuance.valid_until.value_or(""),
+        .sha256 = sha256_hex(xml),
+    };
+    return result;
 }

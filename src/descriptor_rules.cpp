@@ -237,6 +237,29 @@ std::vector<DescriptorProblem> descriptor_certificate_problems(const SamlDescrip
     return found;
 }
 
+std::vector<DescriptorProblem> descriptor_signing_method_problems(const SamlDescriptor &descriptor,
+                                                                  SignatureMethod method,
+                                                                  int64_t key_bits) {
+    if (!descriptor.algorithm_support.has_value() ||
+        descriptor.algorithm_support.value().signing_methods.empty()) {
+        return {};
+    }
+    for (const SigningMethodSupport &item : descriptor.algorithm_support.value().signing_methods) {
+        bool above_minimum =
+            !item.min_key_bits.has_value() || key_bits >= item.min_key_bits.value();
+        bool below_maximum =
+            !item.max_key_bits.has_value() || key_bits <= item.max_key_bits.value();
+        if (item.method == method && above_minimum && below_maximum) {
+            return {};
+        }
+    }
+    return {problem("descriptor-ALG-01", "/algorithm_support/signing_methods",
+                    "the signing methods do not have " +
+                        std::string(signature_method_word(method)) + " for a key of " +
+                        std::to_string(key_bits) +
+                        " bits: the process signs the metadata with that method")};
+}
+
 // ---- The rules of the profiles ----
 
 static bool names_profile(const SamlDescriptor &descriptor, profiles::Profile profile) {

@@ -58,8 +58,10 @@ struct ReadDescriptor {
 ReadDescriptor read_descriptor(xml::Node root, const std::vector<profiles::Profile> &conforms_to);
 
 // descriptor-SELF-01: the strict reader gives `resolved` again from `xml`, the text of
-// write_descriptor(resolved, ...) with or without a signature. Nothing if it does; else a
-// text that tells the difference. A difference is a defect of the executable: the start
-// stops with status 133, and a method gives an internal error.
+// write_descriptor(resolved, ...), and the issuance data `issuance`: validUntil, and a
+// signature of the root if `issuance.signed_root` is true. Nothing if it does; else a text
+// that tells the difference. A difference is a defect of the executable: the start stops
+// with status 133, and a method gives an internal error.
 std::optional<std::string> descriptor_self_problem(const std::string &xml,
-                                                   const SamlDescriptor &resolved);
+                                                   const SamlDescriptor &resolved,
+                                                   const DescriptorIssuance &issuance);

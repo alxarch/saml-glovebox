@@ -123,7 +123,7 @@ static void read_local_descriptor() {
     }
 
     // descriptor-SELF-01: the XML of the descriptor gives the descriptor again.
-    std::optional<std::string> self_problem = descriptor_self_problem(xml, state.descriptor);
+    std::optional<std::string> self_problem = descriptor_self_problem(xml, state.descriptor, {});
     if (self_problem.has_value()) {
         throw std::logic_error("descriptor-SELF-01: " + self_problem.value());
     }
@@ -156,6 +156,11 @@ void start_process(const std::vector<std::string> &options) {
         !signing_key_suits_pss(state.entity)) {
         throw StartError{"signature.rsa_padding is pss, but the signing key is not an RSA key "
                          "of 3072 bits at least"};
+    }
+    std::vector<DescriptorProblem> problems = descriptor_signing_method_problems(
+        state.descriptor, signing_signature_method(), signing_key_bits());
+    if (!problems.empty()) {
+        throw StartError{problems_text(state.settings.descriptor, problems)};
     }
 
     state.metadata_dir = prepare_metadata_dir(state.settings.metadata_dir);

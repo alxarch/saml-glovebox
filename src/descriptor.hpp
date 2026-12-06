@@ -32,6 +32,8 @@ struct Certificate {
     std::string der;
     // The SHA-256 of the DER bytes, 64 hexadecimal digits.
     std::string sha256;
+    // The start of its validity in UTC, for example "2026-01-01T00:00:00Z".
+    std::string not_before;
     // The end of its validity in UTC, for example "2030-01-01T00:00:00Z".
     std::string not_after;
     // KeyDescriptor use="signing", or no use.
