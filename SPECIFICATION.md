@@ -37,7 +37,7 @@ not use it and does not change it.
 | Message | One SAML protocol message: `Response`, `AuthnRequest`, `LogoutRequest` or `LogoutResponse` |
 | Peer | The entity that sent a message, or that gets a message |
 | Local entity | The one entity that a process serves, in one role (`sp` or `idp`). Its metadata document, the descriptor, tells the process its entity ID, endpoints and certificates |
-| Descriptor | The `md:EntityDescriptor` of the local entity: the document that the operator publishes to peers and federations |
+| Descriptor | The JSON description of the local entity in its role (section 13.1): the configuration of the process. Its XML is the metadata that the operator publishes to peers and federations |
 | Settings | The limits and policies that the descriptor does not have. Each one is a command line option, and an optional JSON file can give them |
 | Root | The root element of a message |
 | Refuse | Answer with a JSON-RPC error and no content of the message |
@@ -79,28 +79,23 @@ has the rules.
 
 ```
 saml-glovebox --descriptor FILE --key FILE [--key FILE ...]
-             [--role sp|idp] [--retired-key FILE ...]
+             [--retired-key FILE ...]
              [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox --check --descriptor FILE --key FILE --metadata-trust signed|source ...
 saml-glovebox --self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox metadata sign --descriptor-json FILE --key FILE
-                     --valid-until TIME --out FILE [--force]
-saml-glovebox metadata schema
 saml-glovebox --help
 saml-glovebox --version
 saml-glovebox --schema
 saml-glovebox --settings-schema
+saml-glovebox --descriptor-schema
 ```
 
-**TODO:** The `metadata sign` command and its JSON schema are planned in section 13.4 and
-are not implemented. The runtime still reads the XML descriptor (section 13.1); it does not
-read JSON.
-
 One process serves one local entity in one role. The descriptor of that entity is the
-configuration of the process: the same file that the operator publishes as the metadata of
-the entity. The process reads from it the entity ID, the role, the endpoints, the
-certificates and the signature flags. Thus the process and the published metadata cannot
-be different. Section 13 has the rules.
+configuration of the process. The metadata that the operator publishes is the XML of the
+same descriptor: `metadata.self` (section 13.1.6) writes it. The process reads from the
+descriptor the entity ID, the role, the endpoints, the certificates and the signature
+flags. Thus the process and the published metadata cannot be different. Section 13 has
+the rules.
 
 All that does not change between requests comes from the descriptor, the key files and the
 settings (command line options, which a JSON file can also give). A request has only the data of one login. Thus a method has few parameters,
@@ -261,6 +256,7 @@ method. A method for the other role is refused with `unsupported`.
 | `logout_request.create` | each | `peer`*, `name_id`*, `session_indexes`, `reason`, `binding`, `relay_state` | Build, sign and encode a `LogoutRequest` |
 | `logout_response.create` | each | `peer`*, `in_response_to`*, `status`, `binding`, `relay_state` | Build, sign and encode a `LogoutResponse` |
 | `metadata.describe` | each | `entity`*, `role`, `extension_names` | The facts of the metadata file of a peer that the verification does not return, as JSON (section 9.8) |
+| `metadata.self` | each | | The signed `md:EntityDescriptor` of the local entity, made from its descriptor. Only with the setting `self_metadata.valid_for_seconds` (section 13.1.6) |
 
 There is one method for each kind of message, and the binding is in the parameter
 `message`, a tagged union:
@@ -932,18 +928,9 @@ Deliberately not representable:
 
 ### 8.4 The metadata of the local entity
 
-**TODO:** The process does not build the metadata of the local entity. It reads it: the
-descriptor is an input at start (section 13). A metadata document that is useful in a
-federation has many extensions, and that content does not belong in the request loop. The
-operator writes the descriptor, with each extension that a federation needs, and the
-caller serves the same file as bytes. `process.info` gives the SHA-256 of the descriptor
-file, so that the caller can check that it serves the file that the process uses.
-
-Section 13.4 plans an offline `saml-glovebox metadata sign` command that builds that XML file
-from a JSON source, signs it and checks it. The command is not in this version. When it
-exists, the XML descriptor remains the input of the process: the JSON source is not read
-at start, so the bytes that the process consumes are the bytes that were signed and
-published.
+The process makes the metadata of the local entity from its descriptor (section 13.1).
+The method `metadata.self` gives it as a signed `md:EntityDescriptor` (section 13.1.6).
+The caller serves those bytes. The operator writes no XML.
 
 ## 9. Metadata of peers
 
@@ -1326,39 +1313,270 @@ line.
 
 ### 13.1 The descriptor
 
-`--descriptor FILE` names the `md:EntityDescriptor` of the local entity. It is the file
-that the operator publishes. The process reads from it what it reads from the metadata of
-a peer (section 9.6), for the role of the local entity:
+`--descriptor FILE` names the descriptor of the local entity. It is one JSON document
+with the protocol `saml`: the JSON form of one `md:EntityDescriptor` with one SAML 2.0
+role.
+[descriptor.schema.json](descriptor.schema.json) is its JSON Schema, and
+`saml-glovebox --descriptor-schema` writes that file.
 
-**TODO:** The descriptor is currently written by hand as XML. Section 13.4 plans a JSON
-descriptor and the offline `metadata sign` command that validates the JSON, builds the
-XML, signs it and writes it atomically. The process does not read the JSON. Until that
-command exists, `--descriptor` remains the only configuration input.
+The descriptor has the facts of the entity and the list of the profiles that it obeys
+(13.1.3). It has no validity and no private key: the settings have the keys (13.2), and
+the process makes the validity when it makes the XML (13.1.6).
 
-| From the descriptor | Use |
+The process uses these members:
+
+| Member | Use |
 | --- | --- |
-| `entityID` | The issuer of outgoing messages. The audience that an assertion must have |
-| The role descriptor | The role: `sp` for `SPSSODescriptor`, `idp` for `IDPSSODescriptor` |
-| `AssertionConsumerService`, `SingleSignOnService`, `SingleLogoutService` | `Destination` and `Recipient` of an incoming message must be one of them. The assertion consumer service of an outgoing `AuthnRequest` |
-| `KeyDescriptor` certificates | Paired with the private keys (13.2) |
-| `AuthnRequestsSigned`, `WantAssertionsSigned`, `WantAuthnRequestsSigned` | What the process signs and what it needs signed (6.4.4, 8.3) |
+| `conforms_to` | The profiles whose rules the descriptor must obey (13.1.3) |
+| `role` | The role of the entity: `sp` or `idp`. The setting `role` is removed |
+| `entity_id` | The issuer of outgoing messages. The audience that an assertion must have |
+| `assertion_consumer_services`, `single_sign_on_services`, `single_logout_services` | `Destination` and `Recipient` of an incoming message must be one of them. The assertion consumer service of an outgoing `AuthnRequest` |
+| `keys` | Paired with the private keys (13.2) |
+| `authn_requests_signed`, `want_assertions_signed`, `want_authn_requests_signed` | What the process signs and what it needs signed (6.4.4, 8.3) |
+| `scopes`, `eidas`, `algorithm_support` | The start rules of saml2int and eIDAS |
 
-- All other content is ignored: the organization, contacts, UI information, entity
-  attributes and each other extension. The operator can have them in the file.
-- The XML rules and limits of section 6.3 apply (1 MiB). The file is trusted in its
-  content, but the same parser code reads it.
-- If the descriptor has the two role descriptors, `--role` is necessary. If it has one,
-  `--role` is not necessary, and a different value is an error.
-- Only endpoints with the HTTP-POST and HTTP-Redirect bindings are used. Others are
-  ignored. A role with no usable endpoint is an error.
-- `validUntil`, `cacheDuration` and a signature of the descriptor are not examined: the
-  file is configuration that the operator wrote. A federation can have signed it.
+All other members are published in the metadata and have no other effect. The process
+reads no member that it does not check: the descriptor has no content that is ignored.
+
+#### 13.1.1 The form of the file
+
+- The file is strict JSON: UTF-8, no comment, no member two times in an object, no data
+  after the value, 64 levels and 1 MiB at most (`descriptor-JSON-01`).
+- `document` is `saml-glovebox-descriptor` and `version` is `1`. The process refuses another
+  value (`descriptor-VERSION-01`). `version` is one number for all protocols.
+- `conforms_to` is necessary: the list of the profiles that the descriptor obeys
+  (13.1.3).
+- `protocol` is the tag of the document: the protocol of the entity. It is necessary, and
+  the one word is `"saml"`. The process refuses another word
+  (`descriptor-PROTOCOL-01`). Each protocol has its own form of the descriptor; all
+  members below are members of the SAML form.
+- `role` is the tag of the SAML form. With `"role": "sp"` the file is the descriptor of a
+  service provider, with `"role": "idp"` that of an identity provider. Each form has only
+  its own members: a member of the other role is refused.
+- Each object is closed. The process refuses a member that it does not know, a value of a
+  wrong type and a value out of its range (`descriptor-JSON-02`). The error names the
+  place as a JSON pointer.
+- A member that is absent means that the XML has no such element or attribute. No member
+  has a default. A list is never empty and a value is never null.
+- Each other choice also has a tag: a member with a fixed word that says which form the
+  object has. The tags are `use` (a key), `source` (a certificate), `match` (a scope),
+  `type` (an attribute value) and `content` (an extension element).
+- A text has no white space at its start or its end, and no character that XML 1.0 cannot
+  have (`descriptor-TEXT-02` for U+FFFE and U+FFFF). The XML has exactly the text of the
+  JSON.
+- A relative path is relative to the directory of the descriptor file.
+- The parser of the process states each rule of the schema in code. The process does not
+  load the schema. A test compares the two for each example and for changed documents.
+
+An example for a service provider:
+
+```json
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": ["saml2int"],
+  "role": "sp",
+  "entity_id": "https://sp.example.org/metadata",
+  "authn_requests_signed": true,
+  "want_assertions_signed": false,
+  "keys": [
+    {"use": "signing",
+     "certificate": {"source": "file", "path": "certs/sp-signing-2026.pem"}},
+    {"use": "encryption",
+     "certificate": {"source": "file", "path": "certs/sp-encryption-2026.pem"},
+     "content_encryption_methods": ["aes256-gcm", "aes128-gcm"],
+     "key_transport_methods": ["rsa-oaep-mgf1p"]}
+  ],
+  "assertion_consumer_services": {
+    "default_index": 1,
+    "endpoints": [
+      {"index": 1, "binding": "post", "location": "https://sp.example.org/acs"}
+    ]
+  },
+  "single_logout_services": [
+    {"binding": "redirect", "location": "https://sp.example.org/slo"}
+  ],
+  "contacts": [
+    {"type": "technical", "email_addresses": ["mailto:ops@example.org"]}
+  ]
+}
+```
+
+#### 13.1.2 The members
+
+The XML has an entity descriptor and a role descriptor. The JSON has one object. The
+column **Level** gives the place in the XML.
+
+| Member | Level | XML | Notes |
+| --- | --- | --- | --- |
+| `protocol` | none | No element of its own: the XML is SAML metadata | `saml`. The tag of the document |
+| `conforms_to` | none | Not in the XML | `["web_sso"]`, `["saml2int"]`, `["eidas"]` or `["saml2int", "eidas"]` |
+| `entity_id` | entity | `entityID` | An absolute URI, 1024 bytes at most (`descriptor-ID-01`) |
+| `role` | role | `md:SPSSODescriptor` or `md:IDPSSODescriptor` with the SAML 2.0 protocol | The tag of the SAML form |
+| `authn_requests_signed`, `want_assertions_signed` (sp); `want_authn_requests_signed` (idp) | role | The attributes of the role | Necessary. The XML always has the attribute |
+| `keys` | role | `md:KeyDescriptor` with one `ds:X509Certificate` | `use` is `signing`, `encryption` or `signing_and_encryption` (no `use` attribute). One key at least can sign |
+| `certificate` of a key | role | The certificate | `{"source": "file", "path"}` or `{"source": "inline", "der_base64"}`. Exactly one certificate (`descriptor-CERT-01`) |
+| `content_encryption_methods`, `key_transport_methods` of a key that encrypts | role | `md:EncryptionMethod` | The preferred algorithm first. The XML has the data methods first |
+| `assertion_consumer_services` (sp) | role | `md:AssertionConsumerService` | `default_index` and `endpoints`. The binding is `post`. The indexes are different and the default is one of them (`descriptor-INDEX-01`, `-02`) |
+| `single_sign_on_services` (idp) | role | `md:SingleSignOnService` | `binding` is `post` or `redirect` |
+| `single_logout_services` | role | `md:SingleLogoutService` | `response_location` is optional |
+| `name_id_formats` | role | `md:NameIDFormat` | |
+| `attribute_consuming_services` (sp) | role | `md:AttributeConsumingService` | `default_index` and `services` |
+| `attributes` (idp) | role | `saml:Attribute` of the role | |
+| `scopes` (idp) | role | `shibmd:Scope` | `{"match": "literal", "value"}` or `{"match": "regexp", "pattern"}` |
+| `ui_info` | role | `mdui:UIInfo` | One item at most for a language in a list (`descriptor-LANG-01`) |
+| `disco_hints` (idp) | role | `mdui:DiscoHints` | |
+| `discovery_responses` (sp) | role | `idpdisc:DiscoveryResponse` | |
+| `eidas` | role and entity | `eidas:NodeCountry` in the role, `eidas:SPType` (sp) in the entity | Necessary with `eidas` in `conforms_to`, and not permitted without it |
+| `role_extensions` | role | Other elements of `md:Extensions` of the role | Section 13.1.4 |
+| `organization`, `contacts` | entity | `md:Organization`, `md:ContactPerson` | An e-mail address is a `mailto:` URI |
+| `registration` | entity | `mdrpi:RegistrationInfo` | A registrar writes it |
+| `entity_attributes` | entity | `mdattr:EntityAttributes` | A value is `{"type": "text", "text"}` or `{"type": "typed_text", "xsi_type", "text"}` |
+| `algorithm_support` | entity | `alg:DigestMethod`, `alg:SigningMethod` | |
+| `entity_extensions` | entity | Other elements of `md:Extensions` of the entity | Section 13.1.4 |
+
+A plain name is the entity level where SAML has a construct at the two levels
+(`organization`, `contacts`, `algorithm_support`). A later member of the role level that
+has such a twin gets the prefix `role_`.
+
+#### 13.1.3 Profiles: `conforms_to`
+
+`conforms_to` is the list of the profiles that the author says the descriptor obeys:
+`["web_sso"]`, `["saml2int"]`, `["eidas"]` or `["saml2int", "eidas"]`. `web_sso` is the
+base profile with no more rules, and it is alone in its list. The lists have one order
+and no profile two times.
+
+- **The descriptor must obey the rules of each profile of the list.** The schema applies
+  the rules that need no certificate, so an editor shows them. The process and
+  `saml-glovebox metadata sign` apply all of them. The error has the rule ID (`eidas-MD-04`).
+- **A missing member is an error.** A descriptor that names `eidas` and has no `eidas`
+  member is refused (`eidas-MD-05`). A descriptor with no `conforms_to` is refused.
+- **The `eidas` member and the list agree.** The `eidas` member is necessary with `eidas`
+  in the list, and it is not permitted without it.
+- **The list only checks.** The XML has each member of the descriptor with each list. The
+  list leaves no member out, adds none and gives no default, and it is not in the XML.
+- **The settings decide the behaviour.** The setting `profile` (13.3) names the default
+  profile and the profile of each peer. At the start, each profile that the settings name
+  must be in `conforms_to` (`descriptor-CONFORM-01`); `web_sso` is in each list. The start
+  also applies the start rules of each of those profiles that need the keys or the
+  settings. If a rule fails, the process stops with status 2. A profile of the list that
+  no setting uses is permitted.
+- **One descriptor for more than one profile.** A descriptor for more profiles is also a
+  correct descriptor for fewer. The rules of the profiles are nested but for one: an RSA
+  signing key. saml2int needs RSA-SHA256 and eIDAS needs RSA-PSS, so a descriptor with an
+  RSA signing key names one of the two. A descriptor with an EC signing key can name the
+  two (`design.md`, section 4.3).
+
+#### 13.1.4 Extension elements with no type
+
+`entity_extensions` and `role_extensions` have the elements of `md:Extensions` that the
+descriptor has no member for.
+
+```json
+{"content": "empty", "namespace": "urn:example:federation:metadata",
+ "name": "ServiceLevel", "attributes": {"level": "gold"}}
+```
+
+- `content` is the tag: `empty`, `text` (with `text`) or `elements` (with `elements`). An
+  element with text and child elements together cannot be written.
+- `attributes` is an object. A member name is the local name of the attribute, or
+  `{namespace}local`.
+- The element always has a namespace. It cannot be a namespace that the descriptor has
+  members for (`md`, `saml`, `ds`, `alg`, `mdui`, `mdattr`, `mdrpi`, `idpdisc`, `shibmd`,
+  `eidas`), a namespace of messages, signatures or encryption, a namespace that is kept
+  for a later member, or `xsi`, `xs`, `xml`. The same rule applies at each level and to
+  each attribute, but for `xml:lang`. So an element that has a member cannot be written
+  with no type.
+- A value cannot have the form of a QName with a prefix of the XML writer: the JSON has no
+  prefixes.
+- 4 levels, 32 elements in a list, 256 elements in all (`descriptor-EXT-01`).
+
+#### 13.1.5 JSON and XML
+
+The process has two functions.
+
+- **Write.** It makes the `md:EntityDescriptor` of a descriptor. The output is fixed:
+  fixed prefixes, the element order of the XML schemas, a fixed attribute order, no white
+  space between elements, no comment. Each flag of the role is in the XML. The default of
+  an indexed list has `isDefault="true"` and the other items have no `isDefault`. `conforms_to` is
+  not in the XML.
+- **Read.** It makes the descriptor of an `md:EntityDescriptor`, or refuses the document.
+  The caller of read gives the list `conforms_to`, because the XML does not have it.
+  `protocol` is `saml`.
+  A certificate becomes an `inline` certificate.
+
+The rules:
+
+1. Read of write gives the same descriptor, with each `file` certificate as an `inline`
+   certificate. The process does this check on its descriptor at each start and for each
+   `metadata.self`. If the result is different, the executable has a defect: the start
+   stops with status 133, and the method gives an internal error (`descriptor-SELF-01`).
+2. Write of read gives XML that is equal to the document as an XML infoset. Only these
+   things can be different: prefixes and the place of namespace declarations; the order of
+   attributes; white space between elements; comments; the signature of the root,
+   `validUntil`, `cacheDuration` and `ID`; the form of a boolean or of white space around
+   a value whose XML type permits more than one form; a flag that is absent and is written
+   as `false`; the `isDefault` attributes, with the same default endpoint; the order
+   between different kinds of elements where the XML schema gives it no meaning.
+3. Read refuses what the descriptor cannot hold. It drops nothing. The reader marks each
+   element, attribute and text that it uses, and a node with no mark refuses the document
+   (`descriptor-XML-01`). The other causes have the codes `descriptor-XML-02` to `-16`
+   (`design.md`, section 5.4).
+
+The reader of the metadata of a peer (sections 9.4 and 9.6) is not this reader and does
+not change: it reads what the process uses and ignores the remainder.
+
+#### 13.1.6 `metadata.self`
+
+The method gives the metadata of the local entity. It has no parameter: the caller selects
+no profile, as for each other method.
+
+| Member of the result | Content |
+| --- | --- |
+| `xml` | The `md:EntityDescriptor`, as text |
+| `valid_until` | The `validUntil` of the document |
+| `sha256` | The SHA-256 of the UTF-8 bytes of `xml`, 64 hexadecimal digits |
+
+- **The content** is the write of the descriptor (13.1.5), with `validUntil` and a
+  signature. The start already applied the rules of each profile in use (13.1.3), so the
+  method checks no profile rule.
+- **`validUntil`** is the present time and the setting `self_metadata.valid_for_seconds`
+  (3600 to 31622400). The setting has no default. With no value, the process does not have
+  the method, and `process.info` does not list it. `validUntil` is not after the end of a
+  certificate of the descriptor: the earlier time is used. If a certificate is not valid
+  at the time of the call, the method refuses (`descriptor-CERT-03`): metadata must not
+  publish a key whose certificate is not valid.
+- **The signature** is the signature of section 13.4.5: enveloped, the first child of the
+  root, one reference with an empty URI, exclusive canonicalization, SHA-256, and the
+  signing certificate in `ds:KeyInfo`. The `PrefixList` has `xs`, the prefix that the type
+  of an attribute value uses (6.3.1). The key is the signing key of the entity: the first
+  key of `keys` that signs and has a private key.
+- **The signature method** is the method of the messages of the process: ECDSA-SHA256 for
+  an EC key; for an RSA key, RSA-SHA256 or RSA-PSS as the setting `signature.rsa_padding`
+  says. The start rules connect that setting with the profiles: saml2int needs `pkcs1`,
+  and eIDAS needs `pss` for an RSA key. So the metadata has the method that each profile
+  in use needs, and one process gives one document.
+- **The check.** Before the answer, the process reads the XML again with the strict
+  reader, compares the descriptor (rule 1 of 13.1.5), and verifies the signature with the
+  signing certificate.
+- **Two calls** give the same document but for `validUntil`, `DigestValue` and
+  `SignatureValue`.
+- The caller keeps the result and calls again before `valid_until`: a good time is half
+  of the period. The method uses the signing key, so it is in the time limit of a request
+  as each other method.
+- The method needs no metadata directory and no peer. Its errors are `limit` and the
+  internal error.
+
+`process.info` gives `descriptor_sha256`, the SHA-256 of the bytes of the descriptor
+file, and the certificates, as before. It does not identify the XML, which is different
+for each call.
 
 ### 13.2 Keys and certificates must agree
 
 | At start | Action |
 | --- | --- |
-| A `--key` whose public key is in no certificate of the role descriptor | Error. The process would use a key that the peers do not know |
+| A `--key` whose public key is in no certificate of the descriptor | Error. The process would use a key that the peers do not know |
 | An encryption certificate (the use `encryption`, or no use) with no key | Error. A peer would encrypt for a key that the process does not have |
 | A signing certificate with no key | Permitted, with a log line. It is the usual state for the new certificate at the start of a rotation, before the key is deployed. One signing certificate at least must have a key |
 | `signature.rsa_padding=pss` and a signing key that is not RSA | Error. PSS describes an RSA signature; an ECDSA key cannot make one |
@@ -1368,6 +1586,20 @@ command exists, `--descriptor` remains the only configuration input.
 certificate of the descriptor has. It is for the time after an encryption certificate left
 the descriptor: peers with old metadata encrypt for that certificate for some time. The
 operator removes the option when that time is over.
+
+A certificate of the descriptor is the certificate of a key of `keys` (section 13.1). The
+rows have these codes:
+
+| At start | Code |
+| --- | --- |
+| A `--key` whose public key is in no certificate of the descriptor | `descriptor-PAIR-01` |
+| A certificate of a key that encrypts, with no private key | `descriptor-PAIR-02` |
+| No certificate of a key that signs has a private key | `descriptor-PAIR-03` |
+| A `--retired-key` whose public key is in a certificate of the descriptor | `descriptor-PAIR-04` |
+| A certificate two times in keys that have a use in common | `descriptor-CERT-02` |
+
+The private keys stay in the settings (`key`, `retired_key`). The descriptor has public
+content only.
 
 ### 13.3 Settings
 
@@ -1390,9 +1622,9 @@ and `_`:
 
 - A setting that is a list is an option that can be given more than one time. If the
   command line has it, its values replace the list of the file.
-- The descriptor, the keys and the role are settings too: `descriptor`, `key` (a list),
-  `retired_key` (a list) and `role` in the file are the same as `--descriptor`, `--key`,
-  `--retired-key` and `--role`. Thus one file can have the full configuration, and a
+- The descriptor and the keys are settings too: `descriptor`, `key` (a list) and
+  `retired_key` (a list) in the file are the same as `--descriptor`, `--key` and
+  `--retired-key`. Thus one file can have the full configuration, and a
   process can start with no file.
 - The trust decision is not implicit: `metadata.trust` is `signed` or `source`. A trust
   certificate without the setting means `signed`; no certificate and no setting is a start
@@ -1446,386 +1678,41 @@ A deployment that makes entities at run time (for example one virtual identity p
 for each community) writes one descriptor for each entity and starts a pool for it. No
 method has a parameter that changes the entity.
 
-### 13.4 Metadata generation and signing (TODO)
+### 13.4 `saml-glovebox metadata sign` (TODO)
 
-**TODO:** This section is a plan. The `metadata sign` command, the JSON descriptor, the
-JSON Schema and the tests below do not exist yet. The runtime continues to read the XML
-descriptor of section 13.1.
+**TODO:** The command is not in this version. This section is its specification.
 
-#### 13.4.1 The decision: JSON source, signed XML artifact
-
-The XML descriptor remains the file that the process reads and the caller publishes. The
-operator writes a JSON descriptor; the offline command
+The command stays, for a deployment that signs the metadata offline with a key that the
+process does not have.
 
 ```
-saml-glovebox metadata sign
-```
-
-validates the JSON, builds the `md:EntityDescriptor`, signs it, verifies the result, and
-writes the XML atomically. The process then reads that XML with `--descriptor`, so
-`process.info`'s SHA-256 identifies exactly the bytes that were signed and published.
-
-The runtime will not read JSON directly. Building and signing in the daemon would put the
-metadata signing key in the request loop, and would make the published bytes and the
-consumed bytes two artifacts. The offline command keeps one signed artifact and one place
-where the signing key is used. Two alternatives were considered and rejected:
-
-- **JSON at start, XML built in memory.** The process would consume a document that is
-  not the signed file the peers fetch. Either the process signs at start (a key in the
-  request loop and a side effect at start), or the published metadata is unsigned or
-  generated elsewhere. The first is a larger attack surface; the second breaks the
-  identity between consumed and published bytes.
-- **Hand-written XML plus `--check` forever.** This is the current state. It validates a
-  file that already exists, but it cannot produce the signature, `validUntil`, the
-  `alg:` extension or the eIDAS extensions, and a hand edit can add content that no rule
-  checks.
-
-This does not replace section 13.1: it replaces hand-editing the XML with a checked
-generator. The operator still decides the entity ID, the endpoints, the certificates and
-the extensions. The generator refuses content it cannot represent instead of dropping it.
-
-#### 13.4.2 The command line
-
-```
-saml-glovebox metadata sign --descriptor-json FILE --key FILE
+saml-glovebox metadata sign --descriptor FILE --key FILE
                      --valid-until TIME --out FILE [--force]
-saml-glovebox metadata schema
-saml-glovebox metadata sign --help
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--descriptor-json FILE` | The JSON descriptor. One file, required |
-| `--key FILE` | The private key that signs the metadata. One file, required |
-| `--valid-until TIME` | The `validUntil` attribute, as an absolute UTC time. Required |
-| `--out FILE` | The output XML file. Required. No stdout |
-| `--force` | Replace an existing `--out` file, atomically. Without it, an existing file is an error |
-
-`TIME` has the form `2030-01-01T00:00:00Z`. An offset other than `Z`, a date without a
-time, a time in the past and a time more than 366 days after the start are errors. The
-exact margin and the maximum are TODO. `validUntil` must not be after the `notAfter` of
-any certificate that the descriptor embeds: metadata must not publish a key after its
-certificate has expired.
-
-The profile is a required `"profile"` member of the JSON descriptor, not a command line
-option. It selects the metadata rules and the signature algorithm (13.4.6). Keeping it in
-the JSON means there is one source, the embedded schema can state the profile-conditional
-requirements (13.4.8), and a flag cannot disagree with the descriptor. The daemon's own
-profile setting keeps its existing default and is not read by this command.
-
-`--force` replaces an existing output file; it does not bypass any check. The command
-still validates the JSON, the profile, the key and the certificate, and still writes and
-verifies the full document before the rename.
-
-`metadata sign` does no JSON-RPC work: it reads no stdin and writes no stdout. The
-successful result is the output file and one log line on stderr. This keeps the command
-usable in a build or release job and keeps XML and key material out of a pipe.
-
-The exit status is 0 on success, 2 for a refused input (JSON, profile, key, certificate,
-time, or an existing output without `--force`), 1 for an I/O failure, and 133 for an
-unexpected error, as at start (section 4.1). stdout is empty in each case. The log line
-names the output path, its SHA-256, the profile and `validUntil`; it never contains key
-bytes or other private key material.
-
-#### 13.4.3 What is JSON, what is a flag, what is a file
-
-| Input | Form | Why |
-| --- | --- | --- |
-| Profile, entity ID, role, endpoints, flags, scopes, certificates (file references), eIDAS extensions, organization, contacts, UI information, entity attributes, algorithm support | JSON file | Structured, reviewed and version-controlled; one schema; no shell quoting; unknown fields can be refused; large content does not belong in `argv` |
-| Signing private key | `--key FILE` | Secret material never in JSON, `argv`, an environment variable or a log. One file, read once |
-| Certificate files | `"file"` paths inside the JSON | Certificates are public metadata content. Their order and `use` belong to the descriptor; one source of truth. No `--cert` flag and no inline PEM |
-| `validUntil` | `--valid-until` | An issuance parameter: it changes at every reissue and must not be copied from an old descriptor. It is not entity identity |
-| Output | `--out` | The atomic write target. A pipe cannot be atomic |
-| Overwrite | `--force` | The only destructive action, explicit |
-
-Rules for the JSON file:
-
-- It is strict JSON, UTF-8, no comments, no duplicate members, no trailing data. The
-  parser and the schema refuse unknown members, wrong types, out-of-range values and
-  duplicate list entries.
-- The file has `"version": 1`. A different version is an error. This is how a later
-  shape is added without guessing.
-- `"profile"` is required and is `web_sso`, `saml2int` or `eidas`. The schema's
-  conditionals and the command follow this member, not a command line option.
-- `entity_id` is an absolute `https://` URL for `eidas`; the other profiles follow their
-  own metadata rules.
-- A certificate entry names exactly one certificate file. The file may be PEM or DER; the
-  command refuses a file that is not exactly one certificate. Inline PEM in JSON is not
-  accepted, because it duplicates the file, bloats review diffs and hides rotation.
-- A path in the JSON is relative to the directory of the JSON file, as with the settings
-  file (section 13.3). An absolute path is accepted. The command opens the path once.
-- The key file must be a regular file. The command warns if it is readable by group or
-  other; a strict mode is TODO. The key is read once, used, and not written to a log. A
-  passphrase, an HSM and key zeroization are TODO.
-- Every text value has a maximum length and every list has a maximum count. The JSON file
-  has the same 1 MiB limit as the descriptor (section 6.3). Limits are TODO.
-- There is no arbitrary XML fragment member. An extension that the schema does not model
-  is an error, not something that is quietly dropped. A reviewed opaque-extension escape
-  hatch is TODO and is not part of the first version.
-
-A draft shape for an eIDAS SP:
-
-```json
-{
-  "version": 1,
-  "profile": "eidas",
-  "entity_id": "https://sp.example.org/metadata",
-  "role": {
-    "type": "sp",
-    "authn_requests_signed": true,
-    "want_assertions_signed": true,
-    "endpoints": [
-      {"type": "assertion_consumer_service", "binding": "post",
-       "location": "https://sp.example.org/acs", "default": true},
-      {"type": "single_logout_service", "binding": "redirect",
-       "location": "https://sp.example.org/slo"}
-    ],
-    "certificates": [
-      {"file": "certs/sp-signing-2026.pem", "use": "signing"},
-      {"file": "certs/sp-encryption-2026.pem", "use": "encryption"}
-    ],
-    "eidas": {"sp_type": "public", "node_country": "SE"}
-  },
-  "organization": {
-    "names": [{"lang": "en", "value": "Example SP"}],
-    "display_names": [{"lang": "en", "value": "Example SP"}],
-    "urls": [{"lang": "en", "value": "https://sp.example.org/"}]
-  },
-  "contacts": [
-    {"type": "technical", "email": ["ops@example.org"]}
-  ],
-  "algorithms": {
-    "digest": ["sha256"],
-    "signing": [{"method": "rsa-pss-sha256", "min_key_size": 3072}],
-    "encryption": [{"method": "aes256-gcm"}],
-    "key_transport": [{"method": "rsa-oaep-sha256"}]
-  }
-}
-```
-
-The exact member names, the IdP shape and the attribute/`AttributeConsumingService`
-model are TODO. The example is a draft, not a stable interface.
-
-#### 13.4.4 Checks before any XML exists
-
-The command refuses, with status 2, before it writes anything:
-
-- a JSON member that the schema does not have, a duplicate member, a wrong type, a value
-  out of range, or a list entry twice;
-- a missing `"profile"`, a profile outside `web_sso`, `saml2int` and `eidas`, an `eidas`
-  member with a non-eIDAS profile, or an eIDAS profile without the `eidas` member;
-- an entity ID that the profile refuses, a role that does not match the profile, an
-  endpoint without a supported binding, a role with no usable endpoint;
-- a certificate file that is not one certificate, is not yet valid, is expired, or has a
-  `notAfter` before `validUntil`;
-- a private key that does not match exactly one signing certificate of the descriptor;
-  zero matches and more than one match are both errors;
-- a signing key that the profile refuses: for eIDAS, RSA-PSS/ECDSA, RSA at least 3072
-  bits, or a local EC key of P-384/P-521, never P-256;
-- eIDAS signing and encryption certificates whose public keys are the same key;
-- for eIDAS, a missing `eidas:NodeCountry`, a missing `eidas:SPType` for an SP, a missing
-  `algorithms` member, an entityID that is not HTTPS, a `KeyDescriptor` without `use`, or
-  an `alg:` advertisement outside the allowed algorithm set;
-- an `alg:` or `supported-encryption-algorithms` value that the profile refuses or the
-  build cannot actually use. For eIDAS, this includes SHA-1, RSA PKCS #1 v1.5, AES-CBC
-  and another algorithm that the eIDAS message rules refuse.
-
-The profile metadata rules of sections 6 and 13.1 are reused, not reimplemented as a
-second list. Where a check needs the local role and the settings, the metadata-only part is
-factored out so that the start path and the sign path call the same function.
-
-#### 13.4.5 Build, sign, verify, write
-
-1. Read the JSON with the limits and the strict parser.
-2. Check the JSON and the profile (13.4.4).
-3. Read the key and the certificate files once.
-4. Build the XML in memory. Namespace prefixes and attribute order are fixed. There is no
-   generated ID and no timestamp other than `validUntil`. List order is the JSON order,
-   except where SAML requires an order.
-5. Parse the built XML with the same descriptor parser that the start uses, and run the
-   metadata rules. This catches a builder that wrote XML the reader cannot read.
-6. Sign the root with the algorithm that section 13.4.6 derives from the profile and the
-   key. The signature is enveloped, with one reference to the root, exclusive
-   canonicalization and a SHA-256 digest. `KeyInfo` has the signing certificate.
-7. Verify the signature with that certificate before writing. A build that cannot verify
-   its own output is a failure, not a warning.
-8. Write to a temporary file in the directory of `--out`, with `O_CREAT|O_EXCL` and mode
-   0644, `fsync` it, rename it over `--out` (or fail if it exists and `--force` is not
-   given), and `fsync` the directory. On any failure, remove the temporary file and leave
-   the old output unchanged.
-
-The command does not call the start path of section 4.1: it reads no settings, builds no
-request loop and does not pair keys with the local descriptor. It starts the crypto
-libraries, validates, signs, verifies and exits.
-
-The xmlsec signing code in `src/build.cpp` is factored into a function that takes the
-document, the key, the certificate and the `SignatureMethod`. The message builder and
-this command call that function; the metadata path does not get its own signature
-implementation. The XML is built with the XML writer, not with string concatenation, so
-escaping and canonicalization are the same code that the rest of the process uses.
-
-`--out` must not resolve to the same file as the JSON descriptor, the key or a
-certificate. The command refuses an output path whose parent directory does not exist, and
-refuses to follow a symlink at `--out`. The temporary name is unique and does not replace
-an existing file.
-
-The XML Signature value can differ between two runs with the same input because RSA-PSS
-uses a random salt. The document structure, the signed content and `validUntil` are
-deterministic. A byte-for-byte reproducible signature is not a goal; verification is.
-
-#### 13.4.6 How the profile affects signing
-
-The profile is the `"profile"` member of the JSON descriptor (13.4.2). It does not change
-the XML signature structure: the signature is always enveloped on the root
-`md:EntityDescriptor`, with one empty-URI reference, exclusive canonicalization and a
-SHA-256 digest. It changes which algorithm is used, which keys are eligible, and which
-metadata content must exist before the signature is made.
-
-| Profile | RSA signing key | EC signing key | Minimum key | Profile-specific signing content |
-| --- | --- | --- | --- | --- |
-| `web_sso` | RSA-SHA256 (PKCS #1 v1.5) | ECDSA-SHA256 | RSA 2048, EC 256 | The base metadata rules only |
-| `saml2int` | RSA-SHA256 | ECDSA-SHA256 | RSA 2048, EC 256 | The saml2int metadata rules, including the role's signing and encryption certificates |
-| `eidas` | RSA-PSS-SHA256 | ECDSA-SHA256 | RSA 3072; local EC P-384 or P-521 | HTTPS entityID, `NodeCountry`, `SPType` for an SP, `KeyDescriptor` `use`, distinct signing and encryption keys, `alg:`, and the eIDAS attribute/LoA publication |
-
-- The key type is the type of the `--key` file. An RSA key is used with RSA-SHA256 for
-  `web_sso` and `saml2int`, and with RSA-PSS-SHA256 for `eidas`. An EC key is used with
-  ECDSA-SHA256 in every profile. A local eIDAS EC key must be P-384 or P-521; P-256 is
-  refused even though eIDAS permits it inbound (section 13.2 and `eidas-KEY-04`).
-- There is no option to select a weaker signature or digest. The profile and the key are
-  the only inputs. A future digest choice (for example SHA-384 for eIDAS) is TODO; it
-  must still be checked by `permits_signature_method` and `permits_digest`.
-- The signature is always made, also for `web_sso` and `saml2int`, where metadata may be
-  unsigned. A signed document is within those profiles; an unsigned mode is not part of
-  this command.
-- The profile does not select the certificate. `--key` must match exactly one signing
-  certificate, and that certificate is used in `KeyInfo` (13.4.4). The profile only
-  restricts which certificates and keys are eligible.
-- The daemon's own `profile` setting is not read by `metadata sign`. The JSON profile
-  decides the metadata contract. The operator must use the generated file with a daemon
-  setting that is at least as strict; `--check` with the intended settings is the test.
-- `eidas` content (the `eidas` member) is refused in a `web_sso` or `saml2int` descriptor,
-  and is required in an `eidas` descriptor. The schema states the same conditionals
-  (13.4.8), so an editor shows the error before the command runs.
-
-The metadata signature algorithm is independent of the daemon's
-`signature.rsa_padding` setting. That setting controls outgoing SAML messages; it is not
-read by this offline command. A deployment that uses PSS for messages and RSA-SHA256 for
-metadata in `web_sso` is valid; `eidas` uses PSS for both.
-
-#### 13.4.7 The `alg:` extension and the encryption-algorithm list
-
-The JSON `algorithms` member is the source for the metadata's algorithm support. It is
-required for `eidas` and optional for the other profiles; when it is present, it is
-validated and emitted for every profile.
-
-- `alg:DigestMethod` for each digest;
-- `alg:SigningMethod` with `Algorithm`, `MinKeySize` and optional `MaxKeySize` for each
-  signature algorithm;
-- `alg:EncryptionMethod` for each content-encryption and key-transport algorithm;
-- for eIDAS, the `supported-encryption-algorithms` entity attribute for the eIDAS
-  Dashboard.
-
-The command checks each value against the profile's allowed set and against the key that
-actually signs. It does not publish a capability that the message rules would refuse. The
-eIDAS `SPType` and `NodeCountry` extensions are generated from the JSON `eidas` object.
-`alg:` lists the entity's algorithm capabilities, not each signature instance; the
-metadata signature is verified separately.
-
-This closes, for the local metadata, the gap that `docs/conformance-eidas.md` records as
-an operator duty. A peer's `alg:` is still informational and is not a trust decision.
-
-#### 13.4.8 The embedded JSON Schema
-
-`metadata.schema.json` is checked in at the project root, next to `openrpc.json` and
-`settings.schema.json`. The executable embeds it with `#embed`, as `openrpc.json` is
-embedded in `src/rpc/dispatch.cpp`:
-
-```cpp
-static const char schema_bytes[] = {
-#embed "../metadata.schema.json"
-};
-```
-
-`saml-glovebox metadata schema` writes exactly those bytes and stops. Like `--schema` and
-`--settings-schema`, it is handled before the process start: it needs no descriptor, key,
-settings or crypto library. The file is a dependency of the object that embeds it, and
-the Dockerfile copies it into the build and test stages. The test invokes the executable
-and compares the output with the repository file, as
-`SettingsTest.test_settings_schema_is_the_file_of_the_repository` does for the settings.
-
-Why this schema is embedded and not generated at run time:
-
-- The descriptor schema has profile conditionals (`if`/`then`/`else`, `oneOf`,
-  `additionalProperties: false`), and the shape is reviewed with the JSON that operators
-  write. That review is part of the change.
-- The strict parser remains the enforcement. The schema is for editors, CI and
-  documentation; the daemon never loads it.
-- The settings schema is generated from a flat table of settings, so generation is
-  cheap and cannot drift. The metadata schema is nested and conditional; generating it
-  from the parser would be a second model of the same rules. A checked-in embedded file
-  plus agreement tests is simpler.
-
-The schema has `$schema` draft-07, a required `version` with `const: 1`, a required
-`profile` enum, and `additionalProperties: false` at every object. Its conditionals
-state, at least:
-
-- an `eidas` descriptor requires the `eidas` role extension, an HTTPS entity ID, and the
-  `algorithms` member;
-- a `web_sso` or `saml2int` descriptor refuses the `eidas` member;
-- an SP has assertion-consumer and logout endpoints; an IdP has single-sign-on and logout
-  endpoints;
-- the `sp` and `idp` role shapes have their own required members.
-
-The schema is not exposed over JSON-RPC and does not change `rpc.discover`. It is a
-command-line artifact of the same executable, like `--schema` and `--settings-schema`.
-
-#### 13.4.9 Tests
-
-`test/test_metadata_sign.py` proves:
-
-- `saml-glovebox metadata schema` returns the exact bytes of `metadata.schema.json`; the schema
-  is valid JSON, has `additionalProperties: false`, and its profile conditionals accept
-  the valid fixtures and reject the invalid ones. The test image has only the Python
-  standard library, so `test/schema.py` gets the small additions that the descriptor
-  schema uses, or the test asserts the conditional members directly.
-- An SP and an IdP for each of `web_sso`, `saml2int` and `eidas` produce XML that
-  `saml-glovebox --check --descriptor ...` accepts. The check uses a settings file with the
-  matching `profile` default, because the profile has no command line option (section
-  13.3).
-- The profile table of 13.4.6 is exercised: an RSA `web_sso` build uses RSA-SHA256, an
-  RSA `saml2int` build uses RSA-SHA256, an RSA `eidas` build uses RSA-PSS-SHA256, and an
-  EC build uses ECDSA-SHA256. An eIDAS P-256 local key is refused. The `SignatureMethod`
-  and `DigestMethod` are read from the generated XML, not assumed.
-- The signature verifies with the signing certificate, and `process.info` gives the
-  SHA-256 of the generated file.
-- Unknown members, duplicate members, wrong types, unsupported extensions, a missing
-  `profile`, an `eidas` member in another profile, a missing `NodeCountry`/`SPType`, a
-  P-256 local key, a SHA-1 `alg:` value, a key/certificate mismatch, an expired
-  certificate, a past or too distant `validUntil`, and an output that already exists
-  without `--force` all fail with status 2 and no output.
-- A failure after the temporary file is created leaves the old output unchanged and
-  removes the temporary file.
-- The key bytes never appear on stdout or stderr.
-- Two builds produce the same XML except for `SignatureValue`, and both signatures
-  verify.
-- A JSON fuzz target does not crash and does not write an output file.
-
-The golden fixtures are small: one SP and one IdP for each profile. The test reads them
-back with the same parser, not with a string comparison of the whole XML.
-
-#### 13.4.10 Not in the first version
-
-- An encrypted private key, a passphrase, PKCS #11/HSM or a key held by an agent. The key
-  is one unencrypted PEM file, as in section 10.1.
-- Certificate chains in `KeyInfo`; one signing certificate is embedded.
-- Arbitrary or unmodelled XML extensions. They are refused; a reviewed escape hatch is
-  TODO.
-- Both role descriptors in one entity, and multiple entities in one descriptor.
-- `AttributeConsumingService`/`RequestedAttribute` generation for every federation shape.
-  The IdP attribute publication and the eIDAS LoA entity attribute are in scope; the
-  rest is TODO.
-- A JSON descriptor at process start. The process reads the signed XML.
-- `--valid-for` or a default `validUntil`. The time is absolute and explicit.
+- `--descriptor FILE` is the descriptor of section 13.1, the file that the process reads.
+  `--descriptor-json` and `metadata.schema.json` are removed. `saml-glovebox metadata schema`
+  writes `descriptor.schema.json`.
+- The command has no profile option. It applies the rules of each profile of
+  `conforms_to` and refuses a descriptor that breaks one, with the rule ID. The list and
+  the key give the signature method, with the table of section 13.4.6: ECDSA-SHA256 for an
+  EC key; for an RSA key, RSA-PSS if the list has `eidas`, and RSA-SHA256 if not. The list
+  changes nothing else in the XML.
+- `--key`, `--valid-until`, `--out` and `--force` do not change. `--key` agrees with
+  exactly one certificate of a key that signs (`descriptor-PAIR-05`).
+- The command and `metadata.self` call the same write, the same signature and the same
+  check. They are different only in the source of the key, of `validUntil` and of the
+  signature method.
+- The algorithms of encryption are `md:EncryptionMethod` elements of each key that
+  encrypts: the data methods first, then the key transport methods, each list with the
+  preferred algorithm first. `rsa-oaep-sha256` has the `ds:DigestMethod` and `xenc11:MGF`
+  children that say SHA-256. The command writes no `alg:EncryptionMethod`: the
+  algorithm-support standard has `alg:DigestMethod` and `alg:SigningMethod` only.
+- An eIDAS identity provider has no encryption key. Its algorithms are the values of the
+  entity attribute `supported-encryption-algorithms`, an item of `entity_attributes` that
+  the operator writes. Only an identity provider has it (`descriptor-EIDAS-01`).
+- `eidas:SPType` is in `md:Extensions` of the entity descriptor, and `eidas:NodeCountry`
+  in `md:Extensions` of the role descriptor.
 
 ## 14. Threat model
 
@@ -1901,7 +1788,7 @@ test fails the build. The stage has no network.
 | Independence | Messages that the Debian `xmlsec1` signs and encrypts are verified and decrypted by the process. Messages that the process makes are verified and decrypted by the Debian `xmlsec1`. Thus the process and a different build must agree |
 | Round trip | The JSON of a verified assertion, given to `response.create`, and verified again, gives the same JSON |
 | Metadata | Files in a test directory: no file, an old file, an expired document, a document for a different entity, a file of more than 1 MiB, a file that breaks each XML rule, a file with no certificate for the role, more than 8 certificates, a name that is not the SHA-1. Each `metadata` error has the correct `cause` and `path`. A file that the test writes after a `missing` answer is used by the same request, sent again. With `metadata.trust: signed` and a trust certificate: a good and a bad signature. The start refuses no trust decision, signed with no certificate, and source with a certificate; certificates without the setting mean signed; `process.info` and the start log give the effective mode and count. With no `metadata.dir`: two processes give the same directory in `process.info`, and the process refuses a default directory that is a symbolic link, that a different user owns, or that other users can write. The directory is the same after the tests: the process wrote nothing |
-| Start | A descriptor with one role and with two roles, with and without `--role`. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. A descriptor that breaks an XML rule. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.info` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
+| Start | Each code of the descriptor (section 13.1) at start: the form, the version, the protocol, the profiles of `conforms_to`, the certificates and law 1 of section 13.1.5. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.info` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
 | Time limit | Test-only methods (`test.spin`, `test.repeat`) that are only in a second executable, `saml-glovebox-test`, which the image does not have: a request that does not end stops the process with status 70 near the limit |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133 or 70, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
