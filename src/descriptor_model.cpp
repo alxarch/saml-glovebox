@@ -154,11 +154,13 @@ std::vector<EncryptionMethod> key_content_encryption_methods(const DescriptorKey
     case SigningKey::use:
         return {};
     case EncryptionKey::use:
-        return std::get<EncryptionKey>(key).content_encryption_methods.value_or(
-            std::vector<EncryptionMethod>{});
+        return std::get<EncryptionKey>(key)
+            .content_encryption_methods.value_or(ContentEncryptionMethods{})
+            .items;
     case SigningAndEncryptionKey::use:
-        return std::get<SigningAndEncryptionKey>(key).content_encryption_methods.value_or(
-            std::vector<EncryptionMethod>{});
+        return std::get<SigningAndEncryptionKey>(key)
+            .content_encryption_methods.value_or(ContentEncryptionMethods{})
+            .items;
     }
 }
 
@@ -167,10 +169,12 @@ std::vector<KeyTransportAlgorithm> key_transport_methods(const DescriptorKey &ke
     case SigningKey::use:
         return {};
     case EncryptionKey::use:
-        return std::get<EncryptionKey>(key).key_transport_methods.value_or(
-            std::vector<KeyTransportAlgorithm>{});
+        return std::get<EncryptionKey>(key)
+            .key_transport_methods.value_or(KeyTransportMethods{})
+            .items;
     case SigningAndEncryptionKey::use:
-        return std::get<SigningAndEncryptionKey>(key).key_transport_methods.value_or(
-            std::vector<KeyTransportAlgorithm>{});
+        return std::get<SigningAndEncryptionKey>(key)
+            .key_transport_methods.value_or(KeyTransportMethods{})
+            .items;
     }
 }

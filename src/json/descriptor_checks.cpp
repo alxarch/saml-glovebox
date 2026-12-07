@@ -125,35 +125,6 @@ static void expect_unique_texts(const std::vector<std::string> &texts, const std
     }
 }
 
-// `is_der_base64`: the base64 text of DER bytes, with no white space. Groups of four
-// characters, the last group with "=" or "==" at its end or with none, and one group at
-// least that has no "=".
-static bool is_base64_character(char character) {
-    return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') ||
-           (character >= '0' && character <= '9') || character == '+' || character == '/';
-}
-
-static bool is_der_base64(std::string_view text) {
-    if (text.size() < 4 || text.size() % 4 != 0) {
-        return false;
-    }
-    size_t padding = 0;
-    if (text.ends_with("==")) {
-        padding = 2;
-    } else if (text.ends_with("=")) {
-        padding = 1;
-    }
-    if (padding > 0 && text.size() < 8) {
-        return false;
-    }
-    for (size_t i = 0; i < text.size() - padding; i++) {
-        if (!is_base64_character(text[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // ---- The parts of the model ----
 
 // The JSON layer checks the form of `lang` and `text`, and the number of texts
@@ -331,46 +302,38 @@ static void check_discovery_responses(const DiscoveryResponses &value, const std
 
 // ---- Keys ----
 
+// The JSON layer checks the form of the path and of the base64 text, and the number of
+// algorithms of each list (descriptor_reflect.hpp). The bytes of the path, two equal
+// algorithms and the key transports of ECDH-ES stay checks here.
 static void check_certificate(const DescriptorCertificate &value, const std::string &pointer) {
     switch (source_of(value)) {
-    case CertificateFile::source: {
-        std::string text_pointer = member_pointer(pointer, "path");
-        const std::string &path = std::get<CertificateFile>(value).path;
-        expect_text_length(path, text_pointer, 1, 4096);
-        expect_form(is_text(path), text_pointer, "a path with no white space at its ends");
+    case CertificateFile::source:
+        expect_xml_text(std::get<CertificateFile>(value).path.text, member_pointer(pointer, "path"),
+                        4096);
         break;
-    }
-    case CertificateInline::source: {
-        std::string text_pointer = member_pointer(pointer, "der_base64");
-        const std::string &text = std::get<CertificateInline>(value).der_base64;
-        expect_text_length(text, text_pointer, 1, 16384);
-        expect_form(is_der_base64(text), text_pointer, "base64 text with no white space");
+    case CertificateInline::source:
         break;
-    }
     }
 }
 
-static void check_encryption_methods(const std::optional<std::vector<EncryptionMethod>> &methods,
+static void check_encryption_methods(const std::optional<ContentEncryptionMethods> &methods,
                                      const std::string &pointer) {
     if (!methods.has_value()) {
         return;
     }
-    const std::vector<EncryptionMethod> &list = methods.value();
-    expect_count(list.size(), 1, 8, pointer);
+    const std::vector<EncryptionMethod> &list = methods.value().items;
     std::set<EncryptionMethod> seen(list.begin(), list.end());
     if (seen.size() != list.size()) {
         throw form_error(pointer, "the list has two equal items");
     }
 }
 
-static void
-check_key_transport_methods(const std::optional<std::vector<KeyTransportAlgorithm>> &methods,
-                            const std::string &pointer) {
+static void check_key_transport_methods(const std::optional<KeyTransportMethods> &methods,
+                                        const std::string &pointer) {
     if (!methods.has_value()) {
         return;
     }
-    const std::vector<KeyTransportAlgorithm> &list = methods.value();
-    expect_count(list.size(), 1, 8, pointer);
+    const std::vector<KeyTransportAlgorithm> &list = methods.value().items;
     std::set<KeyTransportAlgorithm> seen(list.begin(), list.end());
     if (seen.size() != list.size()) {
         throw form_error(pointer, "the list has two equal items");
@@ -593,44 +556,20 @@ static void check_idp_eidas(const IdpEidas &value, const std::string &pointer) {
     check_node_country(value.node_country, member_pointer(pointer, "node_country"));
 }
 
-static void check_signing_methods(const std::vector<SigningMethodSupport> &methods,
-                                  const std::string &pointer) {
-    expect_count(methods.size(), 1, 16, pointer);
-    for (size_t i = 0; i < methods.size(); i++) {
-        std::string item = item_pointer(pointer, i);
-        const SigningMethodSupport &method = methods[i];
-        if (method.min_key_bits.has_value()) {
-            int64_t bits = method.min_key_bits.value();
-            if (bits < 256 || bits > 16384) {
-                throw form_error(member_pointer(item, "min_key_bits"),
-                                 "the number is out of range");
-            }
-        }
-        if (method.max_key_bits.has_value()) {
-            int64_t bits = method.max_key_bits.value();
-            if (bits < 256 || bits > 16384) {
-                throw form_error(member_pointer(item, "max_key_bits"),
-                                 "the number is out of range");
-            }
-        }
-    }
-}
-
+// The JSON layer checks the number of items of each list and the range of each key size
+// (descriptor_reflect.hpp). Two equal digest methods and an empty object stay checks here.
 static void check_algorithm_support(const AlgorithmSupport &value, const std::string &pointer) {
     size_t members = 0;
     if (value.digest_methods.has_value()) {
-        std::string list_pointer = member_pointer(pointer, "digest_methods");
-        const std::vector<DigestMethod> &list = value.digest_methods.value();
-        expect_count(list.size(), 1, 8, list_pointer);
+        const std::vector<DigestMethod> &list = value.digest_methods.value().items;
         std::set<DigestMethod> seen(list.begin(), list.end());
         if (seen.size() != list.size()) {
-            throw form_error(list_pointer, "the list has two equal items");
+            throw form_error(member_pointer(pointer, "digest_methods"),
+                             "the list has two equal items");
         }
         members = members + 1;
     }
     if (value.signing_methods.has_value()) {
-        check_signing_methods(value.signing_methods.value(),
-                              member_pointer(pointer, "signing_methods"));
         members = members + 1;
     }
     if (members == 0) {

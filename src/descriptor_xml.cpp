@@ -80,7 +80,7 @@ static std::string certificate_base64_of_file(const std::string &path, const std
 
 // The certificate of an inline source: the base64 text must be one X.509 certificate.
 static void expect_inline_certificate(const CertificateInline &source, const std::string &pointer) {
-    std::optional<std::string> der = decode_base64(source.der_base64);
+    std::optional<std::string> der = decode_base64(source.der_base64.text);
     if (!der.has_value()) {
         throw certificate_error(pointer, "the certificate is not base64 text");
     }
@@ -99,11 +99,11 @@ static DescriptorCertificate resolve_certificate(const DescriptorCertificate &ce
         expect_inline_certificate(std::get<CertificateInline>(certificate), pointer);
         return certificate;
     case CertificateFile::source: {
-        std::string path = std::get<CertificateFile>(certificate).path;
+        std::string path = std::get<CertificateFile>(certificate).path.text;
         if (!path.starts_with("/")) {
             path = directory + "/" + path;
         }
-        return CertificateInline{.der_base64 = certificate_base64_of_file(path, pointer)};
+        return CertificateInline{.der_base64 = {.text = certificate_base64_of_file(path, pointer)}};
     }
     }
 }
@@ -256,6 +256,14 @@ bool has_content(const xml::Element &element) {
     return !element.children.empty() || !element.caller_content.empty();
 }
 
+// The decimal text of a key size, or nothing.
+static std::optional<std::string> key_bits_text(const std::optional<KeyBits> &bits) {
+    if (!bits.has_value()) {
+        return std::nullopt;
+    }
+    return number_text(bits.value().number);
+}
+
 // The eidas:SPType of a service provider, or nothing.
 static std::optional<SpType> sp_type_of(const SamlForm &form) {
     switch (role_of(form)) {
@@ -311,21 +319,21 @@ static xml::Element entity_extensions_element(const SamlForm &form) {
     const std::optional<AlgorithmSupport> &algorithm_support = algorithm_support_of(form);
     if (algorithm_support.has_value()) {
         const AlgorithmSupport &support = algorithm_support.value();
-        for (DigestMethod method : support.digest_methods.value_or(std::vector<DigestMethod>{})) {
+        for (DigestMethod method : support.digest_methods.value_or(DigestMethods{}).items) {
             extensions.children.push_back({
                 .name = xml::ALG.DigestMethod,
                 .attributes = {{{"Algorithm"}, std::string(digest_method_uri(method))}},
             });
         }
         for (const SigningMethodSupport &method :
-             support.signing_methods.value_or(std::vector<SigningMethodSupport>{})) {
+             support.signing_methods.value_or(SigningMethods{}).items) {
             extensions.children.push_back({
                 .name = xml::ALG.SigningMethod,
                 .attributes =
                     {
                         {{"Algorithm"}, std::string(signature_method_uri(method.method))},
-                        {{"MinKeySize"}, method.min_key_bits.transform(number_text)},
-                        {{"MaxKeySize"}, method.max_key_bits.transform(number_text)},
+                        {{"MinKeySize"}, key_bits_text(method.min_key_bits)},
+                        {{"MaxKeySize"}, key_bits_text(method.max_key_bits)},
                     },
             });
         }

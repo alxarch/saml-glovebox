@@ -116,8 +116,12 @@ static std::optional<int64_t> index_value(std::string_view text) {
 }
 
 // MinKeySize or MaxKeySize of alg:SigningMethod: 256 to 16384 bits.
-static std::optional<int64_t> key_bits_value(std::string_view text) {
-    return number_in_range(text, 256, 16384);
+static std::optional<KeyBits> key_bits_value(std::string_view text) {
+    std::optional<int64_t> number = number_in_range(text, 256, 16384);
+    if (!number.has_value()) {
+        return std::nullopt;
+    }
+    return KeyBits{.number = number.value()};
 }
 
 // The text that is directly in the element, with no white space at its start and its end.
@@ -794,10 +798,10 @@ static std::optional<AlgorithmSupport> describe_algorithm_support(xml::Node exte
     }
     AlgorithmSupport support;
     if (!digest_methods.empty()) {
-        support.digest_methods = digest_methods;
+        support.digest_methods = DigestMethods{.items = digest_methods};
     }
     if (!signing_methods.empty()) {
-        support.signing_methods = signing_methods;
+        support.signing_methods = SigningMethods{.items = signing_methods};
     }
     return support;
 }

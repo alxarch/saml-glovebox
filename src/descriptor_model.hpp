@@ -333,18 +333,32 @@ struct DiscoveryResponses {
 
 // ---- Keys ----
 
+// The path of a certificate file: 1 to 4096 characters, with no white space at the start
+// or at the end.
+struct CertificatePath {
+    std::string text;
+    bool operator==(const CertificatePath &other) const = default;
+};
+
+// The base64 text of the DER bytes of a certificate, with no white space: 1 to 16384
+// characters.
+struct DerBase64 {
+    std::string text;
+    bool operator==(const DerBase64 &other) const = default;
+};
+
 // A certificate in a file, PEM or DER. A relative path is relative to the directory of the
 // descriptor file.
 struct CertificateFile {
     static constexpr CertificateSource source = CertificateSource::FILE;
-    std::string path;
+    CertificatePath path;
     bool operator==(const CertificateFile &other) const = default;
 };
 
-// A certificate in the descriptor: the base64 text of its DER bytes, with no white space.
+// A certificate in the descriptor.
 struct CertificateInline {
     static constexpr CertificateSource source = CertificateSource::INLINE;
-    std::string der_base64;
+    DerBase64 der_base64;
     bool operator==(const CertificateInline &other) const = default;
 };
 
@@ -354,6 +368,11 @@ inline CertificateSource source_of(const DescriptorCertificate &certificate) {
     return std::visit([](const auto &form) { return form.source; }, certificate);
 }
 
+// The md:EncryptionMethod elements of a key for the data, and for the key: 1 to 8 each,
+// with the preferred one first. Two equal items are refused (descriptor_checks.cpp).
+using ContentEncryptionMethods = Items<EncryptionMethod, 1, 8>;
+using KeyTransportMethods = Items<KeyTransportAlgorithm, 1, 8>;
+
 // An md:KeyDescriptor with use="signing".
 struct SigningKey {
     static constexpr KeyUse use = KeyUse::SIGNING;
@@ -361,13 +380,12 @@ struct SigningKey {
     bool operator==(const SigningKey &other) const = default;
 };
 
-// An md:KeyDescriptor with use="encryption". The md:EncryptionMethod elements: the
-// algorithms for the data and for the key, each list with the preferred one first.
+// An md:KeyDescriptor with use="encryption", with its md:EncryptionMethod elements.
 struct EncryptionKey {
     static constexpr KeyUse use = KeyUse::ENCRYPTION;
     DescriptorCertificate certificate;
-    std::optional<std::vector<EncryptionMethod>> content_encryption_methods;
-    std::optional<std::vector<KeyTransportAlgorithm>> key_transport_methods;
+    std::optional<ContentEncryptionMethods> content_encryption_methods;
+    std::optional<KeyTransportMethods> key_transport_methods;
     bool operator==(const EncryptionKey &other) const = default;
 };
 
@@ -375,8 +393,8 @@ struct EncryptionKey {
 struct SigningAndEncryptionKey {
     static constexpr KeyUse use = KeyUse::SIGNING_AND_ENCRYPTION;
     DescriptorCertificate certificate;
-    std::optional<std::vector<EncryptionMethod>> content_encryption_methods;
-    std::optional<std::vector<KeyTransportAlgorithm>> key_transport_methods;
+    std::optional<ContentEncryptionMethods> content_encryption_methods;
+    std::optional<KeyTransportMethods> key_transport_methods;
     bool operator==(const SigningAndEncryptionKey &other) const = default;
 };
 
@@ -476,18 +494,30 @@ struct IdpEidas {
     bool operator==(const IdpEidas &other) const = default;
 };
 
-// alg:SigningMethod. The sizes are in bits.
+// The size of a key in bits: 256 to 16384.
+struct KeyBits {
+    int64_t number = 0;
+    bool operator==(const KeyBits &other) const = default;
+};
+
+// alg:SigningMethod.
 struct SigningMethodSupport {
     SignatureMethod method = SignatureMethod::RSA_SHA256;
-    std::optional<int64_t> min_key_bits;
-    std::optional<int64_t> max_key_bits;
+    std::optional<KeyBits> min_key_bits;
+    std::optional<KeyBits> max_key_bits;
     bool operator==(const SigningMethodSupport &other) const = default;
 };
 
+// The alg:DigestMethod elements: 1 to 8, with no two equal (descriptor_checks.cpp).
+using DigestMethods = Items<DigestMethod, 1, 8>;
+
+// The alg:SigningMethod elements: 1 to 16.
+using SigningMethods = Items<SigningMethodSupport, 1, 16>;
+
 // alg:DigestMethod and alg:SigningMethod of the entity. One list at least is there.
 struct AlgorithmSupport {
-    std::optional<std::vector<DigestMethod>> digest_methods;
-    std::optional<std::vector<SigningMethodSupport>> signing_methods;
+    std::optional<DigestMethods> digest_methods;
+    std::optional<SigningMethods> signing_methods;
     bool operator==(const AlgorithmSupport &other) const = default;
 };
 

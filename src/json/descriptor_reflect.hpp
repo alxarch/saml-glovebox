@@ -328,6 +328,11 @@ using LangPattern =
 using TextPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
                                           "a text with no white space at its ends">;
 using TokenPattern = rfl::PatternValidator<R"(^[^\x00-\x20\x7f]+$)", "a text with no white space">;
+using PathPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
+                                          "a path with no white space at its ends">;
+using DerBase64Pattern =
+    rfl::PatternValidator<R"(^([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$)",
+                          "base64 text with no white space">;
 using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
 using UtcTimePattern =
     rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
@@ -552,6 +557,13 @@ extern template struct StructPart<AlgorithmSupport>;
 extern template struct UnionPart<DescriptorCertificate, JsonCertificate>;
 extern template struct UnionPart<DescriptorKey, JsonKey>;
 extern template struct ListPart<DescriptorKeys>;
+extern template struct TextPart<CertificatePath, PathPattern, 1, 4096>;
+extern template struct TextPart<DerBase64, DerBase64Pattern, 1, 16384>;
+extern template struct ListPart<ContentEncryptionMethods>;
+extern template struct ListPart<KeyTransportMethods>;
+extern template struct NumberPart<KeyBits, 256, 16384>;
+extern template struct ListPart<DigestMethods>;
+extern template struct ListPart<SigningMethods>;
 extern template struct UnionPart<Scope, JsonScope>;
 extern template struct TextPart<ScopeText, TokenPattern, 1, 255>;
 extern template struct TextPart<ScopeRegexp, TokenPattern, 1, 1024>;
@@ -691,6 +703,16 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, EmailAddress, ::json
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, UtcTime, ::json::ReflectProcessors>
     : ::json::TextPart<UtcTime, ::json::UtcTimePattern, 1, 20> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, CertificatePath,
+              ::json::ReflectProcessors>
+    : ::json::TextPart<CertificatePath, ::json::PathPattern, 1, 4096> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, DerBase64, ::json::ReflectProcessors>
+    : ::json::TextPart<DerBase64, ::json::DerBase64Pattern, 1, 16384> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, KeyBits, ::json::ReflectProcessors>
+    : ::json::NumberPart<KeyBits, 256, 16384> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, EndpointIndex,
               ::json::ReflectProcessors> : ::json::NumberPart<EndpointIndex, 0, 65535> {};

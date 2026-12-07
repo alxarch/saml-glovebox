@@ -133,9 +133,9 @@ static size_t extension_count(const std::optional<std::vector<ExtensionElement1>
 static std::string source_text(const DescriptorCertificate &certificate) {
     switch (source_of(certificate)) {
     case CertificateFile::source:
-        return "file:" + std::get<CertificateFile>(certificate).path;
+        return "file:" + std::get<CertificateFile>(certificate).path.text;
     case CertificateInline::source:
-        return "inline:" + std::get<CertificateInline>(certificate).der_base64;
+        return "inline:" + std::get<CertificateInline>(certificate).der_base64.text;
     }
 }
 
@@ -235,12 +235,12 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
     const std::optional<AlgorithmSupport> &algorithm_support = algorithm_support_of(form);
     if (algorithm_support.has_value()) {
         std::vector<SigningMethodSupport> methods =
-            algorithm_support.value().signing_methods.value_or(std::vector<SigningMethodSupport>{});
+            algorithm_support.value().signing_methods.value_or(SigningMethods{}).items;
         for (size_t i = 0; i < methods.size(); i++) {
-            const std::optional<int64_t> &min_bits = methods[i].min_key_bits;
-            const std::optional<int64_t> &max_bits = methods[i].max_key_bits;
-            bool below =
-                min_bits.has_value() && max_bits.has_value() && max_bits.value() < min_bits.value();
+            const std::optional<KeyBits> &min_bits = methods[i].min_key_bits;
+            const std::optional<KeyBits> &max_bits = methods[i].max_key_bits;
+            bool below = min_bits.has_value() && max_bits.has_value() &&
+                         max_bits.value().number < min_bits.value().number;
             if (below) {
                 found.push_back(problem("descriptor-ALG-02",
                                         "/algorithm_support/signing_methods/" + std::to_string(i),
@@ -280,9 +280,9 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
 static std::string source_der(const DescriptorCertificate &certificate) {
     switch (source_of(certificate)) {
     case CertificateFile::source:
-        return "file:" + std::get<CertificateFile>(certificate).path;
+        return "file:" + std::get<CertificateFile>(certificate).path.text;
     case CertificateInline::source: {
-        const std::string &text = std::get<CertificateInline>(certificate).der_base64;
+        const std::string &text = std::get<CertificateInline>(certificate).der_base64.text;
         return decode_base64(text).value_or(text);
     }
     }
@@ -314,11 +314,11 @@ std::vector<DescriptorProblem> descriptor_signing_method_problems(const SamlDesc
     if (!support.has_value() || !support.value().signing_methods.has_value()) {
         return {};
     }
-    for (const SigningMethodSupport &item : support.value().signing_methods.value()) {
+    for (const SigningMethodSupport &item : support.value().signing_methods.value().items) {
         bool above_minimum =
-            !item.min_key_bits.has_value() || key_bits >= item.min_key_bits.value();
+            !item.min_key_bits.has_value() || key_bits >= item.min_key_bits.value().number;
         bool below_maximum =
-            !item.max_key_bits.has_value() || key_bits <= item.max_key_bits.value();
+            !item.max_key_bits.has_value() || key_bits <= item.max_key_bits.value().number;
         if (item.method == method && above_minimum && below_maximum) {
             return {};
         }
@@ -392,7 +392,7 @@ static void check_saml2int(const SamlDescriptor &descriptor,
     const std::optional<AlgorithmSupport> &algorithm_support = algorithm_support_of(form);
     if (algorithm_support.has_value()) {
         const AlgorithmSupport &support = algorithm_support.value();
-        for (DigestMethod method : support.digest_methods.value_or(std::vector<DigestMethod>{})) {
+        for (DigestMethod method : support.digest_methods.value_or(DigestMethods{}).items) {
             if (method != DigestMethod::SHA256) {
                 found.push_back(problem("saml2int-SDP-ALG01", "/algorithm_support/digest_methods",
                                         "saml2int: the digest " +
@@ -401,7 +401,7 @@ static void check_saml2int(const SamlDescriptor &descriptor,
             }
         }
         for (const SigningMethodSupport &method :
-             support.signing_methods.value_or(std::vector<SigningMethodSupport>{})) {
+             support.signing_methods.value_or(SigningMethods{}).items) {
             if (method.method != SignatureMethod::RSA_SHA256 &&
                 method.method != SignatureMethod::ECDSA_SHA256) {
                 found.push_back(problem("saml2int-SDP-ALG01", "/algorithm_support/signing_methods",
@@ -451,7 +451,7 @@ static void check_eidas_encryption_key(const EncryptionKey &key, const std::stri
             problem("eidas-ALG-01", pointer, "eIDAS: an encryption key names its algorithms"));
     }
     for (EncryptionMethod method :
-         key.content_encryption_methods.value_or(std::vector<EncryptionMethod>{})) {
+         key.content_encryption_methods.value_or(ContentEncryptionMethods{}).items) {
         if (!is_gcm(method)) {
             found.push_back(problem("eidas-ALG-01", pointer,
                                     "eIDAS: the algorithm for the data " +
@@ -460,7 +460,7 @@ static void check_eidas_encryption_key(const EncryptionKey &key, const std::stri
         }
     }
     for (KeyTransportAlgorithm method :
-         key.key_transport_methods.value_or(std::vector<KeyTransportAlgorithm>{})) {
+         key.key_transport_methods.value_or(KeyTransportMethods{}).items) {
         if (method != KeyTransportAlgorithm::RSA_OAEP_SHA256) {
             found.push_back(problem("eidas-ALG-01", pointer,
                                     "eIDAS: the key transport " +
@@ -504,7 +504,7 @@ static void check_eidas_algorithm_support(const SamlDescriptor &descriptor,
         found.push_back(problem("eidas-ALG-01", "/algorithm_support",
                                 "eIDAS: algorithm_support has digest_methods and signing_methods"));
     }
-    for (DigestMethod method : support.digest_methods.value_or(std::vector<DigestMethod>{})) {
+    for (DigestMethod method : support.digest_methods.value_or(DigestMethods{}).items) {
         if (!is_eidas_digest(method)) {
             found.push_back(problem("eidas-ALG-01", "/algorithm_support/digest_methods",
                                     "eIDAS: the digest " + std::string(digest_method_word(method)) +
@@ -512,7 +512,7 @@ static void check_eidas_algorithm_support(const SamlDescriptor &descriptor,
         }
     }
     for (const SigningMethodSupport &method :
-         support.signing_methods.value_or(std::vector<SigningMethodSupport>{})) {
+         support.signing_methods.value_or(SigningMethods{}).items) {
         if (!is_eidas_signing_method(method.method)) {
             found.push_back(problem("eidas-ALG-01", "/algorithm_support/signing_methods",
                                     "eIDAS: the signing method " +

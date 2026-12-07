@@ -57,7 +57,7 @@ static std::string resolved_der_base64(const DescriptorCertificate &certificate)
     case CertificateFile::source:
         throw internal_error("descriptor", "the descriptor has a certificate that is not resolved");
     case CertificateInline::source:
-        return std::get<CertificateInline>(certificate).der_base64;
+        return std::get<CertificateInline>(certificate).der_base64.text;
     }
 }
 

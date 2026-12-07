@@ -111,11 +111,13 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
                 SigningMethodSupport entry = {.method = signature.value()};
                 std::optional<std::string> minimum = take(method, {"MinKeySize"});
                 if (minimum.has_value()) {
-                    entry.min_key_bits = read_number(minimum.value(), "MinKeySize");
+                    entry.min_key_bits =
+                        KeyBits{.number = read_number(minimum.value(), "MinKeySize")};
                 }
                 std::optional<std::string> maximum = take(method, {"MaxKeySize"});
                 if (maximum.has_value()) {
-                    entry.max_key_bits = read_number(maximum.value(), "MaxKeySize");
+                    entry.max_key_bits =
+                        KeyBits{.number = read_number(maximum.value(), "MaxKeySize")};
                 }
                 common.signing_methods.push_back(entry);
             }
@@ -232,10 +234,10 @@ static std::optional<AlgorithmSupport> algorithm_support_of_parts(const CommonPa
     }
     AlgorithmSupport support;
     if (!common.digest_methods.empty()) {
-        support.digest_methods = common.digest_methods;
+        support.digest_methods = DigestMethods{.items = common.digest_methods};
     }
     if (!common.signing_methods.empty()) {
-        support.signing_methods = common.signing_methods;
+        support.signing_methods = SigningMethods{.items = common.signing_methods};
     }
     return support;
 }

@@ -150,7 +150,7 @@ static DescriptorKey read_key_descriptor(xml::Node element) {
     if (!next_is(children, xml::DSIG.KeyInfo)) {
         throw xml_error("05", "an md:KeyDescriptor has no ds:KeyInfo");
     }
-    CertificateInline certificate = {.der_base64 = read_key_info(take_child(children))};
+    CertificateInline certificate = {.der_base64 = {.text = read_key_info(take_child(children))}};
     std::vector<EncryptionMethod> content;
     std::vector<KeyTransportAlgorithm> transport;
     while (next_is(children, xml::MD.EncryptionMethod)) {
@@ -163,13 +163,13 @@ static DescriptorKey read_key_descriptor(xml::Node element) {
         }
         return SigningKey{.certificate = certificate};
     }
-    std::optional<std::vector<EncryptionMethod>> content_methods;
+    std::optional<ContentEncryptionMethods> content_methods;
     if (!content.empty()) {
-        content_methods = content;
+        content_methods = ContentEncryptionMethods{.items = content};
     }
-    std::optional<std::vector<KeyTransportAlgorithm>> transport_methods;
+    std::optional<KeyTransportMethods> transport_methods;
     if (!transport.empty()) {
-        transport_methods = transport;
+        transport_methods = KeyTransportMethods{.items = transport};
     }
     if (use == "encryption") {
         return EncryptionKey{

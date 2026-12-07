@@ -493,20 +493,22 @@ static void put_algorithm_support(yyjson_mut_doc *doc, yyjson_mut_val *root,
     yyjson_mut_val *support = yyjson_mut_obj_add_obj(doc, root, "algorithm_support");
     if (value.digest_methods.has_value()) {
         yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, support, "digest_methods");
-        for (DigestMethod method : value.digest_methods.value()) {
+        for (DigestMethod method : value.digest_methods.value().items) {
             append_text(doc, array, digest_method_word(method));
         }
     }
     if (value.signing_methods.has_value()) {
         yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, support, "signing_methods");
-        for (const SigningMethodSupport &method : value.signing_methods.value()) {
+        for (const SigningMethodSupport &method : value.signing_methods.value().items) {
             yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
             put_word(doc, item, "method", signature_method_word(method.method));
             if (method.min_key_bits.has_value()) {
-                yyjson_mut_obj_add_int(doc, item, "min_key_bits", method.min_key_bits.value());
+                yyjson_mut_obj_add_int(doc, item, "min_key_bits",
+                                       method.min_key_bits.value().number);
             }
             if (method.max_key_bits.has_value()) {
-                yyjson_mut_obj_add_int(doc, item, "max_key_bits", method.max_key_bits.value());
+                yyjson_mut_obj_add_int(doc, item, "max_key_bits",
+                                       method.max_key_bits.value().number);
             }
         }
     }
