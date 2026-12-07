@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "handles.hpp"
+#include "version.hpp"
 
 // Text from a request (the ID, the method) can have this many bytes in a log line.
 static const size_t MAX_LOG_TEXT_BYTES = 256;
@@ -68,7 +69,7 @@ void log_start(int64_t request_ms, std::string_view metadata_trust,
                size_t metadata_trust_certificates) {
     JsonMutDoc document(yyjson_mut_doc_new(nullptr));
     yyjson_mut_val *line = new_line(document.get(), "info", "start");
-    yyjson_mut_obj_add_str(document.get(), line, "version", SAML_GLOVEBOX_VERSION);
+    yyjson_mut_obj_add_str(document.get(), line, "version", saml_glovebox_version());
     yyjson_mut_obj_add_int(document.get(), line, "request_ms", request_ms);
     yyjson_mut_obj_add_strncpy(document.get(), line, "metadata_trust", metadata_trust.data(),
                                metadata_trust.size());

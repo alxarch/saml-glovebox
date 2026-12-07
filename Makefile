@@ -16,7 +16,12 @@ WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
 # -ffunction-sections, -fdata-sections and --gc-sections remove the library code that the
 # executable does not use.
 CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
-  -DSAML_GLOVEBOX_VERSION='"$(VERSION)"' $(shell $(PKG_CONFIG) --cflags $(PACKAGES))
+  $(shell $(PKG_CONFIG) --cflags $(PACKAGES))
+# -MMD -MP: the compiler writes build/X.d, the headers and the #embed files that build/X.o
+# reads. make reads these files, so a change of a header compiles only the files that read it.
+DEPENDENCY_FLAGS := -MMD -MP
+# The program that runs each compile, for example `ccache`. It is empty by default.
+COMPILER_LAUNCHER ?=
 LDFLAGS := -static -Wl,--gc-sections
 LIBS := -lyyjson $(shell $(PKG_CONFIG) --static --libs $(PACKAGES))
 
@@ -39,10 +44,18 @@ build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
 
-# src/rpc/dispatch.cpp has the bytes of openrpc.json (#embed), and
-# src/descriptor_schema.cpp has the bytes of descriptor.schema.json.
-build/%.o: src/%.cpp $(HEADERS) openrpc.json descriptor.schema.json | $(BUILD_DIRECTORIES)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
+	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
+
+# src/embedded.cpp has the bytes of openrpc.json and descriptor.schema.json (#embed).
+# ccache 4.11 does not read the files of #embed and can give an object with the old bytes,
+# so this one small file compiles with no launcher.
+build/embedded.o: override COMPILER_LAUNCHER :=
+
+# Only build/version.o has the version, so a different VERSION compiles one file.
+build/version.o: CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'
+
+-include $(wildcard build/*.d build/*/*.d)
 
 $(BUILD_DIRECTORIES):
 	mkdir -p $@

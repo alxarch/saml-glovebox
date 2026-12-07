@@ -3,6 +3,7 @@
 #include "../testing/test_methods.hpp"
 
 #include "../create.hpp"
+#include "../embedded.hpp"
 #include "../handles.hpp"
 #include "../json/decode.hpp"
 #include "../json/encode.hpp"
@@ -11,26 +12,20 @@
 
 namespace rpc {
 
-// The JSON-RPC interface as an OpenRPC document: the bytes of openrpc.json. The compiler
-// puts the file in the executable (#embed), so the executable and its schema cannot be
-// different.
-static const char schema_bytes[] = {
-#embed "../../openrpc.json"
-};
-
 // The OpenRPC document as JSON values. load_schema sets it, and it stays to the end of the
 // process.
 static JsonDoc schema_document;
 
 void load_schema() {
-    schema_document.reset(yyjson_read(schema_bytes, sizeof(schema_bytes), 0));
+    std::string_view bytes = openrpc_bytes();
+    schema_document.reset(yyjson_read(bytes.data(), bytes.size(), 0));
     if (schema_document == nullptr) {
         throw internal_error("schema", "the OpenRPC document of the executable is not JSON");
     }
 }
 
 std::string schema_text() {
-    return std::string(schema_bytes, sizeof(schema_bytes));
+    return std::string(openrpc_bytes());
 }
 
 // rpc.discover: the OpenRPC document of this interface.

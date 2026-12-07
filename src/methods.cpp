@@ -9,6 +9,7 @@
 #include "profile_rules.hpp"
 #include "refusal.hpp"
 #include "verify.hpp"
+#include "version.hpp"
 
 std::vector<std::string> method_names() {
     std::vector<std::string> names = {"rpc.discover", "process.info"};
@@ -44,7 +45,7 @@ ProcessInfo process_info() {
     const ProcessState &state = process_state();
     ProcessInfo info = {
         .name = "saml-glovebox",
-        .version = SAML_GLOVEBOX_VERSION,
+        .version = saml_glovebox_version(),
         .interface = "1",
     };
     for (const Library &library : library_versions()) {

@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "descriptor_schema.hpp"
+#include "embedded.hpp"
 #include "libraries.hpp"
 #include "limits.hpp"
 #include "log.hpp"
@@ -21,6 +21,7 @@
 #include "rpc/transport.hpp"
 #include "selftest.hpp"
 #include "settings.hpp"
+#include "version.hpp"
 #include "watchdog.hpp"
 
 // The exit status for an error at start: a setting, the descriptor or a key is not correct.
@@ -40,7 +41,7 @@ static int32_t print(const std::string &text) {
 
 // The text of --version: the executable and each library, one for each line.
 static std::string version_text() {
-    std::string text = "saml-glovebox " SAML_GLOVEBOX_VERSION "\n";
+    std::string text = std::string("saml-glovebox ") + saml_glovebox_version() + "\n";
     for (const Library &library : library_versions()) {
         text += library.name + " " + library.version + "\n";
     }
@@ -121,7 +122,7 @@ static int32_t run(std::vector<std::string> options) {
         return print(settings_schema_text());
     }
     if (options.size() == 1 && options[0] == "--descriptor-schema") {
-        return print(descriptor_schema_text());
+        return print(std::string(descriptor_schema_bytes()));
     }
 
     start_libraries();
