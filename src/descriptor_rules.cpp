@@ -143,30 +143,31 @@ static std::string source_text(const DescriptorCertificate &certificate) {
 static void check_sp(const SpDescriptor &sp, std::vector<DescriptorProblem> &found) {
     std::vector<int64_t> indexes;
     std::vector<std::pair<std::string, std::string>> places;
-    for (const AssertionConsumerService &endpoint : sp.assertion_consumer_services.endpoints) {
+    for (const AssertionConsumerService &endpoint :
+         sp.assertion_consumer_services.endpoints.items) {
         indexes.push_back(endpoint.index.number);
         places.push_back({"post", endpoint.location.text});
     }
-    check_indexes(indexes, sp.assertion_consumer_services.default_index,
+    check_indexes(indexes, sp.assertion_consumer_services.default_index.number,
                   "/assertion_consumer_services", found);
     check_endpoints(places, "/assertion_consumer_services/endpoints", found);
     if (sp.attribute_consuming_services.has_value()) {
         std::vector<int64_t> service_indexes;
         for (const AttributeConsumingService &service :
-             sp.attribute_consuming_services.value().services) {
-            service_indexes.push_back(service.index);
+             sp.attribute_consuming_services.value().services.items) {
+            service_indexes.push_back(service.index.number);
         }
-        check_indexes(service_indexes, sp.attribute_consuming_services.value().default_index,
+        check_indexes(service_indexes, sp.attribute_consuming_services.value().default_index.number,
                       "/attribute_consuming_services", found);
     }
     if (sp.discovery_responses.has_value()) {
         std::vector<int64_t> response_indexes;
         std::vector<std::pair<std::string, std::string>> response_places;
-        for (const DiscoveryResponse &endpoint : sp.discovery_responses.value().endpoints) {
-            response_indexes.push_back(endpoint.index);
-            response_places.push_back({"", endpoint.location});
+        for (const DiscoveryResponse &endpoint : sp.discovery_responses.value().endpoints.items) {
+            response_indexes.push_back(endpoint.index.number);
+            response_places.push_back({"", endpoint.location.text});
         }
-        check_indexes(response_indexes, sp.discovery_responses.value().default_index,
+        check_indexes(response_indexes, sp.discovery_responses.value().default_index.number,
                       "/discovery_responses", found);
         check_endpoints(response_places, "/discovery_responses/endpoints", found);
     }
@@ -175,8 +176,8 @@ static void check_sp(const SpDescriptor &sp, std::vector<DescriptorProblem> &fou
 // The rules of the members of an identity provider.
 static void check_idp(const IdpDescriptor &idp, std::vector<DescriptorProblem> &found) {
     std::vector<std::pair<std::string, std::string>> places;
-    for (const SingleSignOnService &service : idp.single_sign_on_services) {
-        places.push_back({std::string(binding_text(service.binding)), service.location});
+    for (const SingleSignOnService &service : idp.single_sign_on_services.items) {
+        places.push_back({std::string(binding_text(service.binding)), service.location.text});
     }
     check_endpoints(places, "/single_sign_on_services", found);
 }
@@ -186,8 +187,8 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
     std::vector<DescriptorProblem> found;
     std::vector<std::pair<std::string, std::string>> logout;
     for (const SingleLogoutService &service :
-         single_logout_services_of(form).value_or(std::vector<SingleLogoutService>{})) {
-        logout.push_back({std::string(binding_text(service.binding)), service.location});
+         single_logout_services_of(form).value_or(SingleLogoutServices{}).items) {
+        logout.push_back({std::string(binding_text(service.binding)), service.location.text});
     }
     check_endpoints(logout, "/single_logout_services", found);
 
@@ -224,7 +225,7 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
         // An attribute with no name format and one with the format "" are different in the
         // reference; the format of the JSON is never "".
         std::pair<std::string, std::string> name = {attribute.name.text,
-                                                    attribute.name_format.value_or("")};
+                                                    attribute.name_format.value_or(Uri{}).text};
         if (!attribute_names.insert(name).second) {
             found.push_back(problem("descriptor-ATTR-01", "/entity_attributes",
                                     "a name with its name format is there two times"));
@@ -368,7 +369,7 @@ static void check_saml2int_idp(const IdpDescriptor &idp, std::vector<DescriptorP
             problem("saml2int-SDP-IDP14", "", "saml2int: an identity provider has a scope"));
         return;
     }
-    for (const Scope &scope : idp.scopes.value()) {
+    for (const Scope &scope : idp.scopes.value().items) {
         switch (match_of(scope)) {
         case LiteralScope::match:
             break;

@@ -194,9 +194,12 @@ static SingleLogoutService read_single_logout_service(xml::Node element) {
     Marked marked = marked_parts(element);
     SingleLogoutService service = {
         .binding = read_binding(marked),
-        .location = collapsed_text(take_necessary(marked, {"Location"}), "Location"),
-        .response_location = take_uri(marked, {"ResponseLocation"}),
+        .location = {.text = collapsed_text(take_necessary(marked, {"Location"}), "Location")},
     };
+    std::optional<std::string> response_location = take_uri(marked, {"ResponseLocation"});
+    if (response_location.has_value()) {
+        service.response_location = HttpUrl{.text = response_location.value()};
+    }
     expect_all_taken(marked);
     expect_no_text(marked);
     if (!marked.parts.elements.empty()) {
@@ -209,7 +212,7 @@ static AttributeConsumingService read_attribute_consuming_service(xml::Node elem
                                                                   std::optional<bool> &is_default) {
     Marked marked = marked_parts(element);
     AttributeConsumingService service = {
-        .index = read_number(take_necessary(marked, {"index"}), "index"),
+        .index = {.number = read_number(take_necessary(marked, {"index"}), "index")},
     };
     is_default = take_is_default(marked);
     expect_all_taken(marked);
@@ -226,7 +229,8 @@ static AttributeConsumingService read_attribute_consuming_service(xml::Node elem
         service.descriptions = LocalizedTexts{.items = descriptions};
     }
     while (next_is(children, xml::MD.RequestedAttribute)) {
-        service.requested_attributes.push_back(read_requested_attribute(take_child(children)));
+        service.requested_attributes.items.push_back(
+            read_requested_attribute(take_child(children)));
     }
     expect_all_children_taken(children, marked.where);
     return service;
@@ -258,13 +262,14 @@ static AssertionConsumerServices read_assertion_consumer_services(Children &chil
         if (!endpoint.parts.elements.empty()) {
             throw xml_error("01", "an md:AssertionConsumerService has a child element");
         }
-        services.endpoints.push_back(service);
+        services.endpoints.items.push_back(service);
     }
     if (indexes.empty()) {
         expect_all_children_taken(children, marked.where);
         throw xml_error("16", "the md:SPSSODescriptor has no md:AssertionConsumerService");
     }
-    services.default_index = default_index(indexes, defaults, "md:AssertionConsumerService");
+    services.default_index = {.number =
+                                  default_index(indexes, defaults, "md:AssertionConsumerService")};
     return services;
 }
 
@@ -280,21 +285,21 @@ static SpDescriptor read_sp_role(Children &children, const Marked &marked,
         std::optional<bool> is_default;
         AttributeConsumingService service =
             read_attribute_consuming_service(take_child(children), is_default);
-        service_indexes.push_back(service.index);
+        service_indexes.push_back(service.index.number);
         service_defaults.push_back(is_default);
-        consuming.services.push_back(service);
+        consuming.services.items.push_back(service);
     }
-    if (!consuming.services.empty()) {
-        consuming.default_index =
-            default_index(service_indexes, service_defaults, "md:AttributeConsumingService");
+    if (!consuming.services.items.empty()) {
+        consuming.default_index = {.number = default_index(service_indexes, service_defaults,
+                                                           "md:AttributeConsumingService")};
         sp.attribute_consuming_services = consuming;
     }
     if (!extensions.discovery_responses.empty()) {
         sp.discovery_responses = DiscoveryResponses{
-            .default_index =
-                default_index(extensions.discovery_indexes, extensions.discovery_defaults,
-                              "idpdisc:DiscoveryResponse"),
-            .endpoints = extensions.discovery_responses,
+            .default_index = {.number = default_index(extensions.discovery_indexes,
+                                                      extensions.discovery_defaults,
+                                                      "idpdisc:DiscoveryResponse")},
+            .endpoints = {.items = extensions.discovery_responses},
         };
     }
     if (extensions.node_country.has_value()) {
@@ -312,14 +317,15 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
         Marked endpoint = marked_parts(take_child(children));
         SingleSignOnService service = {
             .binding = read_binding(endpoint),
-            .location = collapsed_text(take_necessary(endpoint, {"Location"}), "Location"),
+            .location = {.text =
+                             collapsed_text(take_necessary(endpoint, {"Location"}), "Location")},
         };
         expect_all_taken(endpoint);
         expect_no_text(endpoint);
         if (!endpoint.parts.elements.empty()) {
             throw xml_error("01", "an md:SingleSignOnService has a child element");
         }
-        idp.single_sign_on_services.push_back(service);
+        idp.single_sign_on_services.items.push_back(service);
     }
     std::vector<AttributeDeclaration> attributes;
     while (next_is(children, xml::SAML.Attribute)) {
@@ -331,7 +337,7 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
     expect_all_children_taken(children, marked.where);
     idp.disco_hints = extensions.disco_hints;
     if (!extensions.scopes.empty()) {
-        idp.scopes = extensions.scopes;
+        idp.scopes = Items<Scope, 1, 64>{.items = extensions.scopes};
     }
     if (extensions.node_country.has_value()) {
         idp.eidas = IdpEidas{.node_country = extensions.node_country.value()};
@@ -381,7 +387,7 @@ SamlForm read_role(xml::Node element, CommonParts &common) {
     }
     while (next_is(children, xml::MD.NameIDFormat)) {
         common.name_id_formats.push_back(
-            collapsed_text(plain_text_element(take_child(children)), "md:NameIDFormat"));
+            {.text = collapsed_text(plain_text_element(take_child(children)), "md:NameIDFormat")});
     }
     common.ui_info = extensions.ui_info;
     common.role_extensions = extensions.elements;

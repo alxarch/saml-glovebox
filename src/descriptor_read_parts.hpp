@@ -47,7 +47,7 @@ struct RoleExtensions {
 struct CommonParts {
     std::vector<DescriptorKey> keys;
     std::vector<SingleLogoutService> single_logout_services;
-    std::vector<std::string> name_id_formats;
+    std::vector<Uri> name_id_formats;
     std::optional<UiInfo> ui_info;
     std::vector<ExtensionElement1> role_extensions;
     std::optional<Organization> organization;

@@ -50,7 +50,6 @@ template struct TextPart<Lang, LangPattern, 1, 64>;
 template struct TextPart<Text, TextPattern, 1, 2048>;
 template struct TextPart<EmailAddress, EmailPattern, 1, 1024>;
 template struct TextPart<UtcTime, UtcTimePattern, 1, 20>;
-template struct NumberPart<EndpointIndex, 0, 65535>;
 template struct ListPart<LocalizedTexts>;
 template struct ListPart<LocalizedUrls>;
 template struct ListPart<Items<EmailAddress, 1, 8>>;

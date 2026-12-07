@@ -387,9 +387,9 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
             expect_all_taken(scope);
             std::string text = exact_text(only_text(scope), where);
             if (regexp.has_value() && read_boolean(regexp.value(), "regexp")) {
-                result.scopes.push_back(RegexpScope{.pattern = text});
+                result.scopes.push_back(RegexpScope{.pattern = {.text = text}});
             } else {
-                result.scopes.push_back(LiteralScope{.value = text});
+                result.scopes.push_back(LiteralScope{.value = {.text = text}});
             }
         } else if (name == xml::IDPDISC.DiscoveryResponse && role == Role::SP) {
             Marked response = marked_parts(child);
@@ -398,10 +398,11 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
                 throw xml_error("04", "an idpdisc:DiscoveryResponse has the binding " + binding);
             }
             DiscoveryResponse endpoint = {
-                .index = read_number(take_necessary(response, {"index"}), "index"),
-                .location = collapsed_text(take_necessary(response, {"Location"}), "Location"),
+                .index = {.number = read_number(take_necessary(response, {"index"}), "index")},
+                .location = {.text = collapsed_text(take_necessary(response, {"Location"}),
+                                                    "Location")},
             };
-            result.discovery_indexes.push_back(endpoint.index);
+            result.discovery_indexes.push_back(endpoint.index.number);
             result.discovery_defaults.push_back(take_is_default(response));
             expect_all_taken(response);
             expect_no_text(response);

@@ -181,6 +181,20 @@ std::optional<std::string> optional_text(const std::optional<UtcTime> &value) {
     return value.value().text;
 }
 
+std::optional<std::string> optional_text(const std::optional<Uri> &value) {
+    if (!value.has_value()) {
+        return std::nullopt;
+    }
+    return value.value().text;
+}
+
+std::optional<std::string> optional_text(const std::optional<HttpUrl> &value) {
+    if (!value.has_value()) {
+        return std::nullopt;
+    }
+    return value.value().text;
+}
+
 xml::Element localized_text_element(const xml::Name &name, const LocalizedText &text) {
     return {
         .name = name,
@@ -220,7 +234,7 @@ xml::Element attribute_value_element(const DescriptorAttributeValue &value) {
     }
 }
 
-xml::Element attribute_element(const Text &name, const std::optional<std::string> &name_format,
+xml::Element attribute_element(const Text &name, const std::optional<Uri> &name_format,
                                const std::optional<Text> &friendly_name,
                                const std::vector<DescriptorAttributeValue> &values) {
     xml::Element element = {
@@ -228,7 +242,7 @@ xml::Element attribute_element(const Text &name, const std::optional<std::string
         .attributes =
             {
                 {{"Name"}, name.text},
-                {{"NameFormat"}, name_format},
+                {{"NameFormat"}, optional_text(name_format)},
                 {{"FriendlyName"}, optional_text(friendly_name)},
             },
     };
@@ -267,7 +281,7 @@ static xml::Element entity_extensions_element(const SamlForm &form) {
             .name = xml::MDRPI.RegistrationInfo,
             .attributes =
                 {
-                    {{"registrationAuthority"}, registration.authority},
+                    {{"registrationAuthority"}, registration.authority.text},
                     {{"registrationInstant"}, optional_text(registration.instant)},
                 },
         };

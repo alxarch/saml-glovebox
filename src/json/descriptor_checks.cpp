@@ -97,16 +97,6 @@ static void check_value_text(const std::string &text, const std::string &pointer
     expect_form(is_text(text), pointer, "a text with no white space at its ends");
 }
 
-static void check_uri(const std::string &text, const std::string &pointer, size_t maximum) {
-    expect_text_length(text, pointer, 1, maximum);
-    expect_form(is_uri(text), pointer, "an absolute URI");
-}
-
-static void check_http_url(const std::string &text, const std::string &pointer) {
-    expect_text_length(text, pointer, 1, 2048);
-    expect_form(is_http_url(text), pointer, "an http or https URL");
-}
-
 static void check_lang(const std::string &text, const std::string &pointer) {
     expect_text_length(text, pointer, 1, 64);
     expect_form(is_lang(text), pointer, "a language tag");
@@ -249,13 +239,13 @@ static void check_attribute_values(const std::vector<DescriptorAttributeValue> &
 }
 
 // The members `name`, `name_format` and `friendly_name` of a saml:Attribute. The JSON
-// layer checks the form of `name` and `friendly_name` (descriptor_reflect.hpp).
-static void check_attribute_names(const Text &name, const std::optional<std::string> &format,
+// layer checks their forms (descriptor_reflect.hpp).
+static void check_attribute_names(const Text &name, const std::optional<Uri> &format,
                                   const std::optional<Text> &friendly_name,
                                   const std::string &pointer) {
     expect_xml_text(name.text, member_pointer(pointer, "name"), 2048);
     if (format.has_value()) {
-        check_uri(format.value(), member_pointer(pointer, "name_format"), 2048);
+        expect_xml_text(format.value().text, member_pointer(pointer, "name_format"), 2048);
     }
     if (friendly_name.has_value()) {
         expect_xml_text(friendly_name.value().text, member_pointer(pointer, "friendly_name"), 2048);
@@ -282,23 +272,16 @@ static void check_requested_attribute(const RequestedAttribute &value, const std
     }
 }
 
-// The definition `index`: an integer from 0 to 65535.
-static void check_index(int64_t index, const std::string &pointer) {
-    if (index < 0 || index > 65535) {
-        throw form_error(pointer, "the number is out of range");
-    }
-}
-
+// The JSON layer checks the range of each index, the form of each URL and the number of
+// items of each list (descriptor_reflect.hpp). The bytes of the texts stay checks here.
 static void check_attribute_consuming_service(const AttributeConsumingService &value,
                                               const std::string &pointer) {
-    check_index(value.index, member_pointer(pointer, "index"));
     check_localized_texts(value.names, member_pointer(pointer, "names"));
     if (value.descriptions.has_value()) {
         check_localized_texts(value.descriptions.value(), member_pointer(pointer, "descriptions"));
     }
-    const std::vector<RequestedAttribute> &attributes = value.requested_attributes;
+    const std::vector<RequestedAttribute> &attributes = value.requested_attributes.items;
     std::string list_pointer = member_pointer(pointer, "requested_attributes");
-    expect_count(attributes.size(), 1, 64, list_pointer);
     for (size_t i = 0; i < attributes.size(); i++) {
         check_requested_attribute(attributes[i], item_pointer(list_pointer, i));
     }
@@ -306,56 +289,43 @@ static void check_attribute_consuming_service(const AttributeConsumingService &v
 
 static void check_attribute_consuming_services(const AttributeConsumingServices &value,
                                                const std::string &pointer) {
-    check_index(value.default_index, member_pointer(pointer, "default_index"));
+    const std::vector<AttributeConsumingService> &services = value.services.items;
     std::string list_pointer = member_pointer(pointer, "services");
-    expect_count(value.services.size(), 1, 64, list_pointer);
-    for (size_t i = 0; i < value.services.size(); i++) {
-        check_attribute_consuming_service(value.services[i], item_pointer(list_pointer, i));
+    for (size_t i = 0; i < services.size(); i++) {
+        check_attribute_consuming_service(services[i], item_pointer(list_pointer, i));
     }
-}
-
-// The JSON layer checks the range of `index` and the form of `location`
-// (descriptor_reflect.hpp).
-static void check_assertion_consumer_service(const AssertionConsumerService &value,
-                                             const std::string &pointer) {
-    expect_xml_text(value.location.text, member_pointer(pointer, "location"), 2048);
 }
 
 static void check_assertion_consumer_services(const AssertionConsumerServices &value,
                                               const std::string &pointer) {
-    check_index(value.default_index, member_pointer(pointer, "default_index"));
+    const std::vector<AssertionConsumerService> &endpoints = value.endpoints.items;
     std::string list_pointer = member_pointer(pointer, "endpoints");
-    expect_count(value.endpoints.size(), 1, 64, list_pointer);
-    for (size_t i = 0; i < value.endpoints.size(); i++) {
-        check_assertion_consumer_service(value.endpoints[i], item_pointer(list_pointer, i));
+    for (size_t i = 0; i < endpoints.size(); i++) {
+        expect_xml_text(endpoints[i].location.text,
+                        member_pointer(item_pointer(list_pointer, i), "location"), 2048);
     }
 }
 
 static void check_single_sign_on_service(const SingleSignOnService &value,
                                          const std::string &pointer) {
-    check_http_url(value.location, member_pointer(pointer, "location"));
+    expect_xml_text(value.location.text, member_pointer(pointer, "location"), 2048);
 }
 
 static void check_single_logout_service(const SingleLogoutService &value,
                                         const std::string &pointer) {
-    check_http_url(value.location, member_pointer(pointer, "location"));
+    expect_xml_text(value.location.text, member_pointer(pointer, "location"), 2048);
     if (value.response_location.has_value()) {
-        check_http_url(value.response_location.value(),
-                       member_pointer(pointer, "response_location"));
+        expect_xml_text(value.response_location.value().text,
+                        member_pointer(pointer, "response_location"), 2048);
     }
 }
 
-static void check_discovery_response(const DiscoveryResponse &value, const std::string &pointer) {
-    check_index(value.index, member_pointer(pointer, "index"));
-    check_http_url(value.location, member_pointer(pointer, "location"));
-}
-
 static void check_discovery_responses(const DiscoveryResponses &value, const std::string &pointer) {
-    check_index(value.default_index, member_pointer(pointer, "default_index"));
+    const std::vector<DiscoveryResponse> &endpoints = value.endpoints.items;
     std::string list_pointer = member_pointer(pointer, "endpoints");
-    expect_count(value.endpoints.size(), 1, 64, list_pointer);
-    for (size_t i = 0; i < value.endpoints.size(); i++) {
-        check_discovery_response(value.endpoints[i], item_pointer(list_pointer, i));
+    for (size_t i = 0; i < endpoints.size(); i++) {
+        expect_xml_text(endpoints[i].location.text,
+                        member_pointer(item_pointer(list_pointer, i), "location"), 2048);
     }
 }
 
@@ -577,27 +547,22 @@ static void check_disco_hints(const DiscoHints &value, const std::string &pointe
 
 // ---- Scopes ----
 
+// The JSON layer checks the form of each scope and the number of scopes
+// (descriptor_reflect.hpp). The bytes of the texts and two equal scopes stay checks here.
 static void check_scope(const Scope &value, const std::string &pointer) {
     switch (match_of(value)) {
-    case LiteralScope::match: {
-        std::string text_pointer = member_pointer(pointer, "value");
-        const std::string &text = std::get<LiteralScope>(value).value;
-        expect_text_length(text, text_pointer, 1, 255);
-        expect_form(is_token(text), text_pointer, "a text with no white space");
+    case LiteralScope::match:
+        expect_xml_text(std::get<LiteralScope>(value).value.text, member_pointer(pointer, "value"),
+                        255);
         break;
-    }
-    case RegexpScope::match: {
-        std::string text_pointer = member_pointer(pointer, "pattern");
-        const std::string &text = std::get<RegexpScope>(value).pattern;
-        expect_text_length(text, text_pointer, 1, 1024);
-        expect_form(is_token(text), text_pointer, "a text with no white space");
+    case RegexpScope::match:
+        expect_xml_text(std::get<RegexpScope>(value).pattern.text,
+                        member_pointer(pointer, "pattern"), 1024);
         break;
-    }
     }
 }
 
 static void check_scopes(const std::vector<Scope> &scopes, const std::string &pointer) {
-    expect_count(scopes.size(), 1, 64, pointer);
     for (size_t i = 0; i < scopes.size(); i++) {
         check_scope(scopes[i], item_pointer(pointer, i));
         for (size_t other = 0; other < i; other++) {
@@ -674,7 +639,7 @@ static void check_algorithm_support(const AlgorithmSupport &value, const std::st
 }
 
 static void check_registration(const Registration &value, const std::string &pointer) {
-    check_uri(value.authority, member_pointer(pointer, "authority"), 2048);
+    expect_xml_text(value.authority.text, member_pointer(pointer, "authority"), 2048);
     if (value.instant.has_value()) {
         expect_xml_text(value.instant.value().text, member_pointer(pointer, "instant"), 20);
     }
@@ -925,21 +890,22 @@ static void check_common_tail(const SamlForm &form) {
 
 // The members that both roles have, before `eidas`.
 static void check_common_head(const SamlForm &form) {
-    const std::optional<std::vector<SingleLogoutService>> &logout = single_logout_services_of(form);
+    const std::optional<SingleLogoutServices> &logout = single_logout_services_of(form);
     if (logout.has_value()) {
-        expect_count(logout.value().size(), 1, 16, "/single_logout_services");
-        for (size_t i = 0; i < logout.value().size(); i++) {
-            check_single_logout_service(logout.value()[i],
+        for (size_t i = 0; i < logout.value().items.size(); i++) {
+            check_single_logout_service(logout.value().items[i],
                                         item_pointer("/single_logout_services", i));
         }
     }
-    const std::optional<std::vector<std::string>> &name_id_formats = name_id_formats_of(form);
+    const std::optional<NameIdFormats> &name_id_formats = name_id_formats_of(form);
     if (name_id_formats.has_value()) {
-        expect_count(name_id_formats.value().size(), 1, 16, "/name_id_formats");
-        for (size_t i = 0; i < name_id_formats.value().size(); i++) {
-            check_uri(name_id_formats.value()[i], item_pointer("/name_id_formats", i), 2048);
+        std::vector<std::string> texts;
+        for (size_t i = 0; i < name_id_formats.value().items.size(); i++) {
+            const std::string &text = name_id_formats.value().items[i].text;
+            expect_xml_text(text, item_pointer("/name_id_formats", i), 2048);
+            texts.push_back(text);
         }
-        expect_unique_texts(name_id_formats.value(), "/name_id_formats");
+        expect_unique_texts(texts, "/name_id_formats");
     }
     const std::optional<UiInfo> &ui_info = ui_info_of(form);
     if (ui_info.has_value()) {
@@ -971,9 +937,8 @@ static void check_idp_descriptor(const IdpDescriptor &value) {
     check_conforms_to(value.conforms_to);
     check_entity_id(value.entity_id);
     check_keys(value.keys.items, "/keys");
-    expect_count(value.single_sign_on_services.size(), 1, 16, "/single_sign_on_services");
-    for (size_t i = 0; i < value.single_sign_on_services.size(); i++) {
-        check_single_sign_on_service(value.single_sign_on_services[i],
+    for (size_t i = 0; i < value.single_sign_on_services.items.size(); i++) {
+        check_single_sign_on_service(value.single_sign_on_services.items[i],
                                      item_pointer("/single_sign_on_services", i));
     }
     check_common_head(value);
@@ -985,7 +950,7 @@ static void check_idp_descriptor(const IdpDescriptor &value) {
         }
     }
     if (value.scopes.has_value()) {
-        check_scopes(value.scopes.value(), "/scopes");
+        check_scopes(value.scopes.value().items, "/scopes");
     }
     if (value.disco_hints.has_value()) {
         check_disco_hints(value.disco_hints.value(), "/disco_hints");

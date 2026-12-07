@@ -52,8 +52,9 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             registration = true;
             Marked info = marked_parts(child);
             Registration value = {
-                .authority = collapsed_text(take_necessary(info, {"registrationAuthority"}),
-                                            "registrationAuthority"),
+                .authority = {.text =
+                                  collapsed_text(take_necessary(info, {"registrationAuthority"}),
+                                                 "registrationAuthority")},
             };
             std::optional<std::string> instant = take(info, {"registrationInstant"});
             if (instant.has_value()) {
@@ -248,10 +249,10 @@ static SpDescriptor with_common_parts(SpDescriptor sp, const CommonParts &common
     sp.entity_id = {.text = entity_id};
     sp.keys = {.items = common.keys};
     if (!common.single_logout_services.empty()) {
-        sp.single_logout_services = common.single_logout_services;
+        sp.single_logout_services = SingleLogoutServices{.items = common.single_logout_services};
     }
     if (!common.name_id_formats.empty()) {
-        sp.name_id_formats = common.name_id_formats;
+        sp.name_id_formats = NameIdFormats{.items = common.name_id_formats};
     }
     sp.ui_info = common.ui_info;
     if (!common.role_extensions.empty()) {
@@ -280,10 +281,10 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
     idp.entity_id = {.text = entity_id};
     idp.keys = {.items = common.keys};
     if (!common.single_logout_services.empty()) {
-        idp.single_logout_services = common.single_logout_services;
+        idp.single_logout_services = SingleLogoutServices{.items = common.single_logout_services};
     }
     if (!common.name_id_formats.empty()) {
-        idp.name_id_formats = common.name_id_formats;
+        idp.name_id_formats = NameIdFormats{.items = common.name_id_formats};
     }
     idp.ui_info = common.ui_info;
     if (!common.role_extensions.empty()) {

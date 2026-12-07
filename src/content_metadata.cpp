@@ -43,6 +43,16 @@ static Text to_text(const std::string &text) {
     return Text{.text = text};
 }
 
+// The value of the definition `uri` in the model.
+static Uri to_uri(const std::string &text) {
+    return Uri{.text = text};
+}
+
+// The value of the definition `http_url` in the model.
+static HttpUrl to_http_url(const std::string &text) {
+    return HttpUrl{.text = text};
+}
+
 // The definition `uri`: an absolute URI of 2048 characters at most.
 static std::optional<std::string> uri_value(std::string_view text) {
     if (!is_xml_text_within(text, 2048) || !is_uri(text)) {
@@ -232,7 +242,8 @@ static std::optional<DescriptorAttribute> describe_attribute(xml::Node element) 
     }
     DescriptorAttribute attribute = {
         .name = to_text(name.value()),
-        .name_format = element.attr("NameFormat").transform(trim).and_then(uri_value),
+        .name_format =
+            element.attr("NameFormat").transform(trim).and_then(uri_value).transform(to_uri),
         .friendly_name =
             element.attr("FriendlyName").transform(trim).and_then(text_value).transform(to_text),
         .values = describe_attribute_values(element),
@@ -294,7 +305,8 @@ static std::optional<RequestedAttribute> describe_requested_attribute(xml::Node 
     }
     RequestedAttribute attribute = {
         .name = to_text(name.value()),
-        .name_format = element.attr("NameFormat").transform(trim).and_then(uri_value),
+        .name_format =
+            element.attr("NameFormat").transform(trim).and_then(uri_value).transform(to_uri),
         .friendly_name =
             element.attr("FriendlyName").transform(trim).and_then(text_value).transform(to_text),
         .is_required = is_required.value(),
@@ -345,10 +357,11 @@ static AssertionConsumerServices describe_assertion_consumer_services(const Role
         }
         std::optional<std::string> location = http_url_value(endpoint.location);
         bool has_index = endpoint.index.has_value() && endpoint.index.value() <= 65535;
-        if (!location.has_value() || !has_index || services.endpoints.size() >= 64) {
+        if (!location.has_value() || !has_index ||
+            services.endpoints.items.size() >= services.endpoints.max_items) {
             continue;
         }
-        services.endpoints.push_back({
+        services.endpoints.items.push_back({
             .index = {.number = endpoint.index.value()},
             .binding = AssertionConsumerBinding::POST,
             .location = {.text = location.value()},
@@ -357,22 +370,23 @@ static AssertionConsumerServices describe_assertion_consumer_services(const Role
         defaults.push_back(endpoint.is_default);
     }
     if (!indexes.empty()) {
-        services.default_index = default_index(indexes, defaults);
+        services.default_index = {.number = default_index(indexes, defaults)};
     }
     return services;
 }
 
 // The single sign-on services of the process: 16 at most.
-static std::vector<SingleSignOnService>
+static Items<SingleSignOnService, 1, 16>
 describe_single_sign_on_services(const RoleDescriptor &role) {
-    std::vector<SingleSignOnService> services;
+    Items<SingleSignOnService, 1, 16> services;
     for (const Endpoint &endpoint : role.endpoints) {
         if (endpoint.kind != EndpointKind::SINGLE_SIGN_ON_SERVICE) {
             continue;
         }
         std::optional<std::string> location = http_url_value(endpoint.location);
-        if (location.has_value() && services.size() < 16) {
-            services.push_back({.binding = endpoint.binding, .location = location.value()});
+        if (location.has_value() && services.items.size() < services.max_items) {
+            services.items.push_back(
+                {.binding = endpoint.binding, .location = to_http_url(location.value())});
         }
     }
     return services;
@@ -392,8 +406,9 @@ describe_single_logout_services(const RoleDescriptor &role) {
         }
         SingleLogoutService service = {
             .binding = endpoint.binding,
-            .location = location.value(),
-            .response_location = endpoint.response_location.and_then(http_url_value),
+            .location = to_http_url(location.value()),
+            .response_location =
+                endpoint.response_location.and_then(http_url_value).transform(to_http_url),
         };
         services.push_back(service);
     }
@@ -409,7 +424,7 @@ describe_attribute_consuming_service(xml::Node element) {
         return std::nullopt;
     }
     AttributeConsumingService service = {
-        .index = index.value(),
+        .index = {.number = index.value()},
         .names = localized_texts(element, xml::MD.ServiceName),
     };
     LocalizedTexts descriptions = localized_texts(element, xml::MD.ServiceDescription);
@@ -418,11 +433,12 @@ describe_attribute_consuming_service(xml::Node element) {
     }
     for (xml::Node child : element.children(xml::MD.RequestedAttribute)) {
         std::optional<RequestedAttribute> attribute = describe_requested_attribute(child);
-        if (attribute.has_value() && service.requested_attributes.size() < 64) {
-            service.requested_attributes.push_back(attribute.value());
+        if (attribute.has_value() &&
+            service.requested_attributes.items.size() < service.requested_attributes.max_items) {
+            service.requested_attributes.items.push_back(attribute.value());
         }
     }
-    if (service.names.items.empty() || service.requested_attributes.empty()) {
+    if (service.names.items.empty() || service.requested_attributes.items.empty()) {
         return std::nullopt;
     }
     return service;
@@ -439,17 +455,18 @@ describe_attribute_consuming_services(xml::Node role_element) {
         std::optional<AttributeConsumingService> service =
             describe_attribute_consuming_service(child);
         DefaultFlag flag = default_flag(child);
-        if (!service.has_value() || !flag.correct || services.services.size() >= 64) {
+        if (!service.has_value() || !flag.correct ||
+            services.services.items.size() >= services.services.max_items) {
             continue;
         }
-        services.services.push_back(service.value());
-        indexes.push_back(service.value().index);
+        services.services.items.push_back(service.value());
+        indexes.push_back(service.value().index.number);
         defaults.push_back(flag.is_default);
     }
-    if (services.services.empty()) {
+    if (services.services.items.empty()) {
         return std::nullopt;
     }
-    services.default_index = default_index(indexes, defaults);
+    services.default_index = {.number = default_index(indexes, defaults)};
     return services;
 }
 
@@ -466,17 +483,18 @@ static std::optional<DiscoveryResponses> describe_discovery_responses(xml::Node 
             child.attr("Location").transform(trim).and_then(http_url_value);
         DefaultFlag flag = default_flag(child);
         bool correct = binding && index.has_value() && location.has_value() && flag.correct;
-        if (!correct || responses.endpoints.size() >= 64) {
+        if (!correct || responses.endpoints.items.size() >= responses.endpoints.max_items) {
             continue;
         }
-        responses.endpoints.push_back({.index = index.value(), .location = location.value()});
+        responses.endpoints.items.push_back(
+            {.index = {.number = index.value()}, .location = to_http_url(location.value())});
         indexes.push_back(index.value());
         defaults.push_back(flag.is_default);
     }
-    if (responses.endpoints.empty()) {
+    if (responses.endpoints.items.empty()) {
         return std::nullopt;
     }
-    responses.default_index = default_index(indexes, defaults);
+    responses.default_index = {.number = default_index(indexes, defaults)};
     return responses;
 }
 
@@ -631,10 +649,10 @@ static std::vector<Scope> describe_scopes(xml::Node extensions) {
         if (!regexp.has_value() || scopes.size() >= 64) {
             continue;
         }
-        Scope scope = LiteralScope{.value = text};
+        Scope scope = LiteralScope{.value = {.text = text}};
         bool correct = is_token_within(text, 255);
         if (regexp.value()) {
-            scope = RegexpScope{.pattern = text};
+            scope = RegexpScope{.pattern = {.text = text}};
             correct = is_token_within(text, 1024);
         }
         bool known = false;
@@ -727,7 +745,7 @@ static std::optional<Registration> describe_registration(xml::Node element) {
     if (!authority.has_value()) {
         return std::nullopt;
     }
-    Registration registration = {.authority = authority.value()};
+    Registration registration = {.authority = to_uri(authority.value())};
     LocalizedUrls policies = localized_urls(element, xml::MDRPI.RegistrationPolicy);
     if (!policies.items.empty()) {
         registration.policies = policies;
@@ -801,6 +819,15 @@ struct DescribedCommon {
     std::optional<std::vector<ExtensionElement1>> entity_extensions;
 };
 
+// The name ID formats of the model.
+static NameIdFormats name_id_formats_of(const std::vector<std::string> &formats) {
+    NameIdFormats result;
+    for (const std::string &format : formats) {
+        result.items.push_back(to_uri(format));
+    }
+    return result;
+}
+
 static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescriptor &role,
                                 xml::Node role_element, xml::Node extensions) {
     SpDescriptor sp = {
@@ -818,10 +845,10 @@ static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescrip
         .entity_extensions = common.entity_extensions,
     };
     if (!common.single_logout_services.empty()) {
-        sp.single_logout_services = common.single_logout_services;
+        sp.single_logout_services = SingleLogoutServices{.items = common.single_logout_services};
     }
     if (!common.name_id_formats.empty()) {
-        sp.name_id_formats = common.name_id_formats;
+        sp.name_id_formats = name_id_formats_of(common.name_id_formats);
     }
     if (role.node_country.has_value() || role.sp_type.has_value()) {
         sp.eidas = SpEidas{.node_country = role.node_country, .sp_type = role.sp_type};
@@ -850,10 +877,10 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
         .entity_extensions = common.entity_extensions,
     };
     if (!common.single_logout_services.empty()) {
-        idp.single_logout_services = common.single_logout_services;
+        idp.single_logout_services = SingleLogoutServices{.items = common.single_logout_services};
     }
     if (!common.name_id_formats.empty()) {
-        idp.name_id_formats = common.name_id_formats;
+        idp.name_id_formats = name_id_formats_of(common.name_id_formats);
     }
     std::vector<AttributeDeclaration> attributes = describe_attribute_declarations(role_element);
     if (!attributes.empty()) {
@@ -861,7 +888,7 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
     }
     std::vector<Scope> scopes = describe_scopes(extensions);
     if (!scopes.empty()) {
-        idp.scopes = scopes;
+        idp.scopes = Items<Scope, 1, 64>{.items = scopes};
     }
     if (role.node_country.has_value()) {
         idp.eidas = IdpEidas{.node_country = role.node_country.value()};

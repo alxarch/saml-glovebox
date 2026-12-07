@@ -327,6 +327,7 @@ using LangPattern =
 // space between two parts.
 using TextPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
                                           "a text with no white space at its ends">;
+using TokenPattern = rfl::PatternValidator<R"(^[^\x00-\x20\x7f]+$)", "a text with no white space">;
 using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
 using UtcTimePattern =
     rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
@@ -503,7 +504,6 @@ extern template struct TextPart<Lang, LangPattern, 1, 64>;
 extern template struct TextPart<Text, TextPattern, 1, 2048>;
 extern template struct TextPart<EmailAddress, EmailPattern, 1, 1024>;
 extern template struct TextPart<UtcTime, UtcTimePattern, 1, 20>;
-extern template struct NumberPart<EndpointIndex, 0, 65535>;
 extern template struct ListPart<LocalizedTexts>;
 extern template struct ListPart<LocalizedUrls>;
 extern template struct ListPart<Items<EmailAddress, 1, 8>>;
@@ -519,6 +519,15 @@ extern template struct StructPart<DescriptorAttribute>;
 extern template struct StructPart<AttributeDeclaration>;
 
 // descriptor_endpoints.cpp
+extern template struct TextPart<Uri, UriPattern, 1, 2048>;
+extern template struct NumberPart<EndpointIndex, 0, 65535>;
+extern template struct ListPart<Items<RequestedAttribute, 1, 64>>;
+extern template struct ListPart<Items<AttributeConsumingService, 1, 64>>;
+extern template struct ListPart<Items<AssertionConsumerService, 1, 64>>;
+extern template struct ListPart<Items<DiscoveryResponse, 1, 64>>;
+extern template struct ListPart<Items<SingleSignOnService, 1, 16>>;
+extern template struct ListPart<SingleLogoutServices>;
+extern template struct ListPart<NameIdFormats>;
 extern template struct StructPart<RequestedAttribute>;
 extern template struct StructPart<AttributeConsumingService>;
 extern template struct StructPart<AttributeConsumingServices>;
@@ -544,6 +553,9 @@ extern template struct UnionPart<DescriptorCertificate, JsonCertificate>;
 extern template struct UnionPart<DescriptorKey, JsonKey>;
 extern template struct ListPart<DescriptorKeys>;
 extern template struct UnionPart<Scope, JsonScope>;
+extern template struct TextPart<ScopeText, TokenPattern, 1, 255>;
+extern template struct TextPart<ScopeRegexp, TokenPattern, 1, 1024>;
+extern template struct ListPart<Items<Scope, 1, 64>>;
 
 // descriptor_extensions.cpp
 extern template struct MirrorPart<ExtensionElement1, JsonExtension1>;
@@ -655,6 +667,15 @@ struct Parser<R, W, AssertionConsumerBinding, ProcessorsType> {
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, EntityId, ::json::ReflectProcessors>
     : ::json::TextPart<EntityId, ::json::UriPattern, 1, 1024> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, Uri, ::json::ReflectProcessors>
+    : ::json::TextPart<Uri, ::json::UriPattern, 1, 2048> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, ScopeText, ::json::ReflectProcessors>
+    : ::json::TextPart<ScopeText, ::json::TokenPattern, 1, 255> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, ScopeRegexp, ::json::ReflectProcessors>
+    : ::json::TextPart<ScopeRegexp, ::json::TokenPattern, 1, 1024> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, HttpUrl, ::json::ReflectProcessors>
     : ::json::TextPart<HttpUrl, ::json::HttpUrlPattern, 1, 2048> {};

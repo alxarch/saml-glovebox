@@ -27,8 +27,7 @@ const std::vector<DescriptorKey> &keys_of(const SamlForm &form) {
     }
 }
 
-const std::optional<std::vector<SingleLogoutService>> &
-single_logout_services_of(const SamlForm &form) {
+const std::optional<SingleLogoutServices> &single_logout_services_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
         return std::get<SpDescriptor>(form).single_logout_services;
@@ -37,7 +36,7 @@ single_logout_services_of(const SamlForm &form) {
     }
 }
 
-const std::optional<std::vector<std::string>> &name_id_formats_of(const SamlForm &form) {
+const std::optional<NameIdFormats> &name_id_formats_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
         return std::get<SpDescriptor>(form).name_id_formats;

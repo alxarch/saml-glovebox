@@ -114,6 +114,12 @@ struct EntityId {
     bool operator==(const EntityId &other) const = default;
 };
 
+// The definition `uri`: an absolute URI of 1 to 2048 characters.
+struct Uri {
+    std::string text;
+    bool operator==(const Uri &other) const = default;
+};
+
 // The definition `http_url`: "http://" or "https://" and no white space, 1 to 2048
 // characters.
 struct HttpUrl {
@@ -231,7 +237,7 @@ inline AttributeValueType type_of(const DescriptorAttributeValue &value) {
 // A saml:Attribute of entity_attributes: it has values.
 struct DescriptorAttribute {
     Text name;
-    std::optional<std::string> name_format;
+    std::optional<Uri> name_format;
     std::optional<Text> friendly_name;
     std::vector<DescriptorAttributeValue> values;
     bool operator==(const DescriptorAttribute &other) const = default;
@@ -240,7 +246,7 @@ struct DescriptorAttribute {
 // A saml:Attribute of `attributes` of an identity provider: the values are optional.
 struct AttributeDeclaration {
     Text name;
-    std::optional<std::string> name_format;
+    std::optional<Uri> name_format;
     std::optional<Text> friendly_name;
     std::optional<std::vector<DescriptorAttributeValue>> values;
     bool operator==(const AttributeDeclaration &other) const = default;
@@ -249,7 +255,7 @@ struct AttributeDeclaration {
 // md:RequestedAttribute. The XML always has isRequired.
 struct RequestedAttribute {
     Text name;
-    std::optional<std::string> name_format;
+    std::optional<Uri> name_format;
     std::optional<Text> friendly_name;
     bool is_required = false;
     std::optional<std::vector<DescriptorAttributeValue>> values;
@@ -260,17 +266,17 @@ struct RequestedAttribute {
 
 // md:AttributeConsumingService.
 struct AttributeConsumingService {
-    int64_t index = 0;
+    EndpointIndex index;
     LocalizedTexts names;
     std::optional<LocalizedTexts> descriptions;
-    std::vector<RequestedAttribute> requested_attributes;
+    Items<RequestedAttribute, 1, 64> requested_attributes;
     bool operator==(const AttributeConsumingService &other) const = default;
 };
 
 // The md:AttributeConsumingService elements, and the index of the default one.
 struct AttributeConsumingServices {
-    int64_t default_index = 0;
-    std::vector<AttributeConsumingService> services;
+    EndpointIndex default_index;
+    Items<AttributeConsumingService, 1, 64> services;
     bool operator==(const AttributeConsumingServices &other) const = default;
 };
 
@@ -284,37 +290,44 @@ struct AssertionConsumerService {
 
 // The md:AssertionConsumerService elements, and the index of the default one.
 struct AssertionConsumerServices {
-    int64_t default_index = 0;
-    std::vector<AssertionConsumerService> endpoints;
+    EndpointIndex default_index;
+    Items<AssertionConsumerService, 1, 64> endpoints;
     bool operator==(const AssertionConsumerServices &other) const = default;
 };
 
 // md:SingleSignOnService.
 struct SingleSignOnService {
     Binding binding = Binding::POST;
-    std::string location;
+    HttpUrl location;
     bool operator==(const SingleSignOnService &other) const = default;
 };
 
 // md:SingleLogoutService.
 struct SingleLogoutService {
     Binding binding = Binding::POST;
-    std::string location;
-    std::optional<std::string> response_location;
+    HttpUrl location;
+    std::optional<HttpUrl> response_location;
     bool operator==(const SingleLogoutService &other) const = default;
 };
 
+// The md:SingleLogoutService elements of a role: 1 to 16.
+using SingleLogoutServices = Items<SingleLogoutService, 1, 16>;
+
+// The md:NameIDFormat elements of a role: 1 to 16 URIs. Two equal items are refused
+// (descriptor_checks.cpp).
+using NameIdFormats = Items<Uri, 1, 16>;
+
 // idpdisc:DiscoveryResponse. The binding is always the one of the discovery protocol.
 struct DiscoveryResponse {
-    int64_t index = 0;
-    std::string location;
+    EndpointIndex index;
+    HttpUrl location;
     bool operator==(const DiscoveryResponse &other) const = default;
 };
 
 // The idpdisc:DiscoveryResponse elements, and the index of the default one.
 struct DiscoveryResponses {
-    int64_t default_index = 0;
-    std::vector<DiscoveryResponse> endpoints;
+    EndpointIndex default_index;
+    Items<DiscoveryResponse, 1, 64> endpoints;
     bool operator==(const DiscoveryResponses &other) const = default;
 };
 
@@ -415,17 +428,29 @@ struct DiscoHints {
 
 // ---- Scopes ----
 
+// The text of a literal scope: no white space, 1 to 255 characters.
+struct ScopeText {
+    std::string text;
+    bool operator==(const ScopeText &other) const = default;
+};
+
+// The regular expression of a scope: no white space, 1 to 1024 characters.
+struct ScopeRegexp {
+    std::string text;
+    bool operator==(const ScopeRegexp &other) const = default;
+};
+
 // shibmd:Scope with regexp="false": the scope is this text.
 struct LiteralScope {
     static constexpr ScopeMatch match = ScopeMatch::LITERAL;
-    std::string value;
+    ScopeText value;
     bool operator==(const LiteralScope &other) const = default;
 };
 
 // shibmd:Scope with regexp="true": the scope is each text that the expression agrees with.
 struct RegexpScope {
     static constexpr ScopeMatch match = ScopeMatch::REGEXP;
-    std::string pattern;
+    ScopeRegexp pattern;
     bool operator==(const RegexpScope &other) const = default;
 };
 
@@ -468,7 +493,7 @@ struct AlgorithmSupport {
 
 // mdrpi:RegistrationInfo.
 struct Registration {
-    std::string authority;
+    Uri authority;
     std::optional<UtcTime> instant;
     std::optional<LocalizedUrls> policies;
     bool operator==(const Registration &other) const = default;
@@ -591,8 +616,8 @@ struct SpDescriptor {
     // The definition `keys`: 1 to 8 keys.
     DescriptorKeys keys;
     AssertionConsumerServices assertion_consumer_services;
-    std::optional<std::vector<SingleLogoutService>> single_logout_services;
-    std::optional<std::vector<std::string>> name_id_formats;
+    std::optional<SingleLogoutServices> single_logout_services;
+    std::optional<NameIdFormats> name_id_formats;
     std::optional<UiInfo> ui_info;
     std::optional<AttributeConsumingServices> attribute_consuming_services;
     std::optional<DiscoveryResponses> discovery_responses;
@@ -616,12 +641,13 @@ struct IdpDescriptor {
     bool want_authn_requests_signed = false;
     // The definition `keys`: 1 to 8 keys.
     DescriptorKeys keys;
-    std::vector<SingleSignOnService> single_sign_on_services;
-    std::optional<std::vector<SingleLogoutService>> single_logout_services;
-    std::optional<std::vector<std::string>> name_id_formats;
+    Items<SingleSignOnService, 1, 16> single_sign_on_services;
+    std::optional<SingleLogoutServices> single_logout_services;
+    std::optional<NameIdFormats> name_id_formats;
     std::optional<UiInfo> ui_info;
     std::optional<std::vector<AttributeDeclaration>> attributes;
-    std::optional<std::vector<Scope>> scopes;
+    // 1 to 64 scopes; two equal scopes are refused (descriptor_checks.cpp).
+    std::optional<Items<Scope, 1, 64>> scopes;
     std::optional<DiscoHints> disco_hints;
     std::optional<IdpEidas> eidas;
     std::optional<std::vector<ExtensionElement1>> role_extensions;
@@ -679,9 +705,8 @@ struct DescriptorError {
 const std::vector<profiles::Profile> &conforms_to_of(const SamlForm &form);
 const std::string &entity_id_of(const SamlForm &form);
 const std::vector<DescriptorKey> &keys_of(const SamlForm &form);
-const std::optional<std::vector<SingleLogoutService>> &
-single_logout_services_of(const SamlForm &form);
-const std::optional<std::vector<std::string>> &name_id_formats_of(const SamlForm &form);
+const std::optional<SingleLogoutServices> &single_logout_services_of(const SamlForm &form);
+const std::optional<NameIdFormats> &name_id_formats_of(const SamlForm &form);
 const std::optional<UiInfo> &ui_info_of(const SamlForm &form);
 const std::optional<std::vector<ExtensionElement1>> &role_extensions_of(const SamlForm &form);
 const std::optional<Organization> &organization_of(const SamlForm &form);

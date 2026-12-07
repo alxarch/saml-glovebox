@@ -164,13 +164,13 @@ static xml::Element scope_element(const Scope &scope) {
         return {
             .name = xml::SHIBMD.Scope,
             .attributes = {{{"regexp"}, "false"}},
-            .text = std::get<LiteralScope>(scope).value,
+            .text = std::get<LiteralScope>(scope).value.text,
         };
     case RegexpScope::match:
         return {
             .name = xml::SHIBMD.Scope,
             .attributes = {{{"regexp"}, "true"}},
-            .text = std::get<RegexpScope>(scope).pattern,
+            .text = std::get<RegexpScope>(scope).pattern.text,
         };
     }
 }
@@ -180,15 +180,16 @@ static xml::Element scope_element(const Scope &scope) {
 static void add_sp_role_extensions(xml::Element &extensions, const SpDescriptor &sp) {
     if (sp.discovery_responses.has_value()) {
         const DiscoveryResponses &responses = sp.discovery_responses.value();
-        for (const DiscoveryResponse &endpoint : responses.endpoints) {
+        for (const DiscoveryResponse &endpoint : responses.endpoints.items) {
             extensions.children.push_back({
                 .name = xml::IDPDISC.DiscoveryResponse,
                 .attributes =
                     {
                         {{"Binding"}, DISCOVERY_BINDING},
-                        {{"Location"}, endpoint.location},
-                        {{"index"}, number_text(endpoint.index)},
-                        {{"isDefault"}, default_attribute(endpoint.index, responses.default_index)},
+                        {{"Location"}, endpoint.location.text},
+                        {{"index"}, number_text(endpoint.index.number)},
+                        {{"isDefault"},
+                         default_attribute(endpoint.index.number, responses.default_index.number)},
                     },
             });
         }
@@ -205,7 +206,7 @@ static void add_idp_role_extensions(xml::Element &extensions, const IdpDescripto
     if (idp.disco_hints.has_value()) {
         extensions.children.push_back(disco_hints_element(idp.disco_hints.value()));
     }
-    for (const Scope &scope : idp.scopes.value_or(std::vector<Scope>{})) {
+    for (const Scope &scope : idp.scopes.value_or(Items<Scope, 1, 64>{}).items) {
         extensions.children.push_back(scope_element(scope));
     }
     if (idp.eidas.has_value()) {
@@ -239,8 +240,8 @@ static xml::Element single_logout_element(const SingleLogoutService &service) {
         .attributes =
             {
                 {{"Binding"}, std::string(binding_uri(service.binding))},
-                {{"Location"}, service.location},
-                {{"ResponseLocation"}, service.response_location},
+                {{"Location"}, service.location.text},
+                {{"ResponseLocation"}, optional_text(service.response_location)},
             },
     };
 }
@@ -251,8 +252,8 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
         .name = xml::MD.AttributeConsumingService,
         .attributes =
             {
-                {{"index"}, number_text(service.index)},
-                {{"isDefault"}, default_attribute(service.index, default_index)},
+                {{"index"}, number_text(service.index.number)},
+                {{"isDefault"}, default_attribute(service.index.number, default_index)},
             },
     };
     for (const LocalizedText &text : service.names.items) {
@@ -261,13 +262,13 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
     for (const LocalizedText &text : service.descriptions.value_or(LocalizedTexts{}).items) {
         element.children.push_back(localized_text_element(xml::MD.ServiceDescription, text));
     }
-    for (const RequestedAttribute &attribute : service.requested_attributes) {
+    for (const RequestedAttribute &attribute : service.requested_attributes.items) {
         xml::Element requested = {
             .name = xml::MD.RequestedAttribute,
             .attributes =
                 {
                     {{"Name"}, attribute.name.text},
-                    {{"NameFormat"}, attribute.name_format},
+                    {{"NameFormat"}, optional_text(attribute.name_format)},
                     {{"FriendlyName"}, optional_text(attribute.friendly_name)},
                     {{"isRequired"}, bool_text(attribute.is_required)},
                 },
@@ -292,12 +293,11 @@ static void add_common_role_children(xml::Element &role, const SamlForm &form) {
         role.children.push_back(key_descriptor_element(key));
     }
     for (const SingleLogoutService &service :
-         single_logout_services_of(form).value_or(std::vector<SingleLogoutService>{})) {
+         single_logout_services_of(form).value_or(SingleLogoutServices{}).items) {
         role.children.push_back(single_logout_element(service));
     }
-    for (const std::string &format :
-         name_id_formats_of(form).value_or(std::vector<std::string>{})) {
-        role.children.push_back({.name = xml::MD.NameIDFormat, .text = format});
+    for (const Uri &format : name_id_formats_of(form).value_or(NameIdFormats{}).items) {
+        role.children.push_back({.name = xml::MD.NameIDFormat, .text = format.text});
     }
 }
 
@@ -314,7 +314,7 @@ static xml::Element sp_role_element(const SamlForm &form, const SpDescriptor &sp
     };
     add_common_role_children(role, form);
     const AssertionConsumerServices &services = sp.assertion_consumer_services;
-    for (const AssertionConsumerService &endpoint : services.endpoints) {
+    for (const AssertionConsumerService &endpoint : services.endpoints.items) {
         role.children.push_back({
             .name = xml::MD.AssertionConsumerService,
             .attributes =
@@ -323,15 +323,15 @@ static xml::Element sp_role_element(const SamlForm &form, const SpDescriptor &sp
                     {{"Location"}, endpoint.location.text},
                     {{"index"}, number_text(endpoint.index.number)},
                     {{"isDefault"},
-                     default_attribute(endpoint.index.number, services.default_index)},
+                     default_attribute(endpoint.index.number, services.default_index.number)},
                 },
         });
     }
     if (sp.attribute_consuming_services.has_value()) {
         const AttributeConsumingServices &consuming = sp.attribute_consuming_services.value();
-        for (const AttributeConsumingService &service : consuming.services) {
+        for (const AttributeConsumingService &service : consuming.services.items) {
             role.children.push_back(
-                attribute_consuming_service_element(service, consuming.default_index));
+                attribute_consuming_service_element(service, consuming.default_index.number));
         }
     }
     return role;
@@ -348,13 +348,13 @@ static xml::Element idp_role_element(const SamlForm &form, const IdpDescriptor &
             },
     };
     add_common_role_children(role, form);
-    for (const SingleSignOnService &service : idp.single_sign_on_services) {
+    for (const SingleSignOnService &service : idp.single_sign_on_services.items) {
         role.children.push_back({
             .name = xml::MD.SingleSignOnService,
             .attributes =
                 {
                     {{"Binding"}, std::string(binding_uri(service.binding))},
-                    {{"Location"}, service.location},
+                    {{"Location"}, service.location.text},
                 },
         });
     }

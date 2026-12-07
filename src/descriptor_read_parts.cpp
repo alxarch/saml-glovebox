@@ -293,8 +293,11 @@ DescriptorAttribute read_attribute(xml::Node element) {
     DescriptorAttribute result = {
         .name = {.text =
                      exact_text(take_necessary(marked, {"Name"}), "the Name of saml:Attribute")},
-        .name_format = take_uri(marked, {"NameFormat"}),
     };
+    std::optional<std::string> name_format = take_uri(marked, {"NameFormat"});
+    if (name_format.has_value()) {
+        result.name_format = Uri{.text = name_format.value()};
+    }
     std::optional<std::string> friendly_name = take_string(marked, {"FriendlyName"});
     if (friendly_name.has_value()) {
         result.friendly_name = Text{.text = friendly_name.value()};
@@ -323,8 +326,11 @@ RequestedAttribute read_requested_attribute(xml::Node element) {
     RequestedAttribute result = {
         .name = {.text = exact_text(take_necessary(marked, {"Name"}),
                                     "the Name of md:RequestedAttribute")},
-        .name_format = take_uri(marked, {"NameFormat"}),
     };
+    std::optional<std::string> name_format = take_uri(marked, {"NameFormat"});
+    if (name_format.has_value()) {
+        result.name_format = Uri{.text = name_format.value()};
+    }
     std::optional<std::string> friendly_name = take_string(marked, {"FriendlyName"});
     if (friendly_name.has_value()) {
         result.friendly_name = Text{.text = friendly_name.value()};
