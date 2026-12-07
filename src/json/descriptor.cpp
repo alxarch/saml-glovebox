@@ -73,48 +73,6 @@ static std::string item_pointer(const std::string &pointer, size_t index) {
 
 // ---- Strict JSON ----
 
-// The members of a JSON object, in the order of the text, with the values. A name that is
-// there two times is two items.
-struct ObjectMembers {
-    std::vector<std::pair<std::string, ReflectInput>> *members;
-    void read(std::string_view name, const ReflectInput &value) const {
-        members->push_back(std::make_pair(std::string(name), value));
-    }
-};
-
-// The items of a JSON array, in order.
-struct ArrayItems {
-    std::vector<ReflectInput> *items;
-    std::optional<rfl::Error> read(const ReflectInput &value) const {
-        items->push_back(value);
-        return std::nullopt;
-    }
-};
-
-// The members of `value` if it is an object, or nothing.
-static std::optional<std::vector<std::pair<std::string, ReflectInput>>>
-members_of(const ReflectReader &reader, const ReflectInput &value) {
-    rfl::Result<ReflectReader::InputObjectType> object = reader.to_object(value);
-    if (!object) {
-        return std::nullopt;
-    }
-    std::vector<std::pair<std::string, ReflectInput>> members;
-    reader.read_object(ObjectMembers{.members = &members}, object.value());
-    return members;
-}
-
-// The items of `value` if it is an array, or nothing.
-static std::optional<std::vector<ReflectInput>> items_of(const ReflectReader &reader,
-                                                         const ReflectInput &value) {
-    rfl::Result<ReflectReader::InputArrayType> array = reader.to_array(value);
-    if (!array) {
-        return std::nullopt;
-    }
-    std::vector<ReflectInput> items;
-    reader.read_array(ArrayItems{.items = &items}, array.value());
-    return items;
-}
-
 // The text of `value` if it is a JSON string.
 static std::optional<std::string> text_of(const ReflectReader &reader, const ReflectInput &value) {
     rfl::Result<std::string> text = reader.to_basic_type<std::string>(value);
@@ -194,11 +152,8 @@ static void expect_no_null(const ReflectReader &reader, const ReflectInput &valu
 // ---- The members of the root object ----
 
 // True for a text of `minimum` to `maximum` characters.
-static bool is_text_of(const std::optional<std::string> &text, size_t minimum, size_t maximum) {
-    if (!text.has_value()) {
-        return false;
-    }
-    size_t count = text_characters(text.value());
+static bool is_text_of(const std::string &text, size_t minimum, size_t maximum) {
+    size_t count = text_characters(text);
     return count >= minimum && count <= maximum;
 }
 
@@ -209,7 +164,7 @@ static void expect_root_words(const ReflectReader &reader, const ReflectInput &r
         throw form_error("", "the member document is necessary");
     }
     std::optional<std::string> document_text = text_of(reader, document_word.value());
-    if (!is_text_of(document_text, 1, 2048)) {
+    if (!document_text.has_value() || !is_text_of(document_text.value(), 1, 2048)) {
         throw form_error("/document", "the value is not a text");
     }
     if (document_text.value() != DOCUMENT_WORD) {
@@ -236,7 +191,7 @@ static void expect_root_words(const ReflectReader &reader, const ReflectInput &r
         throw form_error("", "the member protocol is necessary");
     }
     std::optional<std::string> protocol_text = text_of(reader, protocol.value());
-    if (!is_text_of(protocol_text, 1, 2048)) {
+    if (!protocol_text.has_value() || !is_text_of(protocol_text.value(), 1, 2048)) {
         throw form_error("/protocol", "the value is not a text");
     }
     if (protocol_text.value() != PROTOCOL_SAML) {
@@ -431,11 +386,16 @@ Descriptor decode_descriptor(std::string_view text) {
     if (!document) {
         throw strict_error("the descriptor is not strict JSON in UTF-8");
     }
-    if (document.value().error.has_value()) {
-        throw document.value().error.value();
+    const std::optional<DescriptorError> &error = document.value().error;
+    if (error.has_value()) {
+        throw DescriptorError{error.value().problem};
+    }
+    const std::optional<SamlForm> &form = document.value().form;
+    if (!form.has_value()) {
+        throw strict_error("the descriptor is not strict JSON in UTF-8");
     }
 
-    SamlDescriptor descriptor = {.form = document.value().form.value()};
+    SamlDescriptor descriptor = {.form = form.value()};
     check_descriptor(descriptor);
     return Descriptor{descriptor};
 }

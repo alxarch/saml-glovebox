@@ -138,38 +138,14 @@ Status status_of(const std::optional<StatusJson> &status) {
     return to_params(status.value());
 }
 
-// ---- The values of an array and the names of an object ----
-
-// The values of a JSON array, in order.
-struct ArrayValues {
-    std::vector<ReflectInput> *values;
-    std::optional<rfl::Error> read(const ReflectInput &value) const {
-        values->push_back(value);
-        return std::nullopt;
-    }
-};
-
-// The names of the members of a JSON object, in order.
-struct ObjectNames {
-    std::vector<std::string> *names;
-    void read(std::string_view name, const ReflectInput & /*value*/) const {
-        names->push_back(std::string(name));
-    }
-};
-
-static std::vector<ReflectInput> array_values(const ReflectReader &reader,
-                                              const ReflectReader::InputArrayType &array) {
-    std::vector<ReflectInput> values;
-    reader.read_array(ArrayValues{.values = &values}, array);
-    return values;
-}
+// ---- The members of an object ----
 
 // True if each member of the object has a name of `allowed`.
-static bool has_only(const ReflectReader &reader, const ReflectReader::InputObjectType &object,
+static bool has_only(const ReflectReader &reader, const ReflectInput &object,
                      const std::vector<std::string> &allowed) {
-    std::vector<std::string> names;
-    reader.read_object(ObjectNames{.names = &names}, object);
-    for (const std::string &name : names) {
+    for (const std::pair<std::string, ReflectInput> &member :
+         members_of(reader, object).value_or(std::vector<std::pair<std::string, ReflectInput>>{})) {
+        const std::string &name = member.first;
         bool known = false;
         for (const std::string &other : allowed) {
             if (name == other) {
@@ -249,7 +225,7 @@ static rfl::Result<CallerElement> read_element(const ReflectReader &reader,
     if (!object) {
         return rfl::error("element: an element must be a JSON object");
     }
-    if (!has_only(reader, object.value(), {"namespace", "name", "attributes", "children"})) {
+    if (!has_only(reader, var, {"namespace", "name", "attributes", "children"})) {
         return rfl::error("element: an element has a member that is not known");
     }
     rfl::Result<std::string> namespace_uri = element_member(reader, object.value(), "namespace");
@@ -264,11 +240,11 @@ static rfl::Result<CallerElement> read_element(const ReflectReader &reader,
 
     std::optional<ReflectInput> attributes = member_of(reader, object.value(), "attributes");
     if (attributes.has_value()) {
-        rfl::Result<ReflectReader::InputArrayType> array = reader.to_array(attributes.value());
-        if (!array) {
+        std::optional<std::vector<ReflectInput>> items = items_of(reader, attributes.value());
+        if (!items.has_value()) {
             return rfl::error("element: the attributes of an element must be a list");
         }
-        for (const ReflectInput &item : array_values(reader, array.value())) {
+        for (const ReflectInput &item : items.value()) {
             rfl::Result<ElementAttribute> attribute = read_element_attribute(reader, item);
             if (!attribute) {
                 return rfl::error(attribute.error().what());
@@ -279,11 +255,11 @@ static rfl::Result<CallerElement> read_element(const ReflectReader &reader,
 
     std::optional<ReflectInput> children = member_of(reader, object.value(), "children");
     if (children.has_value()) {
-        rfl::Result<ReflectReader::InputArrayType> array = reader.to_array(children.value());
-        if (!array) {
+        std::optional<std::vector<ReflectInput>> items = items_of(reader, children.value());
+        if (!items.has_value()) {
             return rfl::error("element: the children of an element must be a list");
         }
-        for (const ReflectInput &item : array_values(reader, array.value())) {
+        for (const ReflectInput &item : items.value()) {
             rfl::Result<std::string> text = reader.to_basic_type<std::string>(item);
             if (text) {
                 element.children.push_back(CallerText{.text = text.value()});
@@ -345,30 +321,33 @@ static rfl::Result<AttributeValue> read_attribute_value(const ReflectReader &rea
     }
     static const char UNKNOWN_MEMBER[] =
         "unknown_parameter: the method does not have this parameter";
-    if (name_id.value().has_value()) {
-        if (!has_only(reader, object.value(), {"name_id"})) {
+    const std::optional<ReflectInput> name_id_value = name_id.value();
+    const std::optional<ReflectInput> element_value = element.value();
+    const std::optional<ReflectInput> type_value = type.value();
+    if (name_id_value.has_value()) {
+        if (!has_only(reader, var, {"name_id"})) {
             return rfl::error(UNKNOWN_MEMBER);
         }
-        return ReflectParser<NameIdJson>::read(reader, name_id.value().value())
+        return ReflectParser<NameIdJson>::read(reader, name_id_value.value())
             .transform([](const NameIdJson &value) {
                 return AttributeValue(AttributeNameId{.name_id = to_params(value)});
             });
     }
-    if (element.value().has_value()) {
-        if (!has_only(reader, object.value(), {"element"})) {
+    if (element_value.has_value()) {
+        if (!has_only(reader, var, {"element"})) {
             return rfl::error(UNKNOWN_MEMBER);
         }
-        return read_element(reader, element.value().value())
+        return read_element(reader, element_value.value())
             .transform([](const CallerElement &value) {
                 return AttributeValue(AttributeElement{.element = value});
             });
     }
-    if (type.value().has_value()) {
-        if (!has_only(reader, object.value(), {"type", "text"})) {
+    if (type_value.has_value()) {
+        if (!has_only(reader, var, {"type", "text"})) {
             return rfl::error(UNKNOWN_MEMBER);
         }
         rfl::Result<TypeNameJson> type_name =
-            ReflectParser<TypeNameJson>::read(reader, type.value().value());
+            ReflectParser<TypeNameJson>::read(reader, type_value.value());
         if (!type_name) {
             return rfl::error(type_name.error().what());
         }

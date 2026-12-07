@@ -384,7 +384,7 @@ files give and get plain structs and the JSON text of a line.
 | --- | --- | --- |
 | `rpc/rpc.cpp` | Reads a request line and writes a response line, with the functions of `json/request.hpp` | No |
 | `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | No |
-| `json/reflect.hpp` | The reader, the writer and the processors of reflect-cpp, `StructPart`, `ReadPart`, and the parser of `std::optional` (a null is never "no value"). It includes no header of the project | Yes |
+| `json/reflect.hpp` | The reader, the writer and the processors of reflect-cpp, `StructPart`, `ReadPart`, the members of an object and the items of an array for the checks that a struct cannot state, and the parser of `std::optional` (a null is never "no value"). It includes no header of the project | Yes |
 | `json/request.cpp`, `json/response.hpp` | The envelope of JSON-RPC 2.0: the checks of a request line, the ID, the response with a result, the error response and `rpc.discover` | Yes |
 | `json/params_reflect.hpp`, `json/decode_shapes.cpp`, `json/decode_verify.cpp`, `json/decode_create.cpp`, `json/decode_response.cpp` | The JSON of a request to a parameter struct: the mirror struct of each method, the value types of its limits, the parsers of the shapes that a struct cannot state, and the refusal for an error of reflect-cpp | Yes |
 | `json/shapes_reflect.hpp` | The parsers of an element and a value of an attribute, which a request and a result both have | Yes |

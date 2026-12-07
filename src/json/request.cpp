@@ -19,22 +19,29 @@
 
 namespace json {
 
+// The first problem of a request line: the code (invalid_request or invalid_params), the
+// detail and the message of the refusal.
+struct RequestProblem {
+    int32_t code = CODE_INVALID_REQUEST;
+    std::string detail;
+    std::string message;
+};
+
 // What the checks of JSON-RPC 2.0 found in a request line: the ID if the line has one that
 // a response can have, the method, and the first problem.
 struct EnvelopeJson {
     std::optional<RequestIdJson> id;
     std::string method;
-    std::optional<Refusal> refusal;
+    std::optional<RequestProblem> problem;
 };
 
-// The names of the members of an object, in the order of the text. A name that is there
-// two times is two items.
-struct MemberNames {
-    std::vector<std::string> *names;
-    void read(std::string_view name, const ReflectInput & /*value*/) const {
-        names->push_back(std::string(name));
+// The refusal of a problem of a request line.
+static Refusal request_refusal(const RequestProblem &problem) {
+    if (problem.code == CODE_INVALID_PARAMS) {
+        return invalid_params(problem.detail, problem.message);
     }
-};
+    return invalid_request(problem.detail, problem.message);
+}
 
 } // namespace json
 
@@ -104,7 +111,7 @@ void Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::ResponseIdJson
 }
 
 // The checks of the envelope. The read always gives an EnvelopeJson: a problem of the
-// request is its `refusal`, so that the ID that the line has stays for the response.
+// request is its `problem`, so that the ID that the line has stays for the response.
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
               ::json::ReflectProcessors> {
@@ -118,12 +125,14 @@ Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
                                         const ::json::ReflectInput &var) {
     ::json::EnvelopeJson envelope;
     if (reader.to_array(var)) {
-        envelope.refusal = invalid_request("batch", "a batch of requests is not permitted");
+        envelope.problem = ::json::RequestProblem{
+            .detail = "batch", .message = "a batch of requests is not permitted"};
         return envelope;
     }
     Result<::json::ReflectReader::InputObjectType> root = reader.to_object(var);
     if (!root) {
-        envelope.refusal = invalid_request("not_an_object", "a request must be a JSON object");
+        envelope.problem = ::json::RequestProblem{.detail = "not_an_object",
+                                                  .message = "a request must be a JSON object"};
         return envelope;
     }
 
@@ -138,12 +147,14 @@ Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
     }
 
     // Each member must be one of the four that a request has.
-    std::vector<std::string> names;
-    reader.read_object(::json::MemberNames{.names = &names}, root.value());
-    for (const std::string &name : names) {
+    for (const std::pair<std::string, ::json::ReflectInput> &member :
+         ::json::members_of(reader, var)
+             .value_or(std::vector<std::pair<std::string, ::json::ReflectInput>>{})) {
+        const std::string &name = member.first;
         if (name != "jsonrpc" && name != "id" && name != "method" && name != "params") {
-            envelope.refusal =
-                invalid_request("unknown_member", "a request has only jsonrpc, id, method, params");
+            envelope.problem =
+                ::json::RequestProblem{.detail = "unknown_member",
+                                       .message = "a request has only jsonrpc, id, method, params"};
             return envelope;
         }
     }
@@ -153,15 +164,16 @@ Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
                                           return reader.to_basic_type<std::string>(value);
                                       });
     if (!version || version.value() != "2.0") {
-        envelope.refusal = invalid_request("version", "jsonrpc must be \"2.0\"");
+        envelope.problem =
+            ::json::RequestProblem{.detail = "version", .message = "jsonrpc must be \"2.0\""};
         return envelope;
     }
 
     if (!envelope.id.has_value()) {
         // JSON-RPC gives no answer to a request with no ID. Here each line gets an answer,
         // so the caller cannot wait for one that does not come.
-        envelope.refusal =
-            invalid_request("id", "a request must have an id that is text or a number");
+        envelope.problem = ::json::RequestProblem{
+            .detail = "id", .message = "a request must have an id that is text or a number"};
         return envelope;
     }
 
@@ -170,15 +182,18 @@ Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
                                          return reader.to_basic_type<std::string>(value);
                                      });
     if (!method) {
-        envelope.refusal = invalid_request("method", "method must be text");
+        envelope.problem =
+            ::json::RequestProblem{.detail = "method", .message = "method must be text"};
         return envelope;
     }
     envelope.method = method.value();
 
     Result<::json::ReflectInput> params = reader.get_field_from_object("params", root.value());
     if (params && !reader.to_object(params.value())) {
-        envelope.refusal =
-            invalid_params("not_an_object", "params must be an object: parameters are by name");
+        envelope.problem =
+            ::json::RequestProblem{.code = CODE_INVALID_PARAMS,
+                                   .detail = "not_an_object",
+                                   .message = "params must be an object: parameters are by name"};
     }
     return envelope;
 }
@@ -214,13 +229,15 @@ Request read_request(const std::string &line) {
     if (!envelope.has_value()) {
         throw parse_error("not_json", "the line is not JSON");
     }
-    if (envelope.value().refusal.has_value()) {
-        throw envelope.value().refusal.value();
+    const std::optional<RequestProblem> &problem = envelope.value().problem;
+    if (problem.has_value()) {
+        throw request_refusal(problem.value());
     }
-    return Request{
-        .id = id_text(envelope.value().id.value()),
-        .method = envelope.value().method,
-    };
+    const std::optional<RequestIdJson> &id = envelope.value().id;
+    if (!id.has_value()) {
+        throw invalid_request("id", "a request must have an id that is text or a number");
+    }
+    return Request{.id = id_text(id.value()), .method = envelope.value().method};
 }
 
 std::string read_request_id(const std::string &line) {

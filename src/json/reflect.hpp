@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <rfl.hpp>
 #include <rfl/json.hpp>
@@ -52,6 +53,62 @@ std::optional<std::string> write_json(const T &value, yyjson_write_flag flags = 
 // not strict JSON gives an error that starts with "Could not parse document".
 template <class T> rfl::Result<T> read_json(std::string_view text) {
     return rfl::json::read<T, rfl::NoExtraFields, rfl::FailFast>(text);
+}
+
+// ---- The values of an object and of an array ----
+//
+// For the checks that a struct cannot state. The reader of reflect-cpp gives the members of
+// an object and the items of an array to a handler, one at a time.
+
+// The handler that keeps the members of an object, in the order of the text. A name that
+// is there two times is two items.
+struct ObjectMembers {
+    explicit ObjectMembers(std::vector<std::pair<std::string, ReflectInput>> *list)
+        : members(list) {
+    }
+    void read(std::string_view name, const ReflectInput &value) const {
+        members->push_back(std::make_pair(std::string(name), value));
+    }
+
+  private:
+    std::vector<std::pair<std::string, ReflectInput>> *members;
+};
+
+// The handler that keeps the items of an array, in order.
+struct ArrayItems {
+    explicit ArrayItems(std::vector<ReflectInput> *list) : items(list) {
+    }
+    std::optional<rfl::Error> read(const ReflectInput &value) const {
+        items->push_back(value);
+        return std::nullopt;
+    }
+
+  private:
+    std::vector<ReflectInput> *items;
+};
+
+// The members of `value` if it is a JSON object, or nothing.
+inline std::optional<std::vector<std::pair<std::string, ReflectInput>>>
+members_of(const ReflectReader &reader, const ReflectInput &value) {
+    rfl::Result<ReflectReader::InputObjectType> object = reader.to_object(value);
+    if (!object) {
+        return std::nullopt;
+    }
+    std::vector<std::pair<std::string, ReflectInput>> members;
+    reader.read_object(ObjectMembers(&members), object.value());
+    return members;
+}
+
+// The items of `value` if it is a JSON array, or nothing.
+inline std::optional<std::vector<ReflectInput>> items_of(const ReflectReader &reader,
+                                                         const ReflectInput &value) {
+    rfl::Result<ReflectReader::InputArrayType> array = reader.to_array(value);
+    if (!array) {
+        return std::nullopt;
+    }
+    std::vector<ReflectInput> items;
+    reader.read_array(ArrayItems(&items), array.value());
+    return items;
 }
 
 // ---- Parts: read and write functions that are not inline ----
