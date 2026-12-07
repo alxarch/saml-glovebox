@@ -59,7 +59,7 @@ with neither the process refuses to start. `process.info` gives the effective
 | [docs/assumptions-of-use.md](docs/assumptions-of-use.md) | What the caller must do (stderr, memory, rate, replay, UI, trust) and how each obligation is verified |
 | [docs/traceability.md](docs/traceability.md) | Each rule and limit of the specification, and the tests that exercise it |
 | [openrpc.json](openrpc.json) | The JSON-RPC interface as an [OpenRPC](https://spec.open-rpc.org/) document: each method, its parameters, its result and its errors as JSON Schema, with descriptions |
-| [settings.schema.json](settings.schema.json) | The JSON Schema of the settings file. `saml-glovebox --settings-schema` writes it, and a test checks that the file is the same |
+| [settings.schema.json](settings.schema.json) | The JSON Schema of the settings file. The executable has the file as bytes, `saml-glovebox --settings-schema` writes it, and a test checks that it states the table of the settings |
 | [docs/feasibility.md](docs/feasibility.md) | The measurements that show that C++ with Fil-C can do this work |
 | [docs/code-style.md](docs/code-style.md) | The rules that keep the C++ plain for a reader who does not write C++ |
 | [docs/check-schema.py](docs/check-schema.py) | Checks `openrpc.json`: references, and each example against its schema |

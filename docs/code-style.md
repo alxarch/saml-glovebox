@@ -128,7 +128,7 @@ short and clear with the name of the layer in front of them.
 | Namespace | Directory | What it has |
 | --- | --- | --- |
 | `xml` | `src/xml/` | The reading and the writing of XML: `xml::Node`, `xml::Name`, `xml::Element`, `xml::parse`, `xml::build_document`, and the name constants (`xml::SAML.Issuer`) |
-| `json` | `src/json/` | The JSON of a request to a parameter struct, and a result struct to JSON |
+| `json` | `src/json/` | All JSON with reflect-cpp: a request line to a parameter struct, a result struct to a response line, the descriptor, the settings file and the log lines |
 | `rpc` | `src/rpc/` | JSON-RPC: the lines of stdin and stdout, the request loop, the methods by name |
 | (none) | `src/` | All the other code: the SAML shapes and logic, `Refusal`, the handles, the limits, the settings, the words |
 
@@ -376,16 +376,27 @@ descriptor, so it is in `src/metadata_description.hpp`, and only the files that 
 compile again when the descriptor changes. They are the same data that `openrpc.json` describes, so a method
 reads as a function of a Go or Python program that uses typed data.
 
+All JSON of the process goes through reflect-cpp, with yyjson as its reader and writer. No
+file of the project calls yyjson. Only the files of `src/json/` have JSON types: the other
+files give and get plain structs and the JSON text of a line.
+
 | File | What it does | Has JSON types |
 | --- | --- | --- |
-| `rpc/rpc.cpp` | Reads a request line and writes a response line (JSON-RPC) | Yes |
-| `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | Yes |
-| `json/decode.cpp`, `json/params.cpp` | The JSON of a request to a parameter struct, with the checks of its form | Yes |
-| `json/encode.cpp`, `json/encode_metadata.cpp` | A result struct to the JSON of a response | Yes |
+| `rpc/rpc.cpp` | Reads a request line and writes a response line, with the functions of `json/request.hpp` | No |
+| `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | No |
+| `json/reflect.hpp` | The reader, the writer and the processors of reflect-cpp, `StructPart`, `ReadPart`, and the parser of `std::optional` (a null is never "no value"). It includes no header of the project | Yes |
+| `json/request.cpp`, `json/response.hpp` | The envelope of JSON-RPC 2.0: the checks of a request line, the ID, the response with a result, the error response and `rpc.discover` | Yes |
+| `json/params_reflect.hpp`, `json/decode_shapes.cpp`, `json/decode_verify.cpp`, `json/decode_create.cpp`, `json/decode_response.cpp` | The JSON of a request to a parameter struct: the mirror struct of each method, the value types of its limits, the parsers of the shapes that a struct cannot state, and the refusal for an error of reflect-cpp | Yes |
+| `json/shapes_reflect.hpp` | The parsers of an element and a value of an attribute, which a request and a result both have | Yes |
+| `json/results_reflect.hpp`, `json/encode_shapes.cpp`, `json/encode_messages.cpp`, `json/encode_info.cpp` | A result struct to the JSON of a response: a mirror struct (suffix `Out`) for each shape | Yes |
+| `json/encode_metadata.cpp` | The result of `metadata.describe`: the projection of the descriptor, written by the parts of the descriptor | Yes |
 | `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the error of reflect-cpp with a place | Yes |
 | `json/descriptor_reflect.hpp`, `json/descriptor_texts.cpp`, `json/descriptor_endpoints.cpp`, `json/descriptor_ui.cpp`, `json/descriptor_keys.cpp`, `json/descriptor_extensions.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | How reflect-cpp reads and writes the structs of `descriptor_model.hpp`: the words of the enums, the tag of each union, the two JSON names that C++ cannot write, and one file for each group of parts of the model | Yes |
 | `json/descriptor_checks.cpp` | The rules of `descriptor.schema.json` that the type of one value cannot state: two equal items, `conforms_to`, one key that can sign, an object with no member, the rules with `not` and the names of the extension attributes. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
-| `json/descriptor_members.cpp` | The members of a descriptor as JSON members, for the projection of the result of `metadata.describe` | Yes |
+| `json/settings_file.cpp` | The settings file as generic JSON values, with the fields of the table of the settings | Yes |
+| `json/log_lines.cpp` | The JSON text of a log line | Yes |
+| `json/testing.cpp` | The JSON of the test methods of `src/testing/` | Yes |
+| `json/levels.cpp` | The levels of a JSON text, counted on its bytes | No |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
 | `descriptor_read.cpp`, `descriptor_read_parts.cpp`, `descriptor_read_role.cpp`, `descriptor_read_extensions.cpp` | The XML of the descriptor: the strict reader | No |
@@ -395,16 +406,33 @@ reads as a function of a Go or Python program that uses typed data.
 | `content_metadata.cpp`, `content_extensions.cpp` | The metadata of a peer to the result of `metadata.describe` | No |
 | `build.cpp` | Structs to the XML of a new message | No |
 
-`settings.cpp` (the settings file) and `log.cpp` (the log lines) read and write JSON of
-their own. The descriptor of the local entity has its structs in `descriptor_model.hpp`, a
-header with no JSON type; only the files `json/descriptor*.cpp` read and write its JSON.
-The test methods of `src/testing/` use JSON directly: they are not in the executable of the
-image.
+`settings.cpp` (the settings), `log.cpp` (the log lines) and `testing/test_methods.cpp`
+(the test methods) give and get plain structs; their JSON is in `src/json/`. The
+descriptor of the local entity has its structs in `descriptor_model.hpp`, a header with no
+JSON type; only the files `json/descriptor*.cpp` and `json/encode_metadata.cpp` include the
+mapping of the descriptor.
+
+**One mapping header for each document.** The parameters (`params_reflect.hpp`), the
+results (`results_reflect.hpp`) and the descriptor (`descriptor_reflect.hpp`) each have their
+own mapping header, and all three include `reflect.hpp`. No file of the parameters, of the
+results, of the settings or of the log includes `descriptor_reflect.hpp` or
+`descriptor_model.hpp`, but `json/encode_metadata.cpp`, whose result holds a descriptor: a
+change of a struct of the descriptor compiles none of them again, and a change of a type of
+the interface compiles no file of the descriptor again.
+
+**The refusal of a parameter.** The refusal of each problem of a parameter is
+`invalid_params` with a detail word: `params_refusal` gets it from the error text of
+reflect-cpp. A member that the object does not have is `unknown_parameter`, a necessary
+member that is not there is `missing_parameter`, and a value of a different type is
+`wrong_type`. A value type and a parser of `src/json/` give the error text `<detail>:
+<message>`, with the detail first. A rule on more than one value is in the conversion to
+the struct of `types.hpp`, which throws the refusal itself. A request with two problems is
+refused for the first one in the order of its JSON text.
 
 **Defaults are set at the edge.** The JSON-RPC layer is the edge of the process. It decides
-what a missing member means: `json/decode.cpp` sets the default of each parameter that
-`openrpc.json` gives, and `json/encode.cpp` writes the default of a result member that the
-message does not have. A method gets a value, not an `std::optional` with a default that it
+what a missing member means: the conversions of `json/decode*.cpp` set the default of each
+parameter that `openrpc.json` gives, and `json/encode*.cpp` writes the default of a result
+member that the message does not have. A method gets a value, not an `std::optional` with a default that it
 must know. For example, `response.create` gets a `Status`, and with no `status` in the
 request the decoder gives the status success. The method does not decide that a missing
 status is success. A default that needs the descriptor, the metadata, the present time or
@@ -413,8 +441,8 @@ a new random value is the exception: the method sets it, and the comment of the 
 that can be absent from the message too, for example an XML attribute that is not written.
 
 To add a member to a result: add it to the struct in `types.hpp`, set it in `content.cpp`,
-write it in `json/encode.cpp`, and describe it in `openrpc.json`. The tests examine each
-result against the schema of `openrpc.json`.
+add it to the mirror struct and its conversion in `json/encode*.cpp`, and describe it in
+`openrpc.json`. The tests examine each result against the schema of `openrpc.json`.
 
 ## The JSON of the descriptor: reflect-cpp
 
@@ -431,8 +459,13 @@ the word of an enum and the tag of a union. The model has no type of reflect-cpp
   `json/descriptor_reflect.hpp` gives that member its JSON name. A `static_assert` on the
   number of fields stops the build when a field is added to the struct or removed from it.
 - **The templates of this layer.** This layer is the one place with templates of the
-  project, but for `Items` (see "Do not use"): `WordParser`, `StructPart`, `UnionPart`, `MirrorPart`, `TextPart`, `NumberPart`,
-  `ListPart` and the specializations of `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
+  project, but for `Items` (see "Do not use"): `StructPart` and `ReadPart`
+  (`json/reflect.hpp`), `WordParser`, `UnionPart`, `MirrorPart`, `TextPart`, `NumberPart` and
+  `ListPart` (`json/descriptor_reflect.hpp`), `ParamText`, `ParamInteger`, `ParamWord`,
+  `ParamList`, `ParamsLine` and `read_params` (`json/params_reflect.hpp`),
+  `ResultResponseJson` and `write_result_response` (`json/response.hpp`), `LogLineJson`
+  (`json/log_lines.cpp`), and the
+  specializations of `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
   it does not know. The headers of reflect-cpp are system headers (`-isystem`). A warning
   in them does not stop the build.
 

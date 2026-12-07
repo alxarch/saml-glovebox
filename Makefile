@@ -9,11 +9,12 @@ PACKAGES := xmlsec1-openssl zlib
 WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
   -Wnull-dereference -Wimplicit-fallthrough -Werror -Wno-c23-extensions \
   -Wno-missing-designated-field-initializers
-# -Wno-c23-extensions: src/rpc/dispatch.cpp uses #embed to put openrpc.json in the executable.
+# -Wno-c23-extensions: src/embedded.cpp uses #embed to put openrpc.json, descriptor.schema.json
+# and settings.schema.json in the executable.
 # #embed is in the C23 and C++26 standards, and clang has it for C++23 as an extension.
 # -Wno-missing-designated-field-initializers: a struct is made with its field names
 # (`Name value = {.field = ...}`), and a field that is not named gets its default.
-# reflect-cpp reads and writes the JSON of the descriptor (src/json/descriptor_reflect.hpp).
+# reflect-cpp reads and writes all JSON of the process (src/json/reflect.hpp).
 # It needs its headers, and its C++ files are built as their own objects. These objects
 # include no header of this project, so ccache keeps them when a struct changes. reflect-cpp
 # uses the yyjson of the executable: its own copy is not in the include path, and its C file
@@ -66,7 +67,8 @@ build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
 	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
 
-# src/embedded.cpp has the bytes of openrpc.json and descriptor.schema.json (#embed).
+# src/embedded.cpp has the bytes of openrpc.json, descriptor.schema.json and
+# settings.schema.json (#embed).
 # ccache 4.11 does not read the files of #embed and can give an object with the old bytes,
 # so this one small file compiles with no launcher.
 build/embedded.o: override COMPILER_LAUNCHER :=

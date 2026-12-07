@@ -5,41 +5,14 @@
 //
 // How to read one of them:
 //
-//     JsonDoc document(yyjson_read(text, size, 0));   // takes the pointer
-//     if (document == nullptr) { ... }                // the library gave no document
-//     yyjson_doc_get_root(document.get());            // .get() gives the pointer to a C function
+//     Bio bio(BIO_new_mem_buf(data, size));   // takes the pointer
+//     if (bio == nullptr) { ... }             // the library gave no buffer
+//     PEM_read_bio_X509(bio.get(), ...);      // .get() gives the pointer to a C function
 //
-// At the end of the block, or when an exception leaves it, yyjson_doc_free runs.
+// At the end of the block, or when an exception leaves it, BIO_free runs.
 #pragma once
 
-#include <cstdlib>
 #include <memory>
-
-#include <yyjson.h>
-
-struct ReleaseJsonDoc {
-    void operator()(yyjson_doc *document) const {
-        yyjson_doc_free(document);
-    }
-};
-// A JSON document that yyjson read. It cannot be changed.
-using JsonDoc = std::unique_ptr<yyjson_doc, ReleaseJsonDoc>;
-
-struct ReleaseJsonMutDoc {
-    void operator()(yyjson_mut_doc *document) const {
-        yyjson_mut_doc_free(document);
-    }
-};
-// A JSON document that the program builds. It owns each value that is made with it.
-using JsonMutDoc = std::unique_ptr<yyjson_mut_doc, ReleaseJsonMutDoc>;
-
-struct ReleaseMalloc {
-    void operator()(char *text) const {
-        std::free(text);
-    }
-};
-// Text that a C library made with malloc.
-using MallocText = std::unique_ptr<char, ReleaseMalloc>;
 
 #include <libxml/tree.h>
 #include <openssl/bio.h>

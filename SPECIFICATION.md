@@ -130,7 +130,8 @@ ones.
   cannot wait for an answer that does not come.
 - `params` is an object. Parameters by position are refused.
 - A parameter that the schema does not have is refused with `invalid_params`. A wrong name
-  of a security parameter must not be ignored.
+  of a security parameter must not be ignored. A parameter that is two times in one
+  object is refused with `invalid_params` too.
 - stderr has log lines, one JSON object for each line (section 12.3). The caller must
   read stderr, or send it to a file. If stderr is a pipe that no one reads, the pipe
   becomes full. During a request the watchdog covers that log write (section 4.3); a
@@ -1670,8 +1671,9 @@ The baseline that every profile adds to, and the tests that prove it, is
 [docs/conformance-web-sso.md](docs/conformance-web-sso.md).
 
 [settings.schema.json](settings.schema.json) is the JSON Schema of the file.
-`saml-glovebox --settings-schema` writes it from the table of the settings, and a test
-checks that the file of the repository is the same. A setting is added to the table in the
+The executable has the file as bytes, and `saml-glovebox --settings-schema` writes them. A test
+checks that the schema states the table of the settings: each setting with its type, its
+description, its limits, its default and its words. A setting is added to the table in the
 step that first uses it: the table has no setting that does nothing.
 
 A deployment that makes entities at run time (for example one virtual identity provider
