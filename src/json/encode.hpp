@@ -5,8 +5,6 @@
 
 #include <string>
 
-#include <yyjson.h>
-
 #include "../types.hpp"
 
 namespace json {
@@ -20,10 +18,7 @@ std::string encode_verified_logout_response(const std::string &id,
 std::string encode_encoded_message(const std::string &id, const EncodedMessage &message);
 std::string encode_process_info(const std::string &id, const ProcessInfo &info);
 std::string encode_self_metadata(const std::string &id, const SelfMetadata &metadata);
-// The response line with the JSON value `result`, made in `doc`.
-std::string encode_result_value(const std::string &id, yyjson_mut_doc *doc, yyjson_mut_val *result);
-// The shape `MetadataUse`: the metadata file that the process used.
-yyjson_mut_val *encode_metadata_use(yyjson_mut_doc *doc, const MetadataInfo &metadata);
+// metadata_description.hpp has the struct.
 std::string encode_metadata_description(const std::string &id,
                                         const MetadataDescription &description);
 

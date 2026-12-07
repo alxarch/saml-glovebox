@@ -379,8 +379,9 @@ void NumberPart<Value, Minimum, Maximum>::write(const ReflectWriter &writer, con
 }
 
 // A list of the model with its limits, `Items<Item, Min, Max>` (items.hpp): the JSON is an
-// array of `Min` to `Max` items. The write does not examine the number: metadata.describe
-// writes a descriptor with no keys.
+// array of `Min` to `Max` items. The write does not examine the number, and a list with no
+// item is not written: a descriptor has none, and the projection of metadata.describe
+// (encode_metadata.cpp) does not write one.
 template <class List> struct ListPart {
     using Vector = decltype(List::items);
     static rfl::Result<List> read(const ReflectReader &reader, const ReflectInput &var);
@@ -401,6 +402,9 @@ rfl::Result<List> ListPart<List>::read(const ReflectReader &reader, const Reflec
 template <class List>
 void ListPart<List>::write(const ReflectWriter &writer, const List &value,
                            const JsonObject &parent) {
+    if (value.items.empty()) {
+        return;
+    }
     ReflectParser<Vector>::write(writer, value.items, parent);
 }
 

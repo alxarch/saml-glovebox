@@ -36,6 +36,7 @@
 #include "../refusal.hpp"
 #include "../types.hpp"
 #include "reflect.hpp"
+#include "shapes_reflect.hpp"
 
 namespace json {
 
@@ -277,22 +278,6 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::ParamsLine<J
         return ::json::ReflectParser<Json>::read(reader, params.value())
             .transform([](Json &&value) { return Value{.params = std::move(value)}; });
     }
-};
-
-// The shapes with a parser of their own (decode_shapes.cpp).
-
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, CallerElement,
-              ::json::ReflectProcessors> {
-    static Result<CallerElement> read(const ::json::ReflectReader &reader,
-                                      const ::json::ReflectInput &var);
-};
-
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, AttributeValue,
-              ::json::ReflectProcessors> {
-    static Result<AttributeValue> read(const ::json::ReflectReader &reader,
-                                       const ::json::ReflectInput &var);
 };
 
 // The member `message` of a verify method: the member `binding` selects the form. A

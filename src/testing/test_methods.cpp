@@ -12,7 +12,6 @@
 #include "../descriptor_xml.hpp"
 #include "../handles.hpp"
 #include "../json/descriptor.hpp"
-#include "../json/encode.hpp"
 #include "../json/params.hpp"
 #include "../limits.hpp"
 #include "../profiles.hpp"
@@ -267,6 +266,27 @@ static yyjson_mut_val *test_method_result(const std::string &name, yyjson_val *p
     return nullptr;
 }
 
+// The response line with the JSON value `result`, made in `doc`.
+static std::string result_response(const std::string &id, yyjson_mut_doc *doc,
+                                   yyjson_mut_val *result) {
+    yyjson_mut_val *response = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, response);
+    yyjson_mut_obj_add_str(doc, response, "jsonrpc", "2.0");
+    JsonDoc id_document(yyjson_read(id.data(), id.size(), 0));
+    if (id_document == nullptr) {
+        throw internal_error("response", "the response cannot be written as JSON");
+    }
+    yyjson_mut_obj_add_val(doc, response, "id",
+                           yyjson_val_mut_copy(doc, yyjson_doc_get_root(id_document.get())));
+    yyjson_mut_obj_add_val(doc, response, "result", result);
+    size_t size = 0;
+    MallocText text(yyjson_mut_write(doc, 0, &size));
+    if (text == nullptr) {
+        throw internal_error("response", "the response cannot be written as JSON");
+    }
+    return std::string(text.get(), size);
+}
+
 std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
                                             const std::string &id) {
     JsonDoc request(yyjson_read(line.data(), line.size(), 0));
@@ -279,5 +299,5 @@ std::optional<std::string> call_test_method(const std::string &name, const std::
     if (result == nullptr) {
         return std::nullopt;
     }
-    return json::encode_result_value(id, response.get(), result);
+    return result_response(id, response.get(), result);
 }
