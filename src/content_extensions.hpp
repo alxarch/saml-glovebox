@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-#include "descriptor_model.hpp"
+#include "descriptor_model_extensions.hpp"
 #include "types.hpp"
 #include "xml/xml.hpp"
 

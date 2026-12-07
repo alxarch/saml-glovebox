@@ -412,6 +412,16 @@ descriptor of the local entity has its structs in `descriptor_model.hpp`, a head
 JSON type; only the files `json/descriptor*.cpp` and `json/encode_metadata.cpp` include the
 mapping of the descriptor.
 
+**One model header for each part of the descriptor.** `descriptor_model.hpp` has the
+descriptor of each role and includes the headers of the parts: `descriptor_model_texts.hpp`
+(the values that each part uses, the texts, the organization, the contacts, the attributes
+and the registration), `descriptor_model_endpoints.hpp`, `descriptor_model_keys.hpp` (with
+the scopes and the algorithms), `descriptor_model_ui.hpp` and
+`descriptor_model_extensions.hpp`. The parts are the groups of the mapping. A file that uses
+only some parts includes their headers and not `descriptor_model.hpp`: a change of a
+struct of a different part does not compile it again. A part header includes the part
+headers of the types of its members.
+
 **One mapping header for each document.** The parameters (`params_reflect.hpp`), the
 results (`results_reflect.hpp`) and the descriptor (`descriptor_reflect.hpp`) each have their
 own mapping header, and all three include `reflect.hpp`. The mapping of the descriptor is
@@ -419,9 +429,9 @@ one header for each group of parts (`descriptor_texts.hpp`, `descriptor_keys.hpp
 `descriptor_reflect.hpp` includes all of them. A file that uses the parts of one group
 includes the header of that group and not `descriptor_reflect.hpp`: a change of the mapping
 of a different group does not compile it again. A group header includes the group headers
-of the types of its members. No file of the parameters, of the
-results, of the settings or of the log includes `descriptor_reflect.hpp` or
-`descriptor_model.hpp`, but `json/encode_metadata.cpp`, whose result holds a descriptor: a
+of the types of its members. No file of the parameters, of the results, of the settings or
+of the log includes `descriptor_reflect.hpp`, `descriptor_model.hpp` or a header of their
+parts, but `json/encode_metadata.cpp`, whose result holds a descriptor: a
 change of a struct of the descriptor compiles none of them again, and a change of a type of
 the interface compiles no file of the descriptor again.
 
