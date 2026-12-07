@@ -63,7 +63,7 @@ static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
             continue;
         }
         bool listed = false;
-        for (profiles::Profile item : descriptor.conforms_to) {
+        for (profiles::Profile item : conforms_to_of(descriptor.form)) {
             if (item == profile) {
                 listed = true;
             }
@@ -87,11 +87,17 @@ static void read_local_descriptor() {
     std::string text = read_file(path, MAX_METADATA_BYTES + 1, "the descriptor");
     state.descriptor_sha256 = sha256_hex(text);
 
-    SamlDescriptor descriptor;
+    Descriptor decoded;
     try {
-        descriptor = json::decode_descriptor(text);
+        decoded = json::decode_descriptor(text);
     } catch (const DescriptorError &error) {
         throw StartError{problems_text(path, {error.problem})};
+    }
+    SamlDescriptor descriptor;
+    switch (protocol_of(decoded)) {
+    case SamlDescriptor::protocol:
+        descriptor = std::get<SamlDescriptor>(decoded);
+        break;
     }
     std::vector<DescriptorProblem> problems = descriptor_rule_problems(descriptor);
     for (const DescriptorProblem &problem : descriptor_profile_problems(descriptor)) {

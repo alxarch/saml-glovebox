@@ -42,18 +42,6 @@ static const std::vector<std::string_view> WRITER_PREFIXES = {
 // namespace that is permitted.
 static const char XML_LANG_ATTRIBUTE[] = "{http://www.w3.org/XML/1998/namespace}lang";
 
-// The characters of a text that the schema counts: the code points of UTF-8, not the bytes.
-size_t character_count(std::string_view text) {
-    size_t count = 0;
-    for (char character : text) {
-        uint8_t byte = static_cast<uint8_t>(character);
-        if ((byte & 0xC0) != 0x80) {
-            count = count + 1;
-        }
-    }
-    return count;
-}
-
 static bool is_ascii_letter(char character) {
     return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z');
 }
@@ -186,34 +174,6 @@ bool is_utc_time(std::string_view text) {
                 return false;
             }
         } else if (text[i] != form[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static bool is_base64_character(char character) {
-    return is_ascii_letter(character) || is_ascii_digit(character) || character == '+' ||
-           character == '/';
-}
-
-// The base64 text of DER bytes: groups of four characters, the last group with "=" or
-// "==" at its end or with none, and one group at least that has no "=".
-bool is_der_base64(std::string_view text) {
-    if (text.size() < 4 || text.size() % 4 != 0) {
-        return false;
-    }
-    size_t padding = 0;
-    if (text.ends_with("==")) {
-        padding = 2;
-    } else if (text.ends_with("=")) {
-        padding = 1;
-    }
-    if (padding > 0 && text.size() < 8) {
-        return false;
-    }
-    for (size_t i = 0; i < text.size() - padding; i++) {
-        if (!is_base64_character(text[i])) {
             return false;
         }
     }

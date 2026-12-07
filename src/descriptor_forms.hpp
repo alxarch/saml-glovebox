@@ -1,14 +1,11 @@
 // The forms of the texts of the descriptor: the patterns of the definitions of
-// descriptor.schema.json as functions. The decoder of the descriptor (json/descriptor.cpp)
-// refuses a text that does not have its form. The description of the metadata of a peer
-// (content.cpp, metadata.describe) leaves such a text out. So the two readers use one rule.
+// descriptor.schema.json as functions. The description of the metadata of a peer
+// (content.cpp, metadata.describe) leaves out a text that does not have its form, so its
+// result agrees with the schema.
 #pragma once
 
 #include <cstddef>
 #include <string_view>
-
-// The characters of a text that the schema counts: the code points of UTF-8, not the bytes.
-size_t character_count(std::string_view text);
 
 // True if the text has `maximum` bytes at most and no U+FFFE or U+FFFF
 // (descriptor-TEXT-01 and descriptor-TEXT-02).
@@ -35,9 +32,6 @@ bool is_lang(std::string_view text);
 
 // The definition `utc_time`: "2026-12-06T10:00:00Z".
 bool is_utc_time(std::string_view text);
-
-// The base64 text of DER bytes, with no white space.
-bool is_der_base64(std::string_view text);
 
 // The URL of a logo: an http or https URL, or a data URL of a PNG, JPEG, GIF or WebP image.
 bool is_logo_url(std::string_view text);

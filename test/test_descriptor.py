@@ -8,6 +8,10 @@ profiles. These tests prove that the executable and the schema give the same ans
 - for documents that change one value of a valid example: a member is removed, a value
   gets another type, or an object gets a member that it does not know.
 
+They also prove that the decoder and the encoder agree: each valid example and each file
+of round-trip/ goes through the decoder and the encoder and gives JSON with the same
+value.
+
 The test method test.descriptor of the test executable reads a descriptor as the start
 reads it and gives the codes of its problems.
 """
@@ -29,6 +33,9 @@ EARLY_CODES = {
     "document-is-not-a-descriptor.json": "descriptor-VERSION-01",
     "protocol-in-capital-letters.json": "descriptor-PROTOCOL-01",
 }
+
+# The codes of the rules of the profiles: the full schema states each of these rules too.
+PROFILE_CODE = re.compile(r"^(saml2int-|eidas-|descriptor-EIDAS-01$)")
 
 # The code at the start of the name of an example, for example eidas-MD-04.
 CODE_IN_NAME = re.compile(
@@ -101,6 +108,39 @@ class DescriptorTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.codes(read_example(path)), [expected_code(path)])
 
+    def test_each_example_gets_the_answer_of_the_schema(self):
+        """The executable refuses an example if and only if test/schema.py or a rule with
+        a code refuses it. An example that a rule of a profile refuses in the executable
+        is refused by the full schema too."""
+        checked = 0
+        for directory in ("valid", "invalid-schema", "invalid-rule"):
+            for path in reference.example_files(directory):
+                checked = checked + 1
+                with self.subTest(path=path):
+                    text = read_example(path)
+                    codes = self.codes(text)
+                    expected = self.schema_refuses(json.loads(text)) or bool(
+                        reference.rule_problems(text)
+                    )
+                    self.assertEqual(bool(codes), expected, codes)
+                    if any(PROFILE_CODE.match(code) for code in codes):
+                        self.assertTrue(self.schema_refuses(json.loads(text)))
+        self.assertEqual(checked, 107)
+
+    def test_round_trip_fixtures(self):
+        """Each valid example, and each file of round-trip/ (each optional member, and
+        extension elements of four levels), gives the same JSON value through the decoder
+        and the encoder."""
+        paths = reference.example_files("valid") + reference.example_files("round-trip")
+        self.assertEqual(len(paths), 10)
+        for path in paths:
+            with self.subTest(path=path):
+                text = read_example(path)
+                self.assertFalse(self.schema_refuses(json.loads(text)))
+                result = self.check(text)
+                self.assertEqual(result["problems"], [])
+                self.assertEqual(json.loads(result["json"]), json.loads(text))
+
     def test_a_problem_has_the_place_of_the_value(self):
         text = read_example("invalid-schema/unknown-member.json")
         problem = self.check(text)["problems"][0]
@@ -123,6 +163,32 @@ class DescriptorTest(unittest.TestCase):
         value = json.loads(read_example("valid/web_sso/sp.json"))
         text = json.dumps(value).replace('"version": 1', '"version": 1.0')
         self.assertEqual(self.codes(text), ["descriptor-JSON-02"])
+        text = json.dumps(value).replace('"default_index": 0', '"default_index": 0e0')
+        self.assertIn("0e0", text)
+        self.assertEqual(self.codes(text), ["descriptor-JSON-02"])
+
+    def test_two_equal_objects_in_another_member_order_are_equal(self):
+        """uniqueItems compares values: the order of the members of an object does not
+        count."""
+        value = json.loads(read_example("valid/saml2int/idp.json"))
+        scope = value["scopes"][0]
+        value["scopes"].append({name: scope[name] for name in reversed(list(scope))})
+        self.assertTrue(self.schema_refuses(value))
+        problems = self.check(json.dumps(value))["problems"]
+        self.assertEqual(
+            [(problem["code"], problem["message"]) for problem in problems],
+            [("descriptor-JSON-02", "the list has two equal items")],
+        )
+
+    def test_a_byte_order_mark_is_refused(self):
+        text = "\ufeff" + read_example("valid/web_sso/sp.json")
+        self.assertEqual(self.codes(text), ["descriptor-JSON-01"])
+
+    def test_the_entity_id_rule_counts_bytes(self):
+        value = json.loads(read_example("valid/web_sso/sp.json"))
+        value["entity_id"] = "https://example.org/" + "é" * 600
+        self.assertFalse(self.schema_refuses(value))
+        self.assertEqual(self.codes(json.dumps(value)), ["descriptor-ID-01"])
 
     def test_text_rules(self):
         value = json.loads(read_example("valid/web_sso/sp.json"))

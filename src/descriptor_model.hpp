@@ -7,14 +7,19 @@
 // the XML (descriptor_xml.hpp) take these structs.
 //
 // The rules of the model:
-// - Each choice of the schema is a std::variant, with one struct for each form.
-// - A list that the JSON can leave out is a std::vector: an empty vector is a member that
-//   is not there, because the JSON has no empty list. An object that the JSON can leave
-//   out is a std::optional.
-// - No member has a default. A member that is not there means that the XML has no such
-//   element or attribute.
-// - The descriptor of today has one protocol, `saml`, so the model is the SAML form. A
-//   second protocol makes the top level a std::variant.
+// - Each definition of the schema is a struct, with its members in the order of the
+//   schema. A member that the JSON can leave out is a std::optional: a member that is not
+//   there means that the XML has no such element or attribute. No member has a default.
+// - Each choice of the schema (a union) has a tag: an `enum class` with one value for each
+//   form. Each form is a struct with its tag as a constant, with the name of the JSON
+//   member (`static constexpr KeyUse use = KeyUse::SIGNING;`). The struct has no variable
+//   for the tag: its type tells which form it is. The union is a std::variant of its forms.
+// - Each union has one tag function, directly below it: NAME_of(value). It is the one place
+//   where std::visit, a lambda and `auto` are used: std::visit calls the function in the
+//   brackets with the form that the value has. All other code selects a form with a
+//   `switch` on the tag function, a `case Form::tag` for each form and no `default`; in the
+//   `case`, std::get<Form> gives the form. The compiler stops if a form has no `case`.
+// - A union with a different set of forms has its own tag enum (ExtensionLeafContent).
 #pragma once
 
 #include <cstdint>
@@ -30,6 +35,66 @@
 
 // The version of the descriptor that this executable reads and writes.
 const int64_t DESCRIPTOR_VERSION = 1;
+
+// ---- The tags of the unions ----
+
+// The tag `protocol` of the descriptor.
+enum class Protocol {
+    SAML,
+};
+
+// The tag `use` of a key. SIGNING_AND_ENCRYPTION is an md:KeyDescriptor with no use.
+enum class KeyUse {
+    SIGNING,
+    ENCRYPTION,
+    SIGNING_AND_ENCRYPTION,
+};
+
+// The tag `source` of a certificate.
+enum class CertificateSource {
+    FILE,
+    INLINE,
+};
+
+// The tag `match` of a scope.
+enum class ScopeMatch {
+    LITERAL,
+    REGEXP,
+};
+
+// The tag `type` of an attribute value.
+enum class AttributeValueType {
+    TEXT,
+    TYPED_TEXT,
+};
+
+// The tag `content` of an extension element of the levels 1 to 3.
+enum class ExtensionContent {
+    EMPTY,
+    TEXT,
+    ELEMENTS,
+};
+
+// The tag `content` of an extension element of the level 4. That level has no form with
+// child elements, so a switch on it has no case that cannot occur.
+enum class ExtensionLeafContent {
+    EMPTY,
+    TEXT,
+};
+
+// ---- Fixed words that are not tags: each is an enum with one value ----
+
+// The binding of an assertion consumer service: always HTTP-POST.
+enum class AssertionConsumerBinding {
+    POST,
+};
+
+// The namespace of an xsi:type: always XML Schema.
+enum class XsiNamespace {
+    XML_SCHEMA,
+};
+
+// ---- Texts in a language, the organization, the contacts ----
 
 // A text with a language: md:OrganizationName, mdui:DisplayName and the others. `lang` is
 // never empty.
@@ -60,29 +125,42 @@ struct Contact {
     std::optional<std::string> company;
     std::optional<std::string> given_name;
     std::optional<std::string> sur_name;
-    std::vector<std::string> email_addresses;
-    std::vector<std::string> telephone_numbers;
+    std::optional<std::vector<std::string>> email_addresses;
+    std::optional<std::vector<std::string>> telephone_numbers;
     bool operator==(const Contact &other) const = default;
+};
+
+// ---- Attributes ----
+
+// The xsi:type of an attribute value: a type of XML Schema.
+struct DescriptorXsiType {
+    XsiNamespace namespace_uri = XsiNamespace::XML_SCHEMA;
+    XsiType name = XsiType::STRING;
+    bool operator==(const DescriptorXsiType &other) const = default;
 };
 
 // A saml:AttributeValue with no xsi:type.
 struct TextValue {
+    static constexpr AttributeValueType type = AttributeValueType::TEXT;
     std::string text;
     bool operator==(const TextValue &other) const = default;
 };
 
 // A saml:AttributeValue with an xsi:type of XML Schema.
 struct TypedTextValue {
-    XsiType xsi_type = XsiType::STRING;
+    static constexpr AttributeValueType type = AttributeValueType::TYPED_TEXT;
+    DescriptorXsiType xsi_type;
     std::string text;
     bool operator==(const TypedTextValue &other) const = default;
 };
 
-// The tag of the JSON is `type`: "text" or "typed_text".
+// A saml:AttributeValue.
 using DescriptorAttributeValue = std::variant<TextValue, TypedTextValue>;
+inline AttributeValueType type_of(const DescriptorAttributeValue &value) {
+    return std::visit([](const auto &form) { return form.type; }, value);
+}
 
-// A saml:Attribute: an item of entity_attributes (values necessary), or of `attributes` of
-// an identity provider (values not necessary).
+// A saml:Attribute of entity_attributes: it has values.
 struct DescriptorAttribute {
     std::string name;
     std::optional<std::string> name_format;
@@ -91,21 +169,32 @@ struct DescriptorAttribute {
     bool operator==(const DescriptorAttribute &other) const = default;
 };
 
+// A saml:Attribute of `attributes` of an identity provider: the values are optional.
+struct AttributeDeclaration {
+    std::string name;
+    std::optional<std::string> name_format;
+    std::optional<std::string> friendly_name;
+    std::optional<std::vector<DescriptorAttributeValue>> values;
+    bool operator==(const AttributeDeclaration &other) const = default;
+};
+
 // md:RequestedAttribute. The XML always has isRequired.
 struct RequestedAttribute {
     std::string name;
     std::optional<std::string> name_format;
     std::optional<std::string> friendly_name;
     bool is_required = false;
-    std::vector<DescriptorAttributeValue> values;
+    std::optional<std::vector<DescriptorAttributeValue>> values;
     bool operator==(const RequestedAttribute &other) const = default;
 };
+
+// ---- Endpoints ----
 
 // md:AttributeConsumingService.
 struct AttributeConsumingService {
     int64_t index = 0;
     std::vector<LocalizedText> names;
-    std::vector<LocalizedText> descriptions;
+    std::optional<std::vector<LocalizedText>> descriptions;
     std::vector<RequestedAttribute> requested_attributes;
     bool operator==(const AttributeConsumingService &other) const = default;
 };
@@ -117,9 +206,10 @@ struct AttributeConsumingServices {
     bool operator==(const AttributeConsumingServices &other) const = default;
 };
 
-// md:AssertionConsumerService. The binding is always HTTP-POST.
+// md:AssertionConsumerService.
 struct AssertionConsumerService {
     int64_t index = 0;
+    AssertionConsumerBinding binding = AssertionConsumerBinding::POST;
     std::string location;
     bool operator==(const AssertionConsumerService &other) const = default;
 };
@@ -160,54 +250,62 @@ struct DiscoveryResponses {
     bool operator==(const DiscoveryResponses &other) const = default;
 };
 
+// ---- Keys ----
+
 // A certificate in a file, PEM or DER. A relative path is relative to the directory of the
 // descriptor file.
 struct CertificateFile {
+    static constexpr CertificateSource source = CertificateSource::FILE;
     std::string path;
     bool operator==(const CertificateFile &other) const = default;
 };
 
 // A certificate in the descriptor: the base64 text of its DER bytes, with no white space.
 struct CertificateInline {
+    static constexpr CertificateSource source = CertificateSource::INLINE;
     std::string der_base64;
     bool operator==(const CertificateInline &other) const = default;
 };
 
-// The tag of the JSON is `source`: "file" or "inline".
-using CertificateSource = std::variant<CertificateFile, CertificateInline>;
+// The certificate of a key.
+using DescriptorCertificate = std::variant<CertificateFile, CertificateInline>;
+inline CertificateSource source_of(const DescriptorCertificate &certificate) {
+    return std::visit([](const auto &form) { return form.source; }, certificate);
+}
 
 // An md:KeyDescriptor with use="signing".
 struct SigningKey {
-    CertificateSource certificate;
+    static constexpr KeyUse use = KeyUse::SIGNING;
+    DescriptorCertificate certificate;
     bool operator==(const SigningKey &other) const = default;
 };
 
 // An md:KeyDescriptor with use="encryption". The md:EncryptionMethod elements: the
 // algorithms for the data and for the key, each list with the preferred one first.
 struct EncryptionKey {
-    CertificateSource certificate;
-    std::vector<EncryptionMethod> content_encryption_methods;
-    std::vector<KeyTransportAlgorithm> key_transport_methods;
+    static constexpr KeyUse use = KeyUse::ENCRYPTION;
+    DescriptorCertificate certificate;
+    std::optional<std::vector<EncryptionMethod>> content_encryption_methods;
+    std::optional<std::vector<KeyTransportAlgorithm>> key_transport_methods;
     bool operator==(const EncryptionKey &other) const = default;
 };
 
 // An md:KeyDescriptor with no use: the key is for signatures and for encryption.
 struct SigningAndEncryptionKey {
-    CertificateSource certificate;
-    std::vector<EncryptionMethod> content_encryption_methods;
-    std::vector<KeyTransportAlgorithm> key_transport_methods;
+    static constexpr KeyUse use = KeyUse::SIGNING_AND_ENCRYPTION;
+    DescriptorCertificate certificate;
+    std::optional<std::vector<EncryptionMethod>> content_encryption_methods;
+    std::optional<std::vector<KeyTransportAlgorithm>> key_transport_methods;
     bool operator==(const SigningAndEncryptionKey &other) const = default;
 };
 
-// The tag of the JSON is `use`: "signing", "encryption" or "signing_and_encryption".
+// An md:KeyDescriptor.
 using DescriptorKey = std::variant<SigningKey, EncryptionKey, SigningAndEncryptionKey>;
+inline KeyUse use_of(const DescriptorKey &key) {
+    return std::visit([](const auto &form) { return form.use; }, key);
+}
 
-// mdui:Keywords. A keyword can have single spaces; the XML has '+' in their place.
-struct Keywords {
-    std::string lang;
-    std::vector<std::string> words;
-    bool operator==(const Keywords &other) const = default;
-};
+// ---- Information for a user interface and for discovery ----
 
 // mdui:Logo.
 struct Logo {
@@ -218,39 +316,55 @@ struct Logo {
     bool operator==(const Logo &other) const = default;
 };
 
+// mdui:Keywords. A keyword can have single spaces; the XML has '+' in their place.
+struct Keywords {
+    std::string lang;
+    std::vector<std::string> words;
+    bool operator==(const Keywords &other) const = default;
+};
+
 // mdui:UIInfo. One list at least is there.
 struct UiInfo {
-    std::vector<LocalizedText> display_names;
-    std::vector<LocalizedText> descriptions;
-    std::vector<Keywords> keywords;
-    std::vector<LocalizedUrl> information_urls;
-    std::vector<LocalizedUrl> privacy_statement_urls;
-    std::vector<Logo> logos;
+    std::optional<std::vector<LocalizedText>> display_names;
+    std::optional<std::vector<LocalizedText>> descriptions;
+    std::optional<std::vector<Keywords>> keywords;
+    std::optional<std::vector<LocalizedUrl>> information_urls;
+    std::optional<std::vector<LocalizedUrl>> privacy_statement_urls;
+    std::optional<std::vector<Logo>> logos;
     bool operator==(const UiInfo &other) const = default;
 };
 
 // mdui:DiscoHints. One list at least is there.
 struct DiscoHints {
-    std::vector<std::string> ip_hints;
-    std::vector<std::string> domain_hints;
-    std::vector<std::string> geolocation_hints;
+    std::optional<std::vector<std::string>> ip_hints;
+    std::optional<std::vector<std::string>> domain_hints;
+    std::optional<std::vector<std::string>> geolocation_hints;
     bool operator==(const DiscoHints &other) const = default;
 };
 
+// ---- Scopes ----
+
 // shibmd:Scope with regexp="false": the scope is this text.
 struct LiteralScope {
+    static constexpr ScopeMatch match = ScopeMatch::LITERAL;
     std::string value;
     bool operator==(const LiteralScope &other) const = default;
 };
 
 // shibmd:Scope with regexp="true": the scope is each text that the expression agrees with.
 struct RegexpScope {
+    static constexpr ScopeMatch match = ScopeMatch::REGEXP;
     std::string pattern;
     bool operator==(const RegexpScope &other) const = default;
 };
 
-// The tag of the JSON is `match`: "literal" or "regexp".
+// A shibmd:Scope.
 using Scope = std::variant<LiteralScope, RegexpScope>;
+inline ScopeMatch match_of(const Scope &scope) {
+    return std::visit([](const auto &form) { return form.match; }, scope);
+}
+
+// ---- eIDAS, algorithms, registration ----
 
 // The eIDAS facts of a service provider: eidas:NodeCountry in the role, and eidas:SPType
 // in the entity. One of the two at least is there.
@@ -276,8 +390,8 @@ struct SigningMethodSupport {
 
 // alg:DigestMethod and alg:SigningMethod of the entity. One list at least is there.
 struct AlgorithmSupport {
-    std::vector<DigestMethod> digest_methods;
-    std::vector<SigningMethodSupport> signing_methods;
+    std::optional<std::vector<DigestMethod>> digest_methods;
+    std::optional<std::vector<SigningMethodSupport>> signing_methods;
     bool operator==(const AlgorithmSupport &other) const = default;
 };
 
@@ -285,88 +399,189 @@ struct AlgorithmSupport {
 struct Registration {
     std::string authority;
     std::optional<std::string> instant;
-    std::vector<LocalizedUrl> policies;
+    std::optional<std::vector<LocalizedUrl>> policies;
     bool operator==(const Registration &other) const = default;
 };
 
-struct ExtensionElement;
-
-// An extension element with no content.
-struct EmptyContent {
-    bool operator==(const EmptyContent &other) const = default;
-};
-
-// An extension element with text and no child element.
-struct TextContent {
-    std::string text;
-    bool operator==(const TextContent &other) const = default;
-};
-
-// An extension element with child elements and no text.
-struct ElementsContent {
-    std::vector<ExtensionElement> elements;
-    bool operator==(const ElementsContent &other) const = default;
-};
-
-// The tag of the JSON is `content`: "empty", "text" or "elements".
-using ExtensionContent = std::variant<EmptyContent, TextContent, ElementsContent>;
-
+// ---- The extension element with no type: four levels ----
+//
 // An element of md:Extensions that the descriptor has no member for. SPECIFICATION.md,
-// section 13.1.4. The name of an attribute is its local name, or "{namespace}local".
-struct ExtensionElement {
+// section 13.1.4. The schema has one definition for each of the four levels, and the model
+// has one union for each level: ExtensionElement1 is the level of the list, and
+// ExtensionElement4 is the deepest level.
+
+// The attributes of an extension element: the name of an attribute, its local name or
+// "{namespace}local", and its value.
+using ExtensionAttributes = std::map<std::string, std::string>;
+
+// An extension element of the levels 1 to 3 with no content.
+struct ExtensionEmpty {
+    static constexpr ExtensionContent content = ExtensionContent::EMPTY;
     std::string namespace_uri;
     std::string name;
-    std::map<std::string, std::string> attributes;
-    ExtensionContent content;
-    bool operator==(const ExtensionElement &other) const = default;
+    std::optional<ExtensionAttributes> attributes;
+    bool operator==(const ExtensionEmpty &other) const = default;
 };
 
-// The members of a service provider.
-struct SpRole {
-    bool authn_requests_signed = false;
-    bool want_assertions_signed = false;
-    AssertionConsumerServices assertion_consumer_services;
-    std::optional<AttributeConsumingServices> attribute_consuming_services;
-    std::optional<DiscoveryResponses> discovery_responses;
-    std::optional<SpEidas> eidas;
-    bool operator==(const SpRole &other) const = default;
+// An extension element of the levels 1 to 3 with text and no child element.
+struct ExtensionText {
+    static constexpr ExtensionContent content = ExtensionContent::TEXT;
+    std::string namespace_uri;
+    std::string name;
+    std::optional<ExtensionAttributes> attributes;
+    std::string text;
+    bool operator==(const ExtensionText &other) const = default;
 };
 
-// The members of an identity provider.
-struct IdpRole {
-    bool want_authn_requests_signed = false;
-    std::vector<SingleSignOnService> single_sign_on_services;
-    std::vector<DescriptorAttribute> attributes;
-    std::vector<Scope> scopes;
-    std::optional<DiscoHints> disco_hints;
-    std::optional<IdpEidas> eidas;
-    bool operator==(const IdpRole &other) const = default;
+// An extension element of the level 4 with no content.
+struct ExtensionLeafEmpty {
+    static constexpr ExtensionLeafContent content = ExtensionLeafContent::EMPTY;
+    std::string namespace_uri;
+    std::string name;
+    std::optional<ExtensionAttributes> attributes;
+    bool operator==(const ExtensionLeafEmpty &other) const = default;
 };
 
-// The tag of the JSON is `role`: "sp" or "idp".
-using DescriptorRole = std::variant<SpRole, IdpRole>;
+// An extension element of the level 4 with text.
+struct ExtensionLeafText {
+    static constexpr ExtensionLeafContent content = ExtensionLeafContent::TEXT;
+    std::string namespace_uri;
+    std::string name;
+    std::optional<ExtensionAttributes> attributes;
+    std::string text;
+    bool operator==(const ExtensionLeafText &other) const = default;
+};
 
-// The descriptor of the protocol saml. `document`, `version` and `protocol` of the JSON
-// are not here: they have one value.
-struct SamlDescriptor {
+// An extension element of the level 4.
+using ExtensionElement4 = std::variant<ExtensionLeafEmpty, ExtensionLeafText>;
+inline ExtensionLeafContent content_of_4(const ExtensionElement4 &element) {
+    return std::visit([](const auto &form) { return form.content; }, element);
+}
+
+// An extension element of the level 3 with child elements of the level 4.
+struct ExtensionElements3 {
+    static constexpr ExtensionContent content = ExtensionContent::ELEMENTS;
+    std::string namespace_uri;
+    std::string name;
+    std::optional<ExtensionAttributes> attributes;
+    std::vector<ExtensionElement4> elements;
+    bool operator==(const ExtensionElements3 &other) const = default;
+};
+
+// An extension element of the level 3.
+using ExtensionElement3 = std::variant<ExtensionEmpty, ExtensionText, ExtensionElements3>;
+inline ExtensionContent content_of_3(const ExtensionElement3 &element) {
+    return std::visit([](const auto &form) { return form.content; }, element);
+}
+
+// An extension element of the level 2 with child elements of the level 3.
+struct ExtensionElements2 {
+    static constexpr ExtensionContent content = ExtensionContent::ELEMENTS;
+    std::string namespace_uri;
+    std::string name;
+    std::optional<ExtensionAttributes> attributes;
+    std::vector<ExtensionElement3> elements;
+    bool operator==(const ExtensionElements2 &other) const = default;
+};
+
+// An extension element of the level 2.
+using ExtensionElement2 = std::variant<ExtensionEmpty, ExtensionText, ExtensionElements2>;
+inline ExtensionContent content_of_2(const ExtensionElement2 &element) {
+    return std::visit([](const auto &form) { return form.content; }, element);
+}
+
+// An extension element of the level 1 with child elements of the level 2.
+struct ExtensionElements1 {
+    static constexpr ExtensionContent content = ExtensionContent::ELEMENTS;
+    std::string namespace_uri;
+    std::string name;
+    std::optional<ExtensionAttributes> attributes;
+    std::vector<ExtensionElement2> elements;
+    bool operator==(const ExtensionElements1 &other) const = default;
+};
+
+// An extension element of the level 1: an item of role_extensions or entity_extensions.
+using ExtensionElement1 = std::variant<ExtensionEmpty, ExtensionText, ExtensionElements1>;
+inline ExtensionContent content_of_1(const ExtensionElement1 &element) {
+    return std::visit([](const auto &form) { return form.content; }, element);
+}
+
+// ---- The descriptor ----
+
+// The SAML descriptor of a service provider.
+struct SpDescriptor {
+    static constexpr Role role = Role::SP;
     // The profiles that the descriptor obeys, in the order of the settings: [web_sso],
     // [saml2int], [eidas] or [saml2int, eidas].
     std::vector<profiles::Profile> conforms_to;
     std::string entity_id;
-    DescriptorRole role;
+    bool authn_requests_signed = false;
+    bool want_assertions_signed = false;
     std::vector<DescriptorKey> keys;
-    std::vector<SingleLogoutService> single_logout_services;
-    std::vector<std::string> name_id_formats;
+    AssertionConsumerServices assertion_consumer_services;
+    std::optional<std::vector<SingleLogoutService>> single_logout_services;
+    std::optional<std::vector<std::string>> name_id_formats;
     std::optional<UiInfo> ui_info;
-    std::vector<ExtensionElement> role_extensions;
+    std::optional<AttributeConsumingServices> attribute_consuming_services;
+    std::optional<DiscoveryResponses> discovery_responses;
+    std::optional<SpEidas> eidas;
+    std::optional<std::vector<ExtensionElement1>> role_extensions;
     std::optional<Organization> organization;
-    std::vector<Contact> contacts;
+    std::optional<std::vector<Contact>> contacts;
     std::optional<Registration> registration;
-    std::vector<DescriptorAttribute> entity_attributes;
+    std::optional<std::vector<DescriptorAttribute>> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
-    std::vector<ExtensionElement> entity_extensions;
+    std::optional<std::vector<ExtensionElement1>> entity_extensions;
+    bool operator==(const SpDescriptor &other) const = default;
+};
+
+// The SAML descriptor of an identity provider.
+struct IdpDescriptor {
+    static constexpr Role role = Role::IDP;
+    // The profiles that the descriptor obeys, as for SpDescriptor.
+    std::vector<profiles::Profile> conforms_to;
+    std::string entity_id;
+    bool want_authn_requests_signed = false;
+    std::vector<DescriptorKey> keys;
+    std::vector<SingleSignOnService> single_sign_on_services;
+    std::optional<std::vector<SingleLogoutService>> single_logout_services;
+    std::optional<std::vector<std::string>> name_id_formats;
+    std::optional<UiInfo> ui_info;
+    std::optional<std::vector<AttributeDeclaration>> attributes;
+    std::optional<std::vector<Scope>> scopes;
+    std::optional<DiscoHints> disco_hints;
+    std::optional<IdpEidas> eidas;
+    std::optional<std::vector<ExtensionElement1>> role_extensions;
+    std::optional<Organization> organization;
+    std::optional<std::vector<Contact>> contacts;
+    std::optional<Registration> registration;
+    std::optional<std::vector<DescriptorAttribute>> entity_attributes;
+    std::optional<AlgorithmSupport> algorithm_support;
+    std::optional<std::vector<ExtensionElement1>> entity_extensions;
+    bool operator==(const IdpDescriptor &other) const = default;
+};
+
+// The SAML descriptor of one role.
+using SamlForm = std::variant<SpDescriptor, IdpDescriptor>;
+inline Role role_of(const SamlForm &form) {
+    return std::visit([](const auto &alternative) { return alternative.role; }, form);
+}
+
+// A descriptor with the protocol saml. In JSON the members of `form` are the members of
+// the document: the JSON has no member `form`.
+struct SamlDescriptor {
+    static constexpr Protocol protocol = Protocol::SAML;
+    SamlForm form;
     bool operator==(const SamlDescriptor &other) const = default;
 };
+
+// A descriptor: one form for each protocol.
+using Descriptor = std::variant<SamlDescriptor>;
+inline Protocol protocol_of(const Descriptor &descriptor) {
+    return std::visit([](const auto &alternative) { return alternative.protocol; }, descriptor);
+}
+
+// ---- Problems ----
 
 // A rule that a descriptor breaks. `code` is the code of the rule: descriptor-JSON-02,
 // descriptor-INDEX-01, or the ID of a profile rule such as eidas-MD-04. `pointer` is the
@@ -384,8 +599,29 @@ struct DescriptorError {
     DescriptorProblem problem;
 };
 
-// The certificate source of a key, of each form.
-const CertificateSource &key_certificate(const DescriptorKey &key);
+// ---- The members that the two SAML forms have ----
+//
+// Each function gives the member of the form that `form` has.
+
+const std::vector<profiles::Profile> &conforms_to_of(const SamlForm &form);
+const std::string &entity_id_of(const SamlForm &form);
+const std::vector<DescriptorKey> &keys_of(const SamlForm &form);
+const std::optional<std::vector<SingleLogoutService>> &
+single_logout_services_of(const SamlForm &form);
+const std::optional<std::vector<std::string>> &name_id_formats_of(const SamlForm &form);
+const std::optional<UiInfo> &ui_info_of(const SamlForm &form);
+const std::optional<std::vector<ExtensionElement1>> &role_extensions_of(const SamlForm &form);
+const std::optional<Organization> &organization_of(const SamlForm &form);
+const std::optional<std::vector<Contact>> &contacts_of(const SamlForm &form);
+const std::optional<Registration> &registration_of(const SamlForm &form);
+const std::optional<std::vector<DescriptorAttribute>> &entity_attributes_of(const SamlForm &form);
+const std::optional<AlgorithmSupport> &algorithm_support_of(const SamlForm &form);
+const std::optional<std::vector<ExtensionElement1>> &entity_extensions_of(const SamlForm &form);
+
+// ---- Keys ----
+
+// The certificate of a key, of each form.
+const DescriptorCertificate &key_certificate(const DescriptorKey &key);
 
 // True for a key that signs: use "signing" or "signing_and_encryption".
 bool key_signs(const DescriptorKey &key);
@@ -393,11 +629,10 @@ bool key_signs(const DescriptorKey &key);
 // True for a key that encrypts: use "encryption" or "signing_and_encryption".
 bool key_encrypts(const DescriptorKey &key);
 
-// The algorithms for the data of a key that encrypts. Nothing for a signing key.
+// The algorithms for the data of a key that encrypts. Nothing for a signing key, and for a
+// key with no list.
 std::vector<EncryptionMethod> key_content_encryption_methods(const DescriptorKey &key);
 
-// The algorithms for the key of a key that encrypts. Nothing for a signing key.
+// The algorithms for the key of a key that encrypts. Nothing for a signing key, and for a
+// key with no list.
 std::vector<KeyTransportAlgorithm> key_transport_methods(const DescriptorKey &key);
-
-// The role of the descriptor as a word of words.hpp.
-Role descriptor_role(const SamlDescriptor &descriptor);

@@ -632,7 +632,7 @@ yyjson_mut_val *encode_metadata_description(yyjson_mut_doc *doc,
                                             const MetadataDescription &description) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     yyjson_mut_obj_add_val(doc, object, "metadata", encode_metadata_use(doc, description.metadata));
-    put_saml_descriptor_members(doc, object, description.descriptor, false);
+    put_saml_descriptor_members(doc, object, description.descriptor);
     return object;
 }
 

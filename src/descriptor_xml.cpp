@@ -97,32 +97,65 @@ static void expect_inline_certificate(const CertificateInline &source, const std
     }
 }
 
-static CertificateSource resolve_source(const CertificateSource &source,
-                                        const std::string &directory, const std::string &pointer) {
-    if (const CertificateInline *inline_source = std::get_if<CertificateInline>(&source)) {
-        expect_inline_certificate(*inline_source, pointer);
-        return source;
+static DescriptorCertificate resolve_certificate(const DescriptorCertificate &certificate,
+                                                 const std::string &directory,
+                                                 const std::string &pointer) {
+    switch (source_of(certificate)) {
+    case CertificateInline::source:
+        expect_inline_certificate(std::get<CertificateInline>(certificate), pointer);
+        return certificate;
+    case CertificateFile::source: {
+        std::string path = std::get<CertificateFile>(certificate).path;
+        if (!path.starts_with("/")) {
+            path = directory + "/" + path;
+        }
+        return CertificateInline{.der_base64 = certificate_base64_of_file(path, pointer)};
     }
-    std::string path = std::get<CertificateFile>(source).path;
-    if (!path.starts_with("/")) {
-        path = directory + "/" + path;
     }
-    return CertificateInline{.der_base64 = certificate_base64_of_file(path, pointer)};
+}
+
+// The keys with each certificate resolved.
+static std::vector<DescriptorKey> resolve_keys(const std::vector<DescriptorKey> &keys,
+                                               const std::string &directory) {
+    std::vector<DescriptorKey> resolved = keys;
+    for (size_t i = 0; i < resolved.size(); i++) {
+        std::string pointer = "/keys/" + std::to_string(i) + "/certificate";
+        DescriptorKey &key = resolved[i];
+        switch (use_of(key)) {
+        case SigningKey::use: {
+            SigningKey &signing = std::get<SigningKey>(key);
+            signing.certificate = resolve_certificate(signing.certificate, directory, pointer);
+            break;
+        }
+        case EncryptionKey::use: {
+            EncryptionKey &encryption = std::get<EncryptionKey>(key);
+            encryption.certificate =
+                resolve_certificate(encryption.certificate, directory, pointer);
+            break;
+        }
+        case SigningAndEncryptionKey::use: {
+            SigningAndEncryptionKey &both = std::get<SigningAndEncryptionKey>(key);
+            both.certificate = resolve_certificate(both.certificate, directory, pointer);
+            break;
+        }
+        }
+    }
+    return resolved;
 }
 
 SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor, const std::string &directory) {
     SamlDescriptor resolved = descriptor;
-    for (size_t i = 0; i < resolved.keys.size(); i++) {
-        std::string pointer = "/keys/" + std::to_string(i) + "/certificate";
-        DescriptorKey &key = resolved.keys[i];
-        if (SigningKey *signing = std::get_if<SigningKey>(&key)) {
-            signing->certificate = resolve_source(signing->certificate, directory, pointer);
-        } else if (EncryptionKey *encryption = std::get_if<EncryptionKey>(&key)) {
-            encryption->certificate = resolve_source(encryption->certificate, directory, pointer);
-        } else {
-            SigningAndEncryptionKey &both = std::get<SigningAndEncryptionKey>(key);
-            both.certificate = resolve_source(both.certificate, directory, pointer);
-        }
+    switch (role_of(resolved.form)) {
+    case SpDescriptor::role: {
+        SpDescriptor &sp = std::get<SpDescriptor>(resolved.form);
+        sp.keys = resolve_keys(sp.keys, directory);
+        break;
+    }
+    case IdpDescriptor::role: {
+        IdpDescriptor &idp = std::get<IdpDescriptor>(resolved.form);
+        idp.keys = resolve_keys(idp.keys, directory);
+        break;
+    }
     }
     return resolved;
 }
@@ -166,28 +199,36 @@ static std::optional<std::string> default_attribute(int64_t index, int64_t defau
 }
 
 static xml::Element attribute_value_element(const DescriptorAttributeValue &value) {
-    if (const TextValue *text = std::get_if<TextValue>(&value)) {
-        return {.name = xml::SAML.AttributeValue, .text = text->text};
+    switch (type_of(value)) {
+    case TextValue::type:
+        return {.name = xml::SAML.AttributeValue, .text = std::get<TextValue>(value).text};
+    case TypedTextValue::type: {
+        const TypedTextValue &typed = std::get<TypedTextValue>(value);
+        return {
+            .name = xml::SAML.AttributeValue,
+            .attributes = {{xml::XSI.type,
+                            "xs:" + std::string(xsi_type_name(typed.xsi_type.name))}},
+            .text = typed.text,
+        };
     }
-    const TypedTextValue &typed = std::get<TypedTextValue>(value);
-    return {
-        .name = xml::SAML.AttributeValue,
-        .attributes = {{xml::XSI.type, "xs:" + std::string(xsi_type_name(typed.xsi_type))}},
-        .text = typed.text,
-    };
+    }
 }
 
-static xml::Element attribute_element(const DescriptorAttribute &attribute) {
+// A saml:Attribute with its values.
+static xml::Element attribute_element(const std::string &name,
+                                      const std::optional<std::string> &name_format,
+                                      const std::optional<std::string> &friendly_name,
+                                      const std::vector<DescriptorAttributeValue> &values) {
     xml::Element element = {
         .name = xml::SAML.Attribute,
         .attributes =
             {
-                {{"Name"}, attribute.name},
-                {{"NameFormat"}, attribute.name_format},
-                {{"FriendlyName"}, attribute.friendly_name},
+                {{"Name"}, name},
+                {{"NameFormat"}, name_format},
+                {{"FriendlyName"}, friendly_name},
             },
     };
-    for (const DescriptorAttributeValue &value : attribute.values) {
+    for (const DescriptorAttributeValue &value : values) {
         element.children.push_back(attribute_value_element(value));
     }
     return element;
@@ -230,22 +271,39 @@ static std::vector<xml::Element> encryption_method_elements(const DescriptorKey 
     return elements;
 }
 
-static xml::Element key_descriptor_element(const DescriptorKey &key) {
-    const CertificateSource &source = key_certificate(key);
-    const CertificateInline *inline_source = std::get_if<CertificateInline>(&source);
-    if (inline_source == nullptr) {
+// The base64 text of the DER bytes of a resolved certificate. Throws an internal error for
+// a certificate of a file: the caller resolves the descriptor first.
+static std::string resolved_der_base64(const DescriptorCertificate &certificate) {
+    switch (source_of(certificate)) {
+    case CertificateFile::source:
         throw internal_error("descriptor", "the descriptor has a certificate that is not resolved");
+    case CertificateInline::source:
+        return std::get<CertificateInline>(certificate).der_base64;
     }
+}
+
+// The attribute `use` of an md:KeyDescriptor: none for a key with the two uses.
+static std::optional<std::string> key_use_attribute(const DescriptorKey &key) {
+    switch (use_of(key)) {
+    case SigningKey::use:
+        return "signing";
+    case EncryptionKey::use:
+        return "encryption";
+    case SigningAndEncryptionKey::use:
+        return std::nullopt;
+    }
+}
+
+static xml::Element key_descriptor_element(const DescriptorKey &key) {
     xml::Element certificate = {.name = xml::DSIG.X509Certificate,
-                                .text = inline_source->der_base64};
+                                .text = resolved_der_base64(key_certificate(key))};
     xml::Element data = {.name = xml::DSIG.X509Data, .children = {certificate}};
     xml::Element key_info = {.name = xml::DSIG.KeyInfo, .children = {data}};
-    xml::Element element = {.name = xml::MD.KeyDescriptor, .children = {key_info}};
-    if (std::holds_alternative<SigningKey>(key)) {
-        element.attributes = {{{"use"}, "signing"}};
-    } else if (std::holds_alternative<EncryptionKey>(key)) {
-        element.attributes = {{{"use"}, "encryption"}};
-    }
+    xml::Element element = {
+        .name = xml::MD.KeyDescriptor,
+        .attributes = {{{"use"}, key_use_attribute(key)}},
+        .children = {key_info},
+    };
     for (const xml::Element &method : encryption_method_elements(key)) {
         element.children.push_back(method);
     }
@@ -273,20 +331,20 @@ static std::string keywords_text(const std::vector<std::string> &words) {
 
 static xml::Element ui_info_element(const UiInfo &info) {
     xml::Element element = {.name = xml::MDUI.UIInfo};
-    for (const LocalizedText &text : info.display_names) {
+    for (const LocalizedText &text : info.display_names.value_or(std::vector<LocalizedText>{})) {
         element.children.push_back(localized_text_element(xml::MDUI.DisplayName, text));
     }
-    for (const LocalizedText &text : info.descriptions) {
+    for (const LocalizedText &text : info.descriptions.value_or(std::vector<LocalizedText>{})) {
         element.children.push_back(localized_text_element(xml::MDUI.Description, text));
     }
-    for (const Keywords &keywords : info.keywords) {
+    for (const Keywords &keywords : info.keywords.value_or(std::vector<Keywords>{})) {
         element.children.push_back({
             .name = xml::MDUI.Keywords,
             .attributes = {{xml::XML.lang, keywords.lang}},
             .text = keywords_text(keywords.words),
         });
     }
-    for (const Logo &logo : info.logos) {
+    for (const Logo &logo : info.logos.value_or(std::vector<Logo>{})) {
         element.children.push_back({
             .name = xml::MDUI.Logo,
             .attributes =
@@ -298,10 +356,11 @@ static xml::Element ui_info_element(const UiInfo &info) {
             .text = logo.url,
         });
     }
-    for (const LocalizedUrl &url : info.information_urls) {
+    for (const LocalizedUrl &url : info.information_urls.value_or(std::vector<LocalizedUrl>{})) {
         element.children.push_back(localized_url_element(xml::MDUI.InformationURL, url));
     }
-    for (const LocalizedUrl &url : info.privacy_statement_urls) {
+    for (const LocalizedUrl &url :
+         info.privacy_statement_urls.value_or(std::vector<LocalizedUrl>{})) {
         element.children.push_back(localized_url_element(xml::MDUI.PrivacyStatementURL, url));
     }
     return element;
@@ -309,53 +368,135 @@ static xml::Element ui_info_element(const UiInfo &info) {
 
 static xml::Element disco_hints_element(const DiscoHints &hints) {
     xml::Element element = {.name = xml::MDUI.DiscoHints};
-    for (const std::string &hint : hints.ip_hints) {
+    for (const std::string &hint : hints.ip_hints.value_or(std::vector<std::string>{})) {
         element.children.push_back({.name = xml::MDUI.IPHint, .text = hint});
     }
-    for (const std::string &hint : hints.domain_hints) {
+    for (const std::string &hint : hints.domain_hints.value_or(std::vector<std::string>{})) {
         element.children.push_back({.name = xml::MDUI.DomainHint, .text = hint});
     }
-    for (const std::string &hint : hints.geolocation_hints) {
+    for (const std::string &hint : hints.geolocation_hints.value_or(std::vector<std::string>{})) {
         element.children.push_back({.name = xml::MDUI.GeolocationHint, .text = hint});
     }
     return element;
 }
 
-// An extension element as content with names of the caller. The writer gives each
-// namespace a prefix "x" and a number; the schema refuses a value with such a prefix. The
-// function calls itself for each level: the decoder limits the levels to 4.
-static CallerElement extension_caller_element(const ExtensionElement &element) {
-    CallerElement result = {.namespace_uri = element.namespace_uri, .name = element.name};
-    for (const std::pair<const std::string, std::string> &attribute : element.attributes) {
-        const std::string &name = attribute.first;
-        if (name.starts_with("{")) {
-            size_t close = name.find('}');
+// An extension element as content with names of the caller, with its attributes and with
+// no content. The writer gives each namespace a prefix "x" and a number; the schema refuses
+// a value with such a prefix.
+static CallerElement caller_element(const std::string &namespace_uri, const std::string &name,
+                                    const std::optional<ExtensionAttributes> &attributes) {
+    CallerElement result = {.namespace_uri = namespace_uri, .name = name};
+    for (const std::pair<const std::string, std::string> &attribute :
+         attributes.value_or(ExtensionAttributes{})) {
+        const std::string &attribute_name = attribute.first;
+        if (attribute_name.starts_with("{")) {
+            size_t close = attribute_name.find('}');
             result.attributes.push_back({
-                .namespace_uri = name.substr(1, close - 1),
-                .name = name.substr(close + 1),
+                .namespace_uri = attribute_name.substr(1, close - 1),
+                .name = attribute_name.substr(close + 1),
                 .value = attribute.second,
             });
         } else {
-            result.attributes.push_back({.name = name, .value = attribute.second});
-        }
-    }
-    if (const TextContent *text = std::get_if<TextContent>(&element.content)) {
-        result.children.push_back(CallerText{.text = text->text});
-    }
-    if (const ElementsContent *children = std::get_if<ElementsContent>(&element.content)) {
-        for (const ExtensionElement &child : children->elements) {
-            result.children.push_back(
-                std::make_shared<CallerElement>(extension_caller_element(child)));
+            result.attributes.push_back({.name = attribute_name, .value = attribute.second});
         }
     }
     return result;
 }
 
+// An extension element with text.
+static CallerElement caller_text_element(const std::string &namespace_uri, const std::string &name,
+                                         const std::optional<ExtensionAttributes> &attributes,
+                                         const std::string &text) {
+    CallerElement result = caller_element(namespace_uri, name, attributes);
+    result.children.push_back(CallerText{.text = text});
+    return result;
+}
+
+// One function for each level of the extension element: the schema has four levels.
+static CallerElement extension_caller_element_4(const ExtensionElement4 &element) {
+    switch (content_of_4(element)) {
+    case ExtensionLeafEmpty::content: {
+        const ExtensionLeafEmpty &empty = std::get<ExtensionLeafEmpty>(element);
+        return caller_element(empty.namespace_uri, empty.name, empty.attributes);
+    }
+    case ExtensionLeafText::content: {
+        const ExtensionLeafText &text = std::get<ExtensionLeafText>(element);
+        return caller_text_element(text.namespace_uri, text.name, text.attributes, text.text);
+    }
+    }
+}
+
+static CallerElement extension_caller_element_3(const ExtensionElement3 &element) {
+    switch (content_of_3(element)) {
+    case ExtensionEmpty::content: {
+        const ExtensionEmpty &empty = std::get<ExtensionEmpty>(element);
+        return caller_element(empty.namespace_uri, empty.name, empty.attributes);
+    }
+    case ExtensionText::content: {
+        const ExtensionText &text = std::get<ExtensionText>(element);
+        return caller_text_element(text.namespace_uri, text.name, text.attributes, text.text);
+    }
+    case ExtensionElements3::content: {
+        const ExtensionElements3 &parent = std::get<ExtensionElements3>(element);
+        CallerElement result = caller_element(parent.namespace_uri, parent.name, parent.attributes);
+        for (const ExtensionElement4 &child : parent.elements) {
+            result.children.push_back(
+                std::make_shared<CallerElement>(extension_caller_element_4(child)));
+        }
+        return result;
+    }
+    }
+}
+
+static CallerElement extension_caller_element_2(const ExtensionElement2 &element) {
+    switch (content_of_2(element)) {
+    case ExtensionEmpty::content: {
+        const ExtensionEmpty &empty = std::get<ExtensionEmpty>(element);
+        return caller_element(empty.namespace_uri, empty.name, empty.attributes);
+    }
+    case ExtensionText::content: {
+        const ExtensionText &text = std::get<ExtensionText>(element);
+        return caller_text_element(text.namespace_uri, text.name, text.attributes, text.text);
+    }
+    case ExtensionElements2::content: {
+        const ExtensionElements2 &parent = std::get<ExtensionElements2>(element);
+        CallerElement result = caller_element(parent.namespace_uri, parent.name, parent.attributes);
+        for (const ExtensionElement3 &child : parent.elements) {
+            result.children.push_back(
+                std::make_shared<CallerElement>(extension_caller_element_3(child)));
+        }
+        return result;
+    }
+    }
+}
+
+static CallerElement extension_caller_element_1(const ExtensionElement1 &element) {
+    switch (content_of_1(element)) {
+    case ExtensionEmpty::content: {
+        const ExtensionEmpty &empty = std::get<ExtensionEmpty>(element);
+        return caller_element(empty.namespace_uri, empty.name, empty.attributes);
+    }
+    case ExtensionText::content: {
+        const ExtensionText &text = std::get<ExtensionText>(element);
+        return caller_text_element(text.namespace_uri, text.name, text.attributes, text.text);
+    }
+    case ExtensionElements1::content: {
+        const ExtensionElements1 &parent = std::get<ExtensionElements1>(element);
+        CallerElement result = caller_element(parent.namespace_uri, parent.name, parent.attributes);
+        for (const ExtensionElement2 &child : parent.elements) {
+            result.children.push_back(
+                std::make_shared<CallerElement>(extension_caller_element_2(child)));
+        }
+        return result;
+    }
+    }
+}
+
 static void add_extensions(xml::Element &extensions,
-                           const std::vector<ExtensionElement> &elements) {
-    for (const ExtensionElement &element : elements) {
+                           const std::optional<std::vector<ExtensionElement1>> &elements) {
+    for (const ExtensionElement1 &element : elements.value_or(std::vector<ExtensionElement1>{})) {
         extensions.caller_content.push_back(
-            std::make_shared<CallerElement>(extension_caller_element(element)));
+            std::make_shared<CallerElement>(extension_caller_element_1(element)));
     }
 }
 
@@ -363,61 +504,78 @@ static bool has_content(const xml::Element &element) {
     return !element.children.empty() || !element.caller_content.empty();
 }
 
+static xml::Element scope_element(const Scope &scope) {
+    switch (match_of(scope)) {
+    case LiteralScope::match:
+        return {
+            .name = xml::SHIBMD.Scope,
+            .attributes = {{{"regexp"}, "false"}},
+            .text = std::get<LiteralScope>(scope).value,
+        };
+    case RegexpScope::match:
+        return {
+            .name = xml::SHIBMD.Scope,
+            .attributes = {{{"regexp"}, "true"}},
+            .text = std::get<RegexpScope>(scope).pattern,
+        };
+    }
+}
+
+// The children of md:Extensions of the role descriptor of a service provider, after
+// mdui:UIInfo.
+static void add_sp_role_extensions(xml::Element &extensions, const SpDescriptor &sp) {
+    if (sp.discovery_responses.has_value()) {
+        const DiscoveryResponses &responses = sp.discovery_responses.value();
+        for (const DiscoveryResponse &endpoint : responses.endpoints) {
+            extensions.children.push_back({
+                .name = xml::IDPDISC.DiscoveryResponse,
+                .attributes =
+                    {
+                        {{"Binding"}, DISCOVERY_BINDING},
+                        {{"Location"}, endpoint.location},
+                        {{"index"}, number_text(endpoint.index)},
+                        {{"isDefault"}, default_attribute(endpoint.index, responses.default_index)},
+                    },
+            });
+        }
+    }
+    if (sp.eidas.has_value() && sp.eidas.value().node_country.has_value()) {
+        extensions.children.push_back(
+            {.name = xml::EIDAS.NodeCountry, .text = sp.eidas.value().node_country});
+    }
+}
+
+// The children of md:Extensions of the role descriptor of an identity provider, after
+// mdui:UIInfo.
+static void add_idp_role_extensions(xml::Element &extensions, const IdpDescriptor &idp) {
+    if (idp.disco_hints.has_value()) {
+        extensions.children.push_back(disco_hints_element(idp.disco_hints.value()));
+    }
+    for (const Scope &scope : idp.scopes.value_or(std::vector<Scope>{})) {
+        extensions.children.push_back(scope_element(scope));
+    }
+    if (idp.eidas.has_value()) {
+        extensions.children.push_back(
+            {.name = xml::EIDAS.NodeCountry, .text = idp.eidas.value().node_country});
+    }
+}
+
 // md:Extensions of the role descriptor.
-static xml::Element role_extensions_element(const SamlDescriptor &descriptor) {
+static xml::Element role_extensions_element(const SamlForm &form) {
     xml::Element extensions = {.name = xml::MD.Extensions};
-    if (descriptor.ui_info.has_value()) {
-        extensions.children.push_back(ui_info_element(descriptor.ui_info.value()));
+    const std::optional<UiInfo> &ui_info = ui_info_of(form);
+    if (ui_info.has_value()) {
+        extensions.children.push_back(ui_info_element(ui_info.value()));
     }
-    std::optional<std::string> node_country;
-    if (const SpRole *sp = std::get_if<SpRole>(&descriptor.role)) {
-        if (sp->discovery_responses.has_value()) {
-            const DiscoveryResponses &responses = sp->discovery_responses.value();
-            for (const DiscoveryResponse &endpoint : responses.endpoints) {
-                extensions.children.push_back({
-                    .name = xml::IDPDISC.DiscoveryResponse,
-                    .attributes =
-                        {
-                            {{"Binding"}, DISCOVERY_BINDING},
-                            {{"Location"}, endpoint.location},
-                            {{"index"}, number_text(endpoint.index)},
-                            {{"isDefault"},
-                             default_attribute(endpoint.index, responses.default_index)},
-                        },
-                });
-            }
-        }
-        if (sp->eidas.has_value()) {
-            node_country = sp->eidas.value().node_country;
-        }
-    } else {
-        const IdpRole &idp = std::get<IdpRole>(descriptor.role);
-        if (idp.disco_hints.has_value()) {
-            extensions.children.push_back(disco_hints_element(idp.disco_hints.value()));
-        }
-        for (const Scope &scope : idp.scopes) {
-            if (const LiteralScope *literal = std::get_if<LiteralScope>(&scope)) {
-                extensions.children.push_back({
-                    .name = xml::SHIBMD.Scope,
-                    .attributes = {{{"regexp"}, "false"}},
-                    .text = literal->value,
-                });
-            } else {
-                extensions.children.push_back({
-                    .name = xml::SHIBMD.Scope,
-                    .attributes = {{{"regexp"}, "true"}},
-                    .text = std::get<RegexpScope>(scope).pattern,
-                });
-            }
-        }
-        if (idp.eidas.has_value()) {
-            node_country = idp.eidas.value().node_country;
-        }
+    switch (role_of(form)) {
+    case SpDescriptor::role:
+        add_sp_role_extensions(extensions, std::get<SpDescriptor>(form));
+        break;
+    case IdpDescriptor::role:
+        add_idp_role_extensions(extensions, std::get<IdpDescriptor>(form));
+        break;
     }
-    if (node_country.has_value()) {
-        extensions.children.push_back({.name = xml::EIDAS.NodeCountry, .text = node_country});
-    }
-    add_extensions(extensions, descriptor.role_extensions);
+    add_extensions(extensions, role_extensions_of(form));
     return extensions;
 }
 
@@ -446,7 +604,7 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
     for (const LocalizedText &text : service.names) {
         element.children.push_back(localized_text_element(xml::MD.ServiceName, text));
     }
-    for (const LocalizedText &text : service.descriptions) {
+    for (const LocalizedText &text : service.descriptions.value_or(std::vector<LocalizedText>{})) {
         element.children.push_back(localized_text_element(xml::MD.ServiceDescription, text));
     }
     for (const RequestedAttribute &attribute : service.requested_attributes) {
@@ -460,7 +618,8 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
                     {{"isRequired"}, bool_text(attribute.is_required)},
                 },
         };
-        for (const DescriptorAttributeValue &value : attribute.values) {
+        for (const DescriptorAttributeValue &value :
+             attribute.values.value_or(std::vector<DescriptorAttributeValue>{})) {
             requested.children.push_back(attribute_value_element(value));
         }
         element.children.push_back(requested);
@@ -468,61 +627,72 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
     return element;
 }
 
-// The role descriptor, with its children in the order of the XML schema.
-static xml::Element role_element(const SamlDescriptor &descriptor) {
-    const SpRole *sp = std::get_if<SpRole>(&descriptor.role);
-    xml::Element role = {.name = xml::MD.IDPSSODescriptor};
-    if (sp != nullptr) {
-        role.name = xml::MD.SPSSODescriptor;
-        role.attributes = {
-            {{"protocolSupportEnumeration"}, SAML_PROTOCOL},
-            {{"AuthnRequestsSigned"}, bool_text(sp->authn_requests_signed)},
-            {{"WantAssertionsSigned"}, bool_text(sp->want_assertions_signed)},
-        };
-    } else {
-        role.attributes = {
-            {{"protocolSupportEnumeration"}, SAML_PROTOCOL},
-            {{"WantAuthnRequestsSigned"},
-             bool_text(std::get<IdpRole>(descriptor.role).want_authn_requests_signed)},
-        };
-    }
-    xml::Element extensions = role_extensions_element(descriptor);
+// The children of a role descriptor that the two roles have, in the order of the XML
+// schema: md:Extensions, md:KeyDescriptor, md:SingleLogoutService, md:NameIDFormat.
+static void add_common_role_children(xml::Element &role, const SamlForm &form) {
+    xml::Element extensions = role_extensions_element(form);
     if (has_content(extensions)) {
         role.children.push_back(extensions);
     }
-    for (const DescriptorKey &key : descriptor.keys) {
+    for (const DescriptorKey &key : keys_of(form)) {
         role.children.push_back(key_descriptor_element(key));
     }
-    for (const SingleLogoutService &service : descriptor.single_logout_services) {
+    for (const SingleLogoutService &service :
+         single_logout_services_of(form).value_or(std::vector<SingleLogoutService>{})) {
         role.children.push_back(single_logout_element(service));
     }
-    for (const std::string &format : descriptor.name_id_formats) {
+    for (const std::string &format :
+         name_id_formats_of(form).value_or(std::vector<std::string>{})) {
         role.children.push_back({.name = xml::MD.NameIDFormat, .text = format});
     }
-    if (sp != nullptr) {
-        const AssertionConsumerServices &services = sp->assertion_consumer_services;
-        for (const AssertionConsumerService &endpoint : services.endpoints) {
-            role.children.push_back({
-                .name = xml::MD.AssertionConsumerService,
-                .attributes =
-                    {
-                        {{"Binding"}, std::string(binding_uri(Binding::POST))},
-                        {{"Location"}, endpoint.location},
-                        {{"index"}, number_text(endpoint.index)},
-                        {{"isDefault"}, default_attribute(endpoint.index, services.default_index)},
-                    },
-            });
-        }
-        if (sp->attribute_consuming_services.has_value()) {
-            const AttributeConsumingServices &consuming = sp->attribute_consuming_services.value();
-            for (const AttributeConsumingService &service : consuming.services) {
-                role.children.push_back(
-                    attribute_consuming_service_element(service, consuming.default_index));
-            }
-        }
-        return role;
+}
+
+// md:SPSSODescriptor, with its children in the order of the XML schema.
+static xml::Element sp_role_element(const SamlForm &form, const SpDescriptor &sp) {
+    xml::Element role = {
+        .name = xml::MD.SPSSODescriptor,
+        .attributes =
+            {
+                {{"protocolSupportEnumeration"}, SAML_PROTOCOL},
+                {{"AuthnRequestsSigned"}, bool_text(sp.authn_requests_signed)},
+                {{"WantAssertionsSigned"}, bool_text(sp.want_assertions_signed)},
+            },
+    };
+    add_common_role_children(role, form);
+    const AssertionConsumerServices &services = sp.assertion_consumer_services;
+    for (const AssertionConsumerService &endpoint : services.endpoints) {
+        role.children.push_back({
+            .name = xml::MD.AssertionConsumerService,
+            .attributes =
+                {
+                    {{"Binding"}, std::string(binding_uri(Binding::POST))},
+                    {{"Location"}, endpoint.location},
+                    {{"index"}, number_text(endpoint.index)},
+                    {{"isDefault"}, default_attribute(endpoint.index, services.default_index)},
+                },
+        });
     }
-    const IdpRole &idp = std::get<IdpRole>(descriptor.role);
+    if (sp.attribute_consuming_services.has_value()) {
+        const AttributeConsumingServices &consuming = sp.attribute_consuming_services.value();
+        for (const AttributeConsumingService &service : consuming.services) {
+            role.children.push_back(
+                attribute_consuming_service_element(service, consuming.default_index));
+        }
+    }
+    return role;
+}
+
+// md:IDPSSODescriptor, with its children in the order of the XML schema.
+static xml::Element idp_role_element(const SamlForm &form, const IdpDescriptor &idp) {
+    xml::Element role = {
+        .name = xml::MD.IDPSSODescriptor,
+        .attributes =
+            {
+                {{"protocolSupportEnumeration"}, SAML_PROTOCOL},
+                {{"WantAuthnRequestsSigned"}, bool_text(idp.want_authn_requests_signed)},
+            },
+    };
+    add_common_role_children(role, form);
     for (const SingleSignOnService &service : idp.single_sign_on_services) {
         role.children.push_back({
             .name = xml::MD.SingleSignOnService,
@@ -533,17 +703,46 @@ static xml::Element role_element(const SamlDescriptor &descriptor) {
                 },
         });
     }
-    for (const DescriptorAttribute &attribute : idp.attributes) {
-        role.children.push_back(attribute_element(attribute));
+    for (const AttributeDeclaration &attribute :
+         idp.attributes.value_or(std::vector<AttributeDeclaration>{})) {
+        role.children.push_back(
+            attribute_element(attribute.name, attribute.name_format, attribute.friendly_name,
+                              attribute.values.value_or(std::vector<DescriptorAttributeValue>{})));
     }
     return role;
 }
 
+// The role descriptor.
+static xml::Element role_element(const SamlForm &form) {
+    switch (role_of(form)) {
+    case SpDescriptor::role:
+        return sp_role_element(form, std::get<SpDescriptor>(form));
+    case IdpDescriptor::role:
+        return idp_role_element(form, std::get<IdpDescriptor>(form));
+    }
+}
+
+// The eidas:SPType of a service provider, or nothing.
+static std::optional<SpType> sp_type_of(const SamlForm &form) {
+    switch (role_of(form)) {
+    case SpDescriptor::role: {
+        const std::optional<SpEidas> &eidas = std::get<SpDescriptor>(form).eidas;
+        if (eidas.has_value()) {
+            return eidas.value().sp_type;
+        }
+        return std::nullopt;
+    }
+    case IdpDescriptor::role:
+        return std::nullopt;
+    }
+}
+
 // md:Extensions of the entity descriptor.
-static xml::Element entity_extensions_element(const SamlDescriptor &descriptor) {
+static xml::Element entity_extensions_element(const SamlForm &form) {
     xml::Element extensions = {.name = xml::MD.Extensions};
-    if (descriptor.registration.has_value()) {
-        const Registration &registration = descriptor.registration.value();
+    const std::optional<Registration> &registration_member = registration_of(form);
+    if (registration_member.has_value()) {
+        const Registration &registration = registration_member.value();
         xml::Element element = {
             .name = xml::MDRPI.RegistrationInfo,
             .attributes =
@@ -552,36 +751,41 @@ static xml::Element entity_extensions_element(const SamlDescriptor &descriptor) 
                     {{"registrationInstant"}, registration.instant},
                 },
         };
-        for (const LocalizedUrl &policy : registration.policies) {
+        for (const LocalizedUrl &policy :
+             registration.policies.value_or(std::vector<LocalizedUrl>{})) {
             element.children.push_back(
                 localized_url_element(xml::MDRPI.RegistrationPolicy, policy));
         }
         extensions.children.push_back(element);
     }
-    if (const SpRole *sp = std::get_if<SpRole>(&descriptor.role)) {
-        if (sp->eidas.has_value() && sp->eidas.value().sp_type.has_value()) {
-            extensions.children.push_back({
-                .name = xml::EIDAS.SPType,
-                .text = std::string(sp_type_text(sp->eidas.value().sp_type.value())),
-            });
-        }
+    std::optional<SpType> sp_type = sp_type_of(form);
+    if (sp_type.has_value()) {
+        extensions.children.push_back({
+            .name = xml::EIDAS.SPType,
+            .text = std::string(sp_type_text(sp_type.value())),
+        });
     }
-    if (!descriptor.entity_attributes.empty()) {
+    const std::optional<std::vector<DescriptorAttribute>> &entity_attributes =
+        entity_attributes_of(form);
+    if (entity_attributes.has_value()) {
         xml::Element attributes = {.name = xml::MDATTR.EntityAttributes};
-        for (const DescriptorAttribute &attribute : descriptor.entity_attributes) {
-            attributes.children.push_back(attribute_element(attribute));
+        for (const DescriptorAttribute &attribute : entity_attributes.value()) {
+            attributes.children.push_back(attribute_element(
+                attribute.name, attribute.name_format, attribute.friendly_name, attribute.values));
         }
         extensions.children.push_back(attributes);
     }
-    if (descriptor.algorithm_support.has_value()) {
-        const AlgorithmSupport &support = descriptor.algorithm_support.value();
-        for (DigestMethod method : support.digest_methods) {
+    const std::optional<AlgorithmSupport> &algorithm_support = algorithm_support_of(form);
+    if (algorithm_support.has_value()) {
+        const AlgorithmSupport &support = algorithm_support.value();
+        for (DigestMethod method : support.digest_methods.value_or(std::vector<DigestMethod>{})) {
             extensions.children.push_back({
                 .name = xml::ALG.DigestMethod,
                 .attributes = {{{"Algorithm"}, std::string(digest_method_uri(method))}},
             });
         }
-        for (const SigningMethodSupport &method : support.signing_methods) {
+        for (const SigningMethodSupport &method :
+             support.signing_methods.value_or(std::vector<SigningMethodSupport>{})) {
             extensions.children.push_back({
                 .name = xml::ALG.SigningMethod,
                 .attributes =
@@ -593,7 +797,7 @@ static xml::Element entity_extensions_element(const SamlDescriptor &descriptor) 
             });
         }
     }
-    add_extensions(extensions, descriptor.entity_extensions);
+    add_extensions(extensions, entity_extensions_of(form));
     return extensions;
 }
 
@@ -611,21 +815,24 @@ static xml::Element contact_element(const Contact &contact) {
     if (contact.sur_name.has_value()) {
         element.children.push_back({.name = xml::MD.SurName, .text = contact.sur_name});
     }
-    for (const std::string &address : contact.email_addresses) {
+    for (const std::string &address :
+         contact.email_addresses.value_or(std::vector<std::string>{})) {
         element.children.push_back({.name = xml::MD.EmailAddress, .text = address});
     }
-    for (const std::string &number : contact.telephone_numbers) {
+    for (const std::string &number :
+         contact.telephone_numbers.value_or(std::vector<std::string>{})) {
         element.children.push_back({.name = xml::MD.TelephoneNumber, .text = number});
     }
     return element;
 }
 
 xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance) {
+    const SamlForm &form = descriptor.form;
     xml::Element root = {
         .name = xml::MD.EntityDescriptor,
         .attributes =
             {
-                {{"entityID"}, descriptor.entity_id},
+                {{"entityID"}, entity_id_of(form)},
                 {{"validUntil"}, issuance.valid_until},
             },
         // The fixed prefixes. xs is for the value of xsi:type: the signature names it in
@@ -647,13 +854,14 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
                 {"xenc11", xml::NS_XENC11},
             },
     };
-    xml::Element extensions = entity_extensions_element(descriptor);
+    xml::Element extensions = entity_extensions_element(form);
     if (has_content(extensions)) {
         root.children.push_back(extensions);
     }
-    root.children.push_back(role_element(descriptor));
-    if (descriptor.organization.has_value()) {
-        const Organization &organization = descriptor.organization.value();
+    root.children.push_back(role_element(form));
+    const std::optional<Organization> &organization_member = organization_of(form);
+    if (organization_member.has_value()) {
+        const Organization &organization = organization_member.value();
         xml::Element element = {.name = xml::MD.Organization};
         for (const LocalizedText &text : organization.names) {
             element.children.push_back(localized_text_element(xml::MD.OrganizationName, text));
@@ -667,7 +875,7 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
         }
         root.children.push_back(element);
     }
-    for (const Contact &contact : descriptor.contacts) {
+    for (const Contact &contact : contacts_of(form).value_or(std::vector<Contact>{})) {
         root.children.push_back(contact_element(contact));
     }
     return xml::build_document(root);
@@ -681,7 +889,7 @@ std::optional<std::string> descriptor_self_problem(const std::string &xml,
     ReadDescriptor read;
     try {
         xml::Doc document = xml::parse_own(xml, MAX_METADATA_BYTES);
-        read = read_descriptor(xml::root_of(document.get()), resolved.conforms_to);
+        read = read_descriptor(xml::root_of(document.get()), conforms_to_of(resolved.form));
     } catch (const DescriptorError &error) {
         return "the strict reader refuses the XML of the descriptor: " + error.problem.code + ": " +
                error.problem.message;

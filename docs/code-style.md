@@ -65,6 +65,48 @@ This rule is for all the code: the reading of XML, the parameters, the results.
 - Namespaces, but as the section "Namespaces" tells: one for each directory, as a package
   of Go.
 
+One named exception to this list, and no other: **the tag function of a union** (see
+"Unions") has `std::visit`, a lambda and `auto`, in its one statement.
+
+## Unions
+
+A choice between forms (a union) is a `std::variant` of structs, one struct for each form.
+The descriptor (`src/descriptor_model.hpp`) has this form:
+
+- **The tag is an `enum class`** with one value for each form (`KeyUse`, `Role`). A union
+  with a different set of forms has its own enum (`ExtensionLeafContent`).
+- **Each form has its tag as a constant**, with the name of the JSON member:
+  `static constexpr KeyUse use = KeyUse::SIGNING;`. The struct has no variable for the
+  tag: its type tells which form it is.
+- **Each union has one tag function, directly below it**, with one statement:
+
+  ```cpp
+  using DescriptorKey = std::variant<SigningKey, EncryptionKey, SigningAndEncryptionKey>;
+  inline KeyUse use_of(const DescriptorKey &key) {
+      return std::visit([](const auto &form) { return form.use; }, key);
+  }
+  ```
+
+- **All other code selects a form with a `switch` on the tag function**, with one `case`
+  for each form, the label `Form::tag`, and no `default`. In the `case`, `std::get<Form>`
+  gives the form. Nothing is after the `switch` if each `case` returns:
+
+  ```cpp
+  switch (use_of(key)) {
+  case SigningKey::use:
+      return std::get<SigningKey>(key).certificate;
+  case EncryptionKey::use:
+      return std::get<EncryptionKey>(key).certificate;
+  case SigningAndEncryptionKey::use:
+      return std::get<SigningAndEncryptionKey>(key).certificate;
+  }
+  ```
+
+  The compiler stops if a form has no `case`, or if two forms have the same tag. The label
+  `SigningKey::use`, not `KeyUse::SIGNING`, puts the name of the form on the line of the
+  `case` and on the line of `std::get`. A union of this form is never read with
+  `std::get_if` or `std::holds_alternative`.
+
 ## Namespaces
 
 A namespace of C++ puts a name in front of a group of names, as a package of Go does:
@@ -328,6 +370,7 @@ reads as a function of a Go or Python program that uses typed data.
 | `json/decode.cpp`, `json/params.cpp` | The JSON of a request to a parameter struct, with the checks of its form | Yes |
 | `json/encode.cpp` | A result struct to the JSON of a response | Yes |
 | `json/descriptor.cpp` | The JSON of the descriptor to the structs of `descriptor_model.hpp`, and back; the form that `descriptor.schema.json` states, and no more | Yes |
+| `json/descriptor_members.cpp` | The members of a descriptor as JSON members: for the descriptor and for the result of `metadata.describe` | Yes |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_read.cpp` | The XML of the descriptor: write, resolve, and the strict reader | No |
 | `methods.cpp`, `create.cpp` | The methods | No |
@@ -337,8 +380,8 @@ reads as a function of a Go or Python program that uses typed data.
 
 `settings.cpp` (the settings file) and `log.cpp` (the log lines) read and write JSON of
 their own. The descriptor of the local entity has its structs in `descriptor_model.hpp`, a
-header with no JSON type; only `json/descriptor.cpp` reads and writes its JSON. The test methods of `src/testing/` use JSON directly: they are not in the
-executable of the image.
+header with no JSON type; only `json/descriptor.cpp` reads and writes its JSON. The test
+methods of `src/testing/` use JSON directly: they are not in the executable of the image.
 
 **Defaults are set at the edge.** The JSON-RPC layer is the edge of the process. It decides
 what a missing member means: `json/decode.cpp` sets the default of each parameter that

@@ -1002,7 +1002,10 @@ static std::optional<DescriptorAttributeValue> describe_attribute_value(xml::Nod
     if (uri != NS_XS || !xsi_type.has_value()) {
         return std::nullopt;
     }
-    return TypedTextValue{.xsi_type = xsi_type.value(), .text = text};
+    return TypedTextValue{
+        .xsi_type = {.namespace_uri = XsiNamespace::XML_SCHEMA, .name = xsi_type.value()},
+        .text = text,
+    };
 }
 
 // The saml:AttributeValue children of an element: 64 at most.
@@ -1032,20 +1035,41 @@ static std::optional<DescriptorAttribute> describe_attribute(xml::Node element) 
     return attribute;
 }
 
-// The saml:Attribute children of `parent`: 64 at most. With `values_necessary`, an
-// attribute with no value is not in the list: an item of entity_attributes needs one.
-static std::vector<DescriptorAttribute> describe_attributes(xml::Node parent,
-                                                            bool values_necessary) {
+// The saml:Attribute children of `parent` that have a value: 64 at most. An item of
+// entity_attributes needs a value.
+static std::vector<DescriptorAttribute> describe_entity_attributes(xml::Node parent) {
     std::vector<DescriptorAttribute> attributes;
     for (xml::Node child : parent.children(xml::SAML.Attribute)) {
         std::optional<DescriptorAttribute> attribute = describe_attribute(child);
         if (!attribute.has_value() || attributes.size() >= 64) {
             continue;
         }
-        if (values_necessary && attribute.value().values.empty()) {
+        if (attribute.value().values.empty()) {
             continue;
         }
         attributes.push_back(attribute.value());
+    }
+    return attributes;
+}
+
+// The saml:Attribute children of an identity provider: 64 at most. The values are
+// optional.
+static std::vector<AttributeDeclaration> describe_attribute_declarations(xml::Node parent) {
+    std::vector<AttributeDeclaration> attributes;
+    for (xml::Node child : parent.children(xml::SAML.Attribute)) {
+        std::optional<DescriptorAttribute> attribute = describe_attribute(child);
+        if (!attribute.has_value() || attributes.size() >= 64) {
+            continue;
+        }
+        AttributeDeclaration declaration = {
+            .name = attribute.value().name,
+            .name_format = attribute.value().name_format,
+            .friendly_name = attribute.value().friendly_name,
+        };
+        if (!attribute.value().values.empty()) {
+            declaration.values = attribute.value().values;
+        }
+        attributes.push_back(declaration);
     }
     return attributes;
 }
@@ -1068,8 +1092,11 @@ static std::optional<RequestedAttribute> describe_requested_attribute(xml::Node 
         .name_format = element.attr("NameFormat").transform(trim).and_then(uri_value),
         .friendly_name = element.attr("FriendlyName").transform(trim).and_then(text_value),
         .is_required = is_required.value(),
-        .values = describe_attribute_values(element),
     };
+    std::vector<DescriptorAttributeValue> values = describe_attribute_values(element);
+    if (!values.empty()) {
+        attribute.values = values;
+    }
     return attribute;
 }
 
@@ -1115,8 +1142,11 @@ static AssertionConsumerServices describe_assertion_consumer_services(const Role
         if (!location.has_value() || !has_index || services.endpoints.size() >= 64) {
             continue;
         }
-        services.endpoints.push_back(
-            {.index = endpoint.index.value(), .location = location.value()});
+        services.endpoints.push_back({
+            .index = endpoint.index.value(),
+            .binding = AssertionConsumerBinding::POST,
+            .location = location.value(),
+        });
         indexes.push_back(endpoint.index.value());
         defaults.push_back(endpoint.is_default);
     }
@@ -1175,8 +1205,11 @@ describe_attribute_consuming_service(xml::Node element) {
     AttributeConsumingService service = {
         .index = index.value(),
         .names = localized_texts(element, xml::MD.ServiceName),
-        .descriptions = localized_texts(element, xml::MD.ServiceDescription),
     };
+    std::vector<LocalizedText> descriptions = localized_texts(element, xml::MD.ServiceDescription);
+    if (!descriptions.empty()) {
+        service.descriptions = descriptions;
+    }
     for (xml::Node child : element.children(xml::MD.RequestedAttribute)) {
         std::optional<RequestedAttribute> attribute = describe_requested_attribute(child);
         if (attribute.has_value() && service.requested_attributes.size() < 64) {
@@ -1296,28 +1329,45 @@ static std::optional<Logo> describe_logo(xml::Node element) {
 
 // The mdui:UIInfo of a role. Nothing if no list has an item.
 static std::optional<UiInfo> describe_ui_info(xml::Node element) {
-    UiInfo info = {
-        .display_names = localized_texts(element, xml::MDUI.DisplayName),
-        .descriptions = localized_texts(element, xml::MDUI.Description),
-        .information_urls = localized_urls(element, xml::MDUI.InformationURL),
-        .privacy_statement_urls = localized_urls(element, xml::MDUI.PrivacyStatementURL),
-    };
+    std::vector<LocalizedText> display_names = localized_texts(element, xml::MDUI.DisplayName);
+    std::vector<LocalizedText> descriptions = localized_texts(element, xml::MDUI.Description);
+    std::vector<LocalizedUrl> information_urls = localized_urls(element, xml::MDUI.InformationURL);
+    std::vector<LocalizedUrl> privacy_statement_urls =
+        localized_urls(element, xml::MDUI.PrivacyStatementURL);
+    std::vector<Keywords> keywords;
     for (xml::Node child : element.children(xml::MDUI.Keywords)) {
-        std::optional<Keywords> keywords = describe_keywords(child);
-        if (keywords.has_value() && info.keywords.size() < 32) {
-            info.keywords.push_back(keywords.value());
+        std::optional<Keywords> item = describe_keywords(child);
+        if (item.has_value() && keywords.size() < 32) {
+            keywords.push_back(item.value());
         }
     }
+    std::vector<Logo> logos;
     for (xml::Node child : element.children(xml::MDUI.Logo)) {
         std::optional<Logo> logo = describe_logo(child);
-        if (logo.has_value() && info.logos.size() < 16) {
-            info.logos.push_back(logo.value());
+        if (logo.has_value() && logos.size() < 16) {
+            logos.push_back(logo.value());
         }
     }
-    bool empty = info.display_names.empty() && info.descriptions.empty() && info.keywords.empty() &&
-                 info.information_urls.empty() && info.privacy_statement_urls.empty() &&
-                 info.logos.empty();
-    if (empty) {
+    UiInfo info;
+    if (!display_names.empty()) {
+        info.display_names = display_names;
+    }
+    if (!descriptions.empty()) {
+        info.descriptions = descriptions;
+    }
+    if (!keywords.empty()) {
+        info.keywords = keywords;
+    }
+    if (!information_urls.empty()) {
+        info.information_urls = information_urls;
+    }
+    if (!privacy_statement_urls.empty()) {
+        info.privacy_statement_urls = privacy_statement_urls;
+    }
+    if (!logos.empty()) {
+        info.logos = logos;
+    }
+    if (info == UiInfo{}) {
         return std::nullopt;
     }
     return info;
@@ -1325,26 +1375,38 @@ static std::optional<UiInfo> describe_ui_info(xml::Node element) {
 
 // The mdui:DiscoHints of an identity provider. Nothing if no list has an item.
 static std::optional<DiscoHints> describe_disco_hints(xml::Node element) {
-    DiscoHints hints;
+    std::vector<std::string> ip_hints;
     for (xml::Node child : element.children(xml::MDUI.IPHint)) {
         std::string hint = own_trimmed_text(child);
         if (is_token_within(hint, 64)) {
-            add_unique(hints.ip_hints, hint, 64);
+            add_unique(ip_hints, hint, 64);
         }
     }
+    std::vector<std::string> domain_hints;
     for (xml::Node child : element.children(xml::MDUI.DomainHint)) {
         std::string hint = own_trimmed_text(child);
         if (is_token_within(hint, 255)) {
-            add_unique(hints.domain_hints, hint, 64);
+            add_unique(domain_hints, hint, 64);
         }
     }
+    std::vector<std::string> geolocation_hints;
     for (xml::Node child : element.children(xml::MDUI.GeolocationHint)) {
         std::string hint = own_trimmed_text(child);
         if (is_xml_text_within(hint, 255) && is_uri(hint)) {
-            add_unique(hints.geolocation_hints, hint, 64);
+            add_unique(geolocation_hints, hint, 64);
         }
     }
-    if (hints.ip_hints.empty() && hints.domain_hints.empty() && hints.geolocation_hints.empty()) {
+    DiscoHints hints;
+    if (!ip_hints.empty()) {
+        hints.ip_hints = ip_hints;
+    }
+    if (!domain_hints.empty()) {
+        hints.domain_hints = domain_hints;
+    }
+    if (!geolocation_hints.empty()) {
+        hints.geolocation_hints = geolocation_hints;
+    }
+    if (hints == DiscoHints{}) {
         return std::nullopt;
     }
     return hints;
@@ -1415,17 +1477,25 @@ static std::optional<Contact> describe_contact(xml::Node element) {
         .sur_name =
             element.find_child(xml::MD.SurName).transform(own_trimmed_text).and_then(text_value),
     };
+    std::vector<std::string> email_addresses;
     for (xml::Node child : element.children(xml::MD.EmailAddress)) {
         std::string address = own_trimmed_text(child);
         if (is_xml_text_within(address, 1024) && is_mailto(address)) {
-            add_unique(contact.email_addresses, address, 8);
+            add_unique(email_addresses, address, 8);
         }
     }
+    if (!email_addresses.empty()) {
+        contact.email_addresses = email_addresses;
+    }
+    std::vector<std::string> telephone_numbers;
     for (xml::Node child : element.children(xml::MD.TelephoneNumber)) {
         std::optional<std::string> number = text_value(own_trimmed_text(child));
         if (number.has_value()) {
-            add_unique(contact.telephone_numbers, number.value(), 8);
+            add_unique(telephone_numbers, number.value(), 8);
         }
+    }
+    if (!telephone_numbers.empty()) {
+        contact.telephone_numbers = telephone_numbers;
     }
     return contact;
 }
@@ -1438,10 +1508,11 @@ static std::optional<Registration> describe_registration(xml::Node element) {
     if (!authority.has_value()) {
         return std::nullopt;
     }
-    Registration registration = {
-        .authority = authority.value(),
-        .policies = localized_urls(element, xml::MDRPI.RegistrationPolicy),
-    };
+    Registration registration = {.authority = authority.value()};
+    std::vector<LocalizedUrl> policies = localized_urls(element, xml::MDRPI.RegistrationPolicy);
+    if (!policies.empty()) {
+        registration.policies = policies;
+    }
     std::optional<std::string_view> instant = element.attr("registrationInstant").transform(trim);
     if (instant.has_value() && is_utc_time(instant.value())) {
         registration.instant = std::string(instant.value());
@@ -1453,24 +1524,25 @@ static std::optional<Registration> describe_registration(xml::Node element) {
 // algorithm that the process does not permit is not in the result. Nothing if no list has
 // an item.
 static std::optional<AlgorithmSupport> describe_algorithm_support(xml::Node extensions) {
-    AlgorithmSupport support;
+    std::vector<DigestMethod> digest_methods;
     for (xml::Node child : extensions.children(xml::ALG.DigestMethod)) {
         std::optional<DigestMethod> method =
             child.attr("Algorithm").transform(trim).and_then(digest_method_from_uri);
         bool known = false;
-        for (DigestMethod other : support.digest_methods) {
+        for (DigestMethod other : digest_methods) {
             if (method == other) {
                 known = true;
             }
         }
-        if (method.has_value() && !known && support.digest_methods.size() < 8) {
-            support.digest_methods.push_back(method.value());
+        if (method.has_value() && !known && digest_methods.size() < 8) {
+            digest_methods.push_back(method.value());
         }
     }
+    std::vector<SigningMethodSupport> signing_methods;
     for (xml::Node child : extensions.children(xml::ALG.SigningMethod)) {
         std::optional<SignatureMethod> method =
             child.attr("Algorithm").transform(trim).and_then(signature_method_from_uri);
-        if (!method.has_value() || support.signing_methods.size() >= 16) {
+        if (!method.has_value() || signing_methods.size() >= 16) {
             continue;
         }
         SigningMethodSupport entry = {
@@ -1478,10 +1550,17 @@ static std::optional<AlgorithmSupport> describe_algorithm_support(xml::Node exte
             .min_key_bits = child.attr("MinKeySize").and_then(key_bits_value),
             .max_key_bits = child.attr("MaxKeySize").and_then(key_bits_value),
         };
-        support.signing_methods.push_back(entry);
+        signing_methods.push_back(entry);
     }
-    if (support.digest_methods.empty() && support.signing_methods.empty()) {
+    if (digest_methods.empty() && signing_methods.empty()) {
         return std::nullopt;
+    }
+    AlgorithmSupport support;
+    if (!digest_methods.empty()) {
+        support.digest_methods = digest_methods;
+    }
+    if (!signing_methods.empty()) {
+        support.signing_methods = signing_methods;
     }
     return support;
 }
@@ -1498,16 +1577,28 @@ static bool is_selected(const xml::Name &name, const std::vector<ExtensionName> 
     return false;
 }
 
-// An element of md:Extensions with no type, in the form of the extension element of the
-// model (SPECIFICATION.md, section 13.1.4), at `level` (1 to 4). Only the child elements
-// whose names are in `names` are in it. `count` is the number of elements of the list in
-// all its levels: 256 at most. Nothing if the element does not have the form: a namespace
-// that the model reserves, text and child elements together, a level over 4. An attribute
-// that does not have its form is not in the result, and the same rule applies to each
-// child element. The function calls itself for each level, to the limit.
-static std::optional<ExtensionElement>
-describe_extension_element(xml::Node element, const std::vector<ExtensionName> &names,
-                           int64_t level, size_t &count) {
+// The parts of an element of md:Extensions with no type that each level of the extension
+// element of the model has (SPECIFICATION.md, section 13.1.4): the name, the attributes,
+// and the content.
+struct DescribedExtension {
+    std::string namespace_uri;
+    std::string name;
+    std::optional<ExtensionAttributes> attributes;
+    // The child elements whose names are in `names`.
+    std::vector<xml::Node> elements;
+    // True if the element has child elements: an element whose child elements are all
+    // left out has no content.
+    bool has_elements = false;
+    std::string text;
+};
+
+// The parts of an element of md:Extensions with no type at `level` (1 to 4). `count` is
+// the number of elements of the list in all its levels: 256 at most. Nothing if the element
+// does not have the form: a namespace that the model reserves, text and child elements
+// together, a level over 4. An attribute that does not have its form is not in the result.
+static std::optional<DescribedExtension>
+describe_extension_parts(xml::Node element, const std::vector<ExtensionName> &names, int64_t level,
+                         size_t &count) {
     xml::Name name = element.name();
     bool correct_name = is_xml_text_within(name.namespace_uri, 2048) &&
                         is_uri(name.namespace_uri) && !is_reserved_namespace(name.namespace_uri) &&
@@ -1524,10 +1615,16 @@ describe_extension_element(xml::Node element, const std::vector<ExtensionName> &
         return std::nullopt;
     }
     count = count + 1;
-    ExtensionElement result = {
+    if (parts.elements.empty() && !parts.text.empty() &&
+        (!is_xml_text_within(parts.text, 4096) || !is_extension_value(parts.text))) {
+        return std::nullopt;
+    }
+    DescribedExtension result = {
         .namespace_uri = std::string(name.namespace_uri),
         .name = std::string(name.local_name),
+        .has_elements = !parts.elements.empty(),
     };
+    ExtensionAttributes attributes;
     for (const xml::AttributeItem &attribute : parts.attributes) {
         std::string member(attribute.name.local_name);
         if (!attribute.name.namespace_uri.empty()) {
@@ -1536,88 +1633,281 @@ describe_extension_element(xml::Node element, const std::vector<ExtensionName> &
         bool correct = is_xml_text_within(member, 2400) && is_extension_attribute_name(member) &&
                        is_xml_text_within(attribute.value, 4096) &&
                        is_extension_value(attribute.value);
-        if (correct && result.attributes.size() < MAX_EXTENSION_ATTRIBUTES) {
-            result.attributes[member] = attribute.value;
+        if (correct && attributes.size() < MAX_EXTENSION_ATTRIBUTES) {
+            attributes[member] = attribute.value;
         }
     }
-    if (!parts.elements.empty()) {
-        ElementsContent content;
-        for (xml::Node child : parts.elements) {
-            if (!is_selected(child.name(), names) ||
-                content.elements.size() >= MAX_EXTENSION_CHILDREN) {
-                continue;
-            }
-            std::optional<ExtensionElement> item =
-                describe_extension_element(child, names, level + 1, count);
-            if (item.has_value()) {
-                content.elements.push_back(item.value());
-            }
-        }
-        result.content = EmptyContent{};
-        if (!content.elements.empty()) {
-            result.content = content;
-        }
-        return result;
+    if (!attributes.empty()) {
+        result.attributes = attributes;
     }
-    if (parts.text.empty()) {
-        result.content = EmptyContent{};
-        return result;
+    for (xml::Node child : parts.elements) {
+        if (is_selected(child.name(), names)) {
+            result.elements.push_back(child);
+        }
     }
-    if (!is_xml_text_within(parts.text, 4096) || !is_extension_value(parts.text)) {
+    if (parts.elements.empty()) {
+        result.text = parts.text;
+    }
+    return result;
+}
+
+// One function for each level of the extension element of the model: the schema has four
+// levels. The function of a level gives nothing if the element does not have the form, and
+// leaves out each child element that does not have the form: 32 child elements at most.
+static std::optional<ExtensionElement4>
+describe_extension_element_4(xml::Node element, const std::vector<ExtensionName> &names,
+                             size_t &count) {
+    std::optional<DescribedExtension> parts = describe_extension_parts(element, names, 4, count);
+    if (!parts.has_value()) {
         return std::nullopt;
     }
-    result.content = TextContent{.text = parts.text};
-    return result;
+    // A child element would be a level over 4: it is left out.
+    if (parts.value().has_elements || parts.value().text.empty()) {
+        return ExtensionLeafEmpty{
+            .namespace_uri = parts.value().namespace_uri,
+            .name = parts.value().name,
+            .attributes = parts.value().attributes,
+        };
+    }
+    return ExtensionLeafText{
+        .namespace_uri = parts.value().namespace_uri,
+        .name = parts.value().name,
+        .attributes = parts.value().attributes,
+        .text = parts.value().text,
+    };
+}
+
+static std::optional<ExtensionElement3>
+describe_extension_element_3(xml::Node element, const std::vector<ExtensionName> &names,
+                             size_t &count) {
+    std::optional<DescribedExtension> parts = describe_extension_parts(element, names, 3, count);
+    if (!parts.has_value()) {
+        return std::nullopt;
+    }
+    const DescribedExtension &value = parts.value();
+    ExtensionElements3 parent = {
+        .namespace_uri = value.namespace_uri,
+        .name = value.name,
+        .attributes = value.attributes,
+    };
+    for (xml::Node child : value.elements) {
+        if (parent.elements.size() >= MAX_EXTENSION_CHILDREN) {
+            continue;
+        }
+        std::optional<ExtensionElement4> item = describe_extension_element_4(child, names, count);
+        if (item.has_value()) {
+            parent.elements.push_back(item.value());
+        }
+    }
+    if (!parent.elements.empty()) {
+        return parent;
+    }
+    if (value.has_elements || value.text.empty()) {
+        return ExtensionEmpty{
+            .namespace_uri = value.namespace_uri,
+            .name = value.name,
+            .attributes = value.attributes,
+        };
+    }
+    return ExtensionText{
+        .namespace_uri = value.namespace_uri,
+        .name = value.name,
+        .attributes = value.attributes,
+        .text = value.text,
+    };
+}
+
+static std::optional<ExtensionElement2>
+describe_extension_element_2(xml::Node element, const std::vector<ExtensionName> &names,
+                             size_t &count) {
+    std::optional<DescribedExtension> parts = describe_extension_parts(element, names, 2, count);
+    if (!parts.has_value()) {
+        return std::nullopt;
+    }
+    const DescribedExtension &value = parts.value();
+    ExtensionElements2 parent = {
+        .namespace_uri = value.namespace_uri,
+        .name = value.name,
+        .attributes = value.attributes,
+    };
+    for (xml::Node child : value.elements) {
+        if (parent.elements.size() >= MAX_EXTENSION_CHILDREN) {
+            continue;
+        }
+        std::optional<ExtensionElement3> item = describe_extension_element_3(child, names, count);
+        if (item.has_value()) {
+            parent.elements.push_back(item.value());
+        }
+    }
+    if (!parent.elements.empty()) {
+        return parent;
+    }
+    if (value.has_elements || value.text.empty()) {
+        return ExtensionEmpty{
+            .namespace_uri = value.namespace_uri,
+            .name = value.name,
+            .attributes = value.attributes,
+        };
+    }
+    return ExtensionText{
+        .namespace_uri = value.namespace_uri,
+        .name = value.name,
+        .attributes = value.attributes,
+        .text = value.text,
+    };
+}
+
+static std::optional<ExtensionElement1>
+describe_extension_element_1(xml::Node element, const std::vector<ExtensionName> &names,
+                             size_t &count) {
+    std::optional<DescribedExtension> parts = describe_extension_parts(element, names, 1, count);
+    if (!parts.has_value()) {
+        return std::nullopt;
+    }
+    const DescribedExtension &value = parts.value();
+    ExtensionElements1 parent = {
+        .namespace_uri = value.namespace_uri,
+        .name = value.name,
+        .attributes = value.attributes,
+    };
+    for (xml::Node child : value.elements) {
+        if (parent.elements.size() >= MAX_EXTENSION_CHILDREN) {
+            continue;
+        }
+        std::optional<ExtensionElement2> item = describe_extension_element_2(child, names, count);
+        if (item.has_value()) {
+            parent.elements.push_back(item.value());
+        }
+    }
+    if (!parent.elements.empty()) {
+        return parent;
+    }
+    if (value.has_elements || value.text.empty()) {
+        return ExtensionEmpty{
+            .namespace_uri = value.namespace_uri,
+            .name = value.name,
+            .attributes = value.attributes,
+        };
+    }
+    return ExtensionText{
+        .namespace_uri = value.namespace_uri,
+        .name = value.name,
+        .attributes = value.attributes,
+        .text = value.text,
+    };
 }
 
 // The elements of md:Extensions `extensions` whose names are in `names`, with the same
 // selection at each level: 32 at most. An element of a namespace that the model has a
-// type for is not in the result, because the result has it as a typed member.
-static std::vector<ExtensionElement> selected_extensions(xml::Node extensions,
-                                                         const std::vector<ExtensionName> &names) {
-    std::vector<ExtensionElement> elements;
+// type for is not in the result, because the result has it as a typed member. Nothing if
+// no element is selected.
+static std::optional<std::vector<ExtensionElement1>>
+selected_extensions(xml::Node extensions, const std::vector<ExtensionName> &names) {
+    std::vector<ExtensionElement1> elements;
     size_t count = 0;
     for (xml::Node child : extensions.children()) {
         if (!is_selected(child.name(), names) || elements.size() >= MAX_EXTENSION_CHILDREN) {
             continue;
         }
-        std::optional<ExtensionElement> element =
-            describe_extension_element(child, names, 1, count);
+        std::optional<ExtensionElement1> element =
+            describe_extension_element_1(child, names, count);
         if (element.has_value()) {
             elements.push_back(element.value());
         }
+    }
+    if (elements.empty()) {
+        return std::nullopt;
     }
     return elements;
 }
 
 // ---- The roles ----
 
-static SpRole describe_sp_role(const RoleDescriptor &role, xml::Node role_element,
-                               xml::Node extensions) {
-    SpRole sp = {
+// The members of a projection that the two roles have.
+struct DescribedCommon {
+    std::string entity_id;
+    std::vector<SingleLogoutService> single_logout_services;
+    std::vector<std::string> name_id_formats;
+    std::optional<UiInfo> ui_info;
+    std::optional<std::vector<ExtensionElement1>> role_extensions;
+    std::optional<Organization> organization;
+    std::vector<Contact> contacts;
+    std::optional<Registration> registration;
+    std::vector<DescriptorAttribute> entity_attributes;
+    std::optional<AlgorithmSupport> algorithm_support;
+    std::optional<std::vector<ExtensionElement1>> entity_extensions;
+};
+
+static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescriptor &role,
+                                xml::Node role_element, xml::Node extensions) {
+    SpDescriptor sp = {
+        .entity_id = common.entity_id,
         .authn_requests_signed = role.authn_requests_signed,
         .want_assertions_signed = role.want_assertions_signed,
         .assertion_consumer_services = describe_assertion_consumer_services(role),
+        .ui_info = common.ui_info,
         .attribute_consuming_services = describe_attribute_consuming_services(role_element),
         .discovery_responses = describe_discovery_responses(extensions),
+        .role_extensions = common.role_extensions,
+        .organization = common.organization,
+        .registration = common.registration,
+        .algorithm_support = common.algorithm_support,
+        .entity_extensions = common.entity_extensions,
     };
+    if (!common.single_logout_services.empty()) {
+        sp.single_logout_services = common.single_logout_services;
+    }
+    if (!common.name_id_formats.empty()) {
+        sp.name_id_formats = common.name_id_formats;
+    }
     if (role.node_country.has_value() || role.sp_type.has_value()) {
         sp.eidas = SpEidas{.node_country = role.node_country, .sp_type = role.sp_type};
+    }
+    if (!common.contacts.empty()) {
+        sp.contacts = common.contacts;
+    }
+    if (!common.entity_attributes.empty()) {
+        sp.entity_attributes = common.entity_attributes;
     }
     return sp;
 }
 
-static IdpRole describe_idp_role(const RoleDescriptor &role, xml::Node role_element,
-                                 xml::Node extensions) {
-    IdpRole idp = {
+static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescriptor &role,
+                                  xml::Node role_element, xml::Node extensions) {
+    IdpDescriptor idp = {
+        .entity_id = common.entity_id,
         .want_authn_requests_signed = role.want_authn_requests_signed,
         .single_sign_on_services = describe_single_sign_on_services(role),
-        .attributes = describe_attributes(role_element, false),
-        .scopes = describe_scopes(extensions),
+        .ui_info = common.ui_info,
         .disco_hints = extensions.find_child(xml::MDUI.DiscoHints).and_then(describe_disco_hints),
+        .role_extensions = common.role_extensions,
+        .organization = common.organization,
+        .registration = common.registration,
+        .algorithm_support = common.algorithm_support,
+        .entity_extensions = common.entity_extensions,
     };
+    if (!common.single_logout_services.empty()) {
+        idp.single_logout_services = common.single_logout_services;
+    }
+    if (!common.name_id_formats.empty()) {
+        idp.name_id_formats = common.name_id_formats;
+    }
+    std::vector<AttributeDeclaration> attributes = describe_attribute_declarations(role_element);
+    if (!attributes.empty()) {
+        idp.attributes = attributes;
+    }
+    std::vector<Scope> scopes = describe_scopes(extensions);
+    if (!scopes.empty()) {
+        idp.scopes = scopes;
+    }
     if (role.node_country.has_value()) {
         idp.eidas = IdpEidas{.node_country = role.node_country.value()};
+    }
+    if (!common.contacts.empty()) {
+        idp.contacts = common.contacts;
+    }
+    if (!common.entity_attributes.empty()) {
+        idp.entity_attributes = common.entity_attributes;
     }
     return idp;
 }
@@ -1649,8 +1939,23 @@ MetadataDescription metadata_description(const PeerDocument &peer,
     std::optional<xml::Node> attributes =
         entity_extensions.find_child(xml::MDATTR.EntityAttributes);
     if (attributes.has_value()) {
-        entity_attributes = describe_attributes(attributes.value(), true);
+        entity_attributes = describe_entity_attributes(attributes.value());
     }
+    DescribedCommon common = {
+        .entity_id = role.entity_id,
+        .single_logout_services = describe_single_logout_services(role),
+        .name_id_formats = name_id_formats,
+        .ui_info = role_extensions.find_child(xml::MDUI.UIInfo).and_then(describe_ui_info),
+        .role_extensions = selected_extensions(role_extensions, extension_names),
+        // The first md:Organization: the schema permits one.
+        .organization = root.find_child(xml::MD.Organization).and_then(describe_organization),
+        .contacts = contacts,
+        .registration = entity_extensions.find_child(xml::MDRPI.RegistrationInfo)
+                            .and_then(describe_registration),
+        .entity_attributes = entity_attributes,
+        .algorithm_support = describe_algorithm_support(entity_extensions),
+        .entity_extensions = selected_extensions(entity_extensions, extension_names),
+    };
     MetadataDescription result = {
         .metadata =
             {
@@ -1658,31 +1963,14 @@ MetadataDescription metadata_description(const PeerDocument &peer,
                 .valid_until = peer.metadata.valid_until,
                 .age_seconds = peer.metadata.age_seconds,
             },
-        .descriptor =
-            {
-                .entity_id = role.entity_id,
-                .single_logout_services = describe_single_logout_services(role),
-                .name_id_formats = name_id_formats,
-                .ui_info = role_extensions.find_child(xml::MDUI.UIInfo).and_then(describe_ui_info),
-                .role_extensions = selected_extensions(role_extensions, extension_names),
-                // The first md:Organization: the schema permits one.
-                .organization =
-                    root.find_child(xml::MD.Organization).and_then(describe_organization),
-                .contacts = contacts,
-                .registration = entity_extensions.find_child(xml::MDRPI.RegistrationInfo)
-                                    .and_then(describe_registration),
-                .entity_attributes = entity_attributes,
-                .algorithm_support = describe_algorithm_support(entity_extensions),
-                .entity_extensions = selected_extensions(entity_extensions, extension_names),
-            },
     };
     // The compiler stops if a role has no `case` here.
     switch (role.role) {
     case Role::SP:
-        result.descriptor.role = describe_sp_role(role, role_element, role_extensions);
+        result.descriptor.form = describe_sp(common, role, role_element, role_extensions);
         break;
     case Role::IDP:
-        result.descriptor.role = describe_idp_role(role, role_element, role_extensions);
+        result.descriptor.form = describe_idp(common, role, role_element, role_extensions);
         break;
     }
     return result;

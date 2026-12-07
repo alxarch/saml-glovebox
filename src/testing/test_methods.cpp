@@ -118,6 +118,14 @@ static yyjson_mut_val *test_verify_signatures(yyjson_val *params, yyjson_mut_doc
     return result;
 }
 
+// The SAML form of a descriptor.
+static SamlDescriptor saml_of(const Descriptor &descriptor) {
+    switch (protocol_of(descriptor)) {
+    case SamlDescriptor::protocol:
+        return std::get<SamlDescriptor>(descriptor);
+    }
+}
+
 // test.descriptor: reads the JSON text of a descriptor as the start reads it. The result
 // has `problems`, each with `code`, `pointer` and `message`: the error of the decoder, or
 // the problems of the rules with a code and of the profile rules. With no error of the
@@ -128,12 +136,13 @@ static yyjson_mut_val *test_descriptor(yyjson_val *params, yyjson_mut_doc *respo
     std::vector<DescriptorProblem> problems;
     std::optional<std::string> encoded;
     try {
-        SamlDescriptor descriptor = json::decode_descriptor(text);
+        Descriptor decoded = json::decode_descriptor(text);
+        SamlDescriptor descriptor = saml_of(decoded);
         problems = descriptor_rule_problems(descriptor);
         for (const DescriptorProblem &problem : descriptor_profile_problems(descriptor)) {
             problems.push_back(problem);
         }
-        encoded = json::encode_descriptor(descriptor);
+        encoded = json::encode_descriptor(decoded);
     } catch (const DescriptorError &error) {
         problems.push_back(error.problem);
     }
@@ -168,7 +177,8 @@ static yyjson_mut_val *test_descriptor_xml(yyjson_val *params, yyjson_mut_doc *r
     };
     yyjson_mut_val *result = yyjson_mut_obj(response);
     try {
-        SamlDescriptor descriptor = resolve_descriptor(json::decode_descriptor(text), directory);
+        SamlDescriptor descriptor =
+            resolve_descriptor(saml_of(json::decode_descriptor(text)), directory);
         std::string xml = serialize(write_descriptor(descriptor, issuance).get());
         yyjson_mut_obj_add_strncpy(response, result, "xml", xml.data(), xml.size());
     } catch (const DescriptorError &error) {
@@ -200,7 +210,7 @@ static yyjson_mut_val *test_descriptor_read(yyjson_val *params, yyjson_mut_doc *
     try {
         xml::Doc document = xml::parse(text, MAX_METADATA_BYTES);
         ReadDescriptor read = read_descriptor(xml::root_of(document.get()), conforms_to);
-        std::string encoded = json::encode_descriptor(read.descriptor);
+        std::string encoded = json::encode_descriptor(Descriptor{read.descriptor});
         yyjson_mut_obj_add_strncpy(response, result, "json", encoded.data(), encoded.size());
         yyjson_mut_val *issuance = yyjson_mut_obj_add_obj(response, result, "issuance");
         if (read.issuance.valid_until.has_value()) {

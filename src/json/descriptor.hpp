@@ -27,10 +27,10 @@ namespace json {
 //   descriptor-ID-01    entity_id is more than 1024 bytes;
 //   descriptor-TEXT-01  a text is more bytes than its maximum in characters;
 //   descriptor-TEXT-02  a text has U+FFFE or U+FFFF.
-SamlDescriptor decode_descriptor(std::string_view text);
+Descriptor decode_descriptor(std::string_view text);
 
 // The JSON text of a descriptor, with two spaces for each level and a line feed at the
 // end. The members are in the order of the schema.
-std::string encode_descriptor(const SamlDescriptor &descriptor);
+std::string encode_descriptor(const Descriptor &descriptor);
 
 } // namespace json
