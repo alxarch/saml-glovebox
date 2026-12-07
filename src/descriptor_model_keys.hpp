@@ -13,7 +13,6 @@
 #include "items.hpp"
 #include "words.hpp"
 
-
 // ---- The tags of the unions ----
 
 // The tag `use` of a key. SIGNING_AND_ENCRYPTION is an md:KeyDescriptor with no use.

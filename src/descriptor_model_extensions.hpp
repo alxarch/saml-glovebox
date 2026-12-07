@@ -9,7 +9,6 @@
 
 #include "items.hpp"
 
-
 // ---- The tags of the unions ----
 
 // The tag `content` of an extension element of the levels 1 to 3.

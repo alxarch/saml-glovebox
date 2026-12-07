@@ -9,7 +9,6 @@
 #include "items.hpp"
 #include "words.hpp"
 
-
 // ---- A fixed word that is not a tag: an enum with one value ----
 
 // The binding of an assertion consumer service: always HTTP-POST.

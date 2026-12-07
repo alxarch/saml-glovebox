@@ -10,7 +10,6 @@
 #include "items.hpp"
 #include "words.hpp"
 
-
 // ---- Information for a user interface and for discovery ----
 
 // The URL of a logo: an http or https URL, or a data URL of a PNG, JPEG, GIF or WebP image,
