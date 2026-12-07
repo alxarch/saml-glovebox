@@ -352,6 +352,9 @@ inline KeyUse use_of(const DescriptorKey &key) {
     return std::visit([](const auto &form) { return form.use; }, key);
 }
 
+// The definition `keys`: 1 to 8 keys.
+using DescriptorKeys = Items<DescriptorKey, 1, 8>;
+
 // ---- Information for a user interface and for discovery ----
 
 // mdui:Logo.
@@ -565,7 +568,7 @@ struct SpDescriptor {
     bool authn_requests_signed = false;
     bool want_assertions_signed = false;
     // The definition `keys`: 1 to 8 keys.
-    Items<DescriptorKey, 1, 8> keys;
+    DescriptorKeys keys;
     AssertionConsumerServices assertion_consumer_services;
     std::optional<std::vector<SingleLogoutService>> single_logout_services;
     std::optional<std::vector<std::string>> name_id_formats;
@@ -591,7 +594,7 @@ struct IdpDescriptor {
     EntityId entity_id;
     bool want_authn_requests_signed = false;
     // The definition `keys`: 1 to 8 keys.
-    Items<DescriptorKey, 1, 8> keys;
+    DescriptorKeys keys;
     std::vector<SingleSignOnService> single_sign_on_services;
     std::optional<std::vector<SingleLogoutService>> single_logout_services;
     std::optional<std::vector<std::string>> name_id_formats;

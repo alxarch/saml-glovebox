@@ -529,7 +529,7 @@ extern template struct StructPart<AlgorithmSupport>;
 // descriptor_keys.cpp
 extern template struct UnionPart<DescriptorCertificate, JsonCertificate>;
 extern template struct UnionPart<DescriptorKey, JsonKey>;
-extern template struct ListPart<Items<DescriptorKey, 1, 8>>;
+extern template struct ListPart<DescriptorKeys>;
 extern template struct UnionPart<Scope, JsonScope>;
 
 // descriptor_extensions.cpp

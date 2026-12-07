@@ -75,7 +75,9 @@ Two named exceptions to this list, and no other:
   descriptor whose definition has minItems or maxItems has this type:
   `Items<DescriptorKey, 1, 8> keys;`. The limits are part of the type, so the JSON layer
   refuses an array with a different number of items when it reads it. Each list is one line
-  at its member, and not one struct for each list. Code reads the list in `items`.
+  at its member, and not one struct for each list. A list type that more than one place
+  names gets an alias in the model (`using DescriptorKeys = Items<DescriptorKey, 1, 8>;`), so
+  its limits are written once. Code reads the list in `items`.
 
 ## Unions
 
@@ -450,7 +452,7 @@ a struct of the model with one field (`EntityId { std::string text; }`), and a l
 minItems or maxItems is an `Items` with its limits (`Items<DescriptorKey, 1, 8>`). These
 types have no check and no type of reflect-cpp. One partial specialization of
 `rfl::parsing::Parser` gives each `Items` its `ListPart`, and the `.cpp` file of its group
-has the explicit instance (`template struct ListPart<Items<DescriptorKey, 1, 8>>;`). Their
+has the explicit instance (`template struct ListPart<DescriptorKeys>;`). Their
 part (`TextPart`, `NumberPart`, `ListPart`) refuses a JSON value that does not agree, when
 reflect-cpp reads it, and writes each value as it is. The error message has the first 32
 bytes of a refused text at most.
