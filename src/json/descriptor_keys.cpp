@@ -19,6 +19,6 @@ template struct ListPart<SigningMethods>;
 template struct UnionPart<Scope, JsonScope>;
 template struct TextPart<ScopeText, TokenPattern, 1, 255>;
 template struct TextPart<ScopeRegexp, TokenPattern, 1, 1024>;
-template struct ListPart<Items<Scope, 1, 64>>;
+template struct ListPart<Scopes>;
 
 } // namespace json

@@ -1,10 +1,17 @@
-// The form of each value of a descriptor that descriptor.schema.json states and that a C++
-// type cannot: the pattern of a text, its length, the number of items of a list, the
-// uniqueness of the items, and the members that one of them needs.
+// The rules of descriptor.schema.json that the type of one value cannot state, and the
+// rules on the bytes of a text.
 //
-// reflect-cpp states the structure: the members, their names, the tag of each union and the
-// type of each value. It does not state a pattern, a length or a range. Those checks are
-// plain C++ on the decoded structs, and they throw DescriptorError with the first problem.
+// reflect-cpp reads the structure and the form of each value: the members, their names, the
+// tag of each union, the pattern, the length and the range of each value, and the number of
+// items of each list (descriptor_reflect.hpp). These checks are plain C++ on the decoded
+// structs, and they throw DescriptorError with the first problem:
+// - the rules on more than one value: two equal items (uniqueItems), the list of
+//   conforms_to, one key that can sign (contains), an object with no member
+//   (minProperties), the eidas member with eidas in conforms_to;
+// - the rules with `not` and the names of the extension attributes (propertyNames): a
+//   reserved namespace and a value with the form of a QName are not ctre patterns;
+// - the key transport ECDH-ES, which the enum of the model has and the schema does not;
+// - the bytes of a text: the schema counts characters, and the XML counts bytes.
 #pragma once
 
 #include "../descriptor_model.hpp"

@@ -380,9 +380,8 @@ static AssertionConsumerServices describe_assertion_consumer_services(const Role
 }
 
 // The single sign-on services of the process: 16 at most.
-static Items<SingleSignOnService, 1, 16>
-describe_single_sign_on_services(const RoleDescriptor &role) {
-    Items<SingleSignOnService, 1, 16> services;
+static SingleSignOnServices describe_single_sign_on_services(const RoleDescriptor &role) {
+    SingleSignOnServices services;
     for (const Endpoint &endpoint : role.endpoints) {
         if (endpoint.kind != EndpointKind::SINGLE_SIGN_ON_SERVICE) {
             continue;
@@ -737,7 +736,7 @@ static std::optional<Contact> describe_contact(xml::Node element) {
         }
     }
     if (!email_addresses.empty()) {
-        Items<EmailAddress, 1, 8> addresses;
+        EmailAddresses addresses;
         for (const std::string &address : email_addresses) {
             addresses.items.push_back({.text = address});
         }
@@ -751,7 +750,7 @@ static std::optional<Contact> describe_contact(xml::Node element) {
         }
     }
     if (!telephone_numbers.empty()) {
-        Items<Text, 1, 8> numbers;
+        TelephoneNumbers numbers;
         for (const std::string &number : telephone_numbers) {
             numbers.items.push_back(to_text(number));
         }
@@ -915,7 +914,7 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
     }
     std::vector<Scope> scopes = describe_scopes(extensions);
     if (!scopes.empty()) {
-        idp.scopes = Items<Scope, 1, 64>{.items = scopes};
+        idp.scopes = Scopes{.items = scopes};
     }
     if (role.node_country.has_value()) {
         idp.eidas = IdpEidas{.node_country = {.text = role.node_country.value()}};

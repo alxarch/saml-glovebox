@@ -72,12 +72,12 @@ Two named exceptions to this list, and no other:
 - **`Items<Item, Min, Max>`** (`src/items.hpp`) is a list with a minimum and a maximum
   number of items: `std::vector<Item> items`, the constants `min_items` and `max_items`, and
   `operator==`. It is the only template of the project outside `src/json`. A list of the
-  descriptor whose definition has minItems or maxItems has this type:
-  `Items<DescriptorKey, 1, 8> keys;`. The limits are part of the type, so the JSON layer
-  refuses an array with a different number of items when it reads it. Each list is one line
-  at its member, and not one struct for each list. A list type that more than one place
-  names gets an alias in the model (`using DescriptorKeys = Items<DescriptorKey, 1, 8>;`), so
-  its limits are written once. Code reads the list in `items`.
+  descriptor whose definition has minItems or maxItems has this type. The limits are part of
+  the type, so the JSON layer refuses an array with a different number of items when it
+  reads it. Each list is one alias in the model (`using DescriptorKeys = Items<DescriptorKey,
+  1, 8>;`) and not one struct for each list, so its limits are written once; the member, the
+  JSON layer and the XML code name the alias (`DescriptorKeys keys;`). Code reads the list
+  in `items`.
 
 ## Unions
 
@@ -384,7 +384,7 @@ reads as a function of a Go or Python program that uses typed data.
 | `json/encode.cpp`, `json/encode_metadata.cpp` | A result struct to the JSON of a response | Yes |
 | `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the error of reflect-cpp with a place | Yes |
 | `json/descriptor_reflect.hpp`, `json/descriptor_texts.cpp`, `json/descriptor_endpoints.cpp`, `json/descriptor_ui.cpp`, `json/descriptor_keys.cpp`, `json/descriptor_extensions.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | How reflect-cpp reads and writes the structs of `descriptor_model.hpp`: the words of the enums, the tag of each union, the two JSON names that C++ cannot write, and one file for each group of parts of the model | Yes |
-| `json/descriptor_checks.cpp` | The form of each value that `descriptor.schema.json` states and that no value struct of the model has: a pattern, a length, a count, a range. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
+| `json/descriptor_checks.cpp` | The rules of `descriptor.schema.json` that the type of one value cannot state: two equal items, `conforms_to`, one key that can sign, an object with no member, the rules with `not` and the names of the extension attributes. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
 | `json/descriptor_members.cpp` | The members of a descriptor as JSON members, for the projection of the result of `metadata.describe` | Yes |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
@@ -456,6 +456,15 @@ has the explicit instance (`template struct ListPart<DescriptorKeys>;`). Their
 part (`TextPart`, `NumberPart`, `ListPart`) refuses a JSON value that does not agree, when
 reflect-cpp reads it, and writes each value as it is. The error message has the first 32
 bytes of a refused text at most.
+
+Each single-field rule of the schema (pattern, minLength and maxLength, minimum and maximum,
+minItems and maxItems) is a value type or an `Items`. The patterns are ctre patterns in
+`json/descriptor_reflect.hpp`, with ASCII classes only: ctre reads the bytes of UTF-8. A
+pattern has no lookahead over the full text and no class that the next part of the pattern
+also agrees with in front of a group: in such a form ctre goes one level deeper for each
+byte, and a long text overflows the stack. A test of the pattern against the pattern of the
+schema on short and long texts comes before the change. The rules on more than one value,
+the rules with `not` and the byte rules stay in `json/descriptor_checks.cpp`.
 
 ## Checks
 

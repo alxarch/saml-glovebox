@@ -21,10 +21,10 @@
 //   `case`, std::get<Form> gives the form. The compiler stops if a form has no `case`.
 // - A union with a different set of forms has its own tag enum (ExtensionLeafContent).
 // - A value whose definition has a pattern, a length or a range is a struct with one field
-//   (EntityId, HttpUrl). A list whose definition has minItems or maxItems is an Items with
-//   its limits (items.hpp): `Items<Contact, 1, 32>`, or an alias when more than one member
-//   has the list (`DescriptorKeys keys;`). These types have no check: src/json refuses a
-//   JSON value that does not have the form, when it reads it.
+//   (EntityId, HttpUrl). A list whose definition has minItems or maxItems is an alias of an
+//   Items with its limits (items.hpp): `using Contacts = Items<Contact, 1, 32>;`, and the
+//   member `std::optional<Contacts> contacts;`. These types have no check: src/json refuses
+//   a JSON value that does not have the form, when it reads it.
 #pragma once
 
 #include <cstddef>
@@ -189,15 +189,19 @@ struct Organization {
     bool operator==(const Organization &other) const = default;
 };
 
-// md:ContactPerson. 1 to 8 e-mail addresses and 1 to 8 telephone numbers; two equal items
+// The e-mail addresses and the telephone numbers of a contact: 1 to 8 each. Two equal items
 // are refused (descriptor_checks.cpp).
+using EmailAddresses = Items<EmailAddress, 1, 8>;
+using TelephoneNumbers = Items<Text, 1, 8>;
+
+// md:ContactPerson.
 struct Contact {
     ContactType type = ContactType::TECHNICAL;
     std::optional<Text> company;
     std::optional<Text> given_name;
     std::optional<Text> sur_name;
-    std::optional<Items<EmailAddress, 1, 8>> email_addresses;
-    std::optional<Items<Text, 1, 8>> telephone_numbers;
+    std::optional<EmailAddresses> email_addresses;
+    std::optional<TelephoneNumbers> telephone_numbers;
     bool operator==(const Contact &other) const = default;
 };
 
@@ -278,6 +282,9 @@ struct RequestedAttribute {
     bool operator==(const RequestedAttribute &other) const = default;
 };
 
+// The md:RequestedAttribute elements of a service: 1 to 64.
+using RequestedAttributes = Items<RequestedAttribute, 1, 64>;
+
 // ---- Endpoints ----
 
 // md:AttributeConsumingService.
@@ -285,14 +292,17 @@ struct AttributeConsumingService {
     EndpointIndex index;
     LocalizedTexts names;
     std::optional<LocalizedTexts> descriptions;
-    Items<RequestedAttribute, 1, 64> requested_attributes;
+    RequestedAttributes requested_attributes;
     bool operator==(const AttributeConsumingService &other) const = default;
 };
+
+// The md:AttributeConsumingService elements: 1 to 64.
+using AttributeConsumingServiceList = Items<AttributeConsumingService, 1, 64>;
 
 // The md:AttributeConsumingService elements, and the index of the default one.
 struct AttributeConsumingServices {
     EndpointIndex default_index;
-    Items<AttributeConsumingService, 1, 64> services;
+    AttributeConsumingServiceList services;
     bool operator==(const AttributeConsumingServices &other) const = default;
 };
 
@@ -304,10 +314,13 @@ struct AssertionConsumerService {
     bool operator==(const AssertionConsumerService &other) const = default;
 };
 
+// The md:AssertionConsumerService elements: 1 to 64.
+using AssertionConsumerServiceList = Items<AssertionConsumerService, 1, 64>;
+
 // The md:AssertionConsumerService elements, and the index of the default one.
 struct AssertionConsumerServices {
     EndpointIndex default_index;
-    Items<AssertionConsumerService, 1, 64> endpoints;
+    AssertionConsumerServiceList endpoints;
     bool operator==(const AssertionConsumerServices &other) const = default;
 };
 
@@ -317,6 +330,9 @@ struct SingleSignOnService {
     HttpUrl location;
     bool operator==(const SingleSignOnService &other) const = default;
 };
+
+// The md:SingleSignOnService elements of an identity provider: 1 to 16.
+using SingleSignOnServices = Items<SingleSignOnService, 1, 16>;
 
 // md:SingleLogoutService.
 struct SingleLogoutService {
@@ -340,10 +356,13 @@ struct DiscoveryResponse {
     bool operator==(const DiscoveryResponse &other) const = default;
 };
 
+// The idpdisc:DiscoveryResponse elements: 1 to 64.
+using DiscoveryResponseList = Items<DiscoveryResponse, 1, 64>;
+
 // The idpdisc:DiscoveryResponse elements, and the index of the default one.
 struct DiscoveryResponses {
     EndpointIndex default_index;
-    Items<DiscoveryResponse, 1, 64> endpoints;
+    DiscoveryResponseList endpoints;
     bool operator==(const DiscoveryResponses &other) const = default;
 };
 
@@ -545,6 +564,10 @@ using Scope = std::variant<LiteralScope, RegexpScope>;
 inline ScopeMatch match_of(const Scope &scope) {
     return std::visit([](const auto &form) { return form.match; }, scope);
 }
+
+// The scopes of an identity provider: 1 to 64. Two equal scopes are refused
+// (descriptor_checks.cpp).
+using Scopes = Items<Scope, 1, 64>;
 
 // ---- eIDAS, algorithms, registration ----
 
@@ -785,13 +808,12 @@ struct IdpDescriptor {
     bool want_authn_requests_signed = false;
     // The definition `keys`: 1 to 8 keys.
     DescriptorKeys keys;
-    Items<SingleSignOnService, 1, 16> single_sign_on_services;
+    SingleSignOnServices single_sign_on_services;
     std::optional<SingleLogoutServices> single_logout_services;
     std::optional<NameIdFormats> name_id_formats;
     std::optional<UiInfo> ui_info;
     std::optional<AttributeDeclarations> attributes;
-    // 1 to 64 scopes; two equal scopes are refused (descriptor_checks.cpp).
-    std::optional<Items<Scope, 1, 64>> scopes;
+    std::optional<Scopes> scopes;
     std::optional<DiscoHints> disco_hints;
     std::optional<IdpEidas> eidas;
     std::optional<ExtensionList1> role_extensions;

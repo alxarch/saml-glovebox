@@ -206,7 +206,7 @@ static void add_idp_role_extensions(xml::Element &extensions, const IdpDescripto
     if (idp.disco_hints.has_value()) {
         extensions.children.push_back(disco_hints_element(idp.disco_hints.value()));
     }
-    for (const Scope &scope : idp.scopes.value_or(Items<Scope, 1, 64>{}).items) {
+    for (const Scope &scope : idp.scopes.value_or(Scopes{}).items) {
         extensions.children.push_back(scope_element(scope));
     }
     if (idp.eidas.has_value()) {

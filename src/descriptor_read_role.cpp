@@ -337,7 +337,7 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
     expect_all_children_taken(children, marked.where);
     idp.disco_hints = extensions.disco_hints;
     if (!extensions.scopes.empty()) {
-        idp.scopes = Items<Scope, 1, 64>{.items = extensions.scopes};
+        idp.scopes = Scopes{.items = extensions.scopes};
     }
     if (extensions.node_country.has_value()) {
         idp.eidas = IdpEidas{.node_country = {.text = extensions.node_country.value()}};

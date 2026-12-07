@@ -177,7 +177,7 @@ static Contact read_contact(xml::Node element) {
         contact.sur_name =
             Text{.text = exact_text(plain_text_element(take_child(children)), "md:SurName")};
     }
-    Items<EmailAddress, 1, 8> email_addresses;
+    EmailAddresses email_addresses;
     while (next_is(children, xml::MD.EmailAddress)) {
         email_addresses.items.push_back(
             {.text = collapsed_text(plain_text_element(take_child(children)), "md:EmailAddress")});
@@ -185,7 +185,7 @@ static Contact read_contact(xml::Node element) {
     if (!email_addresses.items.empty()) {
         contact.email_addresses = email_addresses;
     }
-    Items<Text, 1, 8> telephone_numbers;
+    TelephoneNumbers telephone_numbers;
     while (next_is(children, xml::MD.TelephoneNumber)) {
         telephone_numbers.items.push_back(
             {.text = exact_text(plain_text_element(take_child(children)), "md:TelephoneNumber")});

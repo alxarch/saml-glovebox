@@ -2,9 +2,10 @@
 // SPECIFICATION.md, section 13.1.1, and descriptor.schema.json.
 //
 // reflect-cpp reads and writes the structs of descriptor_model.hpp: the members and their
-// names, the required members, the closed objects, the words of the enums and the tag of
-// each union (descriptor_reflect.hpp). The rules with a code and the form of a value (a
-// pattern, a length, a range) are checks on the decoded structs (descriptor_checks.cpp).
+// names, the required members, the closed objects, the words of the enums, the tag of each
+// union, and the form of each value: a pattern, a length, a range and the number of items of
+// a list (descriptor_reflect.hpp). The rules with a code and the rules on more than one
+// value are checks on the decoded structs (descriptor_checks.cpp).
 //
 // The four rules that a JSON library cannot state are here, in front of reflect-cpp:
 // - strict JSON: UTF-8, no comment, no member two times in an object, no data after the

@@ -525,8 +525,8 @@ extern template struct TextPart<EmailAddress, EmailPattern, 1, 1024>;
 extern template struct TextPart<UtcTime, UtcTimePattern, 1, 20>;
 extern template struct ListPart<LocalizedTexts>;
 extern template struct ListPart<LocalizedUrls>;
-extern template struct ListPart<Items<EmailAddress, 1, 8>>;
-extern template struct ListPart<Items<Text, 1, 8>>;
+extern template struct ListPart<EmailAddresses>;
+extern template struct ListPart<TelephoneNumbers>;
 extern template struct ListPart<Contacts>;
 extern template struct StructPart<LocalizedText>;
 extern template struct StructPart<LocalizedUrl>;
@@ -544,11 +544,11 @@ extern template struct ListPart<AttributeDeclarations>;
 // descriptor_endpoints.cpp
 extern template struct TextPart<Uri, UriPattern, 1, 2048>;
 extern template struct NumberPart<EndpointIndex, 0, 65535>;
-extern template struct ListPart<Items<RequestedAttribute, 1, 64>>;
-extern template struct ListPart<Items<AttributeConsumingService, 1, 64>>;
-extern template struct ListPart<Items<AssertionConsumerService, 1, 64>>;
-extern template struct ListPart<Items<DiscoveryResponse, 1, 64>>;
-extern template struct ListPart<Items<SingleSignOnService, 1, 16>>;
+extern template struct ListPart<RequestedAttributes>;
+extern template struct ListPart<AttributeConsumingServiceList>;
+extern template struct ListPart<AssertionConsumerServiceList>;
+extern template struct ListPart<DiscoveryResponseList>;
+extern template struct ListPart<SingleSignOnServices>;
 extern template struct ListPart<SingleLogoutServices>;
 extern template struct ListPart<NameIdFormats>;
 extern template struct StructPart<RequestedAttribute>;
@@ -598,7 +598,7 @@ extern template struct ListPart<SigningMethods>;
 extern template struct UnionPart<Scope, JsonScope>;
 extern template struct TextPart<ScopeText, TokenPattern, 1, 255>;
 extern template struct TextPart<ScopeRegexp, TokenPattern, 1, 1024>;
-extern template struct ListPart<Items<Scope, 1, 64>>;
+extern template struct ListPart<Scopes>;
 
 // descriptor_extensions.cpp
 extern template struct TextPart<ExtensionNamespace, UriPattern, 1, 2048>;

@@ -366,11 +366,10 @@ static xml::Element contact_element(const Contact &contact) {
         element.children.push_back(
             {.name = xml::MD.SurName, .text = optional_text(contact.sur_name)});
     }
-    for (const EmailAddress &address :
-         contact.email_addresses.value_or(Items<EmailAddress, 1, 8>{}).items) {
+    for (const EmailAddress &address : contact.email_addresses.value_or(EmailAddresses{}).items) {
         element.children.push_back({.name = xml::MD.EmailAddress, .text = address.text});
     }
-    for (const Text &number : contact.telephone_numbers.value_or(Items<Text, 1, 8>{}).items) {
+    for (const Text &number : contact.telephone_numbers.value_or(TelephoneNumbers{}).items) {
         element.children.push_back({.name = xml::MD.TelephoneNumber, .text = number.text});
     }
     return element;
