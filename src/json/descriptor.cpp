@@ -5,7 +5,9 @@
 // names, the required members, the closed objects, the words of the enums, the tag of each
 // union, and the form of each value: a pattern, a length, a range and the number of items of
 // a list (descriptor_reflect.hpp). The rules with a code and the rules on more than one
-// value are checks on the decoded structs (descriptor_checks.cpp).
+// value are checks on the decoded structs (descriptor_checks.cpp). This file includes only
+// the root objects (descriptor_roots.hpp): descriptor_sp.cpp and descriptor_idp.cpp read
+// and write them.
 //
 // The four rules that a JSON library cannot state are here, in front of reflect-cpp:
 // - strict JSON: UTF-8, no comment, no member two times in an object, no data after the
@@ -24,7 +26,8 @@
 #include <vector>
 
 #include "descriptor_checks.hpp"
-#include "descriptor_reflect.hpp"
+#include "descriptor_parts.hpp"
+#include "descriptor_roots.hpp"
 #include "levels.hpp"
 
 #include "../descriptor_forms.hpp"

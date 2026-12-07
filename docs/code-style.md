@@ -391,7 +391,7 @@ files give and get plain structs and the JSON text of a line.
 | `json/results_reflect.hpp`, `json/encode_shapes.cpp`, `json/encode_messages.cpp`, `json/encode_info.cpp` | A result struct to the JSON of a response: a mirror struct (suffix `Out`) for each shape | Yes |
 | `json/encode_metadata.cpp` | The result of `metadata.describe`: the projection of the descriptor, written by the parts of the descriptor | Yes |
 | `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the error of reflect-cpp with a place | Yes |
-| `json/descriptor_reflect.hpp`, `json/descriptor_texts.cpp`, `json/descriptor_endpoints.cpp`, `json/descriptor_ui.cpp`, `json/descriptor_keys.cpp`, `json/descriptor_extensions.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | How reflect-cpp reads and writes the structs of `descriptor_model.hpp`: the words of the enums, the tag of each union, the two JSON names that C++ cannot write, and one file for each group of parts of the model | Yes |
+| `json/descriptor_reflect.hpp`, `json/descriptor_parts.hpp`, `json/descriptor_roots.hpp`, `json/descriptor_texts.hpp` and `.cpp`, `json/descriptor_endpoints.hpp` and `.cpp`, `json/descriptor_ui.hpp` and `.cpp`, `json/descriptor_keys.hpp` and `.cpp`, `json/descriptor_extensions.hpp` and `.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | How reflect-cpp reads and writes the structs of `descriptor_model.hpp`: the words of the enums, the tag of each union, the two JSON names that C++ cannot write, and one header and one file for each group of parts of the model. `descriptor_reflect.hpp` includes all groups and the root objects | Yes |
 | `json/descriptor_checks.cpp` | The rules of `descriptor.schema.json` that the type of one value cannot state: two equal items, `conforms_to`, one key that can sign, an object with no member, the rules with `not` and the names of the extension attributes. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
 | `json/settings_file.cpp` | The settings file as generic JSON values, with the fields of the table of the settings | Yes |
 | `json/log_lines.cpp` | The JSON text of a log line | Yes |
@@ -414,7 +414,12 @@ mapping of the descriptor.
 
 **One mapping header for each document.** The parameters (`params_reflect.hpp`), the
 results (`results_reflect.hpp`) and the descriptor (`descriptor_reflect.hpp`) each have their
-own mapping header, and all three include `reflect.hpp`. No file of the parameters, of the
+own mapping header, and all three include `reflect.hpp`. The mapping of the descriptor is
+one header for each group of parts (`descriptor_texts.hpp`, `descriptor_keys.hpp`, ...), and
+`descriptor_reflect.hpp` includes all of them. A file that uses the parts of one group
+includes the header of that group and not `descriptor_reflect.hpp`: a change of the mapping
+of a different group does not compile it again. A group header includes the group headers
+of the types of its members. No file of the parameters, of the
 results, of the settings or of the log includes `descriptor_reflect.hpp` or
 `descriptor_model.hpp`, but `json/encode_metadata.cpp`, whose result holds a descriptor: a
 change of a struct of the descriptor compiles none of them again, and a change of a type of
@@ -450,19 +455,20 @@ The structs of `src/descriptor_model.hpp` are the source of truth of the descrip
 reflect-cpp reads and writes them. A developer declares a struct, and the library does the
 JSON. That work is the members and their names, the required members, the closed object,
 the word of an enum and the tag of a union. The model has no type of reflect-cpp:
-`json/descriptor_reflect.hpp` states the three things that C++ cannot.
+the group headers of `json/descriptor_reflect.hpp` state the three things that C++ cannot.
 
 - **The word of each tag.** A form of a union has its tag as a `static constexpr` constant
-  of an enum. The library needs the word as a type, so `json/descriptor_reflect.hpp` gives
-  the word of each form (a specialization of `rfl::internal::make_tag`).
+  of an enum. The library needs the word as a type, so the header of the group of the union
+  gives the word of each form (a specialization of `rfl::internal::make_tag`).
 - **A JSON name that C++ cannot write.** `namespace` is a keyword, so a mirror struct in
-  `json/descriptor_reflect.hpp` gives that member its JSON name. A `static_assert` on the
-  number of fields stops the build when a field is added to the struct or removed from it.
+  `json/descriptor_texts.hpp` or `json/descriptor_extensions.hpp` gives that member its
+  JSON name. A `static_assert` on the number of fields stops the build when a field is added
+  to the struct or removed from it.
 - **The templates of this layer.** This layer is the one place with templates of the
   project, but for `Items` (see "Do not use"): `StructPart` and `ReadPart`
-  (`json/reflect.hpp`), `WordParser`, `UnionPart`, `MirrorPart`, `TextPart`, `NumberPart` and
-  `ListPart` (`json/descriptor_reflect.hpp`), `ParamText`, `ParamInteger`, `ParamWord`,
-  `ParamList`, `ParamsLine` and `read_params` (`json/params_reflect.hpp`),
+  (`json/reflect.hpp`), `WordParser`, `UnionPart`, `TextPart`, `NumberPart` and
+  `ListPart` (`json/descriptor_parts.hpp`), `MirrorPart` (`json/descriptor_extensions.hpp`),
+  `ParamText`, `ParamInteger`, `ParamWord`, `ParamList`, `ParamsLine` and `read_params` (`json/params_reflect.hpp`),
   `ResultResponseJson` and `write_result_response` (`json/response.hpp`), `LogLineJson`
   (`json/log_lines.cpp`), and the
   specializations of `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
@@ -474,7 +480,7 @@ work the read of the root object is one function with the code of all structs. E
 and each union that is a member of a different struct is therefore a part: a full
 specialization of `rfl::parsing::Parser` whose read and write are not inline. The `.cpp`
 file of its group has the explicit instance (`template struct StructPart<UiInfo>;`), and
-`json/descriptor_reflect.hpp` declares it `extern template`. Each file compiles the members
+the header of the group declares it `extern template`. Each file compiles the members
 of its own structs and calls the functions of the other parts. A new struct of the model
 that is a member of a different struct gets one specialization and one explicit instance. All
 reads and writes use the one set of processors `ReflectProcessors`: a different set makes
@@ -492,7 +498,7 @@ bytes of a refused text at most.
 
 Each single-field rule of the schema (pattern, minLength and maxLength, minimum and maximum,
 minItems and maxItems) is a value type or an `Items`. The patterns are ctre patterns in
-`json/descriptor_reflect.hpp`, with ASCII classes only: ctre reads the bytes of UTF-8. A
+`json/descriptor_parts.hpp`, with ASCII classes only: ctre reads the bytes of UTF-8. A
 pattern has no lookahead over the full text and no class that the next part of the pattern
 also agrees with in front of a group: in such a form ctre goes one level deeper for each
 byte, and a long text overflows the stack. A test of the pattern against the pattern of the

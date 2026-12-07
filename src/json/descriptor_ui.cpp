@@ -1,7 +1,7 @@
-// The information for a user interface, the discovery hints, eIDAS and the algorithms.
+// The information for a user interface, the discovery hints and eIDAS.
 //
-// The parts of this group of the model (descriptor_reflect.hpp).
-#include "descriptor_reflect.hpp"
+// The parts of this group of the model (descriptor_ui.hpp).
+#include "descriptor_ui.hpp"
 
 namespace json {
 
@@ -25,7 +25,5 @@ template struct StructPart<DiscoHints>;
 template struct StructPart<SpEidas>;
 template struct StructPart<IdpEidas>;
 template struct TextPart<NodeCountry, NodeCountryPattern, 1, 2>;
-template struct StructPart<SigningMethodSupport>;
-template struct StructPart<AlgorithmSupport>;
 
 } // namespace json

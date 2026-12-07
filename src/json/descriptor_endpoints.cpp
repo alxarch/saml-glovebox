@@ -1,11 +1,18 @@
 // The endpoints of a role, and the attribute consuming services of a service provider.
 //
-// The parts of this group of the model (descriptor_reflect.hpp).
-#include "descriptor_reflect.hpp"
+// The parts of this group of the model (descriptor_endpoints.hpp), and the word of the
+// binding of an assertion consumer service.
+#include "descriptor_endpoints.hpp"
 
 namespace json {
 
-template struct TextPart<Uri, UriPattern, 1, 2048>;
+std::string_view assertion_consumer_binding_text(AssertionConsumerBinding binding) {
+    switch (binding) {
+    case AssertionConsumerBinding::POST:
+        return "post";
+    }
+}
+
 template struct NumberPart<EndpointIndex, 0, 65535>;
 template struct ListPart<RequestedAttributes>;
 template struct ListPart<AttributeConsumingServiceList>;

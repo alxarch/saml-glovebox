@@ -1,7 +1,7 @@
 // The extension elements, four levels of them, and the conversions of their mirror structs.
 //
-// The parts of this group of the model (descriptor_reflect.hpp).
-#include "descriptor_reflect.hpp"
+// The parts of this group of the model (descriptor_extensions.hpp).
+#include "descriptor_extensions.hpp"
 
 namespace json {
 

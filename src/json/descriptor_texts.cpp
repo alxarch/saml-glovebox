@@ -1,8 +1,9 @@
-// The texts with a language, the organization, the contacts, the registration and the
-// attributes of the entity; and the strings of the two enums that are not words.
+// The values that each group uses, the texts with a language, the organization, the
+// contacts, the registration and the attributes of the entity; the string of the namespace
+// of an xsi:type; and the characters of a text.
 //
-// The parts of this group of the model (descriptor_reflect.hpp).
-#include "descriptor_reflect.hpp"
+// The parts of this group of the model (descriptor_texts.hpp).
+#include "descriptor_texts.hpp"
 
 namespace json {
 
@@ -10,13 +11,6 @@ std::string_view xsi_namespace_text(XsiNamespace namespace_uri) {
     switch (namespace_uri) {
     case XsiNamespace::XML_SCHEMA:
         return "http://www.w3.org/2001/XMLSchema";
-    }
-}
-
-std::string_view assertion_consumer_binding_text(AssertionConsumerBinding binding) {
-    switch (binding) {
-    case AssertionConsumerBinding::POST:
-        return "post";
     }
 }
 
@@ -45,6 +39,7 @@ std::string short_prefix(std::string_view text) {
 }
 
 template struct TextPart<EntityId, UriPattern, 1, 1024>;
+template struct TextPart<Uri, UriPattern, 1, 2048>;
 template struct TextPart<HttpUrl, HttpUrlPattern, 1, 2048>;
 template struct TextPart<Lang, LangPattern, 1, 64>;
 template struct TextPart<Text, TextPattern, 1, 2048>;
