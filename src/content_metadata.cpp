@@ -132,7 +132,7 @@ static std::optional<LocalizedText> localized_text(xml::Node element) {
     if (!lang.has_value() || !text.has_value()) {
         return std::nullopt;
     }
-    LocalizedText result = {.lang = lang.value(), .text = text.value()};
+    LocalizedText result = {.lang = {.text = lang.value()}, .text = {.text = text.value()}};
     return result;
 }
 
@@ -143,17 +143,17 @@ static std::optional<LocalizedUrl> localized_url(xml::Node element) {
     if (!lang.has_value() || !url.has_value()) {
         return std::nullopt;
     }
-    LocalizedUrl result = {.lang = lang.value(), .url = url.value()};
+    LocalizedUrl result = {.lang = {.text = lang.value()}, .url = {.text = url.value()}};
     return result;
 }
 
 // The localized texts of the children with this name: 32 at most.
-static std::vector<LocalizedText> localized_texts(xml::Node parent, const xml::Name &name) {
-    std::vector<LocalizedText> texts;
+static LocalizedTexts localized_texts(xml::Node parent, const xml::Name &name) {
+    LocalizedTexts texts;
     for (xml::Node child : parent.children(name)) {
         std::optional<LocalizedText> text = localized_text(child);
-        if (text.has_value() && texts.size() < 32) {
-            texts.push_back(text.value());
+        if (text.has_value() && texts.items.size() < LocalizedTexts::max_items) {
+            texts.items.push_back(text.value());
         }
     }
     return texts;
@@ -342,9 +342,9 @@ static AssertionConsumerServices describe_assertion_consumer_services(const Role
             continue;
         }
         services.endpoints.push_back({
-            .index = endpoint.index.value(),
+            .index = {.number = endpoint.index.value()},
             .binding = AssertionConsumerBinding::POST,
-            .location = location.value(),
+            .location = {.text = location.value()},
         });
         indexes.push_back(endpoint.index.value());
         defaults.push_back(endpoint.is_default);
@@ -405,8 +405,8 @@ describe_attribute_consuming_service(xml::Node element) {
         .index = index.value(),
         .names = localized_texts(element, xml::MD.ServiceName),
     };
-    std::vector<LocalizedText> descriptions = localized_texts(element, xml::MD.ServiceDescription);
-    if (!descriptions.empty()) {
+    LocalizedTexts descriptions = localized_texts(element, xml::MD.ServiceDescription);
+    if (!descriptions.items.empty()) {
         service.descriptions = descriptions;
     }
     for (xml::Node child : element.children(xml::MD.RequestedAttribute)) {
@@ -415,7 +415,7 @@ describe_attribute_consuming_service(xml::Node element) {
             service.requested_attributes.push_back(attribute.value());
         }
     }
-    if (service.names.empty() || service.requested_attributes.empty()) {
+    if (service.names.items.empty() || service.requested_attributes.empty()) {
         return std::nullopt;
     }
     return service;
@@ -528,8 +528,8 @@ static std::optional<Logo> describe_logo(xml::Node element) {
 
 // The mdui:UIInfo of a role. Nothing if no list has an item.
 static std::optional<UiInfo> describe_ui_info(xml::Node element) {
-    std::vector<LocalizedText> display_names = localized_texts(element, xml::MDUI.DisplayName);
-    std::vector<LocalizedText> descriptions = localized_texts(element, xml::MDUI.Description);
+    LocalizedTexts display_names = localized_texts(element, xml::MDUI.DisplayName);
+    LocalizedTexts descriptions = localized_texts(element, xml::MDUI.Description);
     std::vector<LocalizedUrl> information_urls = localized_urls(element, xml::MDUI.InformationURL);
     std::vector<LocalizedUrl> privacy_statement_urls =
         localized_urls(element, xml::MDUI.PrivacyStatementURL);
@@ -548,10 +548,10 @@ static std::optional<UiInfo> describe_ui_info(xml::Node element) {
         }
     }
     UiInfo info;
-    if (!display_names.empty()) {
+    if (!display_names.items.empty()) {
         info.display_names = display_names;
     }
-    if (!descriptions.empty()) {
+    if (!descriptions.items.empty()) {
         info.descriptions = descriptions;
     }
     if (!keywords.empty()) {
@@ -653,7 +653,7 @@ static std::optional<Organization> describe_organization(xml::Node element) {
         .display_names = localized_texts(element, xml::MD.OrganizationDisplayName),
         .urls = localized_urls(element, xml::MD.OrganizationURL),
     };
-    if (organization.names.empty() || organization.display_names.empty() ||
+    if (organization.names.items.empty() || organization.display_names.items.empty() ||
         organization.urls.empty()) {
         return std::nullopt;
     }
@@ -784,7 +784,7 @@ struct DescribedCommon {
 static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescriptor &role,
                                 xml::Node role_element, xml::Node extensions) {
     SpDescriptor sp = {
-        .entity_id = common.entity_id,
+        .entity_id = {.text = common.entity_id},
         .authn_requests_signed = role.authn_requests_signed,
         .want_assertions_signed = role.want_assertions_signed,
         .assertion_consumer_services = describe_assertion_consumer_services(role),
@@ -818,7 +818,7 @@ static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescrip
 static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescriptor &role,
                                   xml::Node role_element, xml::Node extensions) {
     IdpDescriptor idp = {
-        .entity_id = common.entity_id,
+        .entity_id = {.text = common.entity_id},
         .want_authn_requests_signed = role.want_authn_requests_signed,
         .single_sign_on_services = describe_single_sign_on_services(role),
         .ui_info = common.ui_info,

@@ -373,7 +373,7 @@ reads as a function of a Go or Python program that uses typed data.
 | `json/encode.cpp`, `json/encode_metadata.cpp` | A result struct to the JSON of a response | Yes |
 | `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the error of reflect-cpp with a place | Yes |
 | `json/descriptor_reflect.hpp`, `json/descriptor_texts.cpp`, `json/descriptor_endpoints.cpp`, `json/descriptor_ui.cpp`, `json/descriptor_keys.cpp`, `json/descriptor_extensions.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | How reflect-cpp reads and writes the structs of `descriptor_model.hpp`: the words of the enums, the tag of each union, the two JSON names that C++ cannot write, and one file for each group of parts of the model | Yes |
-| `json/descriptor_checks.cpp` | The form of each value that `descriptor.schema.json` states and a C++ type cannot: a pattern, a length, a count, a range | No |
+| `json/descriptor_checks.cpp` | The form of each value that `descriptor.schema.json` states and that no value struct of the model has: a pattern, a length, a count, a range. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
 | `json/descriptor_members.cpp` | The members of a descriptor as JSON members, for the projection of the result of `metadata.describe` | Yes |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
@@ -420,8 +420,8 @@ the word of an enum and the tag of a union. The model has no type of reflect-cpp
   `json/descriptor_reflect.hpp` gives that member its JSON name. A `static_assert` on the
   number of fields stops the build when a field is added to the struct or removed from it.
 - **The templates of this layer.** This layer is the one place with templates of the
-  project: `WordParser`, `StructPart`, `UnionPart`, `MirrorPart` and the specializations of
-  `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
+  project: `WordParser`, `StructPart`, `UnionPart`, `MirrorPart`, `TextPart`, `NumberPart`,
+  `ListPart` and the specializations of `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
   it does not know. The headers of reflect-cpp are system headers (`-isystem`). A warning
   in them does not stop the build.
 
@@ -435,6 +435,14 @@ of its own structs and calls the functions of the other parts. A new struct of t
 that is a member of a different struct gets one specialization and one explicit instance. All
 reads and writes use the one set of processors `ReflectProcessors`: a different set makes
 a second copy of each part.
+
+**The values with a form.** A definition of the schema with a pattern, a length or a range is
+a struct of the model with one field (`EntityId { std::string text; }`), and a list with
+minItems or maxItems is a struct with the list in `items` and the constants `min_items` and
+`max_items` (`DescriptorKeys`). These structs have no check and no type of reflect-cpp. Their
+part (`TextPart`, `NumberPart`, `ListPart`) refuses a JSON value that does not agree, when
+reflect-cpp reads it, and writes each value as it is. The error message has the first 32
+bytes of a refused text at most.
 
 ## Checks
 

@@ -209,14 +209,15 @@ LocalizedText localized_text(xml::Node element) {
     Marked marked = marked_parts(element);
     std::string lang = take_lang(marked);
     expect_all_taken(marked);
-    return {.lang = lang, .text = exact_text(only_text(marked), marked.where)};
+    return {.lang = {.text = lang}, .text = {.text = exact_text(only_text(marked), marked.where)}};
 }
 
 LocalizedUrl localized_url(xml::Node element) {
     Marked marked = marked_parts(element);
     std::string lang = take_lang(marked);
     expect_all_taken(marked);
-    return {.lang = lang, .url = collapsed_text(only_text(marked), marked.where)};
+    return {.lang = {.text = lang},
+            .url = {.text = collapsed_text(only_text(marked), marked.where)}};
 }
 
 static DescriptorAttributeValue attribute_value(xml::Node element) {

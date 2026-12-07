@@ -20,8 +20,13 @@
 //   `switch` on the tag function, a `case Form::tag` for each form and no `default`; in the
 //   `case`, std::get<Form> gives the form. The compiler stops if a form has no `case`.
 // - A union with a different set of forms has its own tag enum (ExtensionLeafContent).
+// - A value whose definition has a pattern, a length or a range is a struct with one field
+//   (EntityId, HttpUrl). A list whose definition has minItems or maxItems is a struct with
+//   the list in `items` and its limits as constants (DescriptorKeys). These structs have no
+//   check: src/json refuses a JSON value that does not have the form, when it reads it.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -94,27 +99,73 @@ enum class XsiNamespace {
     XML_SCHEMA,
 };
 
+// ---- Values with a form ----
+//
+// Each struct has the value of one definition of descriptor.schema.json. src/json refuses
+// a JSON value that does not agree with the definition. A struct that the XML reader or a
+// method makes is not examined.
+
+// The definition `entity_id`: an absolute URI of 1 to 1024 characters. The JSON layer also
+// refuses more than 1024 bytes (descriptor-ID-01).
+struct EntityId {
+    std::string text;
+    bool operator==(const EntityId &other) const = default;
+};
+
+// The definition `http_url`: "http://" or "https://" and no white space, 1 to 2048
+// characters.
+struct HttpUrl {
+    std::string text;
+    bool operator==(const HttpUrl &other) const = default;
+};
+
+// The definition `lang`: a language tag of 1 to 64 characters, for example "en" or "en-GB".
+struct Lang {
+    std::string text;
+    bool operator==(const Lang &other) const = default;
+};
+
+// The definition `text`: 1 to 2048 characters, with no white space at the start or at the
+// end.
+struct Text {
+    std::string text;
+    bool operator==(const Text &other) const = default;
+};
+
+// The definition `index`: a number from 0 to 65535 (xs:unsignedShort).
+struct EndpointIndex {
+    int64_t number = 0;
+    bool operator==(const EndpointIndex &other) const = default;
+};
+
 // ---- Texts in a language, the organization, the contacts ----
 
-// A text with a language: md:OrganizationName, mdui:DisplayName and the others. `lang` is
-// never empty.
+// A text with a language: md:OrganizationName, mdui:DisplayName and the others.
 struct LocalizedText {
-    std::string lang;
-    std::string text;
+    Lang lang;
+    Text text;
     bool operator==(const LocalizedText &other) const = default;
+};
+
+// The definition `localized_texts`: 1 to 32 texts.
+struct LocalizedTexts {
+    static constexpr size_t min_items = 1;
+    static constexpr size_t max_items = 32;
+    std::vector<LocalizedText> items;
+    bool operator==(const LocalizedTexts &other) const = default;
 };
 
 // A URL with a language: md:OrganizationURL, mdui:InformationURL and the others.
 struct LocalizedUrl {
-    std::string lang;
-    std::string url;
+    Lang lang;
+    HttpUrl url;
     bool operator==(const LocalizedUrl &other) const = default;
 };
 
 // md:Organization.
 struct Organization {
-    std::vector<LocalizedText> names;
-    std::vector<LocalizedText> display_names;
+    LocalizedTexts names;
+    LocalizedTexts display_names;
     std::vector<LocalizedUrl> urls;
     bool operator==(const Organization &other) const = default;
 };
@@ -193,8 +244,8 @@ struct RequestedAttribute {
 // md:AttributeConsumingService.
 struct AttributeConsumingService {
     int64_t index = 0;
-    std::vector<LocalizedText> names;
-    std::optional<std::vector<LocalizedText>> descriptions;
+    LocalizedTexts names;
+    std::optional<LocalizedTexts> descriptions;
     std::vector<RequestedAttribute> requested_attributes;
     bool operator==(const AttributeConsumingService &other) const = default;
 };
@@ -208,9 +259,9 @@ struct AttributeConsumingServices {
 
 // md:AssertionConsumerService.
 struct AssertionConsumerService {
-    int64_t index = 0;
+    EndpointIndex index;
     AssertionConsumerBinding binding = AssertionConsumerBinding::POST;
-    std::string location;
+    HttpUrl location;
     bool operator==(const AssertionConsumerService &other) const = default;
 };
 
@@ -305,6 +356,14 @@ inline KeyUse use_of(const DescriptorKey &key) {
     return std::visit([](const auto &form) { return form.use; }, key);
 }
 
+// The definition `keys`: 1 to 8 keys.
+struct DescriptorKeys {
+    static constexpr size_t min_items = 1;
+    static constexpr size_t max_items = 8;
+    std::vector<DescriptorKey> items;
+    bool operator==(const DescriptorKeys &other) const = default;
+};
+
 // ---- Information for a user interface and for discovery ----
 
 // mdui:Logo.
@@ -325,8 +384,8 @@ struct Keywords {
 
 // mdui:UIInfo. One list at least is there.
 struct UiInfo {
-    std::optional<std::vector<LocalizedText>> display_names;
-    std::optional<std::vector<LocalizedText>> descriptions;
+    std::optional<LocalizedTexts> display_names;
+    std::optional<LocalizedTexts> descriptions;
     std::optional<std::vector<Keywords>> keywords;
     std::optional<std::vector<LocalizedUrl>> information_urls;
     std::optional<std::vector<LocalizedUrl>> privacy_statement_urls;
@@ -514,10 +573,10 @@ struct SpDescriptor {
     // The profiles that the descriptor obeys, in the order of the settings: [web_sso],
     // [saml2int], [eidas] or [saml2int, eidas].
     std::vector<profiles::Profile> conforms_to;
-    std::string entity_id;
+    EntityId entity_id;
     bool authn_requests_signed = false;
     bool want_assertions_signed = false;
-    std::vector<DescriptorKey> keys;
+    DescriptorKeys keys;
     AssertionConsumerServices assertion_consumer_services;
     std::optional<std::vector<SingleLogoutService>> single_logout_services;
     std::optional<std::vector<std::string>> name_id_formats;
@@ -540,9 +599,9 @@ struct IdpDescriptor {
     static constexpr Role role = Role::IDP;
     // The profiles that the descriptor obeys, as for SpDescriptor.
     std::vector<profiles::Profile> conforms_to;
-    std::string entity_id;
+    EntityId entity_id;
     bool want_authn_requests_signed = false;
-    std::vector<DescriptorKey> keys;
+    DescriptorKeys keys;
     std::vector<SingleSignOnService> single_sign_on_services;
     std::optional<std::vector<SingleLogoutService>> single_logout_services;
     std::optional<std::vector<std::string>> name_id_formats;

@@ -110,10 +110,10 @@ static std::string keywords_text(const std::vector<std::string> &words) {
 
 static xml::Element ui_info_element(const UiInfo &info) {
     xml::Element element = {.name = xml::MDUI.UIInfo};
-    for (const LocalizedText &text : info.display_names.value_or(std::vector<LocalizedText>{})) {
+    for (const LocalizedText &text : info.display_names.value_or(LocalizedTexts{}).items) {
         element.children.push_back(localized_text_element(xml::MDUI.DisplayName, text));
     }
-    for (const LocalizedText &text : info.descriptions.value_or(std::vector<LocalizedText>{})) {
+    for (const LocalizedText &text : info.descriptions.value_or(LocalizedTexts{}).items) {
         element.children.push_back(localized_text_element(xml::MDUI.Description, text));
     }
     for (const Keywords &keywords : info.keywords.value_or(std::vector<Keywords>{})) {
@@ -256,10 +256,10 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
                 {{"isDefault"}, default_attribute(service.index, default_index)},
             },
     };
-    for (const LocalizedText &text : service.names) {
+    for (const LocalizedText &text : service.names.items) {
         element.children.push_back(localized_text_element(xml::MD.ServiceName, text));
     }
-    for (const LocalizedText &text : service.descriptions.value_or(std::vector<LocalizedText>{})) {
+    for (const LocalizedText &text : service.descriptions.value_or(LocalizedTexts{}).items) {
         element.children.push_back(localized_text_element(xml::MD.ServiceDescription, text));
     }
     for (const RequestedAttribute &attribute : service.requested_attributes) {
@@ -321,9 +321,10 @@ static xml::Element sp_role_element(const SamlForm &form, const SpDescriptor &sp
             .attributes =
                 {
                     {{"Binding"}, std::string(binding_uri(Binding::POST))},
-                    {{"Location"}, endpoint.location},
-                    {{"index"}, number_text(endpoint.index)},
-                    {{"isDefault"}, default_attribute(endpoint.index, services.default_index)},
+                    {{"Location"}, endpoint.location.text},
+                    {{"index"}, number_text(endpoint.index.number)},
+                    {{"isDefault"},
+                     default_attribute(endpoint.index.number, services.default_index)},
                 },
         });
     }

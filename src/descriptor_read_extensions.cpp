@@ -308,10 +308,10 @@ static UiInfo read_ui_info(xml::Node element) {
     }
     UiInfo info;
     if (!display_names.empty()) {
-        info.display_names = display_names;
+        info.display_names = LocalizedTexts{.items = display_names};
     }
     if (!descriptions.empty()) {
-        info.descriptions = descriptions;
+        info.descriptions = LocalizedTexts{.items = descriptions};
     }
     if (!keywords.empty()) {
         info.keywords = keywords;

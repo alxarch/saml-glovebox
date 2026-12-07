@@ -22,6 +22,7 @@
 // the functions of the parts that are in different files.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -308,6 +309,123 @@ void StructPart<T>::write(const ReflectWriter &writer, const T &value, const Jso
     ReflectParser<View>::write(writer, rfl::to_view(value), parent);
 }
 
+// ---- The values with a form and the lists with a number of items ----
+//
+// The patterns of descriptor.schema.json for ctre: a full match of the bytes, \xHH for a
+// byte, and "-" escaped in a class. A byte of 0x80 or more is a part of a character that is
+// not ASCII, and agrees with a class with "^".
+
+using UriPattern =
+    rfl::PatternValidator<R"(^[A-Za-z][A-Za-z0-9+.\-]*:[^\x00-\x20\x7f]+$)", "an absolute URI">;
+using HttpUrlPattern =
+    rfl::PatternValidator<R"(^https?://[^\x00-\x20\x7f]+$)", "an http or https URL">;
+using LangPattern =
+    rfl::PatternValidator<R"(^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$)", "a language tag">;
+using TextPattern =
+    rfl::PatternValidator<R"(^(?![ \t\r\n])(?![\s\S]*[ \t\r\n]$)[^\x00-\x08\x0b\x0c\x0e-\x1f]+$)",
+                          "a text with no white space at its ends">;
+
+// The characters of a text that the schema counts: the code points of UTF-8, not the bytes
+// (descriptor_texts.cpp).
+size_t text_characters(std::string_view text);
+
+// The first characters of a text for an error message: 32 bytes at most, with "..." if the
+// text is longer. A long value is not repeated in the message.
+std::string short_prefix(std::string_view text);
+
+// A struct of the model with one text field, `text`: the JSON is a string of
+// `MinCharacters` to `MaxCharacters` characters that agrees with `Pattern`. The write does
+// not examine the value.
+template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters> struct TextPart {
+    static rfl::Result<Value> read(const ReflectReader &reader, const ReflectInput &var);
+    static void write(const ReflectWriter &writer, const Value &value, const JsonObject &parent);
+    static void write(const ReflectWriter &writer, const Value &value, const JsonArray &parent);
+};
+
+template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters>
+rfl::Result<Value>
+TextPart<Value, Pattern, MinCharacters, MaxCharacters>::read(const ReflectReader &reader,
+                                                             const ReflectInput &var) {
+    return ReflectParser<std::string>::read(reader, var)
+        .and_then([](std::string &&text) -> rfl::Result<Value> {
+            size_t count = text_characters(text);
+            if (count < MinCharacters || count > MaxCharacters) {
+                return rfl::error("the length of the text '" + short_prefix(text) +
+                                  "' is not permitted");
+            }
+            if (!Pattern::validate(text)) {
+                using Name = typename Pattern::Name;
+                return rfl::error("the text '" + short_prefix(text) +
+                                  "' does not have the form of " + Name().str());
+            }
+            return Value{.text = std::move(text)};
+        });
+}
+
+template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters>
+void TextPart<Value, Pattern, MinCharacters, MaxCharacters>::write(const ReflectWriter &writer,
+                                                                   const Value &value,
+                                                                   const JsonObject &parent) {
+    ReflectParser<std::string>::write(writer, value.text, parent);
+}
+
+template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters>
+void TextPart<Value, Pattern, MinCharacters, MaxCharacters>::write(const ReflectWriter &writer,
+                                                                   const Value &value,
+                                                                   const JsonArray &parent) {
+    ReflectParser<std::string>::write(writer, value.text, parent);
+}
+
+// A struct of the model with one number field, `number`: the JSON is an integer from
+// `Minimum` to `Maximum`. The write does not examine the value.
+template <class Value, int64_t Minimum, int64_t Maximum> struct NumberPart {
+    static rfl::Result<Value> read(const ReflectReader &reader, const ReflectInput &var);
+    static void write(const ReflectWriter &writer, const Value &value, const JsonObject &parent);
+};
+
+template <class Value, int64_t Minimum, int64_t Maximum>
+rfl::Result<Value> NumberPart<Value, Minimum, Maximum>::read(const ReflectReader &reader,
+                                                             const ReflectInput &var) {
+    return ReflectParser<int64_t>::read(reader, var)
+        .and_then([](int64_t number) -> rfl::Result<Value> {
+            if (number < Minimum || number > Maximum) {
+                return rfl::error("the number " + std::to_string(number) + " is out of range");
+            }
+            return Value{.number = number};
+        });
+}
+
+template <class Value, int64_t Minimum, int64_t Maximum>
+void NumberPart<Value, Minimum, Maximum>::write(const ReflectWriter &writer, const Value &value,
+                                                const JsonObject &parent) {
+    ReflectParser<int64_t>::write(writer, value.number, parent);
+}
+
+// A struct of the model with a list in `items` and the constants `min_items` and
+// `max_items`: the JSON is an array of that number of items. The write does not examine the
+// number: metadata.describe writes a descriptor with no keys.
+template <class List> struct ListPart {
+    using Items = decltype(List::items);
+    static rfl::Result<List> read(const ReflectReader &reader, const ReflectInput &var);
+    static void write(const ReflectWriter &writer, const List &value, const JsonObject &parent);
+};
+
+template <class List>
+rfl::Result<List> ListPart<List>::read(const ReflectReader &reader, const ReflectInput &var) {
+    return ReflectParser<Items>::read(reader, var).and_then([](Items &&items) -> rfl::Result<List> {
+        if (items.size() < List::min_items || items.size() > List::max_items) {
+            return rfl::error("the number of items is not permitted");
+        }
+        return List{.items = std::move(items)};
+    });
+}
+
+template <class List>
+void ListPart<List>::write(const ReflectWriter &writer, const List &value,
+                           const JsonObject &parent) {
+    ReflectParser<Items>::write(writer, value.items, parent);
+}
+
 // A union of the model. It is a std::variant, and reflect-cpp reads and writes the tagged
 // union `Json` of the same forms. A form is selected by its tag, so no form is tried.
 template <class Variant, class Json> struct UnionPart {
@@ -371,6 +489,12 @@ void MirrorPart<Variant, Json>::write(const ReflectWriter &writer, const Variant
 // file from making their code.
 
 // descriptor_texts.cpp
+extern template struct TextPart<EntityId, UriPattern, 1, 1024>;
+extern template struct TextPart<HttpUrl, HttpUrlPattern, 1, 2048>;
+extern template struct TextPart<Lang, LangPattern, 1, 64>;
+extern template struct TextPart<Text, TextPattern, 1, 2048>;
+extern template struct NumberPart<EndpointIndex, 0, 65535>;
+extern template struct ListPart<LocalizedTexts>;
 extern template struct StructPart<LocalizedText>;
 extern template struct StructPart<LocalizedUrl>;
 extern template struct StructPart<Organization>;
@@ -404,6 +528,7 @@ extern template struct StructPart<AlgorithmSupport>;
 // descriptor_keys.cpp
 extern template struct UnionPart<DescriptorCertificate, JsonCertificate>;
 extern template struct UnionPart<DescriptorKey, JsonKey>;
+extern template struct ListPart<DescriptorKeys>;
 extern template struct UnionPart<Scope, JsonScope>;
 
 // descriptor_extensions.cpp
@@ -512,6 +637,28 @@ struct Parser<R, W, AssertionConsumerBinding, ProcessorsType> {
 
 // The parts: one full specialization for each struct and each union, for the reader, the
 // writer and the processors of the descriptor.
+
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, EntityId, ::json::ReflectProcessors>
+    : ::json::TextPart<EntityId, ::json::UriPattern, 1, 1024> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, HttpUrl, ::json::ReflectProcessors>
+    : ::json::TextPart<HttpUrl, ::json::HttpUrlPattern, 1, 2048> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, Lang, ::json::ReflectProcessors>
+    : ::json::TextPart<Lang, ::json::LangPattern, 1, 64> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, Text, ::json::ReflectProcessors>
+    : ::json::TextPart<Text, ::json::TextPattern, 1, 2048> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, EndpointIndex,
+              ::json::ReflectProcessors> : ::json::NumberPart<EndpointIndex, 0, 65535> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, LocalizedTexts,
+              ::json::ReflectProcessors> : ::json::ListPart<LocalizedTexts> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, DescriptorKeys,
+              ::json::ReflectProcessors> : ::json::ListPart<DescriptorKeys> {};
 
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, LocalizedText,

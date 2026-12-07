@@ -142,12 +142,12 @@ SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor, const std::s
     switch (role_of(resolved.form)) {
     case SpDescriptor::role: {
         SpDescriptor &sp = std::get<SpDescriptor>(resolved.form);
-        sp.keys = resolve_keys(sp.keys, directory);
+        sp.keys.items = resolve_keys(sp.keys.items, directory);
         break;
     }
     case IdpDescriptor::role: {
         IdpDescriptor &idp = std::get<IdpDescriptor>(resolved.form);
-        idp.keys = resolve_keys(idp.keys, directory);
+        idp.keys.items = resolve_keys(idp.keys.items, directory);
         break;
     }
     }
@@ -170,16 +170,16 @@ std::string bool_text(bool value) {
 xml::Element localized_text_element(const xml::Name &name, const LocalizedText &text) {
     return {
         .name = name,
-        .attributes = {{xml::XML.lang, text.lang}},
-        .text = text.text,
+        .attributes = {{xml::XML.lang, text.lang.text}},
+        .text = text.text.text,
     };
 }
 
 xml::Element localized_url_element(const xml::Name &name, const LocalizedUrl &url) {
     return {
         .name = name,
-        .attributes = {{xml::XML.lang, url.lang}},
-        .text = url.url,
+        .attributes = {{xml::XML.lang, url.lang.text}},
+        .text = url.url.text,
     };
 }
 
@@ -370,10 +370,10 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
     if (organization_member.has_value()) {
         const Organization &organization = organization_member.value();
         xml::Element element = {.name = xml::MD.Organization};
-        for (const LocalizedText &text : organization.names) {
+        for (const LocalizedText &text : organization.names.items) {
             element.children.push_back(localized_text_element(xml::MD.OrganizationName, text));
         }
-        for (const LocalizedText &text : organization.display_names) {
+        for (const LocalizedText &text : organization.display_names.items) {
             element.children.push_back(
                 localized_text_element(xml::MD.OrganizationDisplayName, text));
         }

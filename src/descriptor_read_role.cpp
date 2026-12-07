@@ -216,14 +216,14 @@ static AttributeConsumingService read_attribute_consuming_service(xml::Node elem
     expect_no_text(marked);
     Children children = {.elements = marked.parts.elements};
     while (next_is(children, xml::MD.ServiceName)) {
-        service.names.push_back(localized_text(take_child(children)));
+        service.names.items.push_back(localized_text(take_child(children)));
     }
     std::vector<LocalizedText> descriptions;
     while (next_is(children, xml::MD.ServiceDescription)) {
         descriptions.push_back(localized_text(take_child(children)));
     }
     if (!descriptions.empty()) {
-        service.descriptions = descriptions;
+        service.descriptions = LocalizedTexts{.items = descriptions};
     }
     while (next_is(children, xml::MD.RequestedAttribute)) {
         service.requested_attributes.push_back(read_requested_attribute(take_child(children)));
@@ -246,11 +246,12 @@ static AssertionConsumerServices read_assertion_consumer_services(Children &chil
                                   "not HTTP-POST");
         }
         AssertionConsumerService service = {
-            .index = read_number(take_necessary(endpoint, {"index"}), "index"),
+            .index = {.number = read_number(take_necessary(endpoint, {"index"}), "index")},
             .binding = AssertionConsumerBinding::POST,
-            .location = collapsed_text(take_necessary(endpoint, {"Location"}), "Location"),
+            .location = {.text =
+                             collapsed_text(take_necessary(endpoint, {"Location"}), "Location")},
         };
-        indexes.push_back(service.index);
+        indexes.push_back(service.index.number);
         defaults.push_back(take_is_default(endpoint));
         expect_all_taken(endpoint);
         expect_no_text(endpoint);

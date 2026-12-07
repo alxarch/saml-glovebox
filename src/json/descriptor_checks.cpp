@@ -172,22 +172,18 @@ static bool is_der_base64(std::string_view text) {
 
 // ---- The parts of the model ----
 
-static void check_localized_text(const LocalizedText &value, const std::string &pointer) {
-    check_lang(value.lang, member_pointer(pointer, "lang"));
-    check_text(value.text, member_pointer(pointer, "text"), 2048);
-}
-
-static void check_localized_texts(const std::vector<LocalizedText> &values,
-                                  const std::string &pointer) {
-    expect_count(values.size(), 1, 32, pointer);
-    for (size_t i = 0; i < values.size(); i++) {
-        check_localized_text(values[i], item_pointer(pointer, i));
+// The JSON layer checks the form of `lang` and `text`, and the number of texts
+// (descriptor_reflect.hpp). The bytes of a text stay a rule of the process.
+static void check_localized_texts(const LocalizedTexts &values, const std::string &pointer) {
+    for (size_t i = 0; i < values.items.size(); i++) {
+        expect_xml_text(values.items[i].text.text, member_pointer(item_pointer(pointer, i), "text"),
+                        2048);
     }
 }
 
+// The JSON layer checks the form of `lang` and `url` (descriptor_reflect.hpp).
 static void check_localized_url(const LocalizedUrl &value, const std::string &pointer) {
-    check_lang(value.lang, member_pointer(pointer, "lang"));
-    check_http_url(value.url, member_pointer(pointer, "url"));
+    expect_xml_text(value.url.text, member_pointer(pointer, "url"), 2048);
 }
 
 static void check_localized_urls(const std::vector<LocalizedUrl> &values,
@@ -332,10 +328,11 @@ static void check_attribute_consuming_services(const AttributeConsumingServices 
     }
 }
 
+// The JSON layer checks the range of `index` and the form of `location`
+// (descriptor_reflect.hpp).
 static void check_assertion_consumer_service(const AssertionConsumerService &value,
                                              const std::string &pointer) {
-    check_index(value.index, member_pointer(pointer, "index"));
-    check_http_url(value.location, member_pointer(pointer, "location"));
+    expect_xml_text(value.location.text, member_pointer(pointer, "location"), 2048);
 }
 
 static void check_assertion_consumer_services(const AssertionConsumerServices &value,
@@ -457,9 +454,9 @@ static void check_key(const DescriptorKey &value, const std::string &pointer) {
     }
 }
 
-// The keys of a role: 1 to 8, and one of them signs at least.
+// The keys of a role: one of them signs at least. The JSON layer checks that there are 1 to 8
+// (descriptor_reflect.hpp).
 static void check_keys(const std::vector<DescriptorKey> &keys, const std::string &pointer) {
-    expect_count(keys.size(), 1, 8, pointer);
     bool one_signs = false;
     for (size_t i = 0; i < keys.size(); i++) {
         check_key(keys[i], item_pointer(pointer, i));
@@ -881,16 +878,16 @@ static void check_conforms_to(const std::vector<profiles::Profile> &conforms_to)
                      "the list is not [web_sso], [saml2int], [eidas] or [saml2int, eidas]");
 }
 
-// The entity ID. descriptor-ID-01 is the code of an entity ID of more than 1024 bytes that
-// the schema accepts, because the schema counts characters.
-static void check_entity_id(const std::string &entity_id) {
-    if (entity_id.size() > MAX_ENTITY_ID_BYTES &&
-        character_count(entity_id) <= MAX_ENTITY_ID_BYTES) {
+// The entity ID. The JSON layer checks its form and its 1 to 1024 characters
+// (descriptor_reflect.hpp). descriptor-ID-01 is the code of an entity ID of more than 1024
+// bytes that the schema accepts, because the schema counts characters.
+static void check_entity_id(const EntityId &entity_id) {
+    if (entity_id.text.size() > MAX_ENTITY_ID_BYTES) {
         throw DescriptorError{{.code = CODE_ENTITY_ID_BYTES,
                                .pointer = "/entity_id",
                                .message = "the entity ID is more than 1024 bytes"}};
     }
-    check_uri(entity_id, "/entity_id", MAX_ENTITY_ID_BYTES);
+    expect_xml_text(entity_id.text, "/entity_id", MAX_ENTITY_ID_BYTES);
 }
 
 // Throws if the descriptor has the member eidas and conforms_to does not name eidas.
@@ -970,7 +967,7 @@ static void check_common_head(const SamlForm &form) {
 static void check_sp_descriptor(const SpDescriptor &value) {
     check_conforms_to(value.conforms_to);
     check_entity_id(value.entity_id);
-    check_keys(value.keys, "/keys");
+    check_keys(value.keys.items, "/keys");
     check_assertion_consumer_services(value.assertion_consumer_services,
                                       "/assertion_consumer_services");
     check_common_head(value);
@@ -990,7 +987,7 @@ static void check_sp_descriptor(const SpDescriptor &value) {
 static void check_idp_descriptor(const IdpDescriptor &value) {
     check_conforms_to(value.conforms_to);
     check_entity_id(value.entity_id);
-    check_keys(value.keys, "/keys");
+    check_keys(value.keys.items, "/keys");
     expect_count(value.single_sign_on_services.size(), 1, 16, "/single_sign_on_services");
     for (size_t i = 0; i < value.single_sign_on_services.size(); i++) {
         check_single_sign_on_service(value.single_sign_on_services[i],

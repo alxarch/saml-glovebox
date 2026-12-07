@@ -59,10 +59,10 @@ static void check_languages(const std::vector<std::string> &languages, const std
     }
 }
 
-static std::vector<std::string> languages_of(const std::vector<LocalizedText> &texts) {
+static std::vector<std::string> languages_of(const LocalizedTexts &texts) {
     std::vector<std::string> languages;
-    for (const LocalizedText &text : texts) {
-        languages.push_back(text.lang);
+    for (const LocalizedText &text : texts.items) {
+        languages.push_back(text.lang.text);
     }
     return languages;
 }
@@ -70,7 +70,7 @@ static std::vector<std::string> languages_of(const std::vector<LocalizedText> &t
 static std::vector<std::string> languages_of(const std::vector<LocalizedUrl> &urls) {
     std::vector<std::string> languages;
     for (const LocalizedUrl &url : urls) {
-        languages.push_back(url.lang);
+        languages.push_back(url.lang.text);
     }
     return languages;
 }
@@ -144,8 +144,8 @@ static void check_sp(const SpDescriptor &sp, std::vector<DescriptorProblem> &fou
     std::vector<int64_t> indexes;
     std::vector<std::pair<std::string, std::string>> places;
     for (const AssertionConsumerService &endpoint : sp.assertion_consumer_services.endpoints) {
-        indexes.push_back(endpoint.index);
-        places.push_back({"post", endpoint.location});
+        indexes.push_back(endpoint.index.number);
+        places.push_back({"post", endpoint.location.text});
     }
     check_indexes(indexes, sp.assertion_consumer_services.default_index,
                   "/assertion_consumer_services", found);
@@ -203,9 +203,9 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
     const std::optional<UiInfo> &ui_info = ui_info_of(form);
     if (ui_info.has_value()) {
         const UiInfo &info = ui_info.value();
-        check_languages(languages_of(info.display_names.value_or(std::vector<LocalizedText>{})),
+        check_languages(languages_of(info.display_names.value_or(LocalizedTexts{})),
                         "/ui_info/display_names", found);
-        check_languages(languages_of(info.descriptions.value_or(std::vector<LocalizedText>{})),
+        check_languages(languages_of(info.descriptions.value_or(LocalizedTexts{})),
                         "/ui_info/descriptions", found);
         std::vector<std::string> keyword_languages;
         for (const Keywords &keywords : info.keywords.value_or(std::vector<Keywords>{})) {

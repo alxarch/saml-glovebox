@@ -139,10 +139,10 @@ static Organization read_organization(xml::Node element) {
     Organization organization;
     Children children = {.elements = marked.parts.elements};
     while (next_is(children, xml::MD.OrganizationName)) {
-        organization.names.push_back(localized_text(take_child(children)));
+        organization.names.items.push_back(localized_text(take_child(children)));
     }
     while (next_is(children, xml::MD.OrganizationDisplayName)) {
-        organization.display_names.push_back(localized_text(take_child(children)));
+        organization.display_names.items.push_back(localized_text(take_child(children)));
     }
     while (next_is(children, xml::MD.OrganizationURL)) {
         organization.urls.push_back(localized_url(take_child(children)));
@@ -242,8 +242,8 @@ static SpDescriptor with_common_parts(SpDescriptor sp, const CommonParts &common
                                       const std::vector<profiles::Profile> &conforms_to,
                                       const std::string &entity_id) {
     sp.conforms_to = conforms_to;
-    sp.entity_id = entity_id;
-    sp.keys = common.keys;
+    sp.entity_id = {.text = entity_id};
+    sp.keys = {.items = common.keys};
     if (!common.single_logout_services.empty()) {
         sp.single_logout_services = common.single_logout_services;
     }
@@ -274,8 +274,8 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
                                        const std::vector<profiles::Profile> &conforms_to,
                                        const std::string &entity_id) {
     idp.conforms_to = conforms_to;
-    idp.entity_id = entity_id;
-    idp.keys = common.keys;
+    idp.entity_id = {.text = entity_id};
+    idp.keys = {.items = common.keys};
     if (!common.single_logout_services.empty()) {
         idp.single_logout_services = common.single_logout_services;
     }

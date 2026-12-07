@@ -45,15 +45,15 @@ static void put_texts(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *n
 }
 
 static void put_localized_texts(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
-                                const std::vector<LocalizedText> &texts) {
-    if (texts.empty()) {
+                                const LocalizedTexts &texts) {
+    if (texts.items.empty()) {
         return;
     }
     yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, name);
-    for (const LocalizedText &text : texts) {
+    for (const LocalizedText &text : texts.items) {
         yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
-        put_text(doc, item, "lang", text.lang);
-        put_text(doc, item, "text", text.text);
+        put_text(doc, item, "lang", text.lang.text);
+        put_text(doc, item, "text", text.text.text);
     }
 }
 
@@ -65,8 +65,8 @@ static void put_localized_urls(yyjson_mut_doc *doc, yyjson_mut_val *object, cons
     yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, name);
     for (const LocalizedUrl &url : urls) {
         yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
-        put_text(doc, item, "lang", url.lang);
-        put_text(doc, item, "url", url.url);
+        put_text(doc, item, "lang", url.lang.text);
+        put_text(doc, item, "url", url.url.text);
     }
 }
 
@@ -146,9 +146,8 @@ static void put_single_logout_services(yyjson_mut_doc *doc, yyjson_mut_val *obje
 static yyjson_mut_val *encode_ui_info(yyjson_mut_doc *doc, const UiInfo &info) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_localized_texts(doc, object, "display_names",
-                        info.display_names.value_or(std::vector<LocalizedText>{}));
-    put_localized_texts(doc, object, "descriptions",
-                        info.descriptions.value_or(std::vector<LocalizedText>{}));
+                        info.display_names.value_or(LocalizedTexts{}));
+    put_localized_texts(doc, object, "descriptions", info.descriptions.value_or(LocalizedTexts{}));
     if (info.keywords.has_value()) {
         yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "keywords");
         for (const Keywords &keywords : info.keywords.value()) {
@@ -329,9 +328,9 @@ static void put_sp_head(yyjson_mut_doc *doc, yyjson_mut_val *root, const SpDescr
     yyjson_mut_val *endpoints = yyjson_mut_obj_add_arr(doc, services, "endpoints");
     for (const AssertionConsumerService &endpoint : sp.assertion_consumer_services.endpoints) {
         yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, endpoints);
-        yyjson_mut_obj_add_int(doc, item, "index", endpoint.index);
+        yyjson_mut_obj_add_int(doc, item, "index", endpoint.index.number);
         put_word(doc, item, "binding", binding_text(Binding::POST));
-        put_text(doc, item, "location", endpoint.location);
+        put_text(doc, item, "location", endpoint.location.text);
     }
 }
 
@@ -362,7 +361,7 @@ static void put_sp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const SpDe
             yyjson_mut_obj_add_int(doc, item, "index", service.index);
             put_localized_texts(doc, item, "names", service.names);
             put_localized_texts(doc, item, "descriptions",
-                                service.descriptions.value_or(std::vector<LocalizedText>{}));
+                                service.descriptions.value_or(LocalizedTexts{}));
             yyjson_mut_val *requested = yyjson_mut_obj_add_arr(doc, item, "requested_attributes");
             for (const RequestedAttribute &attribute : service.requested_attributes) {
                 yyjson_mut_val *entry = yyjson_mut_arr_add_obj(doc, requested);

@@ -20,6 +20,36 @@ std::string_view assertion_consumer_binding_text(AssertionConsumerBinding bindin
     }
 }
 
+size_t text_characters(std::string_view text) {
+    size_t count = 0;
+    for (char character : text) {
+        uint8_t byte = static_cast<uint8_t>(character);
+        if ((byte & 0xC0) != 0x80) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+std::string short_prefix(std::string_view text) {
+    const size_t MAX_PREFIX_BYTES = 32;
+    if (text.size() <= MAX_PREFIX_BYTES) {
+        return std::string(text);
+    }
+    // The prefix stops in front of a character, not in its bytes.
+    size_t end = MAX_PREFIX_BYTES;
+    while (end > 0 && (static_cast<uint8_t>(text[end]) & 0xC0) == 0x80) {
+        end = end - 1;
+    }
+    return std::string(text.substr(0, end)) + "...";
+}
+
+template struct TextPart<EntityId, UriPattern, 1, 1024>;
+template struct TextPart<HttpUrl, HttpUrlPattern, 1, 2048>;
+template struct TextPart<Lang, LangPattern, 1, 64>;
+template struct TextPart<Text, TextPattern, 1, 2048>;
+template struct NumberPart<EndpointIndex, 0, 65535>;
+template struct ListPart<LocalizedTexts>;
 template struct StructPart<LocalizedText>;
 template struct StructPart<LocalizedUrl>;
 template struct StructPart<Organization>;

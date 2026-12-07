@@ -12,18 +12,18 @@ const std::vector<profiles::Profile> &conforms_to_of(const SamlForm &form) {
 const std::string &entity_id_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
-        return std::get<SpDescriptor>(form).entity_id;
+        return std::get<SpDescriptor>(form).entity_id.text;
     case IdpDescriptor::role:
-        return std::get<IdpDescriptor>(form).entity_id;
+        return std::get<IdpDescriptor>(form).entity_id.text;
     }
 }
 
 const std::vector<DescriptorKey> &keys_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
-        return std::get<SpDescriptor>(form).keys;
+        return std::get<SpDescriptor>(form).keys.items;
     case IdpDescriptor::role:
-        return std::get<IdpDescriptor>(form).keys;
+        return std::get<IdpDescriptor>(form).keys.items;
     }
 }
 
