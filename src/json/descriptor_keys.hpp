@@ -5,7 +5,7 @@
 
 #include <rfl.hpp>
 
-#include "../descriptor_model_keys.hpp"
+#include "../descriptor_model.hpp"
 #include "descriptor_parts.hpp"
 #include "reflect.hpp"
 

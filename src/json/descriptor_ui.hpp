@@ -4,7 +4,7 @@
 
 #include <rfl.hpp>
 
-#include "../descriptor_model_ui.hpp"
+#include "../descriptor_model.hpp"
 #include "descriptor_parts.hpp"
 #include "descriptor_texts.hpp"
 #include "reflect.hpp"
