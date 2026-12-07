@@ -59,8 +59,8 @@ static void expect_extension_value(xml::Node element, const std::string &value) 
 // The parts of an extension element that each level has: the name, the attributes, and
 // the content (child elements, or text).
 struct ExtensionParts {
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
     std::vector<xml::Node> elements;
     std::string text;
@@ -87,8 +87,8 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
     }
     Marked marked = marked_parts(element);
     ExtensionParts result = {
-        .namespace_uri = std::string(name.namespace_uri),
-        .name = std::string(name.local_name),
+        .namespace_uri = {.text = std::string(name.namespace_uri)},
+        .name = {.text = std::string(name.local_name)},
         .elements = marked.parts.elements,
     };
     if (marked.parts.attributes.size() > MAX_EXTENSION_ATTRIBUTES) {
@@ -111,7 +111,7 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
             member = name_text(attribute.name);
         }
         expect_extension_value(element, attribute.value);
-        attributes[member] = attribute.value;
+        attributes[member] = {.text = attribute.value};
     }
     if (!attributes.empty()) {
         result.attributes = attributes;
@@ -142,7 +142,7 @@ static ExtensionElement4 read_extension_element_4(xml::Node element, size_t &cou
             .namespace_uri = parts.namespace_uri,
             .name = parts.name,
             .attributes = parts.attributes,
-            .text = parts.text,
+            .text = {.text = parts.text},
         };
     }
     return ExtensionLeafEmpty{
@@ -161,7 +161,7 @@ static ExtensionElement3 read_extension_element_3(xml::Node element, size_t &cou
             .attributes = parts.attributes,
         };
         for (xml::Node child : parts.elements) {
-            result.elements.push_back(read_extension_element_4(child, count));
+            result.elements.items.push_back(read_extension_element_4(child, count));
         }
         return result;
     }
@@ -170,7 +170,7 @@ static ExtensionElement3 read_extension_element_3(xml::Node element, size_t &cou
             .namespace_uri = parts.namespace_uri,
             .name = parts.name,
             .attributes = parts.attributes,
-            .text = parts.text,
+            .text = {.text = parts.text},
         };
     }
     return ExtensionEmpty{
@@ -189,7 +189,7 @@ static ExtensionElement2 read_extension_element_2(xml::Node element, size_t &cou
             .attributes = parts.attributes,
         };
         for (xml::Node child : parts.elements) {
-            result.elements.push_back(read_extension_element_3(child, count));
+            result.elements.items.push_back(read_extension_element_3(child, count));
         }
         return result;
     }
@@ -198,7 +198,7 @@ static ExtensionElement2 read_extension_element_2(xml::Node element, size_t &cou
             .namespace_uri = parts.namespace_uri,
             .name = parts.name,
             .attributes = parts.attributes,
-            .text = parts.text,
+            .text = {.text = parts.text},
         };
     }
     return ExtensionEmpty{
@@ -217,7 +217,7 @@ ExtensionElement1 read_extension_element_1(xml::Node element, size_t &count) {
             .attributes = parts.attributes,
         };
         for (xml::Node child : parts.elements) {
-            result.elements.push_back(read_extension_element_2(child, count));
+            result.elements.items.push_back(read_extension_element_2(child, count));
         }
         return result;
     }
@@ -226,7 +226,7 @@ ExtensionElement1 read_extension_element_1(xml::Node element, size_t &count) {
             .namespace_uri = parts.namespace_uri,
             .name = parts.name,
             .attributes = parts.attributes,
-            .text = parts.text,
+            .text = {.text = parts.text},
         };
     }
     return ExtensionEmpty{

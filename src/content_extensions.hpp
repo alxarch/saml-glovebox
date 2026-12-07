@@ -13,5 +13,5 @@
 // selection at each level: 32 at most. An element of a namespace that the model has a
 // type for is not in the result, because the result has it as a typed member. Nothing if
 // no element is selected.
-std::optional<std::vector<ExtensionElement1>>
-selected_extensions(xml::Node extensions, const std::vector<ExtensionName> &names);
+std::optional<ExtensionList1> selected_extensions(xml::Node extensions,
+                                                  const std::vector<ExtensionName> &names);

@@ -588,15 +588,43 @@ struct Registration {
 // has one union for each level: ExtensionElement1 is the level of the list, and
 // ExtensionElement4 is the deepest level.
 
+// The namespace of an extension element: an absolute URI of 1 to 2048 characters, and not a
+// reserved namespace (descriptor_checks.cpp).
+struct ExtensionNamespace {
+    std::string text;
+    bool operator==(const ExtensionNamespace &other) const = default;
+};
+
+// The local name of an extension element: [A-Za-z_][A-Za-z0-9._-]*, 1 to 256 characters.
+struct ExtensionLocalName {
+    std::string text;
+    bool operator==(const ExtensionLocalName &other) const = default;
+};
+
+// The value of an attribute of an extension element: 0 to 4096 characters with no refused
+// control character, and not the form of a QName with a prefix of the XML writer
+// (descriptor_checks.cpp).
+struct ExtensionValue {
+    std::string text;
+    bool operator==(const ExtensionValue &other) const = default;
+};
+
+// The text of an extension element: as an ExtensionValue, with 1 character at least.
+struct ExtensionTextValue {
+    std::string text;
+    bool operator==(const ExtensionTextValue &other) const = default;
+};
+
 // The attributes of an extension element: the name of an attribute, its local name or
-// "{namespace}local", and its value.
-using ExtensionAttributes = std::map<std::string, std::string>;
+// "{namespace}local", and its value. 1 to 16 attributes, each name of its form
+// (descriptor_checks.cpp).
+using ExtensionAttributes = std::map<std::string, ExtensionValue>;
 
 // An extension element of the levels 1 to 3 with no content.
 struct ExtensionEmpty {
     static constexpr ExtensionContent content = ExtensionContent::EMPTY;
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
     bool operator==(const ExtensionEmpty &other) const = default;
 };
@@ -604,18 +632,18 @@ struct ExtensionEmpty {
 // An extension element of the levels 1 to 3 with text and no child element.
 struct ExtensionText {
     static constexpr ExtensionContent content = ExtensionContent::TEXT;
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::string text;
+    ExtensionTextValue text;
     bool operator==(const ExtensionText &other) const = default;
 };
 
 // An extension element of the level 4 with no content.
 struct ExtensionLeafEmpty {
     static constexpr ExtensionLeafContent content = ExtensionLeafContent::EMPTY;
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
     bool operator==(const ExtensionLeafEmpty &other) const = default;
 };
@@ -623,10 +651,10 @@ struct ExtensionLeafEmpty {
 // An extension element of the level 4 with text.
 struct ExtensionLeafText {
     static constexpr ExtensionLeafContent content = ExtensionLeafContent::TEXT;
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::string text;
+    ExtensionTextValue text;
     bool operator==(const ExtensionLeafText &other) const = default;
 };
 
@@ -636,13 +664,16 @@ inline ExtensionLeafContent content_of_4(const ExtensionElement4 &element) {
     return std::visit([](const auto &form) { return form.content; }, element);
 }
 
+// The extension elements of the level 4 in a parent element: 1 to 32.
+using ExtensionList4 = Items<ExtensionElement4, 1, 32>;
+
 // An extension element of the level 3 with child elements of the level 4.
 struct ExtensionElements3 {
     static constexpr ExtensionContent content = ExtensionContent::ELEMENTS;
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::vector<ExtensionElement4> elements;
+    ExtensionList4 elements;
     bool operator==(const ExtensionElements3 &other) const = default;
 };
 
@@ -652,13 +683,16 @@ inline ExtensionContent content_of_3(const ExtensionElement3 &element) {
     return std::visit([](const auto &form) { return form.content; }, element);
 }
 
+// The extension elements of the level 3 in a parent element: 1 to 32.
+using ExtensionList3 = Items<ExtensionElement3, 1, 32>;
+
 // An extension element of the level 2 with child elements of the level 3.
 struct ExtensionElements2 {
     static constexpr ExtensionContent content = ExtensionContent::ELEMENTS;
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::vector<ExtensionElement3> elements;
+    ExtensionList3 elements;
     bool operator==(const ExtensionElements2 &other) const = default;
 };
 
@@ -668,13 +702,16 @@ inline ExtensionContent content_of_2(const ExtensionElement2 &element) {
     return std::visit([](const auto &form) { return form.content; }, element);
 }
 
+// The extension elements of the level 2 in a parent element: 1 to 32.
+using ExtensionList2 = Items<ExtensionElement2, 1, 32>;
+
 // An extension element of the level 1 with child elements of the level 2.
 struct ExtensionElements1 {
     static constexpr ExtensionContent content = ExtensionContent::ELEMENTS;
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::vector<ExtensionElement2> elements;
+    ExtensionList2 elements;
     bool operator==(const ExtensionElements1 &other) const = default;
 };
 
@@ -683,6 +720,9 @@ using ExtensionElement1 = std::variant<ExtensionEmpty, ExtensionText, ExtensionE
 inline ExtensionContent content_of_1(const ExtensionElement1 &element) {
     return std::visit([](const auto &form) { return form.content; }, element);
 }
+
+// The definition `extensions`: 1 to 32 extension elements of the level 1.
+using ExtensionList1 = Items<ExtensionElement1, 1, 32>;
 
 // ---- The descriptor ----
 
@@ -704,13 +744,13 @@ struct SpDescriptor {
     std::optional<AttributeConsumingServices> attribute_consuming_services;
     std::optional<DiscoveryResponses> discovery_responses;
     std::optional<SpEidas> eidas;
-    std::optional<std::vector<ExtensionElement1>> role_extensions;
+    std::optional<ExtensionList1> role_extensions;
     std::optional<Organization> organization;
     std::optional<Contacts> contacts;
     std::optional<Registration> registration;
     std::optional<std::vector<DescriptorAttribute>> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
-    std::optional<std::vector<ExtensionElement1>> entity_extensions;
+    std::optional<ExtensionList1> entity_extensions;
     bool operator==(const SpDescriptor &other) const = default;
 };
 
@@ -732,13 +772,13 @@ struct IdpDescriptor {
     std::optional<Items<Scope, 1, 64>> scopes;
     std::optional<DiscoHints> disco_hints;
     std::optional<IdpEidas> eidas;
-    std::optional<std::vector<ExtensionElement1>> role_extensions;
+    std::optional<ExtensionList1> role_extensions;
     std::optional<Organization> organization;
     std::optional<Contacts> contacts;
     std::optional<Registration> registration;
     std::optional<std::vector<DescriptorAttribute>> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
-    std::optional<std::vector<ExtensionElement1>> entity_extensions;
+    std::optional<ExtensionList1> entity_extensions;
     bool operator==(const IdpDescriptor &other) const = default;
 };
 
@@ -790,13 +830,13 @@ const std::vector<DescriptorKey> &keys_of(const SamlForm &form);
 const std::optional<SingleLogoutServices> &single_logout_services_of(const SamlForm &form);
 const std::optional<NameIdFormats> &name_id_formats_of(const SamlForm &form);
 const std::optional<UiInfo> &ui_info_of(const SamlForm &form);
-const std::optional<std::vector<ExtensionElement1>> &role_extensions_of(const SamlForm &form);
+const std::optional<ExtensionList1> &role_extensions_of(const SamlForm &form);
 const std::optional<Organization> &organization_of(const SamlForm &form);
 const std::optional<Contacts> &contacts_of(const SamlForm &form);
 const std::optional<Registration> &registration_of(const SamlForm &form);
 const std::optional<std::vector<DescriptorAttribute>> &entity_attributes_of(const SamlForm &form);
 const std::optional<AlgorithmSupport> &algorithm_support_of(const SamlForm &form);
-const std::optional<std::vector<ExtensionElement1>> &entity_extensions_of(const SamlForm &form);
+const std::optional<ExtensionList1> &entity_extensions_of(const SamlForm &form);
 
 // ---- Keys ----
 

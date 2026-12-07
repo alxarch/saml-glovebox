@@ -30,8 +30,8 @@ static bool is_selected(const xml::Name &name, const std::vector<ExtensionName> 
 // element of the model has (SPECIFICATION.md, section 13.1.4): the name, the attributes,
 // and the content.
 struct DescribedExtension {
-    std::string namespace_uri;
-    std::string name;
+    ExtensionNamespace namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
     // The child elements whose names are in `names`.
     std::vector<xml::Node> elements;
@@ -69,8 +69,8 @@ describe_extension_parts(xml::Node element, const std::vector<ExtensionName> &na
         return std::nullopt;
     }
     DescribedExtension result = {
-        .namespace_uri = std::string(name.namespace_uri),
-        .name = std::string(name.local_name),
+        .namespace_uri = {.text = std::string(name.namespace_uri)},
+        .name = {.text = std::string(name.local_name)},
         .has_elements = !parts.elements.empty(),
     };
     ExtensionAttributes attributes;
@@ -83,7 +83,7 @@ describe_extension_parts(xml::Node element, const std::vector<ExtensionName> &na
                        is_xml_text_within(attribute.value, 4096) &&
                        is_extension_value(attribute.value);
         if (correct && attributes.size() < MAX_EXTENSION_ATTRIBUTES) {
-            attributes[member] = attribute.value;
+            attributes[member] = {.text = attribute.value};
         }
     }
     if (!attributes.empty()) {
@@ -122,7 +122,7 @@ describe_extension_element_4(xml::Node element, const std::vector<ExtensionName>
         .namespace_uri = parts.value().namespace_uri,
         .name = parts.value().name,
         .attributes = parts.value().attributes,
-        .text = parts.value().text,
+        .text = {.text = parts.value().text},
     };
 }
 
@@ -140,15 +140,15 @@ describe_extension_element_3(xml::Node element, const std::vector<ExtensionName>
         .attributes = value.attributes,
     };
     for (xml::Node child : value.elements) {
-        if (parent.elements.size() >= MAX_EXTENSION_CHILDREN) {
+        if (parent.elements.items.size() >= MAX_EXTENSION_CHILDREN) {
             continue;
         }
         std::optional<ExtensionElement4> item = describe_extension_element_4(child, names, count);
         if (item.has_value()) {
-            parent.elements.push_back(item.value());
+            parent.elements.items.push_back(item.value());
         }
     }
-    if (!parent.elements.empty()) {
+    if (!parent.elements.items.empty()) {
         return parent;
     }
     if (value.has_elements || value.text.empty()) {
@@ -162,7 +162,7 @@ describe_extension_element_3(xml::Node element, const std::vector<ExtensionName>
         .namespace_uri = value.namespace_uri,
         .name = value.name,
         .attributes = value.attributes,
-        .text = value.text,
+        .text = {.text = value.text},
     };
 }
 
@@ -180,15 +180,15 @@ describe_extension_element_2(xml::Node element, const std::vector<ExtensionName>
         .attributes = value.attributes,
     };
     for (xml::Node child : value.elements) {
-        if (parent.elements.size() >= MAX_EXTENSION_CHILDREN) {
+        if (parent.elements.items.size() >= MAX_EXTENSION_CHILDREN) {
             continue;
         }
         std::optional<ExtensionElement3> item = describe_extension_element_3(child, names, count);
         if (item.has_value()) {
-            parent.elements.push_back(item.value());
+            parent.elements.items.push_back(item.value());
         }
     }
-    if (!parent.elements.empty()) {
+    if (!parent.elements.items.empty()) {
         return parent;
     }
     if (value.has_elements || value.text.empty()) {
@@ -202,7 +202,7 @@ describe_extension_element_2(xml::Node element, const std::vector<ExtensionName>
         .namespace_uri = value.namespace_uri,
         .name = value.name,
         .attributes = value.attributes,
-        .text = value.text,
+        .text = {.text = value.text},
     };
 }
 
@@ -220,15 +220,15 @@ describe_extension_element_1(xml::Node element, const std::vector<ExtensionName>
         .attributes = value.attributes,
     };
     for (xml::Node child : value.elements) {
-        if (parent.elements.size() >= MAX_EXTENSION_CHILDREN) {
+        if (parent.elements.items.size() >= MAX_EXTENSION_CHILDREN) {
             continue;
         }
         std::optional<ExtensionElement2> item = describe_extension_element_2(child, names, count);
         if (item.has_value()) {
-            parent.elements.push_back(item.value());
+            parent.elements.items.push_back(item.value());
         }
     }
-    if (!parent.elements.empty()) {
+    if (!parent.elements.items.empty()) {
         return parent;
     }
     if (value.has_elements || value.text.empty()) {
@@ -242,25 +242,25 @@ describe_extension_element_1(xml::Node element, const std::vector<ExtensionName>
         .namespace_uri = value.namespace_uri,
         .name = value.name,
         .attributes = value.attributes,
-        .text = value.text,
+        .text = {.text = value.text},
     };
 }
 
-std::optional<std::vector<ExtensionElement1>>
-selected_extensions(xml::Node extensions, const std::vector<ExtensionName> &names) {
-    std::vector<ExtensionElement1> elements;
+std::optional<ExtensionList1> selected_extensions(xml::Node extensions,
+                                                  const std::vector<ExtensionName> &names) {
+    ExtensionList1 elements;
     size_t count = 0;
     for (xml::Node child : extensions.children()) {
-        if (!is_selected(child.name(), names) || elements.size() >= MAX_EXTENSION_CHILDREN) {
+        if (!is_selected(child.name(), names) || elements.items.size() >= MAX_EXTENSION_CHILDREN) {
             continue;
         }
         std::optional<ExtensionElement1> element =
             describe_extension_element_1(child, names, count);
         if (element.has_value()) {
-            elements.push_back(element.value());
+            elements.items.push_back(element.value());
         }
     }
-    if (elements.empty()) {
+    if (elements.items.empty()) {
         return std::nullopt;
     }
     return elements;

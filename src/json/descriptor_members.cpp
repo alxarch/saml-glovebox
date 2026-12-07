@@ -218,27 +218,28 @@ static yyjson_mut_val *encode_ui_info(yyjson_mut_doc *doc, const UiInfo &info) {
 // `content`, `namespace`, `name` and `attributes`.
 static yyjson_mut_val *add_extension_item(yyjson_mut_doc *doc, yyjson_mut_val *array,
                                           std::string_view content,
-                                          const std::string &namespace_uri, const std::string &name,
+                                          const ExtensionNamespace &namespace_uri,
+                                          const ExtensionLocalName &name,
                                           const std::optional<ExtensionAttributes> &attributes) {
     yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
     put_word(doc, item, "content", content);
-    put_text(doc, item, "namespace", namespace_uri);
-    put_text(doc, item, "name", name);
+    put_text(doc, item, "namespace", namespace_uri.text);
+    put_text(doc, item, "name", name.text);
     if (attributes.has_value()) {
         yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, item, "attributes");
-        for (const std::pair<const std::string, std::string> &attribute : attributes.value()) {
+        for (const std::pair<const std::string, ExtensionValue> &attribute : attributes.value()) {
+            const std::string &value = attribute.second.text;
             yyjson_mut_obj_add(
                 object, yyjson_mut_strncpy(doc, attribute.first.data(), attribute.first.size()),
-                yyjson_mut_strncpy(doc, attribute.second.data(), attribute.second.size()));
+                yyjson_mut_strncpy(doc, value.data(), value.size()));
         }
     }
     return item;
 }
 
-static yyjson_mut_val *encode_extensions_4(yyjson_mut_doc *doc,
-                                           const std::vector<ExtensionElement4> &elements) {
+static yyjson_mut_val *encode_extensions_4(yyjson_mut_doc *doc, const ExtensionList4 &elements) {
     yyjson_mut_val *array = yyjson_mut_arr(doc);
-    for (const ExtensionElement4 &element : elements) {
+    for (const ExtensionElement4 &element : elements.items) {
         switch (content_of_4(element)) {
         case ExtensionLeafEmpty::content: {
             const ExtensionLeafEmpty &empty = std::get<ExtensionLeafEmpty>(element);
@@ -250,7 +251,7 @@ static yyjson_mut_val *encode_extensions_4(yyjson_mut_doc *doc,
             const ExtensionLeafText &text = std::get<ExtensionLeafText>(element);
             yyjson_mut_val *item = add_extension_item(doc, array, "text", text.namespace_uri,
                                                       text.name, text.attributes);
-            put_text(doc, item, "text", text.text);
+            put_text(doc, item, "text", text.text.text);
             break;
         }
         }
@@ -258,10 +259,9 @@ static yyjson_mut_val *encode_extensions_4(yyjson_mut_doc *doc,
     return array;
 }
 
-static yyjson_mut_val *encode_extensions_3(yyjson_mut_doc *doc,
-                                           const std::vector<ExtensionElement3> &elements) {
+static yyjson_mut_val *encode_extensions_3(yyjson_mut_doc *doc, const ExtensionList3 &elements) {
     yyjson_mut_val *array = yyjson_mut_arr(doc);
-    for (const ExtensionElement3 &element : elements) {
+    for (const ExtensionElement3 &element : elements.items) {
         switch (content_of_3(element)) {
         case ExtensionEmpty::content: {
             const ExtensionEmpty &empty = std::get<ExtensionEmpty>(element);
@@ -273,7 +273,7 @@ static yyjson_mut_val *encode_extensions_3(yyjson_mut_doc *doc,
             const ExtensionText &text = std::get<ExtensionText>(element);
             yyjson_mut_val *item = add_extension_item(doc, array, "text", text.namespace_uri,
                                                       text.name, text.attributes);
-            put_text(doc, item, "text", text.text);
+            put_text(doc, item, "text", text.text.text);
             break;
         }
         case ExtensionElements3::content: {
@@ -289,10 +289,9 @@ static yyjson_mut_val *encode_extensions_3(yyjson_mut_doc *doc,
     return array;
 }
 
-static yyjson_mut_val *encode_extensions_2(yyjson_mut_doc *doc,
-                                           const std::vector<ExtensionElement2> &elements) {
+static yyjson_mut_val *encode_extensions_2(yyjson_mut_doc *doc, const ExtensionList2 &elements) {
     yyjson_mut_val *array = yyjson_mut_arr(doc);
-    for (const ExtensionElement2 &element : elements) {
+    for (const ExtensionElement2 &element : elements.items) {
         switch (content_of_2(element)) {
         case ExtensionEmpty::content: {
             const ExtensionEmpty &empty = std::get<ExtensionEmpty>(element);
@@ -304,7 +303,7 @@ static yyjson_mut_val *encode_extensions_2(yyjson_mut_doc *doc,
             const ExtensionText &text = std::get<ExtensionText>(element);
             yyjson_mut_val *item = add_extension_item(doc, array, "text", text.namespace_uri,
                                                       text.name, text.attributes);
-            put_text(doc, item, "text", text.text);
+            put_text(doc, item, "text", text.text.text);
             break;
         }
         case ExtensionElements2::content: {
@@ -320,10 +319,9 @@ static yyjson_mut_val *encode_extensions_2(yyjson_mut_doc *doc,
     return array;
 }
 
-static yyjson_mut_val *encode_extensions_1(yyjson_mut_doc *doc,
-                                           const std::vector<ExtensionElement1> &elements) {
+static yyjson_mut_val *encode_extensions_1(yyjson_mut_doc *doc, const ExtensionList1 &elements) {
     yyjson_mut_val *array = yyjson_mut_arr(doc);
-    for (const ExtensionElement1 &element : elements) {
+    for (const ExtensionElement1 &element : elements.items) {
         switch (content_of_1(element)) {
         case ExtensionEmpty::content: {
             const ExtensionEmpty &empty = std::get<ExtensionEmpty>(element);
@@ -335,7 +333,7 @@ static yyjson_mut_val *encode_extensions_1(yyjson_mut_doc *doc,
             const ExtensionText &text = std::get<ExtensionText>(element);
             yyjson_mut_val *item = add_extension_item(doc, array, "text", text.namespace_uri,
                                                       text.name, text.attributes);
-            put_text(doc, item, "text", text.text);
+            put_text(doc, item, "text", text.text.text);
             break;
         }
         case ExtensionElements1::content: {
@@ -570,7 +568,7 @@ void put_saml_descriptor_members(yyjson_mut_doc *doc, yyjson_mut_val *root,
         put_idp_members(doc, root, std::get<IdpDescriptor>(form));
         break;
     }
-    const std::optional<std::vector<ExtensionElement1>> &role_extensions = role_extensions_of(form);
+    const std::optional<ExtensionList1> &role_extensions = role_extensions_of(form);
     if (role_extensions.has_value()) {
         yyjson_mut_obj_add_val(doc, root, "role_extensions",
                                encode_extensions_1(doc, role_extensions.value()));
@@ -598,8 +596,7 @@ void put_saml_descriptor_members(yyjson_mut_doc *doc, yyjson_mut_val *root,
     if (algorithm_support.has_value()) {
         put_algorithm_support(doc, root, algorithm_support.value());
     }
-    const std::optional<std::vector<ExtensionElement1>> &entity_extensions =
-        entity_extensions_of(form);
+    const std::optional<ExtensionList1> &entity_extensions = entity_extensions_of(form);
     if (entity_extensions.has_value()) {
         yyjson_mut_obj_add_val(doc, root, "entity_extensions",
                                encode_extensions_1(doc, entity_extensions.value()));

@@ -77,13 +77,13 @@ static std::vector<std::string> languages_of(const LocalizedUrls &urls) {
 
 // The elements of an extensions list in all its levels: one function for each level of
 // the model. The schema has four levels.
-static size_t extension_count_4(const std::vector<ExtensionElement4> &elements) {
-    return elements.size();
+static size_t extension_count_4(const ExtensionList4 &elements) {
+    return elements.items.size();
 }
 
-static size_t extension_count_3(const std::vector<ExtensionElement3> &elements) {
+static size_t extension_count_3(const ExtensionList3 &elements) {
     size_t count = 0;
-    for (const ExtensionElement3 &element : elements) {
+    for (const ExtensionElement3 &element : elements.items) {
         count = count + 1;
         switch (content_of_3(element)) {
         case ExtensionEmpty::content:
@@ -97,9 +97,9 @@ static size_t extension_count_3(const std::vector<ExtensionElement3> &elements) 
     return count;
 }
 
-static size_t extension_count_2(const std::vector<ExtensionElement2> &elements) {
+static size_t extension_count_2(const ExtensionList2 &elements) {
     size_t count = 0;
-    for (const ExtensionElement2 &element : elements) {
+    for (const ExtensionElement2 &element : elements.items) {
         count = count + 1;
         switch (content_of_2(element)) {
         case ExtensionEmpty::content:
@@ -113,9 +113,9 @@ static size_t extension_count_2(const std::vector<ExtensionElement2> &elements) 
     return count;
 }
 
-static size_t extension_count(const std::optional<std::vector<ExtensionElement1>> &elements) {
+static size_t extension_count(const std::optional<ExtensionList1> &elements) {
     size_t count = 0;
-    for (const ExtensionElement1 &element : elements.value_or(std::vector<ExtensionElement1>{})) {
+    for (const ExtensionElement1 &element : elements.value_or(ExtensionList1{}).items) {
         count = count + 1;
         switch (content_of_1(element)) {
         case ExtensionEmpty::content:

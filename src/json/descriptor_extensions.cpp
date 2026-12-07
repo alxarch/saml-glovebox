@@ -5,6 +5,15 @@
 
 namespace json {
 
+template struct TextPart<ExtensionNamespace, UriPattern, 1, 2048>;
+template struct TextPart<ExtensionLocalName, ExtensionNamePattern, 1, 256>;
+template struct TextPart<ExtensionValue, ExtensionValuePattern, 0, 4096>;
+template struct TextPart<ExtensionTextValue, ExtensionValuePattern, 1, 4096>;
+template struct ListPart<ExtensionList1>;
+template struct ListPart<ExtensionList2>;
+template struct ListPart<ExtensionList3>;
+template struct ListPart<ExtensionList4>;
+
 static_assert(rfl::num_fields<ExtensionEmpty> == rfl::num_fields<ExtensionEmptyJson>);
 
 ExtensionEmpty to_model(const ExtensionEmptyJson &value) {

@@ -560,26 +560,29 @@ static void check_registration(const Registration &value, const std::string &poi
 
 // ---- Extension elements: one function for each of the four levels ----
 
-// The members that each level has: the namespace, the name and the attributes.
-static void check_extension_head(std::string_view namespace_uri, const std::string &name,
+// The members that each level has: the namespace, the name and the attributes. The JSON
+// layer checks the form of the namespace, of the name and of each value, and the number of
+// elements of each list (descriptor_reflect.hpp). These stay checks here: a reserved
+// namespace and a value with the form of a QName (`not` of the schema), the names of the
+// attributes (propertyNames), the number of attributes (minProperties and maxProperties),
+// and the bytes of each text.
+static void check_extension_head(const ExtensionNamespace &namespace_uri,
+                                 const ExtensionLocalName &name,
                                  const std::optional<ExtensionAttributes> &attributes,
                                  const std::string &pointer) {
     std::string namespace_pointer = member_pointer(pointer, "namespace");
-    expect_text_length(namespace_uri, namespace_pointer, 1, 2048);
-    expect_form(is_uri(namespace_uri), namespace_pointer, "an absolute URI");
-    if (is_reserved_namespace(namespace_uri)) {
+    expect_xml_text(namespace_uri.text, namespace_pointer, 2048);
+    if (is_reserved_namespace(namespace_uri.text)) {
         throw form_error(namespace_pointer, "the namespace is reserved");
     }
-    std::string name_pointer = member_pointer(pointer, "name");
-    expect_text_length(name, name_pointer, 1, 256);
-    expect_form(is_extension_name(name), name_pointer, "an XML name with no prefix");
+    expect_xml_text(name.text, member_pointer(pointer, "name"), 256);
     if (!attributes.has_value()) {
         return;
     }
     std::string attributes_pointer = member_pointer(pointer, "attributes");
     const ExtensionAttributes &map = attributes.value();
     expect_count(map.size(), 1, 16, attributes_pointer);
-    for (const std::pair<const std::string, std::string> &attribute : map) {
+    for (const std::pair<const std::string, ExtensionValue> &attribute : map) {
         std::string attribute_pointer = member_pointer(attributes_pointer, attribute.first);
         bool correct_name = character_count(attribute.first) <= 2400 &&
                             is_extension_attribute_name(attribute.first);
@@ -587,16 +590,16 @@ static void check_extension_head(std::string_view namespace_uri, const std::stri
             throw form_error(attribute_pointer, "the attribute name is not permitted");
         }
         expect_xml_text(attribute.first, attribute_pointer, 2400);
-        expect_text_length(attribute.second, attribute_pointer, 0, 4096);
-        expect_form(is_extension_value(attribute.second), attribute_pointer,
+        expect_xml_text(attribute.second.text, attribute_pointer, 4096);
+        expect_form(is_extension_value(attribute.second.text), attribute_pointer,
                     "a value of an extension");
     }
 }
 
-static void check_extension_text(const std::string &text, const std::string &pointer) {
+static void check_extension_text(const ExtensionTextValue &text, const std::string &pointer) {
     std::string text_pointer = member_pointer(pointer, "text");
-    expect_text_length(text, text_pointer, 1, 4096);
-    expect_form(is_extension_value(text), text_pointer, "a value of an extension");
+    expect_xml_text(text.text, text_pointer, 4096);
+    expect_form(is_extension_value(text.text), text_pointer, "a value of an extension");
 }
 
 static void check_extension_1(const ExtensionElement1 &element, const std::string &pointer);
@@ -604,35 +607,27 @@ static void check_extension_2(const ExtensionElement2 &element, const std::strin
 static void check_extension_3(const ExtensionElement3 &element, const std::string &pointer);
 static void check_extension_4(const ExtensionElement4 &element, const std::string &pointer);
 
-static void check_extensions_1(const std::vector<ExtensionElement1> &elements,
-                               const std::string &pointer) {
-    expect_count(elements.size(), 1, 32, pointer);
-    for (size_t i = 0; i < elements.size(); i++) {
-        check_extension_1(elements[i], item_pointer(pointer, i));
+static void check_extensions_1(const ExtensionList1 &elements, const std::string &pointer) {
+    for (size_t i = 0; i < elements.items.size(); i++) {
+        check_extension_1(elements.items[i], item_pointer(pointer, i));
     }
 }
 
-static void check_extensions_2(const std::vector<ExtensionElement2> &elements,
-                               const std::string &pointer) {
-    expect_count(elements.size(), 1, 32, pointer);
-    for (size_t i = 0; i < elements.size(); i++) {
-        check_extension_2(elements[i], item_pointer(pointer, i));
+static void check_extensions_2(const ExtensionList2 &elements, const std::string &pointer) {
+    for (size_t i = 0; i < elements.items.size(); i++) {
+        check_extension_2(elements.items[i], item_pointer(pointer, i));
     }
 }
 
-static void check_extensions_3(const std::vector<ExtensionElement3> &elements,
-                               const std::string &pointer) {
-    expect_count(elements.size(), 1, 32, pointer);
-    for (size_t i = 0; i < elements.size(); i++) {
-        check_extension_3(elements[i], item_pointer(pointer, i));
+static void check_extensions_3(const ExtensionList3 &elements, const std::string &pointer) {
+    for (size_t i = 0; i < elements.items.size(); i++) {
+        check_extension_3(elements.items[i], item_pointer(pointer, i));
     }
 }
 
-static void check_extensions_4(const std::vector<ExtensionElement4> &elements,
-                               const std::string &pointer) {
-    expect_count(elements.size(), 1, 32, pointer);
-    for (size_t i = 0; i < elements.size(); i++) {
-        check_extension_4(elements[i], item_pointer(pointer, i));
+static void check_extensions_4(const ExtensionList4 &elements, const std::string &pointer) {
+    for (size_t i = 0; i < elements.items.size(); i++) {
+        check_extension_4(elements.items[i], item_pointer(pointer, i));
     }
 }
 
@@ -761,7 +756,7 @@ static void expect_eidas_named(const std::vector<profiles::Profile> &conforms_to
 
 // The members that both roles have, after `eidas`.
 static void check_common_tail(const SamlForm &form) {
-    const std::optional<std::vector<ExtensionElement1>> &role_extensions = role_extensions_of(form);
+    const std::optional<ExtensionList1> &role_extensions = role_extensions_of(form);
     if (role_extensions.has_value()) {
         check_extensions_1(role_extensions.value(), "/role_extensions");
     }
@@ -791,8 +786,7 @@ static void check_common_tail(const SamlForm &form) {
     if (algorithm_support.has_value()) {
         check_algorithm_support(algorithm_support.value(), "/algorithm_support");
     }
-    const std::optional<std::vector<ExtensionElement1>> &entity_extensions =
-        entity_extensions_of(form);
+    const std::optional<ExtensionList1> &entity_extensions = entity_extensions_of(form);
     if (entity_extensions.has_value()) {
         check_extensions_1(entity_extensions.value(), "/entity_extensions");
     }

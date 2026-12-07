@@ -50,8 +50,7 @@ bool has_content(const xml::Element &element);
 // ---- The extension elements (descriptor_xml_extensions.cpp) ----
 
 // Adds each extension element with no type of `elements` to md:Extensions `extensions`.
-void add_extensions(xml::Element &extensions,
-                    const std::optional<std::vector<ExtensionElement1>> &elements);
+void add_extensions(xml::Element &extensions, const std::optional<ExtensionList1> &elements);
 
 // ---- The role descriptor (descriptor_xml_role.cpp) ----
 

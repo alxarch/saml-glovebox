@@ -258,7 +258,7 @@ static SpDescriptor with_common_parts(SpDescriptor sp, const CommonParts &common
     }
     sp.ui_info = common.ui_info;
     if (!common.role_extensions.empty()) {
-        sp.role_extensions = common.role_extensions;
+        sp.role_extensions = ExtensionList1{.items = common.role_extensions};
     }
     sp.organization = common.organization;
     if (!common.contacts.empty()) {
@@ -270,7 +270,7 @@ static SpDescriptor with_common_parts(SpDescriptor sp, const CommonParts &common
     }
     sp.algorithm_support = algorithm_support_of_parts(common);
     if (!common.entity_extensions.empty()) {
-        sp.entity_extensions = common.entity_extensions;
+        sp.entity_extensions = ExtensionList1{.items = common.entity_extensions};
     }
     return sp;
 }
@@ -290,7 +290,7 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
     }
     idp.ui_info = common.ui_info;
     if (!common.role_extensions.empty()) {
-        idp.role_extensions = common.role_extensions;
+        idp.role_extensions = ExtensionList1{.items = common.role_extensions};
     }
     idp.organization = common.organization;
     if (!common.contacts.empty()) {
@@ -302,7 +302,7 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
     }
     idp.algorithm_support = algorithm_support_of_parts(common);
     if (!common.entity_extensions.empty()) {
-        idp.entity_extensions = common.entity_extensions;
+        idp.entity_extensions = ExtensionList1{.items = common.entity_extensions};
     }
     return idp;
 }

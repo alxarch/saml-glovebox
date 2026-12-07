@@ -833,13 +833,13 @@ struct DescribedCommon {
     std::vector<SingleLogoutService> single_logout_services;
     std::vector<std::string> name_id_formats;
     std::optional<UiInfo> ui_info;
-    std::optional<std::vector<ExtensionElement1>> role_extensions;
+    std::optional<ExtensionList1> role_extensions;
     std::optional<Organization> organization;
     std::vector<Contact> contacts;
     std::optional<Registration> registration;
     std::vector<DescriptorAttribute> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
-    std::optional<std::vector<ExtensionElement1>> entity_extensions;
+    std::optional<ExtensionList1> entity_extensions;
 };
 
 // The name ID formats of the model.

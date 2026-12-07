@@ -7,10 +7,11 @@
 // An extension element as content with names of the caller, with its attributes and with
 // no content. The writer gives each namespace a prefix "x" and a number; the schema refuses
 // a value with such a prefix.
-static CallerElement caller_element(const std::string &namespace_uri, const std::string &name,
+static CallerElement caller_element(const ExtensionNamespace &namespace_uri,
+                                    const ExtensionLocalName &name,
                                     const std::optional<ExtensionAttributes> &attributes) {
-    CallerElement result = {.namespace_uri = namespace_uri, .name = name};
-    for (const std::pair<const std::string, std::string> &attribute :
+    CallerElement result = {.namespace_uri = namespace_uri.text, .name = name.text};
+    for (const std::pair<const std::string, ExtensionValue> &attribute :
          attributes.value_or(ExtensionAttributes{})) {
         const std::string &attribute_name = attribute.first;
         if (attribute_name.starts_with("{")) {
@@ -18,21 +19,22 @@ static CallerElement caller_element(const std::string &namespace_uri, const std:
             result.attributes.push_back({
                 .namespace_uri = attribute_name.substr(1, close - 1),
                 .name = attribute_name.substr(close + 1),
-                .value = attribute.second,
+                .value = attribute.second.text,
             });
         } else {
-            result.attributes.push_back({.name = attribute_name, .value = attribute.second});
+            result.attributes.push_back({.name = attribute_name, .value = attribute.second.text});
         }
     }
     return result;
 }
 
 // An extension element with text.
-static CallerElement caller_text_element(const std::string &namespace_uri, const std::string &name,
+static CallerElement caller_text_element(const ExtensionNamespace &namespace_uri,
+                                         const ExtensionLocalName &name,
                                          const std::optional<ExtensionAttributes> &attributes,
-                                         const std::string &text) {
+                                         const ExtensionTextValue &text) {
     CallerElement result = caller_element(namespace_uri, name, attributes);
-    result.children.push_back(CallerText{.text = text});
+    result.children.push_back(CallerText{.text = text.text});
     return result;
 }
 
@@ -63,7 +65,7 @@ static CallerElement extension_caller_element_3(const ExtensionElement3 &element
     case ExtensionElements3::content: {
         const ExtensionElements3 &parent = std::get<ExtensionElements3>(element);
         CallerElement result = caller_element(parent.namespace_uri, parent.name, parent.attributes);
-        for (const ExtensionElement4 &child : parent.elements) {
+        for (const ExtensionElement4 &child : parent.elements.items) {
             result.children.push_back(
                 std::make_shared<CallerElement>(extension_caller_element_4(child)));
         }
@@ -85,7 +87,7 @@ static CallerElement extension_caller_element_2(const ExtensionElement2 &element
     case ExtensionElements2::content: {
         const ExtensionElements2 &parent = std::get<ExtensionElements2>(element);
         CallerElement result = caller_element(parent.namespace_uri, parent.name, parent.attributes);
-        for (const ExtensionElement3 &child : parent.elements) {
+        for (const ExtensionElement3 &child : parent.elements.items) {
             result.children.push_back(
                 std::make_shared<CallerElement>(extension_caller_element_3(child)));
         }
@@ -107,7 +109,7 @@ static CallerElement extension_caller_element_1(const ExtensionElement1 &element
     case ExtensionElements1::content: {
         const ExtensionElements1 &parent = std::get<ExtensionElements1>(element);
         CallerElement result = caller_element(parent.namespace_uri, parent.name, parent.attributes);
-        for (const ExtensionElement2 &child : parent.elements) {
+        for (const ExtensionElement2 &child : parent.elements.items) {
             result.children.push_back(
                 std::make_shared<CallerElement>(extension_caller_element_2(child)));
         }
@@ -116,9 +118,8 @@ static CallerElement extension_caller_element_1(const ExtensionElement1 &element
     }
 }
 
-void add_extensions(xml::Element &extensions,
-                    const std::optional<std::vector<ExtensionElement1>> &elements) {
-    for (const ExtensionElement1 &element : elements.value_or(std::vector<ExtensionElement1>{})) {
+void add_extensions(xml::Element &extensions, const std::optional<ExtensionList1> &elements) {
+    for (const ExtensionElement1 &element : elements.value_or(ExtensionList1{}).items) {
         extensions.caller_content.push_back(
             std::make_shared<CallerElement>(extension_caller_element_1(element)));
     }

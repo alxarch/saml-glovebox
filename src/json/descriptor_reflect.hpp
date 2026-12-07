@@ -153,56 +153,56 @@ struct DescriptorXsiTypeJson {
 
 struct ExtensionEmptyJson {
     using Tag = rfl::Literal<"empty">;
-    rfl::Rename<"namespace", std::string> namespace_uri;
-    std::string name;
+    rfl::Rename<"namespace", ExtensionNamespace> namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
 };
 
 struct ExtensionTextJson {
     using Tag = rfl::Literal<"text">;
-    rfl::Rename<"namespace", std::string> namespace_uri;
-    std::string name;
+    rfl::Rename<"namespace", ExtensionNamespace> namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::string text;
+    ExtensionTextValue text;
 };
 
 struct ExtensionLeafEmptyJson {
     using Tag = rfl::Literal<"empty">;
-    rfl::Rename<"namespace", std::string> namespace_uri;
-    std::string name;
+    rfl::Rename<"namespace", ExtensionNamespace> namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
 };
 
 struct ExtensionLeafTextJson {
     using Tag = rfl::Literal<"text">;
-    rfl::Rename<"namespace", std::string> namespace_uri;
-    std::string name;
+    rfl::Rename<"namespace", ExtensionNamespace> namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::string text;
+    ExtensionTextValue text;
 };
 
 struct ExtensionElements1Json {
     using Tag = rfl::Literal<"elements">;
-    rfl::Rename<"namespace", std::string> namespace_uri;
-    std::string name;
+    rfl::Rename<"namespace", ExtensionNamespace> namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::vector<ExtensionElement2> elements;
+    ExtensionList2 elements;
 };
 
 struct ExtensionElements2Json {
     using Tag = rfl::Literal<"elements">;
-    rfl::Rename<"namespace", std::string> namespace_uri;
-    std::string name;
+    rfl::Rename<"namespace", ExtensionNamespace> namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::vector<ExtensionElement3> elements;
+    ExtensionList3 elements;
 };
 
 struct ExtensionElements3Json {
     using Tag = rfl::Literal<"elements">;
-    rfl::Rename<"namespace", std::string> namespace_uri;
-    std::string name;
+    rfl::Rename<"namespace", ExtensionNamespace> namespace_uri;
+    ExtensionLocalName name;
     std::optional<ExtensionAttributes> attributes;
-    std::vector<ExtensionElement4> elements;
+    ExtensionList4 elements;
 };
 
 // The two conversions of a mirror struct: the struct of the model of its JSON form, and the
@@ -337,6 +337,12 @@ using LogoUrlPattern = rfl::PatternValidator<
     R"(^(https?://[^\x00-\x20\x7f]+|data:image/(png|jpeg|gif|webp)[;,][^\x00-\x20\x7f]*)$)",
     "an http or https URL, or a data URL of an image">;
 using KeywordPattern = rfl::PatternValidator<R"(^[^\x00-\x20+]+( [^\x00-\x20+]+)*$)", "a keyword">;
+using ExtensionNamePattern =
+    rfl::PatternValidator<R"(^[A-Za-z_][A-Za-z0-9._\-]*$)", "an XML name with no prefix">;
+// The definition `extension_value`: the two forms of the schema, with and without a line
+// feed at the end, are one class of characters.
+using ExtensionValuePattern =
+    rfl::PatternValidator<R"(^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$)", "a value of an extension">;
 using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
 using UtcTimePattern =
     rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
@@ -586,6 +592,14 @@ extern template struct TextPart<ScopeRegexp, TokenPattern, 1, 1024>;
 extern template struct ListPart<Items<Scope, 1, 64>>;
 
 // descriptor_extensions.cpp
+extern template struct TextPart<ExtensionNamespace, UriPattern, 1, 2048>;
+extern template struct TextPart<ExtensionLocalName, ExtensionNamePattern, 1, 256>;
+extern template struct TextPart<ExtensionValue, ExtensionValuePattern, 0, 4096>;
+extern template struct TextPart<ExtensionTextValue, ExtensionValuePattern, 1, 4096>;
+extern template struct ListPart<ExtensionList1>;
+extern template struct ListPart<ExtensionList2>;
+extern template struct ListPart<ExtensionList3>;
+extern template struct ListPart<ExtensionList4>;
 extern template struct MirrorPart<ExtensionElement1, JsonExtension1>;
 extern template struct MirrorPart<ExtensionElement2, JsonExtension2>;
 extern template struct MirrorPart<ExtensionElement3, JsonExtension3>;
@@ -748,6 +762,22 @@ template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, GeolocationHint,
               ::json::ReflectProcessors>
     : ::json::TextPart<GeolocationHint, ::json::UriPattern, 1, 255> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, ExtensionNamespace,
+              ::json::ReflectProcessors>
+    : ::json::TextPart<ExtensionNamespace, ::json::UriPattern, 1, 2048> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, ExtensionLocalName,
+              ::json::ReflectProcessors>
+    : ::json::TextPart<ExtensionLocalName, ::json::ExtensionNamePattern, 1, 256> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, ExtensionValue,
+              ::json::ReflectProcessors>
+    : ::json::TextPart<ExtensionValue, ::json::ExtensionValuePattern, 0, 4096> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, ExtensionTextValue,
+              ::json::ReflectProcessors>
+    : ::json::TextPart<ExtensionTextValue, ::json::ExtensionValuePattern, 1, 4096> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, EndpointIndex,
               ::json::ReflectProcessors> : ::json::NumberPart<EndpointIndex, 0, 65535> {};

@@ -54,7 +54,7 @@ const std::optional<UiInfo> &ui_info_of(const SamlForm &form) {
     }
 }
 
-const std::optional<std::vector<ExtensionElement1>> &role_extensions_of(const SamlForm &form) {
+const std::optional<ExtensionList1> &role_extensions_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
         return std::get<SpDescriptor>(form).role_extensions;
@@ -108,7 +108,7 @@ const std::optional<AlgorithmSupport> &algorithm_support_of(const SamlForm &form
     }
 }
 
-const std::optional<std::vector<ExtensionElement1>> &entity_extensions_of(const SamlForm &form) {
+const std::optional<ExtensionList1> &entity_extensions_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
         return std::get<SpDescriptor>(form).entity_extensions;
