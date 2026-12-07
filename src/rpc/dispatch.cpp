@@ -7,6 +7,7 @@
 #include "../handles.hpp"
 #include "../json/decode.hpp"
 #include "../json/encode.hpp"
+#include "../metadata_description.hpp"
 #include "../methods.hpp"
 #include "../refusal.hpp"
 

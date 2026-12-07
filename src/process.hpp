@@ -6,14 +6,15 @@
 #include <vector>
 
 #include "descriptor.hpp"
-#include "descriptor_model.hpp"
 #include "keys.hpp"
 #include "settings.hpp"
 
+// A descriptor of descriptor_model.hpp. Only local_descriptor() names it here, so a file
+// that includes this header does not compile again when a struct of the descriptor changes.
+struct SamlDescriptor;
+
 struct ProcessState {
     Settings settings;
-    // The descriptor of the local entity, with each certificate inline (resolve_descriptor).
-    SamlDescriptor descriptor;
     // The local entity, as the XML of the descriptor has it, with has_key on each
     // certificate. The requests use this view.
     RoleDescriptor entity;
@@ -36,6 +37,10 @@ void start_process(const std::vector<std::string> &options);
 
 // The state that start_process made.
 const ProcessState &process_state();
+
+// The descriptor of the local entity that start_process read, with each certificate inline
+// (resolve_descriptor). The file that uses it includes descriptor_model.hpp.
+const SamlDescriptor &local_descriptor();
 
 // Throws the Refusal "unsupported" if the local entity does not have the role `role`. A
 // method that is for one role calls it first.

@@ -18,7 +18,6 @@
 
 #include "algorithms.hpp"
 #include "descriptor.hpp"
-#include "descriptor_model.hpp"
 #include "xml/forward.hpp"
 
 // A message after verification (verify.hpp).
@@ -786,13 +785,6 @@ struct MetadataDescribeParams {
     std::vector<ExtensionName> extension_names;
 };
 
-// The result of metadata.describe: the shape `MetadataDescription`. SPECIFICATION.md,
-// section 9.8.
-struct MetadataDescription {
-    // The metadata file of the peer.
-    MetadataInfo metadata;
-    // The content of the file for one role, with the names and the forms of the
-    // descriptor. `conforms_to` and `keys` are always empty: the result does not have them.
-    // An endpoint list with no item is not in the result.
-    SamlDescriptor descriptor;
-};
+// The result of metadata.describe (metadata_description.hpp). It has the structs of
+// descriptor_model.hpp, so it is not in this header.
+struct MetadataDescription;

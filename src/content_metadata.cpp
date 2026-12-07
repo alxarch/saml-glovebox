@@ -6,6 +6,7 @@
 
 #include "content_extensions.hpp"
 #include "descriptor_forms.hpp"
+#include "metadata_description.hpp"
 #include "xml/parts.hpp"
 #include "xml/xml.hpp"
 

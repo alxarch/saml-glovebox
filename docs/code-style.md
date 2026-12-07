@@ -360,7 +360,9 @@ The signature and the encryption change the document of libxml2 after
 ## JSON stops at one layer
 
 A method takes its parameters as a struct and gives its result as a struct. `src/types.hpp`
-has all these structs. They are the same data that `openrpc.json` describes, so a method
+has all these structs, but for the result of `metadata.describe`: it has the structs of the
+descriptor, so it is in `src/metadata_description.hpp`, and only the files that use it
+compile again when the descriptor changes. They are the same data that `openrpc.json` describes, so a method
 reads as a function of a Go or Python program that uses typed data.
 
 | File | What it does | Has JSON types |
@@ -368,13 +370,13 @@ reads as a function of a Go or Python program that uses typed data.
 | `rpc/rpc.cpp` | Reads a request line and writes a response line (JSON-RPC) | Yes |
 | `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | Yes |
 | `json/decode.cpp`, `json/params.cpp` | The JSON of a request to a parameter struct, with the checks of its form | Yes |
-| `json/encode.cpp` | A result struct to the JSON of a response | Yes |
+| `json/encode.cpp`, `json/encode_metadata.cpp` | A result struct to the JSON of a response | Yes |
 | `json/descriptor.cpp`, `json/descriptor_values.cpp`, `json/descriptor_roles.cpp`, `json/descriptor_common.cpp` | The JSON of the descriptor to the structs of `descriptor_model.hpp`, and back; the form that `descriptor.schema.json` states, and no more | Yes |
 | `json/descriptor_members.cpp` | The members of a descriptor as JSON members: for the descriptor and for the result of `metadata.describe` | Yes |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
 | `descriptor_read.cpp`, `descriptor_read_parts.cpp`, `descriptor_read_role.cpp`, `descriptor_read_extensions.cpp` | The XML of the descriptor: the strict reader | No |
-| `methods.cpp`, `create.cpp` | The methods | No |
+| `methods.cpp`, `methods_metadata.cpp`, `create.cpp`, `create_metadata.cpp` | The methods | No |
 | `verify.cpp`, `signature.cpp`, `decrypt.cpp`, `redirect.cpp`, `checks.cpp` | The verification of a message | No |
 | `content.cpp` | The verified XML to result structs | No |
 | `content_metadata.cpp`, `content_extensions.cpp` | The metadata of a peer to the result of `metadata.describe` | No |

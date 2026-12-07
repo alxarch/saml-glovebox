@@ -18,6 +18,8 @@ yyjson_mut_val *encode_verified_logout_response(yyjson_mut_doc *doc,
 yyjson_mut_val *encode_encoded_message(yyjson_mut_doc *doc, const EncodedMessage &message);
 yyjson_mut_val *encode_process_info(yyjson_mut_doc *doc, const ProcessInfo &info);
 yyjson_mut_val *encode_self_metadata(yyjson_mut_doc *doc, const SelfMetadata &metadata);
+// The shape `MetadataUse`: the metadata file that the process used.
+yyjson_mut_val *encode_metadata_use(yyjson_mut_doc *doc, const MetadataInfo &metadata);
 yyjson_mut_val *encode_metadata_description(yyjson_mut_doc *doc,
                                             const MetadataDescription &description);
 

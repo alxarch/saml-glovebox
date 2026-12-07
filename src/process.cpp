@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "build.hpp"
+#include "descriptor_model.hpp"
 #include "descriptor_rules.hpp"
 #include "descriptor_xml.hpp"
 #include "files.hpp"
@@ -16,8 +17,15 @@
 
 static ProcessState state;
 
+// The descriptor of the local entity: local_descriptor() gives it.
+static SamlDescriptor local_entity_descriptor;
+
 const ProcessState &process_state() {
     return state;
+}
+
+const SamlDescriptor &local_descriptor() {
+    return local_entity_descriptor;
 }
 
 void expect_role(Role role) {
@@ -76,10 +84,10 @@ static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
     }
 }
 
-// Reads the descriptor file: the JSON of descriptor.schema.json. Sets state.descriptor (with
-// each certificate inline), state.descriptor_sha256 and state.entity. Throws StartError
-// with the code of the rule at the start of the message, and std::logic_error for
-// descriptor-SELF-01: main() then stops with the status 133.
+// Reads the descriptor file: the JSON of descriptor.schema.json. Sets
+// local_entity_descriptor (with each certificate inline), state.descriptor_sha256 and
+// state.entity. Throws StartError with the code of the rule at the start of the message, and
+// std::logic_error for descriptor-SELF-01: main() then stops with the status 133.
 static void read_local_descriptor() {
     const std::string &path = state.settings.descriptor;
     // One byte more than the decoder accepts: the decoder refuses a larger file with
@@ -109,11 +117,11 @@ static void read_local_descriptor() {
     expect_profiles_in_conforms_to(state.settings.profile, descriptor);
 
     try {
-        state.descriptor = resolve_descriptor(descriptor, directory_of(path));
+        local_entity_descriptor = resolve_descriptor(descriptor, directory_of(path));
     } catch (const DescriptorError &error) {
         throw StartError{problems_text(path, {error.problem})};
     }
-    problems = descriptor_certificate_problems(state.descriptor);
+    problems = descriptor_certificate_problems(local_entity_descriptor);
     if (!problems.empty()) {
         throw StartError{problems_text(path, problems)};
     }
@@ -122,14 +130,15 @@ static void read_local_descriptor() {
     // elements, as for the elements of a caller.
     std::string xml;
     try {
-        xml = serialize(write_descriptor(state.descriptor, {}).get());
+        xml = serialize(write_descriptor(local_entity_descriptor, {}).get());
     } catch (const Refusal &refusal) {
         throw StartError{"the descriptor " + path +
                          " cannot be written as XML: " + refusal.message};
     }
 
     // descriptor-SELF-01: the XML of the descriptor gives the descriptor again.
-    std::optional<std::string> self_problem = descriptor_self_problem(xml, state.descriptor, {});
+    std::optional<std::string> self_problem =
+        descriptor_self_problem(xml, local_entity_descriptor, {});
     if (self_problem.has_value()) {
         throw std::logic_error("descriptor-SELF-01: " + self_problem.value());
     }
@@ -164,7 +173,7 @@ void start_process(const std::vector<std::string> &options) {
                          "of 3072 bits at least"};
     }
     std::vector<DescriptorProblem> problems = descriptor_signing_method_problems(
-        state.descriptor, signing_signature_method(), signing_key_bits());
+        local_entity_descriptor, signing_signature_method(), signing_key_bits());
     if (!problems.empty()) {
         throw StartError{problems_text(state.settings.descriptor, problems)};
     }

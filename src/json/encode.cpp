@@ -2,8 +2,6 @@
 
 #include "encode.hpp"
 
-#include "descriptor_members.hpp"
-
 namespace json {
 
 // Each function makes the JSON of one struct of types.hpp. The names of the JSON members
@@ -291,8 +289,7 @@ static yyjson_mut_val *encode_endpoint(yyjson_mut_doc *doc, const Endpoint &endp
     return object;
 }
 
-// The shape `MetadataUse`: the metadata file that the process used.
-static yyjson_mut_val *encode_metadata_use(yyjson_mut_doc *doc, const MetadataInfo &metadata) {
+yyjson_mut_val *encode_metadata_use(yyjson_mut_doc *doc, const MetadataInfo &metadata) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "path", metadata.path);
     if (!metadata.valid_until.empty()) {
@@ -623,16 +620,6 @@ yyjson_mut_val *encode_process_info(yyjson_mut_doc *doc, const ProcessInfo &info
     }
 
     put_texts(doc, object, "methods", info.methods);
-    return object;
-}
-
-// ---- metadata.describe ----
-
-yyjson_mut_val *encode_metadata_description(yyjson_mut_doc *doc,
-                                            const MetadataDescription &description) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    yyjson_mut_obj_add_val(doc, object, "metadata", encode_metadata_use(doc, description.metadata));
-    put_saml_descriptor_members(doc, object, description.descriptor);
     return object;
 }
 

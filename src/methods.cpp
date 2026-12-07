@@ -232,14 +232,3 @@ VerifiedLogoutResponse logout_response_verify(const LogoutResponseVerifyParams &
     check_logout(message, Solicited{.request_id = params.request_id, .issuer = params.issuer});
     return logout_response_content(message);
 }
-
-MetadataDescription metadata_describe(const MetadataDescribeParams &params) {
-    PeerDocument peer = load_peer_document(params.entity, params.role.value_or(peer_role()));
-    try {
-        return metadata_description(peer, params.extension_names);
-    } catch (const Refusal &refusal) {
-        // The file passed the role lookup but breaks a rule in an extension that
-        // metadata.describe reads. It is a bad metadata file, not a bad request.
-        throw metadata_error("invalid", refusal.message, params.entity, peer.metadata.path);
-    }
-}
