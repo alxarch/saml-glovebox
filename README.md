@@ -156,6 +156,11 @@ Fil-C compiler (`fil++ --analyze`), `clang-tidy` with the checks of `.clang-tidy
 `cppcheck`. They read `src/` with the headers of the libraries and compile nothing that
 runs. A finding stops the build.
 
+In a development container (the `lint` stage with the sources), `make -j"$(nproc)"
+--output-sync lint-changed` does the same checks, but the analyzer and `clang-tidy` check
+only the files that changed after their last pass, or that read a header that changed. A
+change of one `.cpp` file takes seconds, not minutes. CI runs `make lint`.
+
 Coverage is not measured: the Fil-C distribution has no profile runtime library, so an
 instrumented executable does not link (SPECIFICATION.md, section 15.5).
 

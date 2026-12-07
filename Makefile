@@ -84,7 +84,9 @@ build/reflectcpp.o: $(word 1,$(REFLECTCPP_SOURCES)) | $(BUILD_DIRECTORIES)
 build/reflectcpp_json.o: $(word 2,$(REFLECTCPP_SOURCES)) | $(BUILD_DIRECTORIES)
 	$(COMPILER_LAUNCHER) $(CXX) $(REFLECTCPP_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
 
--include $(wildcard build/*.d build/*/*.d)
+# The dependency files of the objects (build/, build/NAMESPACE/) and of `lint-changed`
+# (build/lint/, build/lint/NAMESPACE/).
+-include $(wildcard build/*.d build/*/*.d build/*/*/*.d)
 
 $(BUILD_DIRECTORIES):
 	mkdir -p $@
@@ -103,24 +105,45 @@ ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"
 # The include directories that the compiler prints, each one as an -isystem option.
 COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
   | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')
+# The compiler options of clang-tidy.
+TIDY_FLAGS = $(TIDY_TARGET) -nostdinc -nostdinc++ $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)
+CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
+  --enable=warning,performance,portability --inline-suppr --suppress=missingIncludeSystem \
+  --error-exitcode=1 --quiet -DSAML_GLOVEBOX_VERSION='"0.0.0"'
 
 lint:
 	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
 	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I {} \
 	  $(CXX) --analyze --analyzer-output text -Werror $(ANALYZE_FLAGS) {} -o /dev/null
-	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I {} \
-	  clang-tidy --quiet {} -- $(TIDY_TARGET) -nostdinc -nostdinc++ \
-	  $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)
-	cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive --enable=warning,performance,portability \
-	  --inline-suppr --suppress=missingIncludeSystem --error-exitcode=1 --quiet \
-	  -DSAML_GLOVEBOX_VERSION='"0.0.0"' src
+	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I {} clang-tidy --quiet {} -- $(TIDY_FLAGS)
+	$(CPPCHECK) src
+
+# The checks of `lint` for the development loop. The analyzer and clang-tidy check only the
+# .cpp files that changed after their last pass, or that read a header that changed:
+#   make -j$(nproc) --output-sync lint-changed
+# For each file that passes, build/lint/X.stamp records the pass, and build/lint/X.d (from
+# the analyzer) has the headers that the file reads. A change of .clang-tidy or of the
+# Makefile checks all the files again. clang-format and cppcheck are fast, and they check
+# all the files. CI runs `lint`, which checks all the files.
+LINT_STAMPS := $(patsubst src/%.cpp,build/lint/%.stamp,$(ALL_SOURCES))
+
+lint-changed: $(LINT_STAMPS)
+	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
+	$(CPPCHECK) src
+
+build/lint/%.stamp: src/%.cpp .clang-tidy Makefile
+	@mkdir -p $(@D)
+	$(CXX) --analyze --analyzer-output text -Werror $(ANALYZE_FLAGS) \
+	  -MMD -MP -MF build/lint/$*.d -MT $@ $< -o /dev/null
+	clang-tidy --quiet $< -- $(TIDY_FLAGS)
+	touch $@
 
 # The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to the
 # editor of a developer, with the headers that the Dockerfile target `headers` copies.
 editor-flags:
-	@printf '%s\n' $(TIDY_TARGET) -nostdinc -nostdinc++ $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)
+	@printf '%s\n' $(TIDY_FLAGS)
 
 clean:
 	rm -rf build
 
-.PHONY: all clean editor-flags lint
+.PHONY: all clean editor-flags lint lint-changed
