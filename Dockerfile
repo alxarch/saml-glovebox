@@ -218,11 +218,20 @@ RUN fetch xmlsec1 \
 
 # The executable: the sources of src/, compiled with the Fil-C C++ compiler and linked
 # statically with the libraries.
+#
+# ccache keeps the objects in a cache of BuildKit (id saml-glovebox-ccache) that the builds of the
+# same builder share, so a build compiles again only the files that changed. The cache is
+# outside the image. The Makefile compiles src/embedded.cpp (#embed) with no ccache.
 FROM libraries AS build
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends ccache \
+    && rm -rf /var/lib/apt/lists/*
 ARG VERSION=0.0.0
 COPY Makefile openrpc.json descriptor.schema.json /project/
 COPY src /project/src
-RUN make -C /project -j"$(nproc)" VERSION="${VERSION}" \
+RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
+    CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERTYPE=clang \
+    make -C /project -j"$(nproc)" VERSION="${VERSION}" COMPILER_LAUNCHER=ccache \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
 
 # The checks of the sources: `make lint`. They read the code with the headers of the

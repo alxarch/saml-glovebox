@@ -106,6 +106,20 @@ library, without the `xmlsec1` command) with Fil-C, checks the SHA-256 of each s
 archive, and compiles `src/` with the Fil-C C++ compiler. A compiler warning in `src/`
 stops the build.
 
+The `build` stage compiles through ccache, with a BuildKit cache (id `saml-glovebox-ccache`) that
+the builds of one builder share: a build compiles again only the files that changed. In a
+development container, give each container the same named volume, so that the containers
+share one cache:
+
+```sh
+docker run -d --init -v saml-glovebox-ccache:/var/cache/ccache -e CCACHE_DIR=/var/cache/ccache \
+  -e CCACHE_COMPILERTYPE=clang IMAGE sleep infinity
+make -j"$(nproc)" COMPILER_LAUNCHER=ccache
+```
+
+ccache gives an object again only for the same compiler, flags, sources and paths, so give
+each container the libraries at the same paths.
+
 The compiler always runs on the build machine and compiles for `--platform`, without
 emulation. The `test` stage runs the executable, so the default target for another
 architecture needs emulation. The `untested` target has no tests.
