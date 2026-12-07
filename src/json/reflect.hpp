@@ -88,6 +88,16 @@ void StructPart<T>::write(const ReflectWriter &writer, const T &value, const Jso
     ReflectParser<View>::write(writer, rfl::to_view(value), parent);
 }
 
+// A struct that is only read, as StructPart.
+template <class T> struct ReadPart {
+    static rfl::Result<T> read(const ReflectReader &reader, const ReflectInput &var);
+};
+
+template <class T>
+rfl::Result<T> ReadPart<T>::read(const ReflectReader &reader, const ReflectInput &var) {
+    return StructPart<T>::read(reader, var);
+}
+
 } // namespace json
 
 namespace rfl::parsing {
