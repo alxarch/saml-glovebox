@@ -1,0 +1,49 @@
+// The JSON text of the lines of the log (log.cpp). SPECIFICATION.md, section 12.3.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace json {
+
+// The members that each line has, in front of the members of its event.
+struct LogHead {
+    // The present time in UTC, for example "2026-12-01T10:00:00Z".
+    std::string time;
+    // "info" or "warning".
+    std::string level;
+};
+
+struct StartLog {
+    std::string version;
+    int64_t request_ms = 0;
+    std::string metadata_trust;
+    size_t metadata_trust_certificates = 0;
+};
+
+// `id` and `method` are text from the request: they can be cut in the middle of a
+// character, and the line is still written.
+struct RequestLog {
+    std::string id;
+    std::string method;
+    int32_t code = 0;
+    int64_t ms = 0;
+};
+
+struct StopLog {
+    std::string cause;
+};
+
+struct MaxRequestsLog {
+    int64_t requests = 0;
+};
+
+// The JSON text of a line with the event "start", "request", "stop" or "max_requests",
+// with no line feed. "" if the line cannot be written.
+std::string start_log_line(const LogHead &head, const StartLog &event);
+std::string request_log_line(const LogHead &head, const RequestLog &event);
+std::string stop_log_line(const LogHead &head, const StopLog &event);
+std::string max_requests_log_line(const LogHead &head, const MaxRequestsLog &event);
+
+} // namespace json
