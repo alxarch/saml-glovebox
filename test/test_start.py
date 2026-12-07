@@ -7,6 +7,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import unittest
@@ -1317,6 +1318,71 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(
             schema["properties"]["limits"]["properties"]["request_ms"]["maximum"], 5000
         )
+
+    def test_settings_schema_states_the_table_of_the_settings(self):
+        """The executable has settings.schema.json as bytes, and the table of the settings
+        gives the options, --help and the fields of the file: --help shows the table, and
+        each setting of it has the same form in the schema."""
+        status, error, output = start("--settings-schema")
+        self.assertEqual((status, error), (0, ""))
+        schema = json.loads(output)
+        status, error, help_text = start("--help")
+        self.assertEqual((status, error), (0, ""))
+        # One entry of --help for each setting: the value of the option, the
+        # description, and the path in the file.
+        entries = re.findall(
+            r"^  --\S+ (.*)\n      (.*)\n      In the settings file: (\S+)$",
+            help_text,
+            re.MULTILINE,
+        )
+        settings = {path: (value, text) for value, text, path in entries}
+        profile = re.search(
+            r"^  In the settings file: profile\n      (.*)$", help_text, re.MULTILINE
+        )
+        self.assertIsNotNone(profile)
+
+        def fields(properties, prefix=""):
+            for name, field in properties.items():
+                if "properties" in field and name != "profile":
+                    yield from fields(field["properties"], prefix + name + ".")
+                else:
+                    yield prefix + name, field
+
+        found = dict(fields(schema["properties"]))
+        self.assertEqual(set(found), set(settings) | {"profile"})
+        self.assertEqual(found["profile"]["description"], profile.group(1))
+        for path, (value, text) in settings.items():
+            field = found[path]
+            if value == "NUMBER":
+                description = (
+                    f"{field['description']} From {field['minimum']} to"
+                    f" {field['maximum']}."
+                )
+                if "default" in field:
+                    description += f" Default: {field['default']}."
+                self.assertEqual((field["type"], text), ("integer", description), path)
+            elif value == "true|false":
+                default = "true" if field["default"] else "false"
+                description = f"{field['description']} Default: {default}."
+                self.assertEqual((field["type"], text), ("boolean", description), path)
+            elif value == "PATH":
+                self.assertEqual(
+                    (field["type"], field["minLength"], field["description"]),
+                    ("string", 1, text),
+                    path,
+                )
+            elif value.startswith("PATH "):
+                self.assertEqual(
+                    (field["type"], field["items"], field["description"]),
+                    ("array", {"type": "string", "minLength": 1}, text),
+                    path,
+                )
+            else:
+                self.assertEqual(
+                    (field["type"], "|".join(field["enum"]), field["description"]),
+                    ("string", value, text),
+                    path,
+                )
 
 
 class MetadataDirectoryTest(unittest.TestCase):

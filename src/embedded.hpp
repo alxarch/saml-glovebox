@@ -1,6 +1,7 @@
 // The files of the repository that the executable has as bytes (#embed): the JSON-RPC
-// interface (openrpc.json) and the JSON Schema of the descriptor (descriptor.schema.json,
-// SPECIFICATION.md, section 13.1). The compiler puts the files in the executable, so the
+// interface (openrpc.json), the JSON Schema of the descriptor (descriptor.schema.json,
+// SPECIFICATION.md, section 13.1) and the JSON Schema of the settings file
+// (settings.schema.json, section 13.3). The compiler puts the files in the executable, so the
 // executable and the files of the repository cannot be different.
 #pragma once
 
@@ -14,3 +15,8 @@ std::string_view openrpc_bytes();
 // of the process. The executable does not read this schema to check a descriptor:
 // src/json/descriptor.cpp states the same rules in code.
 std::string_view descriptor_schema_bytes();
+
+// The bytes of settings.schema.json, exactly as the file has them, for `saml-glovebox
+// --settings-schema`. They stay for the life of the process. The table of the settings
+// (settings.cpp) states the same fields; a test compares the two.
+std::string_view settings_schema_bytes();

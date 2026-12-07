@@ -2,8 +2,9 @@
 //
 // Most settings are command line options, and a JSON file (--settings FILE) can give the
 // same settings. The `profile` setting is an object that only the file can give. One table,
-// setting_definitions(), defines each setting. The options, the file, --help and the JSON
-// Schema of the file all come from that table.
+// setting_definitions(), defines each setting. The options, the file and --help come from
+// that table. settings.schema.json, the JSON Schema of the file, states the same settings,
+// and a test compares the schema and the table.
 #pragma once
 
 #include <cstdint>
@@ -113,5 +114,5 @@ Settings read_settings(const std::vector<std::string> &options);
 // The text of --help: the usage and one line for each setting.
 std::string help_text();
 
-// The JSON Schema of the settings file, as JSON text with a line feed at the end.
+// The JSON Schema of the settings file: the bytes of settings.schema.json.
 std::string settings_schema_text();

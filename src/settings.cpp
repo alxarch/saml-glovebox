@@ -3,11 +3,12 @@
 #include <cstdint>
 #include <map>
 
+#include "embedded.hpp"
 #include "files.hpp"
-#include "handles.hpp"
 #include "limits.hpp"
 #include "profile_rules.hpp"
 #include "refusal.hpp"
+#include "json/settings_file.hpp"
 
 const std::vector<SettingDefinition> &setting_definitions() {
     static const std::vector<SettingDefinition> definitions = {
@@ -411,197 +412,35 @@ static std::string file_path(const std::string &value, const std::string &direct
     return directory + "/" + value;
 }
 
-// Reads the JSON value of one setting of the file into `given`.
-static void read_file_value(const SettingDefinition &definition, yyjson_val *value,
-                            const std::string &directory, GivenValues &given) {
-    std::string source = "the field " + definition.path + " of the settings file";
-    if (definition.type == SettingType::PROFILE) {
-        throw StartError{source + " is read by the profile reader"};
-    }
-    std::vector<std::string> values;
-
-    if (definition.type == SettingType::INTEGER) {
-        if (!yyjson_is_uint(value)) {
-            throw StartError{source + " must be a whole number"};
-        }
-        values.push_back(std::to_string(yyjson_get_uint(value)));
-    } else if (definition.type == SettingType::BOOLEAN) {
-        if (!yyjson_is_bool(value)) {
-            throw StartError{source + " must be true or false"};
-        }
-        if (yyjson_get_bool(value)) {
-            values.push_back("true");
-        } else {
-            values.push_back("false");
-        }
-    } else if (definition.type == SettingType::PATH_LIST) {
-        if (!yyjson_is_arr(value)) {
-            throw StartError{source + " must be a list of text"};
-        }
-        yyjson_arr_iter items = yyjson_arr_iter_with(value);
-        for (;;) {
-            yyjson_val *item = yyjson_arr_iter_next(&items);
-            if (item == nullptr) {
-                break;
-            }
-            if (!yyjson_is_str(item)) {
-                throw StartError{source + " must be a list of text"};
-            }
-            values.push_back(yyjson_get_str(item));
-        }
-    } else {
-        if (!yyjson_is_str(value)) {
-            throw StartError{source + " must be text"};
-        }
-        values.push_back(yyjson_get_str(value));
-    }
-
-    for (std::string &text : values) {
-        check_value(definition, text, source);
-        if (definition.type == SettingType::PATH || definition.type == SettingType::PATH_LIST) {
-            text = file_path(text, directory);
-        }
-    }
-    given[definition.path] = values;
-}
-
-// The one profile object of the form {"name": "web_sso"}. A tagged union with one member,
-// so that a later profile setting cannot silently take the wrong branch.
-static profiles::Profile profile_name_of_object(yyjson_val *value, const std::string &source) {
-    if (!yyjson_is_obj(value)) {
-        throw StartError{source + " must be an object with a name"};
-    }
-    yyjson_obj_iter members = yyjson_obj_iter_with(value);
-    yyjson_val *key = yyjson_obj_iter_next(&members);
-    if (key == nullptr) {
-        throw StartError{source + " must have a name"};
-    }
-    std::string field = yyjson_get_str(key);
-    if (field != "name" || yyjson_obj_iter_next(&members) != nullptr) {
-        throw StartError{source + " must have only a name"};
-    }
-    yyjson_val *name_value = yyjson_obj_iter_get_val(key);
-    if (!yyjson_is_str(name_value)) {
-        throw StartError{source + ".name must be text"};
-    }
-    std::optional<profiles::Profile> profile = profiles::from_text(yyjson_get_str(name_value));
-    if (!profile.has_value()) {
-        throw StartError{source + ".name must be one of: " + profiles::names_text()};
-    }
-    return profile.value();
-}
-
-// The profile setting: {"default": {"name": "..."}, "peers": {"entity ID": {"name": "..."}}}.
-// Both members are optional; an empty object is web_sso for all peers. Exact entity IDs
-// only, with no duplicate IDs.
-static profiles::Selection read_profile_object(yyjson_val *value, const std::string &source) {
-    if (!yyjson_is_obj(value)) {
-        throw StartError{source + " must be an object"};
-    }
-    profiles::Selection selection;
-    bool has_default = false;
-    bool has_peers = false;
-    yyjson_obj_iter members = yyjson_obj_iter_with(value);
-    for (;;) {
-        yyjson_val *key = yyjson_obj_iter_next(&members);
-        if (key == nullptr) {
-            break;
-        }
-        std::string field = yyjson_get_str(key);
-        yyjson_val *field_value = yyjson_obj_iter_get_val(key);
-        if (field == "default") {
-            if (has_default) {
-                throw StartError{source + " has the field default two times"};
-            }
-            selection.default_profile = profile_name_of_object(field_value, source + ".default");
-            has_default = true;
-        } else if (field == "peers") {
-            if (has_peers) {
-                throw StartError{source + " has the field peers two times"};
-            }
-            if (!yyjson_is_obj(field_value)) {
-                throw StartError{source + ".peers must be an object"};
-            }
-            yyjson_obj_iter peers = yyjson_obj_iter_with(field_value);
-            for (;;) {
-                yyjson_val *peer_key = yyjson_obj_iter_next(&peers);
-                if (peer_key == nullptr) {
-                    break;
-                }
-                std::string entity_id = yyjson_get_str(peer_key);
-                if (entity_id.empty() || entity_id.size() > MAX_ENTITY_ID_BYTES) {
-                    throw StartError{source + ".peers has an empty or too long entity ID"};
-                }
-                if (selection.peers.count(entity_id) > 0) {
-                    throw StartError{source + ".peers names the entity two times: " + entity_id};
-                }
-                selection.peers[entity_id] = profile_name_of_object(
-                    yyjson_obj_iter_get_val(peer_key), source + ".peers." + entity_id);
-            }
-            has_peers = true;
-        } else {
-            throw StartError{source + " has a field that is not known: " + field};
-        }
-    }
-    return selection;
-}
-
-// Reads one object of the settings file. `prefix` is the path of the object with a dot at
-// its end, or "" for the root. The function calls itself for an object in the object: the
-// table has two levels, and a deeper object is an unknown field. The profile setting is a
-// nested object of its own and is read by read_profile_object.
-static void read_file_object(yyjson_val *object, const std::string &prefix,
-                             const std::string &directory, GivenValues &given,
-                             profiles::Selection &profile, bool &has_profile) {
-    yyjson_obj_iter members = yyjson_obj_iter_with(object);
-    for (;;) {
-        yyjson_val *key = yyjson_obj_iter_next(&members);
-        if (key == nullptr) {
-            return;
-        }
-        yyjson_val *value = yyjson_obj_iter_get_val(key);
-        std::string path = prefix + yyjson_get_str(key);
-
-        if (prefix.empty() && path == "profile") {
-            if (has_profile) {
-                throw StartError{"the settings file has the field profile two times"};
-            }
-            profile = read_profile_object(value, "the field profile of the settings file");
-            has_profile = true;
-            continue;
-        }
-
-        bool is_setting = false;
-        bool is_group = false;
-        for (const SettingDefinition &definition : setting_definitions()) {
-            if (definition.path == path) {
-                is_setting = true;
-                read_file_value(definition, value, directory, given);
-            } else if (definition.path.compare(0, path.size() + 1, path + ".") == 0) {
-                is_group = true;
-            }
-        }
-        if (is_group && yyjson_is_obj(value)) {
-            read_file_object(value, path + ".", directory, given, profile, has_profile);
-        } else if (!is_setting) {
-            throw StartError{"the settings file has a field that is not known: " + path};
-        }
-    }
-}
-
-// Reads the settings file into `given` and the profile setting into `profile`.
+// Reads the settings file into `given` and the profile setting into `profile`. Each value
+// of the file has the checks of the value of an option, and a relative path is relative
+// to the directory of the file.
 static void read_settings_file(const std::string &path, GivenValues &given,
                                profiles::Selection &profile, bool &has_profile) {
     std::string bytes = read_file(path, MAX_SETTINGS_BYTES, "the settings file");
-    JsonDoc document(yyjson_read(bytes.data(), bytes.size(), 0));
-    if (document == nullptr) {
-        throw StartError{"the settings file is not JSON: " + path};
+    json::SettingsFile file = json::read_settings_file(bytes, path);
+    std::string directory = directory_of(path);
+    for (const std::pair<std::string, std::vector<std::string>> &setting : file.values) {
+        for (const SettingDefinition &definition : setting_definitions()) {
+            if (definition.path != setting.first) {
+                continue;
+            }
+            std::string source = "the field " + definition.path + " of the settings file";
+            std::vector<std::string> values = setting.second;
+            for (std::string &text : values) {
+                check_value(definition, text, source);
+                if (definition.type == SettingType::PATH ||
+                    definition.type == SettingType::PATH_LIST) {
+                    text = file_path(text, directory);
+                }
+            }
+            given[definition.path] = values;
+        }
     }
-    yyjson_val *root = yyjson_doc_get_root(document.get());
-    if (!yyjson_is_obj(root)) {
-        throw StartError{"the settings file must be a JSON object: " + path};
+    if (file.profile.has_value()) {
+        profile = file.profile.value();
+        has_profile = true;
     }
-    read_file_object(root, "", directory_of(path), given, profile, has_profile);
 }
 
 // Refuses a profile that this version does not enforce. A profile is never a silent no-op.
@@ -837,128 +676,16 @@ std::string help_text() {
         if (definition.type == SettingType::INTEGER) {
             text += " From " + std::to_string(definition.minimum) + " to " +
                     std::to_string(definition.maximum) + ".";
-            if (!definition.default_value.empty()) {
-                text += " Default: " + definition.default_value + ".";
-            }
+        }
+        if ((definition.type == SettingType::INTEGER || definition.type == SettingType::BOOLEAN) &&
+            !definition.default_value.empty()) {
+            text += " Default: " + definition.default_value + ".";
         }
         text += "\n      In the settings file: " + definition.path + "\n";
     }
     return text;
 }
 
-// The JSON Schema of one setting.
-static yyjson_mut_val *setting_schema(yyjson_mut_doc *document,
-                                      const SettingDefinition &definition) {
-    yyjson_mut_val *schema = yyjson_mut_obj(document);
-    yyjson_mut_obj_add_strcpy(document, schema, "description", definition.description.c_str());
-    if (definition.type == SettingType::INTEGER) {
-        yyjson_mut_obj_add_str(document, schema, "type", "integer");
-        yyjson_mut_obj_add_int(document, schema, "minimum", definition.minimum);
-        yyjson_mut_obj_add_int(document, schema, "maximum", definition.maximum);
-        if (!definition.default_value.empty()) {
-            yyjson_mut_obj_add_int(document, schema, "default",
-                                   std::stol(definition.default_value));
-        }
-    } else if (definition.type == SettingType::BOOLEAN) {
-        yyjson_mut_obj_add_str(document, schema, "type", "boolean");
-        yyjson_mut_obj_add_bool(document, schema, "default", definition.default_value == "true");
-    } else if (definition.type == SettingType::PATH_LIST) {
-        yyjson_mut_obj_add_str(document, schema, "type", "array");
-        yyjson_mut_val *items = yyjson_mut_obj_add_obj(document, schema, "items");
-        yyjson_mut_obj_add_str(document, items, "type", "string");
-        yyjson_mut_obj_add_int(document, items, "minLength", 1);
-    } else if (definition.type == SettingType::PROFILE) {
-        yyjson_mut_obj_add_str(document, schema, "type", "object");
-        yyjson_mut_obj_add_bool(document, schema, "additionalProperties", false);
-        yyjson_mut_val *properties = yyjson_mut_obj_add_obj(document, schema, "properties");
-        auto add_name_object = [&](yyjson_mut_val *parent, const char *description) {
-            yyjson_mut_obj_add_str(document, parent, "type", "object");
-            yyjson_mut_obj_add_bool(document, parent, "additionalProperties", false);
-            yyjson_mut_obj_add_str(document, parent, "description", description);
-            yyjson_mut_val *name_properties =
-                yyjson_mut_obj_add_obj(document, parent, "properties");
-            yyjson_mut_val *name = yyjson_mut_obj_add_obj(document, name_properties, "name");
-            yyjson_mut_obj_add_str(document, name, "type", "string");
-            yyjson_mut_val *choices = yyjson_mut_obj_add_arr(document, name, "enum");
-            for (std::string_view profile_name : profiles::names()) {
-                yyjson_mut_arr_add_strcpy(document, choices, std::string(profile_name).c_str());
-            }
-            yyjson_mut_val *required = yyjson_mut_obj_add_arr(document, parent, "required");
-            yyjson_mut_arr_add_str(document, required, "name");
-        };
-        yyjson_mut_val *default_object = yyjson_mut_obj_add_obj(document, properties, "default");
-        add_name_object(default_object, "The profile of a peer that the peers map does not name.");
-        yyjson_mut_val *peers_object = yyjson_mut_obj_add_obj(document, properties, "peers");
-        yyjson_mut_obj_add_str(document, peers_object, "type", "object");
-        yyjson_mut_obj_add_str(document, peers_object, "description",
-                               "The profile of one peer, by exact entity ID.");
-        yyjson_mut_val *peer_object =
-            yyjson_mut_obj_add_obj(document, peers_object, "additionalProperties");
-        add_name_object(peer_object, "The profile of the peer.");
-    } else {
-        yyjson_mut_obj_add_str(document, schema, "type", "string");
-        if (definition.type == SettingType::CHOICE) {
-            yyjson_mut_val *choices = yyjson_mut_obj_add_arr(document, schema, "enum");
-            for (const std::string &choice : definition.choices) {
-                yyjson_mut_arr_add_strcpy(document, choices, choice.c_str());
-            }
-        } else {
-            yyjson_mut_obj_add_int(document, schema, "minLength", 1);
-        }
-    }
-    return schema;
-}
-
-// A new JSON Schema of an object that refuses fields that it does not name. Returns its
-// "properties" object.
-static yyjson_mut_val *object_schema(yyjson_mut_doc *document, yyjson_mut_val *schema) {
-    yyjson_mut_obj_add_str(document, schema, "type", "object");
-    yyjson_mut_obj_add_bool(document, schema, "additionalProperties", false);
-    return yyjson_mut_obj_add_obj(document, schema, "properties");
-}
-
 std::string settings_schema_text() {
-    JsonMutDoc document(yyjson_mut_doc_new(nullptr));
-    yyjson_mut_val *root = yyjson_mut_obj(document.get());
-    yyjson_mut_doc_set_root(document.get(), root);
-    yyjson_mut_obj_add_str(document.get(), root, "$schema",
-                           "http://json-schema.org/draft-07/schema#");
-    yyjson_mut_obj_add_str(document.get(), root, "title", "saml-glovebox settings");
-    yyjson_mut_obj_add_str(
-        document.get(), root, "description",
-        "The file of `saml-glovebox --settings FILE`. Most fields are also a command "
-        "line option: `limits.request_ms` is `--limits-request-ms`. The `profile` field "
-        "has no command line option. An option overrides the file. A relative path is "
-        "relative to the directory of the file.");
-    yyjson_mut_val *properties = object_schema(document.get(), root);
-
-    for (const SettingDefinition &definition : setting_definitions()) {
-        size_t dot = definition.path.find('.');
-        if (dot == std::string::npos) {
-            yyjson_mut_val *name = yyjson_mut_strcpy(document.get(), definition.path.c_str());
-            yyjson_mut_obj_add(properties, name, setting_schema(document.get(), definition));
-            continue;
-        }
-        // A setting in a group, for example "limits.request_ms": the group is an object.
-        std::string group = definition.path.substr(0, dot);
-        std::string field = definition.path.substr(dot + 1);
-        yyjson_mut_val *group_schema = yyjson_mut_obj_getn(properties, group.data(), group.size());
-        yyjson_mut_val *group_properties = nullptr;
-        if (group_schema == nullptr) {
-            group_schema = yyjson_mut_obj(document.get());
-            group_properties = object_schema(document.get(), group_schema);
-            yyjson_mut_obj_add(properties, yyjson_mut_strcpy(document.get(), group.c_str()),
-                               group_schema);
-        } else {
-            group_properties = yyjson_mut_obj_get(group_schema, "properties");
-        }
-        yyjson_mut_val *name = yyjson_mut_strcpy(document.get(), field.c_str());
-        yyjson_mut_obj_add(group_properties, name, setting_schema(document.get(), definition));
-    }
-
-    MallocText text(yyjson_mut_write(document.get(), YYJSON_WRITE_PRETTY_TWO_SPACES, nullptr));
-    if (text == nullptr) {
-        throw StartError{"the schema of the settings cannot be written"};
-    }
-    return std::string(text.get()) + "\n";
+    return std::string(settings_schema_bytes());
 }
