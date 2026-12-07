@@ -371,8 +371,10 @@ reads as a function of a Go or Python program that uses typed data.
 | `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | Yes |
 | `json/decode.cpp`, `json/params.cpp` | The JSON of a request to a parameter struct, with the checks of its form | Yes |
 | `json/encode.cpp`, `json/encode_metadata.cpp` | A result struct to the JSON of a response | Yes |
-| `json/descriptor.cpp`, `json/descriptor_values.cpp`, `json/descriptor_roles.cpp`, `json/descriptor_common.cpp` | The JSON of the descriptor to the structs of `descriptor_model.hpp`, and back; the form that `descriptor.schema.json` states, and no more | Yes |
-| `json/descriptor_members.cpp` | The members of a descriptor as JSON members: for the descriptor and for the result of `metadata.describe` | Yes |
+| `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the error of reflect-cpp with a place | Yes |
+| `json/descriptor_reflect.hpp`, `json/descriptor_texts.cpp`, `json/descriptor_endpoints.cpp`, `json/descriptor_ui.cpp`, `json/descriptor_keys.cpp`, `json/descriptor_extensions.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | How reflect-cpp reads and writes the structs of `descriptor_model.hpp`: the words of the enums, the tag of each union, the two JSON names that C++ cannot write, and one file for each group of parts of the model | Yes |
+| `json/descriptor_checks.cpp` | The form of each value that `descriptor.schema.json` states and a C++ type cannot: a pattern, a length, a count, a range | No |
+| `json/descriptor_members.cpp` | The members of a descriptor as JSON members, for the projection of the result of `metadata.describe` | Yes |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
 | `descriptor_read.cpp`, `descriptor_read_parts.cpp`, `descriptor_read_role.cpp`, `descriptor_read_extensions.cpp` | The XML of the descriptor: the strict reader | No |
@@ -402,6 +404,37 @@ that can be absent from the message too, for example an XML attribute that is no
 To add a member to a result: add it to the struct in `types.hpp`, set it in `content.cpp`,
 write it in `json/encode.cpp`, and describe it in `openrpc.json`. The tests examine each
 result against the schema of `openrpc.json`.
+
+## The JSON of the descriptor: reflect-cpp
+
+The structs of `src/descriptor_model.hpp` are the source of truth of the descriptor, and
+reflect-cpp reads and writes them. A developer declares a struct, and the library does the
+JSON. That work is the members and their names, the required members, the closed object,
+the word of an enum and the tag of a union. The model has no type of reflect-cpp:
+`json/descriptor_reflect.hpp` states the three things that C++ cannot.
+
+- **The word of each tag.** A form of a union has its tag as a `static constexpr` constant
+  of an enum. The library needs the word as a type, so `json/descriptor_reflect.hpp` gives
+  the word of each form (a specialization of `rfl::internal::make_tag`).
+- **A JSON name that C++ cannot write.** `namespace` is a keyword, so a mirror struct in
+  `json/descriptor_reflect.hpp` gives that member its JSON name. A `static_assert` on the
+  number of fields stops the build when a field is added to the struct or removed from it.
+- **The templates of this layer.** This layer is the one place with templates of the
+  project: `WordParser`, `StructPart`, `UnionPart`, `MirrorPart` and the specializations of
+  `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
+  it does not know. The headers of reflect-cpp are system headers (`-isystem`). A warning
+  in them does not stop the build.
+
+**The parts.** reflect-cpp makes the read of a struct `always_inline`, so with no more
+work the read of the root object is one function with the code of all structs. Each struct
+and each union that is a member of a different struct is therefore a part: a full
+specialization of `rfl::parsing::Parser` whose read and write are not inline. The `.cpp`
+file of its group has the explicit instance (`template struct StructPart<UiInfo>;`), and
+`json/descriptor_reflect.hpp` declares it `extern template`. Each file compiles the members
+of its own structs and calls the functions of the other parts. A new struct of the model
+that is a member of a different struct gets one specialization and one explicit instance. All
+reads and writes use the one set of processors `ReflectProcessors`: a different set makes
+a second copy of each part.
 
 ## Checks
 

@@ -1,12 +1,29 @@
+// The JSON text of a descriptor to its structs, and the structs to JSON text.
+// SPECIFICATION.md, section 13.1.1, and descriptor.schema.json.
+//
+// reflect-cpp reads and writes the structs of descriptor_model.hpp: the members and their
+// names, the required members, the closed objects, the words of the enums and the tag of
+// each union (descriptor_reflect.hpp). The rules with a code and the form of a value (a
+// pattern, a length, a range) are checks on the decoded structs (descriptor_checks.cpp).
+//
+// The four rules that a JSON library cannot state are here, in front of reflect-cpp:
+// - strict JSON: UTF-8, no comment, no member two times in an object, no data after the
+//   value, 64 levels and 1 MiB at most (descriptor-JSON-01);
+// - `document`, `version` and `protocol`: their words have their own codes
+//   (descriptor-VERSION-01 and descriptor-PROTOCOL-01);
+// - no value is null: reflect-cpp reads null as an absent member (descriptor-JSON-02).
 #include "descriptor.hpp"
-#include "descriptor_members.hpp"
-#include "descriptor_parts.hpp"
 
 #include <cstdint>
 #include <set>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 
 #include <yyjson.h>
+
+#include "descriptor_checks.hpp"
+#include "descriptor_reflect.hpp"
 
 #include "../descriptor_forms.hpp"
 #include "../handles.hpp"
@@ -15,162 +32,45 @@
 namespace json {
 
 static const char CODE_JSON_STRICT[] = "descriptor-JSON-01";
+static const char CODE_FORM[] = "descriptor-JSON-02";
 static const char CODE_VERSION[] = "descriptor-VERSION-01";
 static const char CODE_PROTOCOL[] = "descriptor-PROTOCOL-01";
 
 static const char DOCUMENT_WORD[] = "saml-glovebox-descriptor";
 static const char PROTOCOL_SAML[] = "saml";
 
-// ---- The descriptor ----
+// ---- Errors ----
 
-// The lists that conforms_to can be, in the order of the settings.
-static std::vector<profiles::Profile> read_conforms_to(yyjson_val *value,
-                                                       const std::string &pointer) {
-    std::vector<std::vector<profiles::Profile>> permitted = {
-        {profiles::Profile::WEB_SSO},
-        {profiles::Profile::SAML2INT},
-        {profiles::Profile::EIDAS},
-        {profiles::Profile::SAML2INT, profiles::Profile::EIDAS},
-    };
-    if (!yyjson_is_arr(value)) {
-        throw form_error(pointer, "the value is not a list");
-    }
-    std::vector<profiles::Profile> list;
-    yyjson_arr_iter iterator = yyjson_arr_iter_with(value);
-    for (yyjson_val *item = yyjson_arr_iter_next(&iterator); item != nullptr;
-         item = yyjson_arr_iter_next(&iterator)) {
-        std::optional<profiles::Profile> profile;
-        if (yyjson_is_str(item)) {
-            profile =
-                profiles::from_text(std::string_view(yyjson_get_str(item), yyjson_get_len(item)));
-        }
-        if (!profile.has_value()) {
-            throw form_error(pointer, "the list is not one of the lists of profiles");
-        }
-        list.push_back(profile.value());
-    }
-    for (const std::vector<profiles::Profile> &candidate : permitted) {
-        if (candidate == list) {
-            return list;
-        }
-    }
-    throw form_error(pointer,
-                     "the list is not [web_sso], [saml2int], [eidas] or [saml2int, eidas]");
+static DescriptorError form_error(const std::string &pointer, const std::string &message) {
+    return DescriptorError{{.code = CODE_FORM, .pointer = pointer, .message = message}};
 }
-
-// The entity ID. descriptor-ID-01 is the code of an entity ID of more than 1024 bytes
-// that the schema accepts, because the schema counts characters.
-static std::string read_entity_id(yyjson_val *value) {
-    if (yyjson_is_str(value) && yyjson_get_len(value) > MAX_ENTITY_ID_BYTES &&
-        character_count(std::string_view(yyjson_get_str(value), yyjson_get_len(value))) <=
-            MAX_ENTITY_ID_BYTES) {
-        throw DescriptorError{{.code = "descriptor-ID-01",
-                               .pointer = "/entity_id",
-                               .message = "the entity ID is more than 1024 bytes"}};
-    }
-    return read_uri(value, "/entity_id", MAX_ENTITY_ID_BYTES);
-}
-
-// The members that the two forms of the SAML descriptor have.
-static const std::vector<std::string_view> COMMON_MEMBERS = {
-    "document",
-    "version",
-    "protocol",
-    "conforms_to",
-    "role",
-    "entity_id",
-    "keys",
-    "single_logout_services",
-    "name_id_formats",
-    "ui_info",
-    "eidas",
-    "role_extensions",
-    "organization",
-    "contacts",
-    "registration",
-    "entity_attributes",
-    "algorithm_support",
-    "entity_extensions",
-};
-
-static SpDescriptor with_tail(SpDescriptor sp, const CommonTail &tail) {
-    sp.single_logout_services = tail.single_logout_services;
-    sp.name_id_formats = tail.name_id_formats;
-    sp.ui_info = tail.ui_info;
-    sp.role_extensions = tail.role_extensions;
-    sp.organization = tail.organization;
-    sp.contacts = tail.contacts;
-    sp.registration = tail.registration;
-    sp.entity_attributes = tail.entity_attributes;
-    sp.algorithm_support = tail.algorithm_support;
-    sp.entity_extensions = tail.entity_extensions;
-    return sp;
-}
-
-static IdpDescriptor with_tail(IdpDescriptor idp, const CommonTail &tail) {
-    idp.single_logout_services = tail.single_logout_services;
-    idp.name_id_formats = tail.name_id_formats;
-    idp.ui_info = tail.ui_info;
-    idp.role_extensions = tail.role_extensions;
-    idp.organization = tail.organization;
-    idp.contacts = tail.contacts;
-    idp.registration = tail.registration;
-    idp.entity_attributes = tail.entity_attributes;
-    idp.algorithm_support = tail.algorithm_support;
-    idp.entity_extensions = tail.entity_extensions;
-    return idp;
-}
-
-// The SAML form of the descriptor, after the check of `document`, `version` and
-// `protocol`.
-static SamlDescriptor read_saml_descriptor(yyjson_val *root) {
-    yyjson_val *role_value = yyjson_obj_get(root, "role");
-    if (role_value == nullptr) {
-        throw form_error("", "the member role is necessary");
-    }
-    std::optional<Role> role = role_from_text(read_string(role_value, "/role", 0, 64));
-    if (!role.has_value()) {
-        throw form_error("/role", "the role is not sp or idp");
-    }
-    std::vector<std::string_view> permitted = COMMON_MEMBERS;
-    switch (role.value()) {
-    case SpDescriptor::role:
-        for (std::string_view name :
-             {"authn_requests_signed", "want_assertions_signed", "assertion_consumer_services",
-              "attribute_consuming_services", "discovery_responses"}) {
-            permitted.push_back(name);
-        }
-        break;
-    case IdpDescriptor::role:
-        for (std::string_view name : {"want_authn_requests_signed", "single_sign_on_services",
-                                      "attributes", "scopes", "disco_hints"}) {
-            permitted.push_back(name);
-        }
-        break;
-    }
-    Members members = expect_object(root, "", permitted);
-
-    std::vector<profiles::Profile> conforms_to =
-        read_conforms_to(expect_member(members, "conforms_to"), "/conforms_to");
-    std::string entity_id = read_entity_id(expect_member(members, "entity_id"));
-    std::vector<DescriptorKey> keys = read_keys(expect_member(members, "keys"), "/keys");
-    switch (role.value()) {
-    case SpDescriptor::role: {
-        SpDescriptor sp = read_sp_head(members, conforms_to, entity_id, keys);
-        return SamlDescriptor{.form = with_tail(sp, read_common_tail(members))};
-    }
-    case IdpDescriptor::role: {
-        IdpDescriptor idp = read_idp_head(members, conforms_to, entity_id, keys);
-        return SamlDescriptor{.form = with_tail(idp, read_common_tail(members))};
-    }
-    }
-}
-
-// ---- Strict JSON ----
 
 static DescriptorError strict_error(const std::string &message) {
     return DescriptorError{{.code = CODE_JSON_STRICT, .pointer = "", .message = message}};
 }
+
+// The JSON pointer of a member of the object at `pointer` (RFC 6901: "~" is "~0" and "/"
+// is "~1").
+static std::string member_pointer(const std::string &pointer, std::string_view name) {
+    std::string result = pointer + "/";
+    for (char character : name) {
+        if (character == '~') {
+            result += "~0";
+        } else if (character == '/') {
+            result += "~1";
+        } else {
+            result += character;
+        }
+    }
+    return result;
+}
+
+// The JSON pointer of an item of the array at `pointer`.
+static std::string item_pointer(const std::string &pointer, size_t index) {
+    return pointer + "/" + std::to_string(index);
+}
+
+// ---- Strict JSON ----
 
 // The deepest level of brackets in a JSON text. It reads the bytes and builds nothing.
 // Brackets in a string do not count.
@@ -236,30 +136,63 @@ static void expect_no_duplicate_members(yyjson_val *value, const std::string &po
     }
 }
 
-Descriptor decode_descriptor(std::string_view text) {
-    if (text.size() > MAX_METADATA_BYTES) {
-        throw strict_error("the descriptor is more than 1 MiB");
+// Throws descriptor-JSON-02 if a value of the document, at each level, is null. The
+// descriptor has no null: an absent member is the only way to say that the XML has no such
+// element, and reflect-cpp reads a null as an absent member.
+static void expect_no_null(yyjson_val *value, const std::string &pointer) {
+    if (yyjson_is_null(value)) {
+        throw form_error(pointer, "the value is null");
     }
-    if (json_depth(text) > MAX_JSON_DEPTH) {
-        throw strict_error("the descriptor has more than 64 levels");
+    if (yyjson_is_arr(value)) {
+        size_t index = 0;
+        yyjson_arr_iter iterator = yyjson_arr_iter_with(value);
+        for (yyjson_val *item = yyjson_arr_iter_next(&iterator); item != nullptr;
+             item = yyjson_arr_iter_next(&iterator)) {
+            expect_no_null(item, item_pointer(pointer, index));
+            index = index + 1;
+        }
+        return;
     }
-    // The flags 0: strict JSON. No comment, no data after the value, UTF-8 only.
-    JsonDoc document(yyjson_read(text.data(), text.size(), 0));
-    if (document == nullptr) {
-        throw strict_error("the descriptor is not strict JSON in UTF-8");
+    if (!yyjson_is_obj(value)) {
+        return;
     }
-    yyjson_val *root = yyjson_doc_get_root(document.get());
-    expect_no_duplicate_members(root, "");
-    if (!yyjson_is_obj(root)) {
-        throw form_error("", "the document is not an object");
+    yyjson_obj_iter iterator = yyjson_obj_iter_with(value);
+    for (yyjson_val *key = yyjson_obj_iter_next(&iterator); key != nullptr;
+         key = yyjson_obj_iter_next(&iterator)) {
+        std::string name(yyjson_get_str(key), yyjson_get_len(key));
+        expect_no_null(yyjson_obj_iter_get_val(key), member_pointer(pointer, name));
     }
+}
 
-    // `document`, `version` and `protocol`, in this order: each is one comparison.
+// ---- The members of the root object ----
+
+// True for a text of `minimum` to `maximum` characters.
+static bool is_text_of(yyjson_val *value, size_t minimum, size_t maximum) {
+    if (!yyjson_is_str(value)) {
+        return false;
+    }
+    size_t count = 0;
+    std::string_view text(yyjson_get_str(value), yyjson_get_len(value));
+    for (char character : text) {
+        uint8_t byte = static_cast<uint8_t>(character);
+        if ((byte & 0xC0) != 0x80) {
+            count = count + 1;
+        }
+    }
+    return count >= minimum && count <= maximum;
+}
+
+// The member `document`, `version` or `protocol` of the root object, with its own code.
+static void expect_root_words(yyjson_val *root) {
     yyjson_val *document_word = yyjson_obj_get(root, "document");
     if (document_word == nullptr) {
         throw form_error("", "the member document is necessary");
     }
-    if (read_string(document_word, "/document", 0, 2048) != DOCUMENT_WORD) {
+    if (!is_text_of(document_word, 1, 2048)) {
+        throw form_error("/document", "the value is not a text");
+    }
+    if (std::string_view(yyjson_get_str(document_word), yyjson_get_len(document_word)) !=
+        DOCUMENT_WORD) {
         throw DescriptorError{{.code = CODE_VERSION,
                                .pointer = "/document",
                                .message = "the document is not a saml-glovebox-descriptor"}};
@@ -281,126 +214,186 @@ Descriptor decode_descriptor(std::string_view text) {
     if (protocol == nullptr) {
         throw form_error("", "the member protocol is necessary");
     }
-    if (read_string(protocol, "/protocol", 0, 2048) != PROTOCOL_SAML) {
+    if (!is_text_of(protocol, 1, 2048)) {
+        throw form_error("/protocol", "the value is not a text");
+    }
+    if (std::string_view(yyjson_get_str(protocol), yyjson_get_len(protocol)) != PROTOCOL_SAML) {
         throw DescriptorError{{.code = CODE_PROTOCOL,
                                .pointer = "/protocol",
                                .message = "this executable serves the protocol saml only"}};
     }
-    return read_saml_descriptor(root);
 }
 
-// ---- Encoding ----
+// ---- The problem that reflect-cpp reports ----
 
-static void put_word(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
-                     std::string_view word) {
-    yyjson_mut_obj_add_strncpy(doc, object, name, word.data(), word.size());
+// The JSON pointer of a problem from the text of the error of reflect-cpp. reflect-cpp names
+// the member of each level and no place: "Failed to parse field 'ui_info': Value named
+// 'logos' not used." gives /ui_info/logos.
+static std::string pointer_of(const std::string &message) {
+    std::string pointer;
+    for (size_t i = 0; i < message.size(); i++) {
+        bool names_a_member =
+            message.compare(i, 7, "field '") == 0 || message.compare(i, 7, "named '") == 0;
+        if (!names_a_member) {
+            continue;
+        }
+        size_t start = i + 7;
+        size_t end = message.find('\'', start);
+        if (end == std::string::npos) {
+            continue;
+        }
+        pointer = member_pointer(pointer, message.substr(start, end - start));
+        i = end;
+    }
+    return pointer;
 }
 
-static void append_text(yyjson_mut_doc *doc, yyjson_mut_val *array, std::string_view text) {
-    yyjson_mut_arr_add_strncpy(doc, array, text.data(), text.size());
+// The pointer of the first object of `value` that has the member `name` with the text
+// `word`. A tagged union reports the tag and its word but not the object that has them.
+static bool find_member_word(yyjson_val *value, const std::string &pointer, std::string_view name,
+                             std::string_view word, std::string *found) {
+    if (yyjson_is_obj(value)) {
+        yyjson_val *member = yyjson_obj_getn(value, name.data(), name.size());
+        if (member != nullptr && yyjson_is_str(member) &&
+            std::string_view(yyjson_get_str(member), yyjson_get_len(member)) == word) {
+            *found = pointer;
+            return true;
+        }
+        yyjson_obj_iter iterator = yyjson_obj_iter_with(value);
+        for (yyjson_val *key = yyjson_obj_iter_next(&iterator); key != nullptr;
+             key = yyjson_obj_iter_next(&iterator)) {
+            std::string member_name(yyjson_get_str(key), yyjson_get_len(key));
+            if (find_member_word(yyjson_obj_iter_get_val(key), member_pointer(pointer, member_name),
+                                 name, word, found)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!yyjson_is_arr(value)) {
+        return false;
+    }
+    size_t index = 0;
+    yyjson_arr_iter iterator = yyjson_arr_iter_with(value);
+    for (yyjson_val *item = yyjson_arr_iter_next(&iterator); item != nullptr;
+         item = yyjson_arr_iter_next(&iterator)) {
+        if (find_member_word(item, item_pointer(pointer, index), name, word, found)) {
+            return true;
+        }
+        index = index + 1;
+    }
+    return false;
 }
 
-static yyjson_mut_val *encode_certificate(yyjson_mut_doc *doc,
-                                          const DescriptorCertificate &certificate) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    switch (source_of(certificate)) {
-    case CertificateFile::source: {
-        const std::string &path = std::get<CertificateFile>(certificate).path;
-        put_word(doc, object, "source", "file");
-        yyjson_mut_obj_add_strncpy(doc, object, "path", path.data(), path.size());
+// The place of the union that the text of an error names: "could not match use 'other'". A
+// union in a list reports no index, so the document gives the place.
+static std::string placed_pointer_of(yyjson_val *root, const std::string &message) {
+    std::string pointer = pointer_of(message);
+    static const std::string MARKER = "could not match ";
+    size_t at = message.find(MARKER);
+    if (at == std::string::npos) {
+        return pointer;
+    }
+    size_t start = at + MARKER.size();
+    size_t quote = message.find(" '", start);
+    if (quote == std::string::npos) {
+        return pointer;
+    }
+    size_t end = message.find('\'', quote + 2);
+    if (end == std::string::npos) {
+        return pointer;
+    }
+    std::string name = message.substr(start, quote - start);
+    std::string word = message.substr(quote + 2, end - quote - 2);
+    std::string found;
+    if (find_member_word(root, "", name, word, &found)) {
+        return found;
+    }
+    return pointer;
+}
+
+// The error of the descriptor for the error of reflect-cpp.
+static DescriptorError reflect_error(yyjson_val *root, const std::string &message) {
+    return form_error(placed_pointer_of(root, message), message);
+}
+
+// ---- The descriptor ----
+
+// The SAML form of the descriptor: the form of the role that `root` has.
+static SamlForm form_of(yyjson_val *root) {
+    yyjson_val *role = yyjson_obj_get(root, "role");
+    if (role != nullptr && yyjson_is_str(role) &&
+        std::string_view(yyjson_get_str(role), yyjson_get_len(role)) == "sp") {
+        rfl::Result<SpRootJson> read = read_sp_root(ReflectInput(root));
+        if (!read) {
+            throw reflect_error(root, read.error().what());
+        }
+        return SamlForm(read.value().form());
+    }
+    rfl::Result<IdpRootJson> read = read_idp_root(ReflectInput(root));
+    if (!read) {
+        throw reflect_error(root, read.error().what());
+    }
+    return SamlForm(read.value().form());
+}
+
+// The JSON text of `descriptor`, with two spaces for each level.
+static std::string write_saml_descriptor(const SamlDescriptor &descriptor) {
+    std::string members;
+    switch (role_of(descriptor.form)) {
+    case SpDescriptor::role: {
+        const SpRootJson root = {
+            .document = DOCUMENT_WORD,
+            .version = DESCRIPTOR_VERSION,
+            .protocol = PROTOCOL_SAML,
+            .role = rfl::Literal<"sp">::make<"sp">(),
+            .form = rfl::Flatten<SpDescriptor>(std::get<SpDescriptor>(descriptor.form))};
+        members = write_sp_root(root);
         break;
     }
-    case CertificateInline::source: {
-        const std::string &text = std::get<CertificateInline>(certificate).der_base64;
-        put_word(doc, object, "source", "inline");
-        yyjson_mut_obj_add_strncpy(doc, object, "der_base64", text.data(), text.size());
+    case IdpDescriptor::role: {
+        const IdpRootJson root = {
+            .document = DOCUMENT_WORD,
+            .version = DESCRIPTOR_VERSION,
+            .protocol = PROTOCOL_SAML,
+            .role = rfl::Literal<"idp">::make<"idp">(),
+            .form = rfl::Flatten<IdpDescriptor>(std::get<IdpDescriptor>(descriptor.form))};
+        members = write_idp_root(root);
         break;
     }
     }
-    return object;
+    return members + "\n";
 }
 
-// The word of the use of a key.
-static std::string_view use_word(const DescriptorKey &key) {
-    switch (use_of(key)) {
-    case SigningKey::use:
-        return "signing";
-    case EncryptionKey::use:
-        return "encryption";
-    case SigningAndEncryptionKey::use:
-        return "signing_and_encryption";
+Descriptor decode_descriptor(std::string_view text) {
+    if (text.size() > MAX_METADATA_BYTES) {
+        throw strict_error("the descriptor is more than 1 MiB");
     }
-}
+    if (json_depth(text) > MAX_JSON_DEPTH) {
+        throw strict_error("the descriptor has more than 64 levels");
+    }
+    // The flags 0: strict JSON. No comment, no data after the value, UTF-8 only.
+    JsonDoc document(yyjson_read(text.data(), text.size(), 0));
+    if (document == nullptr) {
+        throw strict_error("the descriptor is not strict JSON in UTF-8");
+    }
+    yyjson_val *root = yyjson_doc_get_root(document.get());
+    expect_no_duplicate_members(root, "");
+    if (!yyjson_is_obj(root)) {
+        throw form_error("", "the document is not an object");
+    }
+    expect_root_words(root);
+    expect_no_null(root, "");
 
-static yyjson_mut_val *encode_key(yyjson_mut_doc *doc, const DescriptorKey &key) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_word(doc, object, "use", use_word(key));
-    yyjson_mut_obj_add_val(doc, object, "certificate",
-                           encode_certificate(doc, key_certificate(key)));
-    std::vector<EncryptionMethod> content = key_content_encryption_methods(key);
-    if (!content.empty()) {
-        yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "content_encryption_methods");
-        for (EncryptionMethod method : content) {
-            append_text(doc, array, encryption_method_word(method));
-        }
-    }
-    std::vector<KeyTransportAlgorithm> transport = key_transport_methods(key);
-    if (!transport.empty()) {
-        yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "key_transport_methods");
-        for (KeyTransportAlgorithm method : transport) {
-            append_text(doc, array, key_transport_text(method));
-        }
-    }
-    return object;
-}
-
-// The place of `keys` in the object of the descriptor: after `document`, `version`,
-// `protocol`, `conforms_to`, `role`, `entity_id` and the flags of the role, as in the schema.
-// Each form has a case that returns: the union rule of docs/code-style.md puts nothing after
-// the switch.
-static size_t keys_place(const SamlForm &form) {
-    // cppcheck-suppress missingReturn
-    switch (role_of(form)) {
-    case SpDescriptor::role:
-        // authn_requests_signed and want_assertions_signed.
-        return 8;
-    case IdpDescriptor::role:
-        // want_authn_requests_signed.
-        return 7;
-    }
-}
-
-static std::string encode_saml_descriptor(const SamlDescriptor &descriptor) {
-    JsonMutDoc document(yyjson_mut_doc_new(nullptr));
-    yyjson_mut_doc *doc = document.get();
-    yyjson_mut_val *root = yyjson_mut_obj(doc);
-    yyjson_mut_doc_set_root(doc, root);
-
-    put_word(doc, root, "document", DOCUMENT_WORD);
-    yyjson_mut_obj_add_int(doc, root, "version", DESCRIPTOR_VERSION);
-    put_word(doc, root, "protocol", PROTOCOL_SAML);
-    yyjson_mut_val *conforms_to = yyjson_mut_obj_add_arr(doc, root, "conforms_to");
-    for (profiles::Profile profile : conforms_to_of(descriptor.form)) {
-        append_text(doc, conforms_to, profiles::name(profile));
-    }
-    put_saml_descriptor_members(doc, root, descriptor);
-    yyjson_mut_val *keys = yyjson_mut_arr(doc);
-    for (const DescriptorKey &key : keys_of(descriptor.form)) {
-        yyjson_mut_arr_append(keys, encode_key(doc, key));
-    }
-    yyjson_mut_obj_insert(root, yyjson_mut_str(doc, "keys"), keys, keys_place(descriptor.form));
-
-    MallocText text(yyjson_mut_write(doc, YYJSON_WRITE_PRETTY_TWO_SPACES, nullptr));
-    if (text == nullptr) {
-        throw std::runtime_error("the JSON of the descriptor cannot be written");
-    }
-    return std::string(text.get()) + "\n";
+    SamlDescriptor descriptor = {.form = form_of(root)};
+    check_descriptor(descriptor);
+    return Descriptor{descriptor};
 }
 
 std::string encode_descriptor(const Descriptor &descriptor) {
     switch (protocol_of(descriptor)) {
     case SamlDescriptor::protocol:
-        return encode_saml_descriptor(std::get<SamlDescriptor>(descriptor));
+        return write_saml_descriptor(std::get<SamlDescriptor>(descriptor));
     }
 }
 
