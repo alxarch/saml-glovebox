@@ -38,6 +38,13 @@ static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const
 }
 
 static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                              const std::optional<Lang> &text) {
+    if (text.has_value()) {
+        put_text(doc, object, name, text.value().text);
+    }
+}
+
+static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                               const std::optional<Uri> &text) {
     if (text.has_value()) {
         put_text(doc, object, name, text.value().text);
@@ -178,10 +185,14 @@ static yyjson_mut_val *encode_ui_info(yyjson_mut_doc *doc, const UiInfo &info) {
     put_localized_texts(doc, object, "descriptions", info.descriptions.value_or(LocalizedTexts{}));
     if (info.keywords.has_value()) {
         yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "keywords");
-        for (const Keywords &keywords : info.keywords.value()) {
+        for (const Keywords &keywords : info.keywords.value().items) {
             yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
-            put_text(doc, item, "lang", keywords.lang);
-            put_texts(doc, item, "words", keywords.words);
+            put_text(doc, item, "lang", keywords.lang.text);
+            std::vector<std::string> words;
+            for (const Keyword &word : keywords.words.items) {
+                words.push_back(word.text);
+            }
+            put_texts(doc, item, "words", words);
         }
     }
     put_localized_urls(doc, object, "information_urls",
@@ -190,11 +201,11 @@ static yyjson_mut_val *encode_ui_info(yyjson_mut_doc *doc, const UiInfo &info) {
                        info.privacy_statement_urls.value_or(LocalizedUrls{}));
     if (info.logos.has_value()) {
         yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "logos");
-        for (const Logo &logo : info.logos.value()) {
+        for (const Logo &logo : info.logos.value().items) {
             yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
-            put_text(doc, item, "url", logo.url);
-            yyjson_mut_obj_add_int(doc, item, "width_pixels", logo.width_pixels);
-            yyjson_mut_obj_add_int(doc, item, "height_pixels", logo.height_pixels);
+            put_text(doc, item, "url", logo.url.text);
+            yyjson_mut_obj_add_int(doc, item, "width_pixels", logo.width_pixels.number);
+            yyjson_mut_obj_add_int(doc, item, "height_pixels", logo.height_pixels.number);
             put_optional_text(doc, item, "lang", logo.lang);
         }
     }
@@ -449,11 +460,22 @@ static void put_idp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const Idp
     if (idp.disco_hints.has_value()) {
         const DiscoHints &hints = idp.disco_hints.value();
         yyjson_mut_val *object = yyjson_mut_obj_add_obj(doc, root, "disco_hints");
-        put_texts(doc, object, "ip_hints", hints.ip_hints.value_or(std::vector<std::string>{}));
-        put_texts(doc, object, "domain_hints",
-                  hints.domain_hints.value_or(std::vector<std::string>{}));
-        put_texts(doc, object, "geolocation_hints",
-                  hints.geolocation_hints.value_or(std::vector<std::string>{}));
+        std::vector<std::string> ip_hints;
+        for (const IpHint &hint : hints.ip_hints.value_or(IpHints{}).items) {
+            ip_hints.push_back(hint.text);
+        }
+        put_texts(doc, object, "ip_hints", ip_hints);
+        std::vector<std::string> domain_hints;
+        for (const DomainHint &hint : hints.domain_hints.value_or(DomainHints{}).items) {
+            domain_hints.push_back(hint.text);
+        }
+        put_texts(doc, object, "domain_hints", domain_hints);
+        std::vector<std::string> geolocation_hints;
+        for (const GeolocationHint &hint :
+             hints.geolocation_hints.value_or(GeolocationHints{}).items) {
+            geolocation_hints.push_back(hint.text);
+        }
+        put_texts(doc, object, "geolocation_hints", geolocation_hints);
     }
     if (idp.eidas.has_value()) {
         yyjson_mut_val *eidas = yyjson_mut_obj_add_obj(doc, root, "eidas");

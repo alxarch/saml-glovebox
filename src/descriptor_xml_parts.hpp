@@ -24,6 +24,7 @@ std::optional<std::string> optional_text(const std::optional<Text> &value);
 std::optional<std::string> optional_text(const std::optional<UtcTime> &value);
 std::optional<std::string> optional_text(const std::optional<Uri> &value);
 std::optional<std::string> optional_text(const std::optional<HttpUrl> &value);
+std::optional<std::string> optional_text(const std::optional<Lang> &value);
 
 // An element with the name `name`, with xml:lang and the text.
 xml::Element localized_text_element(const xml::Name &name, const LocalizedText &text);

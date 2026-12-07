@@ -91,13 +91,13 @@ static xml::Element key_descriptor_element(const DescriptorKey &key) {
 
 // The text of mdui:Keywords: the words with a space between them, and '+' in the place of a
 // space in a word.
-static std::string keywords_text(const std::vector<std::string> &words) {
+static std::string keywords_text(const KeywordTexts &words) {
     std::string text;
-    for (const std::string &word : words) {
+    for (const Keyword &word : words.items) {
         if (!text.empty()) {
             text += ' ';
         }
-        for (char character : word) {
+        for (char character : word.text) {
             if (character == ' ') {
                 text += '+';
             } else {
@@ -116,23 +116,23 @@ static xml::Element ui_info_element(const UiInfo &info) {
     for (const LocalizedText &text : info.descriptions.value_or(LocalizedTexts{}).items) {
         element.children.push_back(localized_text_element(xml::MDUI.Description, text));
     }
-    for (const Keywords &keywords : info.keywords.value_or(std::vector<Keywords>{})) {
+    for (const Keywords &keywords : info.keywords.value_or(KeywordLists{}).items) {
         element.children.push_back({
             .name = xml::MDUI.Keywords,
-            .attributes = {{xml::XML.lang, keywords.lang}},
+            .attributes = {{xml::XML.lang, keywords.lang.text}},
             .text = keywords_text(keywords.words),
         });
     }
-    for (const Logo &logo : info.logos.value_or(std::vector<Logo>{})) {
+    for (const Logo &logo : info.logos.value_or(Logos{}).items) {
         element.children.push_back({
             .name = xml::MDUI.Logo,
             .attributes =
                 {
-                    {{"height"}, number_text(logo.height_pixels)},
-                    {{"width"}, number_text(logo.width_pixels)},
-                    {xml::XML.lang, logo.lang},
+                    {{"height"}, number_text(logo.height_pixels.number)},
+                    {{"width"}, number_text(logo.width_pixels.number)},
+                    {xml::XML.lang, optional_text(logo.lang)},
                 },
-            .text = logo.url,
+            .text = logo.url.text,
         });
     }
     for (const LocalizedUrl &url : info.information_urls.value_or(LocalizedUrls{}).items) {
@@ -146,14 +146,14 @@ static xml::Element ui_info_element(const UiInfo &info) {
 
 static xml::Element disco_hints_element(const DiscoHints &hints) {
     xml::Element element = {.name = xml::MDUI.DiscoHints};
-    for (const std::string &hint : hints.ip_hints.value_or(std::vector<std::string>{})) {
-        element.children.push_back({.name = xml::MDUI.IPHint, .text = hint});
+    for (const IpHint &hint : hints.ip_hints.value_or(IpHints{}).items) {
+        element.children.push_back({.name = xml::MDUI.IPHint, .text = hint.text});
     }
-    for (const std::string &hint : hints.domain_hints.value_or(std::vector<std::string>{})) {
-        element.children.push_back({.name = xml::MDUI.DomainHint, .text = hint});
+    for (const DomainHint &hint : hints.domain_hints.value_or(DomainHints{}).items) {
+        element.children.push_back({.name = xml::MDUI.DomainHint, .text = hint.text});
     }
-    for (const std::string &hint : hints.geolocation_hints.value_or(std::vector<std::string>{})) {
-        element.children.push_back({.name = xml::MDUI.GeolocationHint, .text = hint});
+    for (const GeolocationHint &hint : hints.geolocation_hints.value_or(GeolocationHints{}).items) {
+        element.children.push_back({.name = xml::MDUI.GeolocationHint, .text = hint.text});
     }
     return element;
 }

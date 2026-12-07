@@ -97,11 +97,6 @@ static void check_value_text(const std::string &text, const std::string &pointer
     expect_form(is_text(text), pointer, "a text with no white space at its ends");
 }
 
-static void check_lang(const std::string &text, const std::string &pointer) {
-    expect_text_length(text, pointer, 1, 64);
-    expect_form(is_lang(text), pointer, "a language tag");
-}
-
 static void check_node_country(const std::string &text, const std::string &pointer) {
     expect_text_length(text, pointer, 1, 2);
     bool correct =
@@ -389,32 +384,18 @@ static void check_keys(const std::vector<DescriptorKey> &keys, const std::string
 
 // ---- The information for a user interface and for discovery ----
 
+// The JSON layer checks the form of each value and the number of items of each list
+// (descriptor_reflect.hpp). The bytes of the texts, two equal items and an empty object
+// stay checks here.
 static void check_keywords(const Keywords &value, const std::string &pointer) {
-    check_lang(value.lang, member_pointer(pointer, "lang"));
     std::string list_pointer = member_pointer(pointer, "words");
-    expect_count(value.words.size(), 1, 64, list_pointer);
-    for (size_t i = 0; i < value.words.size(); i++) {
-        std::string item = item_pointer(list_pointer, i);
-        expect_text_length(value.words[i], item, 1, 256);
-        expect_form(is_keyword(value.words[i]), item, "a keyword");
+    std::vector<std::string> texts;
+    for (size_t i = 0; i < value.words.items.size(); i++) {
+        const std::string &word = value.words.items[i].text;
+        expect_xml_text(word, item_pointer(list_pointer, i), 256);
+        texts.push_back(word);
     }
-    expect_unique_texts(value.words, list_pointer);
-}
-
-static void check_logo(const Logo &value, const std::string &pointer) {
-    std::string url_pointer = member_pointer(pointer, "url");
-    expect_text_length(value.url, url_pointer, 1, 65536);
-    expect_form(is_logo_url(value.url), url_pointer,
-                "an http or https URL, or a data URL of an image");
-    if (value.width_pixels < 1 || value.width_pixels > 100000) {
-        throw form_error(member_pointer(pointer, "width_pixels"), "the number is out of range");
-    }
-    if (value.height_pixels < 1 || value.height_pixels > 100000) {
-        throw form_error(member_pointer(pointer, "height_pixels"), "the number is out of range");
-    }
-    if (value.lang.has_value()) {
-        check_lang(value.lang.value(), member_pointer(pointer, "lang"));
-    }
+    expect_unique_texts(texts, list_pointer);
 }
 
 static void check_ui_info(const UiInfo &value, const std::string &pointer) {
@@ -430,9 +411,8 @@ static void check_ui_info(const UiInfo &value, const std::string &pointer) {
     }
     if (value.keywords.has_value()) {
         std::string list_pointer = member_pointer(pointer, "keywords");
-        expect_count(value.keywords.value().size(), 1, 32, list_pointer);
-        for (size_t i = 0; i < value.keywords.value().size(); i++) {
-            check_keywords(value.keywords.value()[i], item_pointer(list_pointer, i));
+        for (size_t i = 0; i < value.keywords.value().items.size(); i++) {
+            check_keywords(value.keywords.value().items[i], item_pointer(list_pointer, i));
         }
         members = members + 1;
     }
@@ -448,9 +428,9 @@ static void check_ui_info(const UiInfo &value, const std::string &pointer) {
     }
     if (value.logos.has_value()) {
         std::string list_pointer = member_pointer(pointer, "logos");
-        expect_count(value.logos.value().size(), 1, 16, list_pointer);
-        for (size_t i = 0; i < value.logos.value().size(); i++) {
-            check_logo(value.logos.value()[i], item_pointer(list_pointer, i));
+        for (size_t i = 0; i < value.logos.value().items.size(); i++) {
+            expect_xml_text(value.logos.value().items[i].url.text,
+                            member_pointer(item_pointer(list_pointer, i), "url"), 65536);
         }
         members = members + 1;
     }
@@ -459,48 +439,39 @@ static void check_ui_info(const UiInfo &value, const std::string &pointer) {
     }
 }
 
-// The form of a hint: a text with no white space, or an absolute URI.
-enum class HintForm : std::uint8_t {
-    TOKEN,
-    URI,
-};
-
-static void check_hints(const std::optional<std::vector<std::string>> &hints,
-                        const std::string &pointer, size_t maximum_length, HintForm form) {
-    if (!hints.has_value()) {
-        return;
+// The texts of a list of hints: the bytes of each text, and no two equal texts.
+static void check_hint_texts(const std::vector<std::string> &texts, const std::string &pointer,
+                             size_t maximum) {
+    for (size_t i = 0; i < texts.size(); i++) {
+        expect_xml_text(texts[i], item_pointer(pointer, i), maximum);
     }
-    const std::vector<std::string> &list = hints.value();
-    expect_count(list.size(), 1, 64, pointer);
-    for (size_t i = 0; i < list.size(); i++) {
-        std::string item = item_pointer(pointer, i);
-        expect_text_length(list[i], item, 1, maximum_length);
-        switch (form) {
-        case HintForm::TOKEN:
-            expect_form(is_token(list[i]), item, "a text with no white space");
-            break;
-        case HintForm::URI:
-            expect_form(is_uri(list[i]), item, "an absolute URI");
-            break;
-        }
-    }
-    expect_unique_texts(list, pointer);
+    expect_unique_texts(texts, pointer);
 }
 
 static void check_disco_hints(const DiscoHints &value, const std::string &pointer) {
     size_t members = 0;
     if (value.ip_hints.has_value()) {
-        check_hints(value.ip_hints, member_pointer(pointer, "ip_hints"), 64, HintForm::TOKEN);
+        std::vector<std::string> texts;
+        for (const IpHint &hint : value.ip_hints.value().items) {
+            texts.push_back(hint.text);
+        }
+        check_hint_texts(texts, member_pointer(pointer, "ip_hints"), 64);
         members = members + 1;
     }
     if (value.domain_hints.has_value()) {
-        check_hints(value.domain_hints, member_pointer(pointer, "domain_hints"), 255,
-                    HintForm::TOKEN);
+        std::vector<std::string> texts;
+        for (const DomainHint &hint : value.domain_hints.value().items) {
+            texts.push_back(hint.text);
+        }
+        check_hint_texts(texts, member_pointer(pointer, "domain_hints"), 255);
         members = members + 1;
     }
     if (value.geolocation_hints.has_value()) {
-        check_hints(value.geolocation_hints, member_pointer(pointer, "geolocation_hints"), 255,
-                    HintForm::URI);
+        std::vector<std::string> texts;
+        for (const GeolocationHint &hint : value.geolocation_hints.value().items) {
+            texts.push_back(hint.text);
+        }
+        check_hint_texts(texts, member_pointer(pointer, "geolocation_hints"), 255);
         members = members + 1;
     }
     if (members == 0) {

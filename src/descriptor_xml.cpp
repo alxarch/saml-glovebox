@@ -195,6 +195,13 @@ std::optional<std::string> optional_text(const std::optional<HttpUrl> &value) {
     return value.value().text;
 }
 
+std::optional<std::string> optional_text(const std::optional<Lang> &value) {
+    if (!value.has_value()) {
+        return std::nullopt;
+    }
+    return value.value().text;
+}
+
 xml::Element localized_text_element(const xml::Name &name, const LocalizedText &text) {
     return {
         .name = name,

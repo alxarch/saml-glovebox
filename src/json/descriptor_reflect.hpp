@@ -333,6 +333,10 @@ using PathPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x2
 using DerBase64Pattern =
     rfl::PatternValidator<R"(^([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$)",
                           "base64 text with no white space">;
+using LogoUrlPattern = rfl::PatternValidator<
+    R"(^(https?://[^\x00-\x20\x7f]+|data:image/(png|jpeg|gif|webp)[;,][^\x00-\x20\x7f]*)$)",
+    "an http or https URL, or a data URL of an image">;
+using KeywordPattern = rfl::PatternValidator<R"(^[^\x00-\x20+]+( [^\x00-\x20+]+)*$)", "a keyword">;
 using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
 using UtcTimePattern =
     rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
@@ -544,6 +548,18 @@ extern template struct StructPart<DiscoveryResponse>;
 extern template struct StructPart<DiscoveryResponses>;
 
 // descriptor_ui.cpp
+extern template struct TextPart<LogoUrl, LogoUrlPattern, 1, 65536>;
+extern template struct NumberPart<Pixels, 1, 100000>;
+extern template struct TextPart<Keyword, KeywordPattern, 1, 256>;
+extern template struct TextPart<IpHint, TokenPattern, 1, 64>;
+extern template struct TextPart<DomainHint, TokenPattern, 1, 255>;
+extern template struct TextPart<GeolocationHint, UriPattern, 1, 255>;
+extern template struct ListPart<KeywordTexts>;
+extern template struct ListPart<KeywordLists>;
+extern template struct ListPart<Logos>;
+extern template struct ListPart<IpHints>;
+extern template struct ListPart<DomainHints>;
+extern template struct ListPart<GeolocationHints>;
 extern template struct StructPart<Logo>;
 extern template struct StructPart<Keywords>;
 extern template struct StructPart<UiInfo>;
@@ -713,6 +729,25 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, DerBase64, ::json::R
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, KeyBits, ::json::ReflectProcessors>
     : ::json::NumberPart<KeyBits, 256, 16384> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, LogoUrl, ::json::ReflectProcessors>
+    : ::json::TextPart<LogoUrl, ::json::LogoUrlPattern, 1, 65536> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, Pixels, ::json::ReflectProcessors>
+    : ::json::NumberPart<Pixels, 1, 100000> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, Keyword, ::json::ReflectProcessors>
+    : ::json::TextPart<Keyword, ::json::KeywordPattern, 1, 256> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, IpHint, ::json::ReflectProcessors>
+    : ::json::TextPart<IpHint, ::json::TokenPattern, 1, 64> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, DomainHint, ::json::ReflectProcessors>
+    : ::json::TextPart<DomainHint, ::json::TokenPattern, 1, 255> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, GeolocationHint,
+              ::json::ReflectProcessors>
+    : ::json::TextPart<GeolocationHint, ::json::UriPattern, 1, 255> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, EndpointIndex,
               ::json::ReflectProcessors> : ::json::NumberPart<EndpointIndex, 0, 65535> {};

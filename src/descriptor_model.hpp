@@ -409,38 +409,90 @@ using DescriptorKeys = Items<DescriptorKey, 1, 8>;
 
 // ---- Information for a user interface and for discovery ----
 
+// The URL of a logo: an http or https URL, or a data URL of a PNG, JPEG, GIF or WebP image,
+// 1 to 65536 characters.
+struct LogoUrl {
+    std::string text;
+    bool operator==(const LogoUrl &other) const = default;
+};
+
+// The width or the height of a logo: 1 to 100000 pixels.
+struct Pixels {
+    int64_t number = 0;
+    bool operator==(const Pixels &other) const = default;
+};
+
 // mdui:Logo.
 struct Logo {
-    std::string url;
-    int64_t width_pixels = 0;
-    int64_t height_pixels = 0;
-    std::optional<std::string> lang;
+    LogoUrl url;
+    Pixels width_pixels;
+    Pixels height_pixels;
+    std::optional<Lang> lang;
     bool operator==(const Logo &other) const = default;
 };
 
-// mdui:Keywords. A keyword can have single spaces; the XML has '+' in their place.
+// A keyword of mdui:Keywords: 1 to 256 characters, parts with no white space and no '+',
+// with one space between two parts. The XML has '+' in place of each space.
+struct Keyword {
+    std::string text;
+    bool operator==(const Keyword &other) const = default;
+};
+
+// The keywords of one language: 1 to 64, with no two equal (descriptor_checks.cpp).
+using KeywordTexts = Items<Keyword, 1, 64>;
+
+// mdui:Keywords.
 struct Keywords {
-    std::string lang;
-    std::vector<std::string> words;
+    Lang lang;
+    KeywordTexts words;
     bool operator==(const Keywords &other) const = default;
 };
+
+// The mdui:Keywords elements: 1 to 32.
+using KeywordLists = Items<Keywords, 1, 32>;
+
+// The mdui:Logo elements: 1 to 16.
+using Logos = Items<Logo, 1, 16>;
 
 // mdui:UIInfo. One list at least is there.
 struct UiInfo {
     std::optional<LocalizedTexts> display_names;
     std::optional<LocalizedTexts> descriptions;
-    std::optional<std::vector<Keywords>> keywords;
+    std::optional<KeywordLists> keywords;
     std::optional<LocalizedUrls> information_urls;
     std::optional<LocalizedUrls> privacy_statement_urls;
-    std::optional<std::vector<Logo>> logos;
+    std::optional<Logos> logos;
     bool operator==(const UiInfo &other) const = default;
 };
 
+// An mdui:IPHint: no white space, 1 to 64 characters.
+struct IpHint {
+    std::string text;
+    bool operator==(const IpHint &other) const = default;
+};
+
+// An mdui:DomainHint: no white space, 1 to 255 characters.
+struct DomainHint {
+    std::string text;
+    bool operator==(const DomainHint &other) const = default;
+};
+
+// An mdui:GeolocationHint: an absolute URI of 1 to 255 characters.
+struct GeolocationHint {
+    std::string text;
+    bool operator==(const GeolocationHint &other) const = default;
+};
+
+// The hints of each kind: 1 to 64, with no two equal (descriptor_checks.cpp).
+using IpHints = Items<IpHint, 1, 64>;
+using DomainHints = Items<DomainHint, 1, 64>;
+using GeolocationHints = Items<GeolocationHint, 1, 64>;
+
 // mdui:DiscoHints. One list at least is there.
 struct DiscoHints {
-    std::optional<std::vector<std::string>> ip_hints;
-    std::optional<std::vector<std::string>> domain_hints;
-    std::optional<std::vector<std::string>> geolocation_hints;
+    std::optional<IpHints> ip_hints;
+    std::optional<DomainHints> domain_hints;
+    std::optional<GeolocationHints> geolocation_hints;
     bool operator==(const DiscoHints &other) const = default;
 };
 

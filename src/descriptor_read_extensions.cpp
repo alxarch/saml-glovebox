@@ -240,7 +240,7 @@ ExtensionElement1 read_extension_element_1(xml::Node element, size_t &count) {
 
 static Keywords read_keywords(xml::Node element) {
     Marked marked = marked_parts(element);
-    Keywords keywords = {.lang = take_lang(marked)};
+    Keywords keywords = {.lang = {.text = take_lang(marked)}};
     expect_all_taken(marked);
     for (const std::string &word : split_words(only_text(marked))) {
         std::string keyword;
@@ -251,9 +251,9 @@ static Keywords read_keywords(xml::Node element) {
                 keyword += character;
             }
         }
-        keywords.words.push_back(keyword);
+        keywords.words.items.push_back({.text = keyword});
     }
-    if (keywords.words.empty()) {
+    if (keywords.words.items.empty()) {
         throw xml_error("06", "an mdui:Keywords has no keyword");
     }
     return keywords;
@@ -262,15 +262,18 @@ static Keywords read_keywords(xml::Node element) {
 static Logo read_logo(xml::Node element) {
     Marked marked = marked_parts(element);
     Logo logo = {
-        .width_pixels = read_number(take_necessary(marked, {"width"}), "width"),
-        .height_pixels = read_number(take_necessary(marked, {"height"}), "height"),
-        .lang = take(marked, xml::XML.lang),
+        .width_pixels = {.number = read_number(take_necessary(marked, {"width"}), "width")},
+        .height_pixels = {.number = read_number(take_necessary(marked, {"height"}), "height")},
     };
-    if (logo.lang == "") {
+    std::optional<std::string> lang = take(marked, xml::XML.lang);
+    if (lang == "") {
         throw xml_error("08", "an mdui:Logo has an empty xml:lang");
     }
+    if (lang.has_value()) {
+        logo.lang = Lang{.text = lang.value()};
+    }
     expect_all_taken(marked);
-    logo.url = collapsed_text(only_text(marked), marked.where);
+    logo.url = {.text = collapsed_text(only_text(marked), marked.where)};
     return logo;
 }
 
@@ -314,7 +317,7 @@ static UiInfo read_ui_info(xml::Node element) {
         info.descriptions = LocalizedTexts{.items = descriptions};
     }
     if (!keywords.empty()) {
-        info.keywords = keywords;
+        info.keywords = KeywordLists{.items = keywords};
     }
     if (!information_urls.empty()) {
         info.information_urls = LocalizedUrls{.items = information_urls};
@@ -323,7 +326,7 @@ static UiInfo read_ui_info(xml::Node element) {
         info.privacy_statement_urls = LocalizedUrls{.items = privacy_statement_urls};
     }
     if (!logos.empty()) {
-        info.logos = logos;
+        info.logos = Logos{.items = logos};
     }
     return info;
 }
@@ -332,18 +335,19 @@ static DiscoHints read_disco_hints(xml::Node element) {
     Marked marked = marked_parts(element);
     expect_all_taken(marked);
     expect_no_text(marked);
-    std::vector<std::string> ip_hints;
-    std::vector<std::string> domain_hints;
-    std::vector<std::string> geolocation_hints;
+    IpHints ip_hints;
+    DomainHints domain_hints;
+    GeolocationHints geolocation_hints;
     for (xml::Node child : marked.parts.elements) {
         xml::Name name = child.name();
         std::string where = name_text(name);
         if (name == xml::MDUI.IPHint) {
-            ip_hints.push_back(exact_text(plain_text_element(child), where));
+            ip_hints.items.push_back({.text = exact_text(plain_text_element(child), where)});
         } else if (name == xml::MDUI.DomainHint) {
-            domain_hints.push_back(exact_text(plain_text_element(child), where));
+            domain_hints.items.push_back({.text = exact_text(plain_text_element(child), where)});
         } else if (name == xml::MDUI.GeolocationHint) {
-            geolocation_hints.push_back(collapsed_text(plain_text_element(child), where));
+            geolocation_hints.items.push_back(
+                {.text = collapsed_text(plain_text_element(child), where)});
         } else if (is_reserved(name.namespace_uri)) {
             throw xml_error("10", "mdui:DiscoHints has the element " + where +
                                       ", which the descriptor has no type for");
@@ -353,13 +357,13 @@ static DiscoHints read_disco_hints(xml::Node element) {
         }
     }
     DiscoHints hints;
-    if (!ip_hints.empty()) {
+    if (!ip_hints.items.empty()) {
         hints.ip_hints = ip_hints;
     }
-    if (!domain_hints.empty()) {
+    if (!domain_hints.items.empty()) {
         hints.domain_hints = domain_hints;
     }
-    if (!geolocation_hints.empty()) {
+    if (!geolocation_hints.items.empty()) {
         hints.geolocation_hints = geolocation_hints;
     }
     return hints;

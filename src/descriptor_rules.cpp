@@ -209,8 +209,8 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
         check_languages(languages_of(info.descriptions.value_or(LocalizedTexts{})),
                         "/ui_info/descriptions", found);
         std::vector<std::string> keyword_languages;
-        for (const Keywords &keywords : info.keywords.value_or(std::vector<Keywords>{})) {
-            keyword_languages.push_back(keywords.lang);
+        for (const Keywords &keywords : info.keywords.value_or(KeywordLists{}).items) {
+            keyword_languages.push_back(keywords.lang.text);
         }
         check_languages(keyword_languages, "/ui_info/keywords", found);
         check_languages(languages_of(info.information_urls.value_or(LocalizedUrls{})),

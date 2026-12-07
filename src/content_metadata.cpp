@@ -511,7 +511,7 @@ static std::optional<Keywords> describe_keywords(xml::Node element) {
     if (!lang.has_value()) {
         return std::nullopt;
     }
-    Keywords keywords = {.lang = lang.value()};
+    std::vector<std::string> words;
     for (const std::string &word : split_words(element.own_text())) {
         std::string keyword;
         for (char character : word) {
@@ -522,11 +522,15 @@ static std::optional<Keywords> describe_keywords(xml::Node element) {
             }
         }
         if (is_xml_text_within(keyword, 256) && is_keyword(keyword)) {
-            add_unique(keywords.words, keyword, 64);
+            add_unique(words, keyword, KeywordTexts::max_items);
         }
     }
-    if (keywords.words.empty()) {
+    if (words.empty()) {
         return std::nullopt;
+    }
+    Keywords keywords = {.lang = {.text = lang.value()}};
+    for (const std::string &word : words) {
+        keywords.words.items.push_back({.text = word});
     }
     return keywords;
 }
@@ -547,11 +551,14 @@ static std::optional<Logo> describe_logo(xml::Node element) {
         return std::nullopt;
     }
     Logo logo = {
-        .url = url,
-        .width_pixels = width.value(),
-        .height_pixels = height.value(),
-        .lang = element.attr(xml::XML.lang).and_then(lang_value),
+        .url = {.text = url},
+        .width_pixels = {.number = width.value()},
+        .height_pixels = {.number = height.value()},
     };
+    std::optional<std::string> lang = element.attr(xml::XML.lang).and_then(lang_value);
+    if (lang.has_value()) {
+        logo.lang = Lang{.text = lang.value()};
+    }
     return logo;
 }
 
@@ -561,18 +568,18 @@ static std::optional<UiInfo> describe_ui_info(xml::Node element) {
     LocalizedTexts descriptions = localized_texts(element, xml::MDUI.Description);
     LocalizedUrls information_urls = localized_urls(element, xml::MDUI.InformationURL);
     LocalizedUrls privacy_statement_urls = localized_urls(element, xml::MDUI.PrivacyStatementURL);
-    std::vector<Keywords> keywords;
+    KeywordLists keywords;
     for (xml::Node child : element.children(xml::MDUI.Keywords)) {
         std::optional<Keywords> item = describe_keywords(child);
-        if (item.has_value() && keywords.size() < 32) {
-            keywords.push_back(item.value());
+        if (item.has_value() && keywords.items.size() < KeywordLists::max_items) {
+            keywords.items.push_back(item.value());
         }
     }
-    std::vector<Logo> logos;
+    Logos logos;
     for (xml::Node child : element.children(xml::MDUI.Logo)) {
         std::optional<Logo> logo = describe_logo(child);
-        if (logo.has_value() && logos.size() < 16) {
-            logos.push_back(logo.value());
+        if (logo.has_value() && logos.items.size() < Logos::max_items) {
+            logos.items.push_back(logo.value());
         }
     }
     UiInfo info;
@@ -582,7 +589,7 @@ static std::optional<UiInfo> describe_ui_info(xml::Node element) {
     if (!descriptions.items.empty()) {
         info.descriptions = descriptions;
     }
-    if (!keywords.empty()) {
+    if (!keywords.items.empty()) {
         info.keywords = keywords;
     }
     if (!information_urls.items.empty()) {
@@ -591,7 +598,7 @@ static std::optional<UiInfo> describe_ui_info(xml::Node element) {
     if (!privacy_statement_urls.items.empty()) {
         info.privacy_statement_urls = privacy_statement_urls;
     }
-    if (!logos.empty()) {
+    if (!logos.items.empty()) {
         info.logos = logos;
     }
     if (info == UiInfo{}) {
@@ -625,13 +632,25 @@ static std::optional<DiscoHints> describe_disco_hints(xml::Node element) {
     }
     DiscoHints hints;
     if (!ip_hints.empty()) {
-        hints.ip_hints = ip_hints;
+        IpHints list;
+        for (const std::string &hint : ip_hints) {
+            list.items.push_back({.text = hint});
+        }
+        hints.ip_hints = list;
     }
     if (!domain_hints.empty()) {
-        hints.domain_hints = domain_hints;
+        DomainHints list;
+        for (const std::string &hint : domain_hints) {
+            list.items.push_back({.text = hint});
+        }
+        hints.domain_hints = list;
     }
     if (!geolocation_hints.empty()) {
-        hints.geolocation_hints = geolocation_hints;
+        GeolocationHints list;
+        for (const std::string &hint : geolocation_hints) {
+            list.items.push_back({.text = hint});
+        }
+        hints.geolocation_hints = list;
     }
     if (hints == DiscoHints{}) {
         return std::nullopt;
