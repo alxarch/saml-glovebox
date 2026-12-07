@@ -1,6 +1,6 @@
 // Each node of an element, for a reader that must use each node: the strict reader of the
-// descriptor (descriptor_read.cpp). The other readers of the process read only the nodes
-// that they use.
+// descriptor (the files descriptor_read*.cpp). The other readers of the process read only
+// the nodes that they use.
 #pragma once
 
 #include <optional>

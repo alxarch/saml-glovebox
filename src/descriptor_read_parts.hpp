@@ -1,0 +1,166 @@
+// The parts of the strict reader of the descriptor that more than one of its files uses,
+// for the files descriptor_read*.cpp only. descriptor_read.cpp tells how the reader works.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "descriptor_model.hpp"
+#include "words.hpp"
+#include "xml/names.hpp"
+#include "xml/parts.hpp"
+#include "xml/xml.hpp"
+
+// The parts of an element, with a mark for each attribute that the reader took.
+struct Marked {
+    xml::Node element;
+    xml::ElementParts parts;
+    std::vector<bool> used;
+    // The name of the element, for a message.
+    std::string where;
+};
+
+// The children of an element in the order of the XML schema. `next` is the position of
+// the first child that the reader did not take.
+struct Children {
+    std::vector<xml::Node> elements;
+    size_t next = 0;
+};
+
+// The facts of md:Extensions of the role descriptor.
+struct RoleExtensions {
+    std::optional<UiInfo> ui_info;
+    std::optional<DiscoHints> disco_hints;
+    std::vector<Scope> scopes;
+    std::vector<int64_t> discovery_indexes;
+    std::vector<std::optional<bool>> discovery_defaults;
+    std::vector<DiscoveryResponse> discovery_responses;
+    std::optional<std::string> node_country;
+    std::vector<ExtensionElement1> elements;
+};
+
+// The members of the descriptor that the two roles have, as the reader finds them. A list
+// with no item is a member that is not there.
+struct CommonParts {
+    std::vector<DescriptorKey> keys;
+    std::vector<SingleLogoutService> single_logout_services;
+    std::vector<std::string> name_id_formats;
+    std::optional<UiInfo> ui_info;
+    std::vector<ExtensionElement1> role_extensions;
+    std::optional<Organization> organization;
+    std::vector<Contact> contacts;
+    std::optional<Registration> registration;
+    std::vector<DescriptorAttribute> entity_attributes;
+    std::vector<DigestMethod> digest_methods;
+    std::vector<SigningMethodSupport> signing_methods;
+    std::vector<ExtensionElement1> entity_extensions;
+};
+
+// ---- Errors ----
+
+// The error of a code of the reader: "01" is descriptor-XML-01.
+DescriptorError xml_error(const std::string &number, const std::string &message);
+
+// The text that names an element in a message: "md:KeyDescriptor" is
+// "{urn:oasis:names:tc:SAML:2.0:metadata}KeyDescriptor".
+std::string name_text(const xml::Name &name);
+
+// True if an element of the namespace `uri` is never an extension element
+// (descriptor-XML-10): the model has types for the namespace, or keeps it.
+bool is_reserved(std::string_view uri);
+
+// ---- The parts of one element ----
+
+// The parts of an element. Throws descriptor-XML-14 for a processing instruction, and
+// descriptor-XML-01 for a child of another kind.
+Marked marked_parts(xml::Node element);
+
+// The value of an attribute, and a mark on it. Nothing if the element does not have it.
+std::optional<std::string> take(Marked &marked, const xml::Name &name);
+
+// An attribute that is necessary. A descriptor with no such value breaks the schema.
+std::string take_necessary(Marked &marked, const xml::Name &name);
+
+// Throws for an attribute with no mark: descriptor-XML-08 for an attribute of the XML
+// namespace, descriptor-XML-01 for each other one.
+void expect_all_taken(const Marked &marked);
+
+// True if the text has no character that is not white space.
+bool is_white_space_only(std::string_view text);
+
+// Throws descriptor-XML-01 if an element with child elements only has text.
+void expect_no_text(const Marked &marked);
+
+// The text of an element that has only text, as the XML has it.
+std::string only_text(const Marked &marked);
+
+// A text of the type xs:string that is necessary: not empty, and no white space at its
+// ends. The reader changes no text (descriptor-XML-06).
+std::string exact_text(const std::string &text, const std::string &where);
+
+// A value of a type that XML Schema collapses (xs:anyURI, a word of a list): white space
+// at its ends is not part of the value.
+std::string collapsed_text(const std::string &text, const std::string &where);
+
+// xs:boolean: true, false, 1 or 0, with white space around it (descriptor-XML-07).
+bool read_boolean(const std::string &text, const std::string &where);
+
+// A number: "0", or a digit that is not "0" and more digits; no sign
+// (descriptor-XML-07). A number of more than 9 digits is out of each range of the schema.
+int64_t read_number(const std::string &text, const std::string &where);
+
+// xml:lang where it is necessary (descriptor-XML-08).
+std::string take_lang(Marked &marked);
+
+// True if the next child has the name `name`.
+bool next_is(const Children &children, const xml::Name &name);
+
+// The next child, and a move to the child after it.
+xml::Node take_child(Children &children);
+
+// Throws descriptor-XML-01 for a child that the reader did not take: it has no member in
+// the model, or it is not at its place in the order of the XML schema.
+void expect_all_children_taken(const Children &children, const std::string &where);
+
+// An element that has text and no attribute.
+std::string plain_text_element(xml::Node element);
+
+// ---- The shapes ----
+
+// An element with xml:lang and a necessary xs:string text, such as md:OrganizationName.
+LocalizedText localized_text(xml::Node element);
+
+// An element with xml:lang and a necessary URL as its text, such as md:OrganizationURL.
+LocalizedUrl localized_url(xml::Node element);
+
+// A value of an anyURI attribute that the element can have: white space at its ends is
+// not part of the value.
+std::optional<std::string> take_uri(Marked &marked, const xml::Name &name);
+
+// A saml:Attribute with its saml:AttributeValue children.
+DescriptorAttribute read_attribute(xml::Node element);
+
+// A saml:Attribute of `attributes` of an identity provider: the values are optional.
+AttributeDeclaration read_attribute_declaration(xml::Node element);
+
+// An md:RequestedAttribute of md:AttributeConsumingService.
+RequestedAttribute read_requested_attribute(xml::Node element);
+
+// The value of isDefault, and a mark on it. Nothing if the element does not have it.
+std::optional<bool> take_is_default(Marked &marked);
+
+// ---- md:Extensions and the role descriptor ----
+
+// An extension element with no type, with all its levels. `count` is the number of
+// elements of the list in all its levels.
+ExtensionElement1 read_extension_element_1(xml::Node element, size_t &count);
+
+// The facts of md:Extensions of the role descriptor. `role` tells which children the
+// element can have.
+RoleExtensions read_role_extensions(xml::Node element, Role role);
+
+// The role descriptor. Its parts that the two roles have go to `common`.
+SamlForm read_role(xml::Node element, CommonParts &common);

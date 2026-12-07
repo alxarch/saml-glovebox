@@ -1,6 +1,6 @@
 // The forms of the texts of the descriptor: the patterns of the definitions of
 // descriptor.schema.json as functions. The description of the metadata of a peer
-// (content.cpp, metadata.describe) leaves out a text that does not have its form, so its
+// (content_metadata.cpp, metadata.describe) leaves out a text that does not have its form, so its
 // result agrees with the schema.
 #pragma once
 

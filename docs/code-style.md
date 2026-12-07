@@ -369,19 +369,22 @@ reads as a function of a Go or Python program that uses typed data.
 | `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | Yes |
 | `json/decode.cpp`, `json/params.cpp` | The JSON of a request to a parameter struct, with the checks of its form | Yes |
 | `json/encode.cpp` | A result struct to the JSON of a response | Yes |
-| `json/descriptor.cpp` | The JSON of the descriptor to the structs of `descriptor_model.hpp`, and back; the form that `descriptor.schema.json` states, and no more | Yes |
+| `json/descriptor.cpp`, `json/descriptor_values.cpp`, `json/descriptor_roles.cpp`, `json/descriptor_common.cpp` | The JSON of the descriptor to the structs of `descriptor_model.hpp`, and back; the form that `descriptor.schema.json` states, and no more | Yes |
 | `json/descriptor_members.cpp` | The members of a descriptor as JSON members: for the descriptor and for the result of `metadata.describe` | Yes |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
-| `descriptor_xml.cpp`, `descriptor_read.cpp` | The XML of the descriptor: write, resolve, and the strict reader | No |
+| `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
+| `descriptor_read.cpp`, `descriptor_read_parts.cpp`, `descriptor_read_role.cpp`, `descriptor_read_extensions.cpp` | The XML of the descriptor: the strict reader | No |
 | `methods.cpp`, `create.cpp` | The methods | No |
 | `verify.cpp`, `signature.cpp`, `decrypt.cpp`, `redirect.cpp`, `checks.cpp` | The verification of a message | No |
 | `content.cpp` | The verified XML to result structs | No |
+| `content_metadata.cpp`, `content_extensions.cpp` | The metadata of a peer to the result of `metadata.describe` | No |
 | `build.cpp` | Structs to the XML of a new message | No |
 
 `settings.cpp` (the settings file) and `log.cpp` (the log lines) read and write JSON of
 their own. The descriptor of the local entity has its structs in `descriptor_model.hpp`, a
-header with no JSON type; only `json/descriptor.cpp` reads and writes its JSON. The test
-methods of `src/testing/` use JSON directly: they are not in the executable of the image.
+header with no JSON type; only the files `json/descriptor*.cpp` read and write its JSON.
+The test methods of `src/testing/` use JSON directly: they are not in the executable of the
+image.
 
 **Defaults are set at the edge.** The JSON-RPC layer is the edge of the process. It decides
 what a missing member means: `json/decode.cpp` sets the default of each parameter that
