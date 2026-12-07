@@ -63,5 +63,9 @@ template struct StructPart<Registration>;
 template struct UnionPart<DescriptorAttributeValue, JsonAttributeValue>;
 template struct StructPart<DescriptorAttribute>;
 template struct StructPart<AttributeDeclaration>;
+template struct TextPart<AttributeValueText, AttributeValuePattern, 0, 4096>;
+template struct ListPart<AttributeValues>;
+template struct ListPart<EntityAttributes>;
+template struct ListPart<AttributeDeclarations>;
 
 } // namespace json

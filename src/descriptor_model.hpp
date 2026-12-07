@@ -213,10 +213,17 @@ struct DescriptorXsiType {
     bool operator==(const DescriptorXsiType &other) const = default;
 };
 
+// The text of an attribute value: 0 to 4096 characters, with no white space at the start
+// or at the end.
+struct AttributeValueText {
+    std::string text;
+    bool operator==(const AttributeValueText &other) const = default;
+};
+
 // A saml:AttributeValue with no xsi:type.
 struct TextValue {
     static constexpr AttributeValueType type = AttributeValueType::TEXT;
-    std::string text;
+    AttributeValueText text;
     bool operator==(const TextValue &other) const = default;
 };
 
@@ -224,7 +231,7 @@ struct TextValue {
 struct TypedTextValue {
     static constexpr AttributeValueType type = AttributeValueType::TYPED_TEXT;
     DescriptorXsiType xsi_type;
-    std::string text;
+    AttributeValueText text;
     bool operator==(const TypedTextValue &other) const = default;
 };
 
@@ -234,12 +241,15 @@ inline AttributeValueType type_of(const DescriptorAttributeValue &value) {
     return std::visit([](const auto &form) { return form.type; }, value);
 }
 
+// The definition `attribute_values`: 1 to 64 values.
+using AttributeValues = Items<DescriptorAttributeValue, 1, 64>;
+
 // A saml:Attribute of entity_attributes: it has values.
 struct DescriptorAttribute {
     Text name;
     std::optional<Uri> name_format;
     std::optional<Text> friendly_name;
-    std::vector<DescriptorAttributeValue> values;
+    AttributeValues values;
     bool operator==(const DescriptorAttribute &other) const = default;
 };
 
@@ -248,9 +258,15 @@ struct AttributeDeclaration {
     Text name;
     std::optional<Uri> name_format;
     std::optional<Text> friendly_name;
-    std::optional<std::vector<DescriptorAttributeValue>> values;
+    std::optional<AttributeValues> values;
     bool operator==(const AttributeDeclaration &other) const = default;
 };
+
+// The entity attributes of a descriptor: 1 to 64.
+using EntityAttributes = Items<DescriptorAttribute, 1, 64>;
+
+// The `attributes` of an identity provider: 1 to 64.
+using AttributeDeclarations = Items<AttributeDeclaration, 1, 64>;
 
 // md:RequestedAttribute. The XML always has isRequired.
 struct RequestedAttribute {
@@ -258,7 +274,7 @@ struct RequestedAttribute {
     std::optional<Uri> name_format;
     std::optional<Text> friendly_name;
     bool is_required = false;
-    std::optional<std::vector<DescriptorAttributeValue>> values;
+    std::optional<AttributeValues> values;
     bool operator==(const RequestedAttribute &other) const = default;
 };
 
@@ -532,17 +548,23 @@ inline ScopeMatch match_of(const Scope &scope) {
 
 // ---- eIDAS, algorithms, registration ----
 
+// eidas:NodeCountry: an ISO 3166-1 alpha-2 code, two capital letters.
+struct NodeCountry {
+    std::string text;
+    bool operator==(const NodeCountry &other) const = default;
+};
+
 // The eIDAS facts of a service provider: eidas:NodeCountry in the role, and eidas:SPType
 // in the entity. One of the two at least is there.
 struct SpEidas {
-    std::optional<std::string> node_country;
+    std::optional<NodeCountry> node_country;
     std::optional<SpType> sp_type;
     bool operator==(const SpEidas &other) const = default;
 };
 
 // The eIDAS facts of an identity provider: eidas:NodeCountry in the role.
 struct IdpEidas {
-    std::string node_country;
+    NodeCountry node_country;
     bool operator==(const IdpEidas &other) const = default;
 };
 
@@ -748,7 +770,7 @@ struct SpDescriptor {
     std::optional<Organization> organization;
     std::optional<Contacts> contacts;
     std::optional<Registration> registration;
-    std::optional<std::vector<DescriptorAttribute>> entity_attributes;
+    std::optional<EntityAttributes> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
     std::optional<ExtensionList1> entity_extensions;
     bool operator==(const SpDescriptor &other) const = default;
@@ -767,7 +789,7 @@ struct IdpDescriptor {
     std::optional<SingleLogoutServices> single_logout_services;
     std::optional<NameIdFormats> name_id_formats;
     std::optional<UiInfo> ui_info;
-    std::optional<std::vector<AttributeDeclaration>> attributes;
+    std::optional<AttributeDeclarations> attributes;
     // 1 to 64 scopes; two equal scopes are refused (descriptor_checks.cpp).
     std::optional<Items<Scope, 1, 64>> scopes;
     std::optional<DiscoHints> disco_hints;
@@ -776,7 +798,7 @@ struct IdpDescriptor {
     std::optional<Organization> organization;
     std::optional<Contacts> contacts;
     std::optional<Registration> registration;
-    std::optional<std::vector<DescriptorAttribute>> entity_attributes;
+    std::optional<EntityAttributes> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
     std::optional<ExtensionList1> entity_extensions;
     bool operator==(const IdpDescriptor &other) const = default;
@@ -834,7 +856,7 @@ const std::optional<ExtensionList1> &role_extensions_of(const SamlForm &form);
 const std::optional<Organization> &organization_of(const SamlForm &form);
 const std::optional<Contacts> &contacts_of(const SamlForm &form);
 const std::optional<Registration> &registration_of(const SamlForm &form);
-const std::optional<std::vector<DescriptorAttribute>> &entity_attributes_of(const SamlForm &form);
+const std::optional<EntityAttributes> &entity_attributes_of(const SamlForm &form);
 const std::optional<AlgorithmSupport> &algorithm_support_of(const SamlForm &form);
 const std::optional<ExtensionList1> &entity_extensions_of(const SamlForm &form);
 

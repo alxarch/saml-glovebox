@@ -24,6 +24,7 @@ template struct StructPart<UiInfo>;
 template struct StructPart<DiscoHints>;
 template struct StructPart<SpEidas>;
 template struct StructPart<IdpEidas>;
+template struct TextPart<NodeCountry, NodeCountryPattern, 1, 2>;
 template struct StructPart<SigningMethodSupport>;
 template struct StructPart<AlgorithmSupport>;
 

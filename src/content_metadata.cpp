@@ -205,7 +205,7 @@ static std::optional<DescriptorAttributeValue> describe_attribute_value(xml::Nod
     }
     std::optional<std::string_view> type = element.attr(xml::XSI.type);
     if (!type.has_value()) {
-        return TextValue{.text = text};
+        return TextValue{.text = {.text = text}};
     }
     std::string qname(trim(type.value()));
     std::string prefix;
@@ -222,7 +222,7 @@ static std::optional<DescriptorAttributeValue> describe_attribute_value(xml::Nod
     }
     return TypedTextValue{
         .xsi_type = {.namespace_uri = XsiNamespace::XML_SCHEMA, .name = xsi_type.value()},
-        .text = text,
+        .text = {.text = text},
     };
 }
 
@@ -250,7 +250,7 @@ static std::optional<DescriptorAttribute> describe_attribute(xml::Node element) 
             element.attr("NameFormat").transform(trim).and_then(uri_value).transform(to_uri),
         .friendly_name =
             element.attr("FriendlyName").transform(trim).and_then(text_value).transform(to_text),
-        .values = describe_attribute_values(element),
+        .values = {.items = describe_attribute_values(element)},
     };
     return attribute;
 }
@@ -264,7 +264,7 @@ static std::vector<DescriptorAttribute> describe_entity_attributes(xml::Node par
         if (!attribute.has_value() || attributes.size() >= 64) {
             continue;
         }
-        if (attribute.value().values.empty()) {
+        if (attribute.value().values.items.empty()) {
             continue;
         }
         attributes.push_back(attribute.value());
@@ -286,7 +286,7 @@ static std::vector<AttributeDeclaration> describe_attribute_declarations(xml::No
             .name_format = attribute.value().name_format,
             .friendly_name = attribute.value().friendly_name,
         };
-        if (!attribute.value().values.empty()) {
+        if (!attribute.value().values.items.empty()) {
             declaration.values = attribute.value().values;
         }
         attributes.push_back(declaration);
@@ -317,7 +317,7 @@ static std::optional<RequestedAttribute> describe_requested_attribute(xml::Node 
     };
     std::vector<DescriptorAttributeValue> values = describe_attribute_values(element);
     if (!values.empty()) {
-        attribute.values = values;
+        attribute.values = AttributeValues{.items = values};
     }
     return attribute;
 }
@@ -874,13 +874,17 @@ static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescrip
         sp.name_id_formats = name_id_formats_of(common.name_id_formats);
     }
     if (role.node_country.has_value() || role.sp_type.has_value()) {
-        sp.eidas = SpEidas{.node_country = role.node_country, .sp_type = role.sp_type};
+        SpEidas eidas = {.sp_type = role.sp_type};
+        if (role.node_country.has_value()) {
+            eidas.node_country = NodeCountry{.text = role.node_country.value()};
+        }
+        sp.eidas = eidas;
     }
     if (!common.contacts.empty()) {
         sp.contacts = Contacts{.items = common.contacts};
     }
     if (!common.entity_attributes.empty()) {
-        sp.entity_attributes = common.entity_attributes;
+        sp.entity_attributes = EntityAttributes{.items = common.entity_attributes};
     }
     return sp;
 }
@@ -907,20 +911,20 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
     }
     std::vector<AttributeDeclaration> attributes = describe_attribute_declarations(role_element);
     if (!attributes.empty()) {
-        idp.attributes = attributes;
+        idp.attributes = AttributeDeclarations{.items = attributes};
     }
     std::vector<Scope> scopes = describe_scopes(extensions);
     if (!scopes.empty()) {
         idp.scopes = Items<Scope, 1, 64>{.items = scopes};
     }
     if (role.node_country.has_value()) {
-        idp.eidas = IdpEidas{.node_country = role.node_country.value()};
+        idp.eidas = IdpEidas{.node_country = {.text = role.node_country.value()}};
     }
     if (!common.contacts.empty()) {
         idp.contacts = Contacts{.items = common.contacts};
     }
     if (!common.entity_attributes.empty()) {
-        idp.entity_attributes = common.entity_attributes;
+        idp.entity_attributes = EntityAttributes{.items = common.entity_attributes};
     }
     return idp;
 }

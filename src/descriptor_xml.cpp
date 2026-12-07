@@ -228,14 +228,14 @@ std::optional<std::string> default_attribute(int64_t index, int64_t default_inde
 xml::Element attribute_value_element(const DescriptorAttributeValue &value) {
     switch (type_of(value)) {
     case TextValue::type:
-        return {.name = xml::SAML.AttributeValue, .text = std::get<TextValue>(value).text};
+        return {.name = xml::SAML.AttributeValue, .text = std::get<TextValue>(value).text.text};
     case TypedTextValue::type: {
         const TypedTextValue &typed = std::get<TypedTextValue>(value);
         return {
             .name = xml::SAML.AttributeValue,
             .attributes = {{xml::XSI.type,
                             "xs:" + std::string(xsi_type_name(typed.xsi_type.name))}},
-            .text = typed.text,
+            .text = typed.text.text,
         };
     }
     }
@@ -313,13 +313,13 @@ static xml::Element entity_extensions_element(const SamlForm &form) {
             .text = std::string(sp_type_text(sp_type.value())),
         });
     }
-    const std::optional<std::vector<DescriptorAttribute>> &entity_attributes =
-        entity_attributes_of(form);
+    const std::optional<EntityAttributes> &entity_attributes = entity_attributes_of(form);
     if (entity_attributes.has_value()) {
         xml::Element attributes = {.name = xml::MDATTR.EntityAttributes};
-        for (const DescriptorAttribute &attribute : entity_attributes.value()) {
-            attributes.children.push_back(attribute_element(
-                attribute.name, attribute.name_format, attribute.friendly_name, attribute.values));
+        for (const DescriptorAttribute &attribute : entity_attributes.value().items) {
+            attributes.children.push_back(attribute_element(attribute.name, attribute.name_format,
+                                                            attribute.friendly_name,
+                                                            attribute.values.items));
         }
         extensions.children.push_back(attributes);
     }

@@ -266,7 +266,7 @@ static SpDescriptor with_common_parts(SpDescriptor sp, const CommonParts &common
     }
     sp.registration = common.registration;
     if (!common.entity_attributes.empty()) {
-        sp.entity_attributes = common.entity_attributes;
+        sp.entity_attributes = EntityAttributes{.items = common.entity_attributes};
     }
     sp.algorithm_support = algorithm_support_of_parts(common);
     if (!common.entity_extensions.empty()) {
@@ -298,7 +298,7 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
     }
     idp.registration = common.registration;
     if (!common.entity_attributes.empty()) {
-        idp.entity_attributes = common.entity_attributes;
+        idp.entity_attributes = EntityAttributes{.items = common.entity_attributes};
     }
     idp.algorithm_support = algorithm_support_of_parts(common);
     if (!common.entity_extensions.empty()) {

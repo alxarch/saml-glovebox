@@ -74,34 +74,11 @@ static void expect_xml_text(std::string_view text, const std::string &pointer, s
     }
 }
 
-// Throws if the text is not `minimum` to `maximum` characters.
-static void expect_text_length(std::string_view text, const std::string &pointer, size_t minimum,
-                               size_t maximum) {
-    size_t count = character_count(text);
-    if (count < minimum || count > maximum) {
-        throw form_error(pointer, "the length of the text is not permitted");
-    }
-    expect_xml_text(text, pointer, maximum);
-}
-
 // Throws the form error "the text does not have the form of <form>" if `correct` is false.
 static void expect_form(bool correct, const std::string &pointer, const std::string &form) {
     if (!correct) {
         throw form_error(pointer, "the text does not have the form of " + form);
     }
-}
-
-// The text of an attribute value: 0 to `maximum` characters, with no white space at its ends.
-static void check_value_text(const std::string &text, const std::string &pointer, size_t maximum) {
-    expect_text_length(text, pointer, 0, maximum);
-    expect_form(is_text(text), pointer, "a text with no white space at its ends");
-}
-
-static void check_node_country(const std::string &text, const std::string &pointer) {
-    expect_text_length(text, pointer, 1, 2);
-    bool correct =
-        text.size() == 2 && text[0] >= 'A' && text[0] <= 'Z' && text[1] >= 'A' && text[1] <= 'Z';
-    expect_form(correct, pointer, "an ISO 3166-1 alpha-2 code");
 }
 
 // A list of `minimum` to `maximum` items. A list of the model is a member of the document
@@ -183,24 +160,25 @@ static void check_contact(const Contact &value, const std::string &pointer) {
     }
 }
 
+// The JSON layer checks the form of the text of each value and the number of values
+// (descriptor_reflect.hpp). The bytes of the texts stay checks here.
 static void check_attribute_value(const DescriptorAttributeValue &value,
                                   const std::string &pointer) {
     switch (type_of(value)) {
     case TextValue::type:
-        check_value_text(std::get<TextValue>(value).text, member_pointer(pointer, "text"), 4096);
+        expect_xml_text(std::get<TextValue>(value).text.text, member_pointer(pointer, "text"),
+                        4096);
         break;
     case TypedTextValue::type:
-        check_value_text(std::get<TypedTextValue>(value).text, member_pointer(pointer, "text"),
-                         4096);
+        expect_xml_text(std::get<TypedTextValue>(value).text.text, member_pointer(pointer, "text"),
+                        4096);
         break;
     }
 }
 
-static void check_attribute_values(const std::vector<DescriptorAttributeValue> &values,
-                                   const std::string &pointer) {
-    expect_count(values.size(), 1, 64, pointer);
-    for (size_t i = 0; i < values.size(); i++) {
-        check_attribute_value(values[i], item_pointer(pointer, i));
+static void check_attribute_values(const AttributeValues &values, const std::string &pointer) {
+    for (size_t i = 0; i < values.items.size(); i++) {
+        check_attribute_value(values.items[i], item_pointer(pointer, i));
     }
 }
 
@@ -509,22 +487,12 @@ static void check_scopes(const std::vector<Scope> &scopes, const std::string &po
 
 // ---- eIDAS, algorithms, registration ----
 
+// The JSON layer checks the form of node_country (descriptor_reflect.hpp). An empty object
+// (minProperties) stays a check here.
 static void check_sp_eidas(const SpEidas &value, const std::string &pointer) {
-    size_t members = 0;
-    if (value.node_country.has_value()) {
-        check_node_country(value.node_country.value(), member_pointer(pointer, "node_country"));
-        members = members + 1;
-    }
-    if (value.sp_type.has_value()) {
-        members = members + 1;
-    }
-    if (members == 0) {
+    if (!value.node_country.has_value() && !value.sp_type.has_value()) {
         throw form_error(pointer, "the object has no member");
     }
-}
-
-static void check_idp_eidas(const IdpEidas &value, const std::string &pointer) {
-    check_node_country(value.node_country, member_pointer(pointer, "node_country"));
 }
 
 // The JSON layer checks the number of items of each list and the range of each key size
@@ -774,12 +742,11 @@ static void check_common_tail(const SamlForm &form) {
     if (registration.has_value()) {
         check_registration(registration.value(), "/registration");
     }
-    const std::optional<std::vector<DescriptorAttribute>> &entity_attributes =
-        entity_attributes_of(form);
+    const std::optional<EntityAttributes> &entity_attributes = entity_attributes_of(form);
     if (entity_attributes.has_value()) {
-        expect_count(entity_attributes.value().size(), 1, 64, "/entity_attributes");
-        for (size_t i = 0; i < entity_attributes.value().size(); i++) {
-            check_attribute(entity_attributes.value()[i], item_pointer("/entity_attributes", i));
+        for (size_t i = 0; i < entity_attributes.value().items.size(); i++) {
+            check_attribute(entity_attributes.value().items[i],
+                            item_pointer("/entity_attributes", i));
         }
     }
     const std::optional<AlgorithmSupport> &algorithm_support = algorithm_support_of(form);
@@ -847,9 +814,8 @@ static void check_idp_descriptor(const IdpDescriptor &value) {
     }
     check_common_head(value);
     if (value.attributes.has_value()) {
-        expect_count(value.attributes.value().size(), 1, 64, "/attributes");
-        for (size_t i = 0; i < value.attributes.value().size(); i++) {
-            check_attribute_declaration(value.attributes.value()[i],
+        for (size_t i = 0; i < value.attributes.value().items.size(); i++) {
+            check_attribute_declaration(value.attributes.value().items[i],
                                         item_pointer("/attributes", i));
         }
     }
@@ -860,7 +826,6 @@ static void check_idp_descriptor(const IdpDescriptor &value) {
         check_disco_hints(value.disco_hints.value(), "/disco_hints");
     }
     if (value.eidas.has_value()) {
-        check_idp_eidas(value.eidas.value(), "/eidas");
         expect_eidas_named(value.conforms_to);
     }
 }

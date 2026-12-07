@@ -17,13 +17,6 @@ static void put_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *na
 }
 
 static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
-                              const std::optional<std::string> &text) {
-    if (text.has_value()) {
-        put_text(doc, object, name, text.value());
-    }
-}
-
-static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                               const std::optional<Text> &text) {
     if (text.has_value()) {
         put_text(doc, object, name, text.value().text);
@@ -116,7 +109,7 @@ static void put_attribute_values(yyjson_mut_doc *doc, yyjson_mut_val *object,
         switch (type_of(value)) {
         case TextValue::type:
             put_word(doc, item, "type", "text");
-            put_text(doc, item, "text", std::get<TextValue>(value).text);
+            put_text(doc, item, "text", std::get<TextValue>(value).text.text);
             break;
         case TypedTextValue::type: {
             const TypedTextValue &typed = std::get<TypedTextValue>(value);
@@ -124,7 +117,7 @@ static void put_attribute_values(yyjson_mut_doc *doc, yyjson_mut_val *object,
             yyjson_mut_val *type = yyjson_mut_obj_add_obj(doc, item, "xsi_type");
             put_word(doc, type, "namespace", NS_XML_SCHEMA);
             put_word(doc, type, "name", xsi_type_name(typed.xsi_type.name));
-            put_text(doc, item, "text", typed.text);
+            put_text(doc, item, "text", typed.text.text);
             break;
         }
         }
@@ -143,7 +136,7 @@ static void put_entity_attributes(yyjson_mut_doc *doc, yyjson_mut_val *object,
         put_text(doc, item, "name", attribute.name.text);
         put_optional_text(doc, item, "name_format", attribute.name_format);
         put_optional_text(doc, item, "friendly_name", attribute.friendly_name);
-        put_attribute_values(doc, item, attribute.values);
+        put_attribute_values(doc, item, attribute.values.items);
     }
 }
 
@@ -159,8 +152,7 @@ static void put_attribute_declarations(yyjson_mut_doc *doc, yyjson_mut_val *obje
         put_text(doc, item, "name", attribute.name.text);
         put_optional_text(doc, item, "name_format", attribute.name_format);
         put_optional_text(doc, item, "friendly_name", attribute.friendly_name);
-        put_attribute_values(doc, item,
-                             attribute.values.value_or(std::vector<DescriptorAttributeValue>{}));
+        put_attribute_values(doc, item, attribute.values.value_or(AttributeValues{}).items);
     }
 }
 
@@ -407,8 +399,8 @@ static void put_sp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const SpDe
                 put_optional_text(doc, entry, "name_format", attribute.name_format);
                 put_optional_text(doc, entry, "friendly_name", attribute.friendly_name);
                 yyjson_mut_obj_add_bool(doc, entry, "is_required", attribute.is_required);
-                put_attribute_values(
-                    doc, entry, attribute.values.value_or(std::vector<DescriptorAttributeValue>{}));
+                put_attribute_values(doc, entry,
+                                     attribute.values.value_or(AttributeValues{}).items);
             }
         }
     }
@@ -425,7 +417,9 @@ static void put_sp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const SpDe
     }
     if (sp.eidas.has_value()) {
         yyjson_mut_val *eidas = yyjson_mut_obj_add_obj(doc, root, "eidas");
-        put_optional_text(doc, eidas, "node_country", sp.eidas.value().node_country);
+        if (sp.eidas.value().node_country.has_value()) {
+            put_text(doc, eidas, "node_country", sp.eidas.value().node_country.value().text);
+        }
         if (sp.eidas.value().sp_type.has_value()) {
             put_word(doc, eidas, "sp_type", sp_type_text(sp.eidas.value().sp_type.value()));
         }
@@ -447,8 +441,7 @@ static void put_scope(yyjson_mut_doc *doc, yyjson_mut_val *array, const Scope &s
 }
 
 static void put_idp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const IdpDescriptor &idp) {
-    put_attribute_declarations(doc, root,
-                               idp.attributes.value_or(std::vector<AttributeDeclaration>{}));
+    put_attribute_declarations(doc, root, idp.attributes.value_or(AttributeDeclarations{}).items);
     if (idp.scopes.has_value()) {
         yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, root, "scopes");
         for (const Scope &scope : idp.scopes.value().items) {
@@ -477,7 +470,7 @@ static void put_idp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const Idp
     }
     if (idp.eidas.has_value()) {
         yyjson_mut_val *eidas = yyjson_mut_obj_add_obj(doc, root, "eidas");
-        put_text(doc, eidas, "node_country", idp.eidas.value().node_country);
+        put_text(doc, eidas, "node_country", idp.eidas.value().node_country.text);
     }
 }
 
@@ -590,8 +583,7 @@ void put_saml_descriptor_members(yyjson_mut_doc *doc, yyjson_mut_val *root,
         put_optional_text(doc, registration, "instant", value.instant);
         put_localized_urls(doc, registration, "policies", value.policies.value_or(LocalizedUrls{}));
     }
-    put_entity_attributes(doc, root,
-                          entity_attributes_of(form).value_or(std::vector<DescriptorAttribute>{}));
+    put_entity_attributes(doc, root, entity_attributes_of(form).value_or(EntityAttributes{}).items);
     const std::optional<AlgorithmSupport> &algorithm_support = algorithm_support_of(form);
     if (algorithm_support.has_value()) {
         put_algorithm_support(doc, root, algorithm_support.value());

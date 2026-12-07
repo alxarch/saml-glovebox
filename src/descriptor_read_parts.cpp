@@ -236,7 +236,7 @@ static DescriptorAttributeValue attribute_value(xml::Node element) {
                               "or end");
     }
     if (!type.has_value()) {
-        return TextValue{.text = text};
+        return TextValue{.text = {.text = text}};
     }
     std::string qname(trim(type.value()));
     size_t colon = qname.find(':');
@@ -254,7 +254,7 @@ static DescriptorAttributeValue attribute_value(xml::Node element) {
     }
     return TypedTextValue{
         .xsi_type = {.namespace_uri = XsiNamespace::XML_SCHEMA, .name = xsi_type.value()},
-        .text = text,
+        .text = {.text = text},
     };
 }
 
@@ -304,7 +304,7 @@ DescriptorAttribute read_attribute(xml::Node element) {
     }
     expect_all_taken(marked);
     expect_no_text(marked);
-    result.values = attribute_values(marked);
+    result.values = {.items = attribute_values(marked)};
     return result;
 }
 
@@ -315,7 +315,7 @@ AttributeDeclaration read_attribute_declaration(xml::Node element) {
         .name_format = attribute.name_format,
         .friendly_name = attribute.friendly_name,
     };
-    if (!attribute.values.empty()) {
+    if (!attribute.values.items.empty()) {
         result.values = attribute.values;
     }
     return result;
@@ -343,7 +343,7 @@ RequestedAttribute read_requested_attribute(xml::Node element) {
     expect_no_text(marked);
     std::vector<DescriptorAttributeValue> values = attribute_values(marked);
     if (!values.empty()) {
-        result.values = values;
+        result.values = AttributeValues{.items = values};
     }
     return result;
 }

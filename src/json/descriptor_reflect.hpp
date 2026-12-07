@@ -343,6 +343,10 @@ using ExtensionNamePattern =
 // feed at the end, are one class of characters.
 using ExtensionValuePattern =
     rfl::PatternValidator<R"(^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$)", "a value of an extension">;
+using AttributeValuePattern =
+    rfl::PatternValidator<R"(^([^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*)?$)",
+                          "a text with no white space at its ends">;
+using NodeCountryPattern = rfl::PatternValidator<R"(^[A-Z]{2}$)", "an ISO 3166-1 alpha-2 code">;
 using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
 using UtcTimePattern =
     rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
@@ -532,6 +536,10 @@ extern template struct StructPart<Registration>;
 extern template struct UnionPart<DescriptorAttributeValue, JsonAttributeValue>;
 extern template struct StructPart<DescriptorAttribute>;
 extern template struct StructPart<AttributeDeclaration>;
+extern template struct TextPart<AttributeValueText, AttributeValuePattern, 0, 4096>;
+extern template struct ListPart<AttributeValues>;
+extern template struct ListPart<EntityAttributes>;
+extern template struct ListPart<AttributeDeclarations>;
 
 // descriptor_endpoints.cpp
 extern template struct TextPart<Uri, UriPattern, 1, 2048>;
@@ -572,6 +580,7 @@ extern template struct StructPart<UiInfo>;
 extern template struct StructPart<DiscoHints>;
 extern template struct StructPart<SpEidas>;
 extern template struct StructPart<IdpEidas>;
+extern template struct TextPart<NodeCountry, NodeCountryPattern, 1, 2>;
 extern template struct StructPart<SigningMethodSupport>;
 extern template struct StructPart<AlgorithmSupport>;
 
@@ -778,6 +787,13 @@ template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, ExtensionTextValue,
               ::json::ReflectProcessors>
     : ::json::TextPart<ExtensionTextValue, ::json::ExtensionValuePattern, 1, 4096> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, AttributeValueText,
+              ::json::ReflectProcessors>
+    : ::json::TextPart<AttributeValueText, ::json::AttributeValuePattern, 0, 4096> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, NodeCountry, ::json::ReflectProcessors>
+    : ::json::TextPart<NodeCountry, ::json::NodeCountryPattern, 1, 2> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, EndpointIndex,
               ::json::ReflectProcessors> : ::json::NumberPart<EndpointIndex, 0, 65535> {};

@@ -90,7 +90,7 @@ const std::optional<Registration> &registration_of(const SamlForm &form) {
     }
 }
 
-const std::optional<std::vector<DescriptorAttribute>> &entity_attributes_of(const SamlForm &form) {
+const std::optional<EntityAttributes> &entity_attributes_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
         return std::get<SpDescriptor>(form).entity_attributes;

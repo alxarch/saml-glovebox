@@ -221,7 +221,7 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
 
     std::set<std::pair<std::string, std::string>> attribute_names;
     for (const DescriptorAttribute &attribute :
-         entity_attributes_of(form).value_or(std::vector<DescriptorAttribute>{})) {
+         entity_attributes_of(form).value_or(EntityAttributes{}).items) {
         // An attribute with no name format and one with the format "" are different in the
         // reference; the format of the JSON is never "".
         std::pair<std::string, std::string> name = {attribute.name.text,
@@ -526,9 +526,9 @@ static void check_eidas_algorithm_support(const SamlDescriptor &descriptor,
 static const std::string &value_text(const DescriptorAttributeValue &value) {
     switch (type_of(value)) {
     case TextValue::type:
-        return std::get<TextValue>(value).text;
+        return std::get<TextValue>(value).text.text;
     case TypedTextValue::type:
-        return std::get<TypedTextValue>(value).text;
+        return std::get<TypedTextValue>(value).text.text;
     }
 }
 
@@ -537,12 +537,12 @@ static const std::string &value_text(const DescriptorAttributeValue &value) {
 static void check_eidas_entity_attributes(const SamlDescriptor &descriptor,
                                           std::vector<DescriptorProblem> &found) {
     std::vector<DescriptorAttribute> attributes =
-        entity_attributes_of(descriptor.form).value_or(std::vector<DescriptorAttribute>{});
+        entity_attributes_of(descriptor.form).value_or(EntityAttributes{}).items;
     for (size_t i = 0; i < attributes.size(); i++) {
         if (attributes[i].name.text != SUPPORTED_ENCRYPTION_ALGORITHMS) {
             continue;
         }
-        for (const DescriptorAttributeValue &value : attributes[i].values) {
+        for (const DescriptorAttributeValue &value : attributes[i].values.items) {
             const std::string &text = value_text(value);
             bool permitted = text == encryption_method_uri(EncryptionMethod::AES128_GCM) ||
                              text == encryption_method_uri(EncryptionMethod::AES256_GCM);
@@ -561,7 +561,7 @@ static void check_eidas_entity_attributes(const SamlDescriptor &descriptor,
 static void check_eidas_sp_entity_attributes(const SpDescriptor &sp,
                                              std::vector<DescriptorProblem> &found) {
     std::vector<DescriptorAttribute> attributes =
-        sp.entity_attributes.value_or(std::vector<DescriptorAttribute>{});
+        sp.entity_attributes.value_or(EntityAttributes{}).items;
     for (size_t i = 0; i < attributes.size(); i++) {
         if (attributes[i].name.text == SUPPORTED_ENCRYPTION_ALGORITHMS) {
             found.push_back(problem("descriptor-EIDAS-01",

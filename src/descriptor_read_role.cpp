@@ -303,7 +303,7 @@ static SpDescriptor read_sp_role(Children &children, const Marked &marked,
         };
     }
     if (extensions.node_country.has_value()) {
-        sp.eidas = SpEidas{.node_country = extensions.node_country};
+        sp.eidas = SpEidas{.node_country = NodeCountry{.text = extensions.node_country.value()}};
     }
     expect_all_children_taken(children, marked.where);
     return sp;
@@ -332,7 +332,7 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
         attributes.push_back(read_attribute_declaration(take_child(children)));
     }
     if (!attributes.empty()) {
-        idp.attributes = attributes;
+        idp.attributes = AttributeDeclarations{.items = attributes};
     }
     expect_all_children_taken(children, marked.where);
     idp.disco_hints = extensions.disco_hints;
@@ -340,7 +340,7 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
         idp.scopes = Items<Scope, 1, 64>{.items = extensions.scopes};
     }
     if (extensions.node_country.has_value()) {
-        idp.eidas = IdpEidas{.node_country = extensions.node_country.value()};
+        idp.eidas = IdpEidas{.node_country = {.text = extensions.node_country.value()}};
     }
     return idp;
 }

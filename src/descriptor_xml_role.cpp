@@ -196,7 +196,7 @@ static void add_sp_role_extensions(xml::Element &extensions, const SpDescriptor 
     }
     if (sp.eidas.has_value() && sp.eidas.value().node_country.has_value()) {
         extensions.children.push_back(
-            {.name = xml::EIDAS.NodeCountry, .text = sp.eidas.value().node_country});
+            {.name = xml::EIDAS.NodeCountry, .text = sp.eidas.value().node_country.value().text});
     }
 }
 
@@ -211,7 +211,7 @@ static void add_idp_role_extensions(xml::Element &extensions, const IdpDescripto
     }
     if (idp.eidas.has_value()) {
         extensions.children.push_back(
-            {.name = xml::EIDAS.NodeCountry, .text = idp.eidas.value().node_country});
+            {.name = xml::EIDAS.NodeCountry, .text = idp.eidas.value().node_country.text});
     }
 }
 
@@ -274,7 +274,7 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
                 },
         };
         for (const DescriptorAttributeValue &value :
-             attribute.values.value_or(std::vector<DescriptorAttributeValue>{})) {
+             attribute.values.value_or(AttributeValues{}).items) {
             requested.children.push_back(attribute_value_element(value));
         }
         element.children.push_back(requested);
@@ -359,10 +359,10 @@ static xml::Element idp_role_element(const SamlForm &form, const IdpDescriptor &
         });
     }
     for (const AttributeDeclaration &attribute :
-         idp.attributes.value_or(std::vector<AttributeDeclaration>{})) {
+         idp.attributes.value_or(AttributeDeclarations{}).items) {
         role.children.push_back(
             attribute_element(attribute.name, attribute.name_format, attribute.friendly_name,
-                              attribute.values.value_or(std::vector<DescriptorAttributeValue>{})));
+                              attribute.values.value_or(AttributeValues{}).items));
     }
     return role;
 }
