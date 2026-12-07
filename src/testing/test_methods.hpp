@@ -3,10 +3,11 @@
 // real executable.
 #pragma once
 
+#include <optional>
 #include <string>
 
-#include <yyjson.h>
-
-// Calls the test method `name`. Returns nullptr if `name` is not a test method.
-yyjson_mut_val *call_test_method(const std::string &name, yyjson_val *params,
-                                 yyjson_mut_doc *response);
+// Calls the test method `name` with the parameters of the request line `line`, and gives
+// the response line for the request ID `id` (JSON text). Nothing if `name` is not a test
+// method.
+std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
+                                            const std::string &id);

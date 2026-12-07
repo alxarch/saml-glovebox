@@ -36,6 +36,7 @@
 #include <rfl/json.hpp>
 
 #include "../descriptor_model.hpp"
+#include "reflect.hpp"
 
 // ---- The word of the tag of each form of a union ----
 //
@@ -88,26 +89,6 @@ template <> inline auto make_tag<"match", RegexpScope>(const RegexpScope & /*for
 } // namespace rfl::internal
 
 namespace json {
-
-// The reader and the writer of JSON: yyjson 0.13.0, the library of the executable.
-using ReflectReader = rfl::json::Reader;
-using ReflectWriter = rfl::json::Writer;
-using ReflectInput = rfl::json::Reader::InputVarType;
-
-// The processors of the descriptor: an object has no member that its struct does not have,
-// and the first problem stops the read. A member that is not there and a value of another
-// type are problems in every case. Each read and each write uses this type, so the code of a
-// struct is made one time.
-using ReflectProcessors = rfl::Processors<rfl::NoExtraFields, rfl::FailFast>;
-
-// The parser of a type for the reader, the writer and the processors of the descriptor.
-template <class T>
-using ReflectParser = rfl::parsing::Parser<ReflectReader, ReflectWriter, T, ReflectProcessors>;
-
-// The two parents that a part is written into: the object of a parent and the array that
-// holds it.
-using JsonObject = rfl::parsing::Parent<ReflectWriter>::Object;
-using JsonArray = rfl::parsing::Parent<ReflectWriter>::Array;
 
 // ---- The root object of the document ----
 //
@@ -277,37 +258,6 @@ struct WordParser {
             writer, std::string(Text(value)), parent);
     }
 };
-
-// ---- The parts: read and write functions that are not inline ----
-
-// A struct of the model that is a member of a different struct, or an item of a list. The
-// read gets the named tuple of its fields and makes the struct of it; the write writes the
-// view of its fields. The processors of the descriptor only check, they change no field.
-template <class T> struct StructPart {
-    static rfl::Result<T> read(const ReflectReader &reader, const ReflectInput &var);
-    static void write(const ReflectWriter &writer, const T &value, const JsonObject &parent);
-    static void write(const ReflectWriter &writer, const T &value, const JsonArray &parent);
-};
-
-template <class T>
-rfl::Result<T> StructPart<T>::read(const ReflectReader &reader, const ReflectInput &var) {
-    using Fields = rfl::named_tuple_t<T>;
-    return ReflectParser<Fields>::read(reader, var).transform([](Fields &&fields) {
-        return rfl::from_named_tuple<T>(std::move(fields));
-    });
-}
-
-template <class T>
-void StructPart<T>::write(const ReflectWriter &writer, const T &value, const JsonObject &parent) {
-    using View = decltype(rfl::to_view(value));
-    ReflectParser<View>::write(writer, rfl::to_view(value), parent);
-}
-
-template <class T>
-void StructPart<T>::write(const ReflectWriter &writer, const T &value, const JsonArray &parent) {
-    using View = decltype(rfl::to_view(value));
-    ReflectParser<View>::write(writer, rfl::to_view(value), parent);
-}
 
 // ---- The values with a form and the lists with a number of items ----
 //

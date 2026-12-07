@@ -1,5 +1,6 @@
 #include "decode.hpp"
 
+#include "../handles.hpp"
 #include "../limits.hpp"
 #include "../refusal.hpp"
 #include "../times.hpp"
@@ -385,7 +386,7 @@ static AuthnRequestDetails decode_authn_request_options(yyjson_val *options) {
     return details;
 }
 
-AuthnRequestCreateParams decode_authn_request_create_params(yyjson_val *params) {
+static AuthnRequestCreateParams authn_request_create_params(yyjson_val *params) {
     allow_params(params, {"idp", "binding", "relay_state", "options"});
     AuthnRequestCreateParams result = {
         .idp = required_member(params, "idp", MAX_ENTITY_ID_BYTES),
@@ -487,7 +488,7 @@ static AssertionInput decode_assertion_input(yyjson_val *input, const std::strin
     return assertion;
 }
 
-ResponseCreateParams decode_response_create_params(yyjson_val *params) {
+static ResponseCreateParams response_create_params(yyjson_val *params) {
     allow_params(params,
                  {"sp", "destination", "in_response_to", "status", "assertions", "extensions"});
     ResponseCreateParams result = {
@@ -505,7 +506,7 @@ ResponseCreateParams decode_response_create_params(yyjson_val *params) {
 
 // ---- The logout create methods ----
 
-LogoutRequestCreateParams decode_logout_request_create_params(yyjson_val *params) {
+static LogoutRequestCreateParams logout_request_create_params(yyjson_val *params) {
     allow_params(params,
                  {"peer", "name_id", "session_indexes", "reason", "binding", "relay_state"});
     LogoutRequestCreateParams result = {
@@ -523,7 +524,7 @@ LogoutRequestCreateParams decode_logout_request_create_params(yyjson_val *params
     return result;
 }
 
-LogoutResponseCreateParams decode_logout_response_create_params(yyjson_val *params) {
+static LogoutResponseCreateParams logout_response_create_params(yyjson_val *params) {
     allow_params(params, {"peer", "in_response_to", "status", "binding", "relay_state"});
     LogoutResponseCreateParams result = {
         .peer = required_member(params, "peer", MAX_ENTITY_ID_BYTES),
@@ -649,7 +650,7 @@ static MessageInput decode_message(yyjson_val *params, bool redirect_permitted) 
     throw invalid_params("binding", "the method does not accept a message with this binding");
 }
 
-ResponseVerifyParams decode_response_verify_params(yyjson_val *params) {
+static ResponseVerifyParams response_verify_params(yyjson_val *params) {
     allow_params(params, {"message", "require"});
     ResponseVerifyParams result = {
         .message = std::get<PostInput>(decode_message(params, false)),
@@ -658,13 +659,13 @@ ResponseVerifyParams decode_response_verify_params(yyjson_val *params) {
     return result;
 }
 
-AuthnRequestDecodeParams decode_authn_request_decode_params(yyjson_val *params) {
+static AuthnRequestDecodeParams authn_request_decode_params(yyjson_val *params) {
     allow_params(params, {"message"});
     AuthnRequestDecodeParams result = {.message = decode_message(params, true)};
     return result;
 }
 
-LogoutRequestVerifyParams decode_logout_request_verify_params(yyjson_val *params) {
+static LogoutRequestVerifyParams logout_request_verify_params(yyjson_val *params) {
     allow_params(params, {"message", "issuer"});
     LogoutRequestVerifyParams result = {
         .message = decode_message(params, true),
@@ -673,7 +674,7 @@ LogoutRequestVerifyParams decode_logout_request_verify_params(yyjson_val *params
     return result;
 }
 
-LogoutResponseVerifyParams decode_logout_response_verify_params(yyjson_val *params) {
+static LogoutResponseVerifyParams logout_response_verify_params(yyjson_val *params) {
     allow_params(params, {"message", "request_id", "issuer"});
     LogoutResponseVerifyParams result = {
         .message = decode_message(params, true),
@@ -685,7 +686,7 @@ LogoutResponseVerifyParams decode_logout_response_verify_params(yyjson_val *para
 
 // ---- metadata.describe ----
 
-MetadataDescribeParams decode_metadata_describe_params(yyjson_val *params) {
+static MetadataDescribeParams metadata_describe_params(yyjson_val *params) {
     allow_params(params, {"entity", "role", "extension_names"});
     MetadataDescribeParams result = {
         .entity = required_member(params, "entity", MAX_ENTITY_ID_BYTES),
@@ -721,8 +722,73 @@ MetadataDescribeParams decode_metadata_describe_params(yyjson_val *params) {
     return result;
 }
 
-void decode_no_params(yyjson_val *params) {
-    allow_params(params, {});
+// ---- The parameters of a request line ----
+
+// The parsed request line and its `params` object, or nullptr if the request has none.
+struct ParamsDocument {
+    JsonDoc document;
+    yyjson_val *params = nullptr;
+};
+
+// The `params` of a request line that json::read_request checked.
+static ParamsDocument params_document(const std::string &line) {
+    ParamsDocument read;
+    read.document.reset(yyjson_read(line.data(), line.size(), 0));
+    if (read.document == nullptr) {
+        throw parse_error("not_json", "the line is not JSON");
+    }
+    read.params = yyjson_obj_get(yyjson_doc_get_root(read.document.get()), "params");
+    return read;
+}
+
+ResponseVerifyParams decode_response_verify_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return response_verify_params(read.params);
+}
+
+AuthnRequestDecodeParams decode_authn_request_decode_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return authn_request_decode_params(read.params);
+}
+
+LogoutRequestVerifyParams decode_logout_request_verify_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return logout_request_verify_params(read.params);
+}
+
+LogoutResponseVerifyParams decode_logout_response_verify_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return logout_response_verify_params(read.params);
+}
+
+AuthnRequestCreateParams decode_authn_request_create_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return authn_request_create_params(read.params);
+}
+
+ResponseCreateParams decode_response_create_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return response_create_params(read.params);
+}
+
+LogoutRequestCreateParams decode_logout_request_create_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return logout_request_create_params(read.params);
+}
+
+LogoutResponseCreateParams decode_logout_response_create_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return logout_response_create_params(read.params);
+}
+
+MetadataDescribeParams decode_metadata_describe_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    return metadata_describe_params(read.params);
+}
+
+void decode_no_params(const std::string &line) {
+    ParamsDocument read = params_document(line);
+    allow_params(read.params, {});
 }
 
 } // namespace json

@@ -4,7 +4,7 @@
 
 #include <string>
 
-#include <yyjson.h>
+#include "../json/request.hpp"
 
 namespace rpc {
 
@@ -15,10 +15,10 @@ void load_schema();
 // The bytes of the OpenRPC document, for `saml-glovebox --schema`.
 std::string schema_text();
 
-// Calls the method `name` with the parameters `params` (a JSON object, or nullptr): reads
-// the parameters into the struct of the method, calls the method, and makes the JSON of
-// its result in `response`. Throws a Refusal if the method does not exist, if the
-// parameters are not correct, or if the method cannot do the request.
-yyjson_mut_val *call_method(const std::string &name, yyjson_val *params, yyjson_mut_doc *response);
+// Calls the method of `request`, a request of the line `line`: reads the parameters of the
+// line into the struct of the method, calls the method, and gives the response line with
+// its result. Throws a Refusal if the method does not exist, if the parameters are not
+// correct, or if the method cannot do the request.
+std::string call_method(const json::Request &request, const std::string &line);
 
 } // namespace rpc

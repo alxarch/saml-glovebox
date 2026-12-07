@@ -2,6 +2,9 @@
 
 #include "encode.hpp"
 
+#include "../handles.hpp"
+#include "../refusal.hpp"
+
 namespace json {
 
 // Each function makes the JSON of one struct of types.hpp. The names of the JSON members
@@ -358,7 +361,8 @@ static void put_assertions(yyjson_mut_doc *doc, yyjson_mut_val *object, const ch
     }
 }
 
-yyjson_mut_val *encode_verified_response(yyjson_mut_doc *doc, const VerifiedResponse &response) {
+static yyjson_mut_val *verified_response_value(yyjson_mut_doc *doc,
+                                               const VerifiedResponse &response) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     if (response.signed_response.has_value()) {
         yyjson_mut_obj_add_val(doc, object, "signed_response",
@@ -438,8 +442,8 @@ static yyjson_mut_val *encode_unsigned_authn_request(yyjson_mut_doc *doc,
     return encode_authn_request_facts(doc, request.facts);
 }
 
-yyjson_mut_val *encode_decoded_authn_request(yyjson_mut_doc *doc,
-                                             const DecodedAuthnRequest &request) {
+static yyjson_mut_val *decoded_authn_request_value(yyjson_mut_doc *doc,
+                                                   const DecodedAuthnRequest &request) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     if (const SignedAuthnRequest *signed_request =
             std::get_if<SignedAuthnRequest>(&request.request)) {
@@ -467,8 +471,8 @@ static void put_logout_fields(yyjson_mut_doc *doc, yyjson_mut_val *object,
     put_optional_text(doc, object, "relay_state", fields.relay_state);
 }
 
-yyjson_mut_val *encode_verified_logout_request(yyjson_mut_doc *doc,
-                                               const VerifiedLogoutRequest &logout) {
+static yyjson_mut_val *verified_logout_request_value(yyjson_mut_doc *doc,
+                                                     const VerifiedLogoutRequest &logout) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_logout_fields(doc, object, logout.fields);
     const LogoutRequestDetails &request = logout.request;
@@ -480,8 +484,8 @@ yyjson_mut_val *encode_verified_logout_request(yyjson_mut_doc *doc,
     return object;
 }
 
-yyjson_mut_val *encode_verified_logout_response(yyjson_mut_doc *doc,
-                                                const VerifiedLogoutResponse &logout) {
+static yyjson_mut_val *verified_logout_response_value(yyjson_mut_doc *doc,
+                                                      const VerifiedLogoutResponse &logout) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_logout_fields(doc, object, logout.fields);
     put_optional_text(doc, object, "in_response_to", logout.in_response_to);
@@ -490,7 +494,7 @@ yyjson_mut_val *encode_verified_logout_response(yyjson_mut_doc *doc,
     return object;
 }
 
-yyjson_mut_val *encode_encoded_message(yyjson_mut_doc *doc, const EncodedMessage &message) {
+static yyjson_mut_val *encoded_message_value(yyjson_mut_doc *doc, const EncodedMessage &message) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "id", message.id);
     put_text(doc, object, "issue_instant", message.issue_instant);
@@ -508,7 +512,7 @@ yyjson_mut_val *encode_encoded_message(yyjson_mut_doc *doc, const EncodedMessage
     return object;
 }
 
-yyjson_mut_val *encode_self_metadata(yyjson_mut_doc *doc, const SelfMetadata &metadata) {
+static yyjson_mut_val *self_metadata_value(yyjson_mut_doc *doc, const SelfMetadata &metadata) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "xml", metadata.xml);
     put_text(doc, object, "valid_until", metadata.valid_until);
@@ -525,7 +529,7 @@ static yyjson_mut_val *encode_certificate(yyjson_mut_doc *doc, const Certificate
     return object;
 }
 
-yyjson_mut_val *encode_process_info(yyjson_mut_doc *doc, const ProcessInfo &info) {
+static yyjson_mut_val *process_info_value(yyjson_mut_doc *doc, const ProcessInfo &info) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "name", info.name);
     put_text(doc, object, "version", info.version);
@@ -621,6 +625,66 @@ yyjson_mut_val *encode_process_info(yyjson_mut_doc *doc, const ProcessInfo &info
 
     put_texts(doc, object, "methods", info.methods);
     return object;
+}
+
+// ---- The response line ----
+
+std::string encode_result_value(const std::string &id, yyjson_mut_doc *doc,
+                                yyjson_mut_val *result) {
+    yyjson_mut_val *response = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, response);
+    yyjson_mut_obj_add_str(doc, response, "jsonrpc", "2.0");
+    JsonDoc id_document(yyjson_read(id.data(), id.size(), 0));
+    if (id_document == nullptr) {
+        throw internal_error("response", "the response cannot be written as JSON");
+    }
+    yyjson_mut_obj_add_val(doc, response, "id",
+                           yyjson_val_mut_copy(doc, yyjson_doc_get_root(id_document.get())));
+    yyjson_mut_obj_add_val(doc, response, "result", result);
+    size_t size = 0;
+    MallocText text(yyjson_mut_write(doc, 0, &size));
+    if (text == nullptr) {
+        throw internal_error("response", "the response cannot be written as JSON");
+    }
+    return std::string(text.get(), size);
+}
+
+std::string encode_verified_response(const std::string &id, const VerifiedResponse &response) {
+    JsonMutDoc doc(yyjson_mut_doc_new(nullptr));
+    return encode_result_value(id, doc.get(), verified_response_value(doc.get(), response));
+}
+
+std::string encode_decoded_authn_request(const std::string &id,
+                                         const DecodedAuthnRequest &request) {
+    JsonMutDoc doc(yyjson_mut_doc_new(nullptr));
+    return encode_result_value(id, doc.get(), decoded_authn_request_value(doc.get(), request));
+}
+
+std::string encode_verified_logout_request(const std::string &id,
+                                           const VerifiedLogoutRequest &logout) {
+    JsonMutDoc doc(yyjson_mut_doc_new(nullptr));
+    return encode_result_value(id, doc.get(), verified_logout_request_value(doc.get(), logout));
+}
+
+std::string encode_verified_logout_response(const std::string &id,
+                                            const VerifiedLogoutResponse &logout) {
+    JsonMutDoc doc(yyjson_mut_doc_new(nullptr));
+    return encode_result_value(id, doc.get(), verified_logout_response_value(doc.get(), logout));
+}
+
+std::string encode_encoded_message(const std::string &id, const EncodedMessage &message) {
+    JsonMutDoc doc(yyjson_mut_doc_new(nullptr));
+    return encode_result_value(id, doc.get(), encoded_message_value(doc.get(), message));
+}
+
+std::string encode_self_metadata(const std::string &id, const SelfMetadata &metadata) {
+    JsonMutDoc doc(yyjson_mut_doc_new(nullptr));
+    return encode_result_value(id, doc.get(), self_metadata_value(doc.get(), metadata));
+}
+
+std::string encode_process_info(const std::string &id, const ProcessInfo &info) {
+    JsonMutDoc doc(yyjson_mut_doc_new(nullptr));
+    return encode_result_value(id, doc.get(), process_info_value(doc.get(), info));
 }
 
 } // namespace json

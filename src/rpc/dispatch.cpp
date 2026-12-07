@@ -1,10 +1,11 @@
 #include "dispatch.hpp"
 
+#include <optional>
+
 #include "../testing/test_methods.hpp"
 
 #include "../create.hpp"
 #include "../embedded.hpp"
-#include "../handles.hpp"
 #include "../json/decode.hpp"
 #include "../json/encode.hpp"
 #include "../metadata_description.hpp"
@@ -13,86 +14,70 @@
 
 namespace rpc {
 
-// The OpenRPC document as JSON values. load_schema sets it, and it stays to the end of the
-// process.
-static JsonDoc schema_document;
-
 void load_schema() {
-    std::string_view bytes = openrpc_bytes();
-    schema_document.reset(yyjson_read(bytes.data(), bytes.size(), 0));
-    if (schema_document == nullptr) {
-        throw internal_error("schema", "the OpenRPC document of the executable is not JSON");
-    }
+    json::load_openrpc();
 }
 
 std::string schema_text() {
     return std::string(openrpc_bytes());
 }
 
-// rpc.discover: the OpenRPC document of this interface.
-static yyjson_mut_val *rpc_discover(yyjson_mut_doc *response) {
-    yyjson_mut_val *copy =
-        yyjson_val_mut_copy(response, yyjson_doc_get_root(schema_document.get()));
-    if (copy == nullptr) {
-        throw internal_error("out_of_memory", "no memory for the result");
-    }
-    return copy;
-}
-
 // Each branch has the same three steps: decode the parameters, call the method, encode the
 // result.
-yyjson_mut_val *call_method(const std::string &name, yyjson_val *params, yyjson_mut_doc *response) {
+std::string call_method(const json::Request &request, const std::string &line) {
+    const std::string &name = request.method;
+    const std::string &id = request.id;
     if (name == "rpc.discover") {
-        json::decode_no_params(params);
-        return rpc_discover(response);
+        json::decode_no_params(line);
+        return json::write_openrpc_response(id);
     }
     if (name == "process.info") {
-        json::decode_no_params(params);
-        return json::encode_process_info(response, process_info());
+        json::decode_no_params(line);
+        return json::encode_process_info(id, process_info());
     }
     if (name == "response.verify") {
-        ResponseVerifyParams decoded = json::decode_response_verify_params(params);
-        return json::encode_verified_response(response, response_verify(decoded));
+        ResponseVerifyParams decoded = json::decode_response_verify_params(line);
+        return json::encode_verified_response(id, response_verify(decoded));
     }
     if (name == "authn_request.decode") {
-        AuthnRequestDecodeParams decoded = json::decode_authn_request_decode_params(params);
-        return json::encode_decoded_authn_request(response, authn_request_decode(decoded));
+        AuthnRequestDecodeParams decoded = json::decode_authn_request_decode_params(line);
+        return json::encode_decoded_authn_request(id, authn_request_decode(decoded));
     }
     if (name == "logout_request.verify") {
-        LogoutRequestVerifyParams decoded = json::decode_logout_request_verify_params(params);
-        return json::encode_verified_logout_request(response, logout_request_verify(decoded));
+        LogoutRequestVerifyParams decoded = json::decode_logout_request_verify_params(line);
+        return json::encode_verified_logout_request(id, logout_request_verify(decoded));
     }
     if (name == "logout_response.verify") {
-        LogoutResponseVerifyParams decoded = json::decode_logout_response_verify_params(params);
-        return json::encode_verified_logout_response(response, logout_response_verify(decoded));
+        LogoutResponseVerifyParams decoded = json::decode_logout_response_verify_params(line);
+        return json::encode_verified_logout_response(id, logout_response_verify(decoded));
     }
     if (name == "authn_request.create") {
-        AuthnRequestCreateParams decoded = json::decode_authn_request_create_params(params);
-        return json::encode_encoded_message(response, authn_request_create(decoded));
+        AuthnRequestCreateParams decoded = json::decode_authn_request_create_params(line);
+        return json::encode_encoded_message(id, authn_request_create(decoded));
     }
     if (name == "response.create") {
-        ResponseCreateParams decoded = json::decode_response_create_params(params);
-        return json::encode_encoded_message(response, response_create(decoded));
+        ResponseCreateParams decoded = json::decode_response_create_params(line);
+        return json::encode_encoded_message(id, response_create(decoded));
     }
     if (name == "logout_request.create") {
-        LogoutRequestCreateParams decoded = json::decode_logout_request_create_params(params);
-        return json::encode_encoded_message(response, logout_request_create(decoded));
+        LogoutRequestCreateParams decoded = json::decode_logout_request_create_params(line);
+        return json::encode_encoded_message(id, logout_request_create(decoded));
     }
     if (name == "logout_response.create") {
-        LogoutResponseCreateParams decoded = json::decode_logout_response_create_params(params);
-        return json::encode_encoded_message(response, logout_response_create(decoded));
+        LogoutResponseCreateParams decoded = json::decode_logout_response_create_params(line);
+        return json::encode_encoded_message(id, logout_response_create(decoded));
     }
     if (name == "metadata.describe") {
-        MetadataDescribeParams decoded = json::decode_metadata_describe_params(params);
-        return json::encode_metadata_description(response, metadata_describe(decoded));
+        MetadataDescribeParams decoded = json::decode_metadata_describe_params(line);
+        return json::encode_metadata_description(id, metadata_describe(decoded));
     }
     if (name == "metadata.self") {
-        json::decode_no_params(params);
-        return json::encode_self_metadata(response, metadata_self());
+        json::decode_no_params(line);
+        return json::encode_self_metadata(id, metadata_self());
     }
-    yyjson_mut_val *test_result = call_test_method(name, params, response);
-    if (test_result != nullptr) {
-        return test_result;
+    std::optional<std::string> test_response = call_test_method(name, line, id);
+    if (test_response.has_value()) {
+        return test_response.value();
     }
     throw method_not_found();
 }
