@@ -167,6 +167,20 @@ std::string bool_text(bool value) {
     return "false";
 }
 
+std::optional<std::string> optional_text(const std::optional<Text> &value) {
+    if (!value.has_value()) {
+        return std::nullopt;
+    }
+    return value.value().text;
+}
+
+std::optional<std::string> optional_text(const std::optional<UtcTime> &value) {
+    if (!value.has_value()) {
+        return std::nullopt;
+    }
+    return value.value().text;
+}
+
 xml::Element localized_text_element(const xml::Name &name, const LocalizedText &text) {
     return {
         .name = name,
@@ -206,17 +220,16 @@ xml::Element attribute_value_element(const DescriptorAttributeValue &value) {
     }
 }
 
-xml::Element attribute_element(const std::string &name,
-                               const std::optional<std::string> &name_format,
-                               const std::optional<std::string> &friendly_name,
+xml::Element attribute_element(const Text &name, const std::optional<std::string> &name_format,
+                               const std::optional<Text> &friendly_name,
                                const std::vector<DescriptorAttributeValue> &values) {
     xml::Element element = {
         .name = xml::SAML.Attribute,
         .attributes =
             {
-                {{"Name"}, name},
+                {{"Name"}, name.text},
                 {{"NameFormat"}, name_format},
-                {{"FriendlyName"}, friendly_name},
+                {{"FriendlyName"}, optional_text(friendly_name)},
             },
     };
     for (const DescriptorAttributeValue &value : values) {
@@ -255,11 +268,10 @@ static xml::Element entity_extensions_element(const SamlForm &form) {
             .attributes =
                 {
                     {{"registrationAuthority"}, registration.authority},
-                    {{"registrationInstant"}, registration.instant},
+                    {{"registrationInstant"}, optional_text(registration.instant)},
                 },
         };
-        for (const LocalizedUrl &policy :
-             registration.policies.value_or(std::vector<LocalizedUrl>{})) {
+        for (const LocalizedUrl &policy : registration.policies.value_or(LocalizedUrls{}).items) {
             element.children.push_back(
                 localized_url_element(xml::MDRPI.RegistrationPolicy, policy));
         }
@@ -314,21 +326,23 @@ static xml::Element contact_element(const Contact &contact) {
         .attributes = {{{"contactType"}, std::string(contact_type_text(contact.type))}},
     };
     if (contact.company.has_value()) {
-        element.children.push_back({.name = xml::MD.Company, .text = contact.company});
+        element.children.push_back(
+            {.name = xml::MD.Company, .text = optional_text(contact.company)});
     }
     if (contact.given_name.has_value()) {
-        element.children.push_back({.name = xml::MD.GivenName, .text = contact.given_name});
+        element.children.push_back(
+            {.name = xml::MD.GivenName, .text = optional_text(contact.given_name)});
     }
     if (contact.sur_name.has_value()) {
-        element.children.push_back({.name = xml::MD.SurName, .text = contact.sur_name});
+        element.children.push_back(
+            {.name = xml::MD.SurName, .text = optional_text(contact.sur_name)});
     }
-    for (const std::string &address :
-         contact.email_addresses.value_or(std::vector<std::string>{})) {
-        element.children.push_back({.name = xml::MD.EmailAddress, .text = address});
+    for (const EmailAddress &address :
+         contact.email_addresses.value_or(Items<EmailAddress, 1, 8>{}).items) {
+        element.children.push_back({.name = xml::MD.EmailAddress, .text = address.text});
     }
-    for (const std::string &number :
-         contact.telephone_numbers.value_or(std::vector<std::string>{})) {
-        element.children.push_back({.name = xml::MD.TelephoneNumber, .text = number});
+    for (const Text &number : contact.telephone_numbers.value_or(Items<Text, 1, 8>{}).items) {
+        element.children.push_back({.name = xml::MD.TelephoneNumber, .text = number.text});
     }
     return element;
 }
@@ -377,12 +391,12 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
             element.children.push_back(
                 localized_text_element(xml::MD.OrganizationDisplayName, text));
         }
-        for (const LocalizedUrl &url : organization.urls) {
+        for (const LocalizedUrl &url : organization.urls.items) {
             element.children.push_back(localized_url_element(xml::MD.OrganizationURL, url));
         }
         root.children.push_back(element);
     }
-    for (const Contact &contact : contacts_of(form).value_or(std::vector<Contact>{})) {
+    for (const Contact &contact : contacts_of(form).value_or(Contacts{}).items) {
         root.children.push_back(contact_element(contact));
     }
     return xml::build_document(root);

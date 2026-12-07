@@ -57,7 +57,7 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             };
             std::optional<std::string> instant = take(info, {"registrationInstant"});
             if (instant.has_value()) {
-                value.instant = read_time(instant.value(), "registrationInstant");
+                value.instant = UtcTime{.text = read_time(instant.value(), "registrationInstant")};
             }
             expect_all_taken(info);
             expect_no_text(info);
@@ -70,7 +70,7 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
                 policies.push_back(localized_url(policy));
             }
             if (!policies.empty()) {
-                value.policies = policies;
+                value.policies = LocalizedUrls{.items = policies};
             }
             common.registration = value;
         } else if (name == xml::EIDAS.SPType && !sp_type.has_value()) {
@@ -145,7 +145,7 @@ static Organization read_organization(xml::Node element) {
         organization.display_names.items.push_back(localized_text(take_child(children)));
     }
     while (next_is(children, xml::MD.OrganizationURL)) {
-        organization.urls.push_back(localized_url(take_child(children)));
+        organization.urls.items.push_back(localized_url(take_child(children)));
     }
     expect_all_children_taken(children, marked.where);
     return organization;
@@ -163,28 +163,31 @@ static Contact read_contact(xml::Node element) {
     Contact contact = {.type = contact_type.value()};
     Children children = {.elements = marked.parts.elements};
     if (next_is(children, xml::MD.Company)) {
-        contact.company = exact_text(plain_text_element(take_child(children)), "md:Company");
+        contact.company =
+            Text{.text = exact_text(plain_text_element(take_child(children)), "md:Company")};
     }
     if (next_is(children, xml::MD.GivenName)) {
-        contact.given_name = exact_text(plain_text_element(take_child(children)), "md:GivenName");
+        contact.given_name =
+            Text{.text = exact_text(plain_text_element(take_child(children)), "md:GivenName")};
     }
     if (next_is(children, xml::MD.SurName)) {
-        contact.sur_name = exact_text(plain_text_element(take_child(children)), "md:SurName");
+        contact.sur_name =
+            Text{.text = exact_text(plain_text_element(take_child(children)), "md:SurName")};
     }
-    std::vector<std::string> email_addresses;
+    Items<EmailAddress, 1, 8> email_addresses;
     while (next_is(children, xml::MD.EmailAddress)) {
-        email_addresses.push_back(
-            collapsed_text(plain_text_element(take_child(children)), "md:EmailAddress"));
+        email_addresses.items.push_back(
+            {.text = collapsed_text(plain_text_element(take_child(children)), "md:EmailAddress")});
     }
-    if (!email_addresses.empty()) {
+    if (!email_addresses.items.empty()) {
         contact.email_addresses = email_addresses;
     }
-    std::vector<std::string> telephone_numbers;
+    Items<Text, 1, 8> telephone_numbers;
     while (next_is(children, xml::MD.TelephoneNumber)) {
-        telephone_numbers.push_back(
-            exact_text(plain_text_element(take_child(children)), "md:TelephoneNumber"));
+        telephone_numbers.items.push_back(
+            {.text = exact_text(plain_text_element(take_child(children)), "md:TelephoneNumber")});
     }
-    if (!telephone_numbers.empty()) {
+    if (!telephone_numbers.items.empty()) {
         contact.telephone_numbers = telephone_numbers;
     }
     expect_all_children_taken(children, marked.where);
@@ -256,7 +259,7 @@ static SpDescriptor with_common_parts(SpDescriptor sp, const CommonParts &common
     }
     sp.organization = common.organization;
     if (!common.contacts.empty()) {
-        sp.contacts = common.contacts;
+        sp.contacts = Contacts{.items = common.contacts};
     }
     sp.registration = common.registration;
     if (!common.entity_attributes.empty()) {
@@ -288,7 +291,7 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
     }
     idp.organization = common.organization;
     if (!common.contacts.empty()) {
-        idp.contacts = common.contacts;
+        idp.contacts = Contacts{.items = common.contacts};
     }
     idp.registration = common.registration;
     if (!common.entity_attributes.empty()) {

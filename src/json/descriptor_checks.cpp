@@ -91,12 +91,6 @@ static void expect_form(bool correct, const std::string &pointer, const std::str
     }
 }
 
-// The definition `text` of 1 to `maximum` characters.
-static void check_text(const std::string &text, const std::string &pointer, size_t maximum) {
-    expect_text_length(text, pointer, 1, maximum);
-    expect_form(is_text(text), pointer, "a text with no white space at its ends");
-}
-
 // The text of an attribute value: 0 to `maximum` characters, with no white space at its ends.
 static void check_value_text(const std::string &text, const std::string &pointer, size_t maximum) {
     expect_text_length(text, pointer, 0, maximum);
@@ -186,11 +180,10 @@ static void check_localized_url(const LocalizedUrl &value, const std::string &po
     expect_xml_text(value.url.text, member_pointer(pointer, "url"), 2048);
 }
 
-static void check_localized_urls(const std::vector<LocalizedUrl> &values,
-                                 const std::string &pointer) {
-    expect_count(values.size(), 1, 32, pointer);
-    for (size_t i = 0; i < values.size(); i++) {
-        check_localized_url(values[i], item_pointer(pointer, i));
+// The JSON layer checks the number of URLs (descriptor_reflect.hpp).
+static void check_localized_urls(const LocalizedUrls &values, const std::string &pointer) {
+    for (size_t i = 0; i < values.items.size(); i++) {
+        check_localized_url(values.items[i], item_pointer(pointer, i));
     }
 }
 
@@ -200,39 +193,37 @@ static void check_organization(const Organization &value, const std::string &poi
     check_localized_urls(value.urls, member_pointer(pointer, "urls"));
 }
 
-// The email_addresses of a contact: `mailto:` and a token.
-static void check_email_address(const std::string &text, const std::string &pointer) {
-    expect_text_length(text, pointer, 1, 1024);
-    expect_form(is_mailto(text), pointer, "a mailto: URI");
-}
-
+// The JSON layer checks the form of each text and the number of items of each list
+// (descriptor_reflect.hpp). The bytes of the texts and two equal items stay checks here.
 static void check_contact(const Contact &value, const std::string &pointer) {
     if (value.company.has_value()) {
-        check_text(value.company.value(), member_pointer(pointer, "company"), 2048);
+        expect_xml_text(value.company.value().text, member_pointer(pointer, "company"), 2048);
     }
     if (value.given_name.has_value()) {
-        check_text(value.given_name.value(), member_pointer(pointer, "given_name"), 2048);
+        expect_xml_text(value.given_name.value().text, member_pointer(pointer, "given_name"), 2048);
     }
     if (value.sur_name.has_value()) {
-        check_text(value.sur_name.value(), member_pointer(pointer, "sur_name"), 2048);
+        expect_xml_text(value.sur_name.value().text, member_pointer(pointer, "sur_name"), 2048);
     }
     if (value.email_addresses.has_value()) {
-        const std::vector<std::string> &addresses = value.email_addresses.value();
+        const std::vector<EmailAddress> &addresses = value.email_addresses.value().items;
         std::string list_pointer = member_pointer(pointer, "email_addresses");
-        expect_count(addresses.size(), 1, 8, list_pointer);
+        std::vector<std::string> texts;
         for (size_t i = 0; i < addresses.size(); i++) {
-            check_email_address(addresses[i], item_pointer(list_pointer, i));
+            expect_xml_text(addresses[i].text, item_pointer(list_pointer, i), 1024);
+            texts.push_back(addresses[i].text);
         }
-        expect_unique_texts(addresses, list_pointer);
+        expect_unique_texts(texts, list_pointer);
     }
     if (value.telephone_numbers.has_value()) {
-        const std::vector<std::string> &numbers = value.telephone_numbers.value();
+        const std::vector<Text> &numbers = value.telephone_numbers.value().items;
         std::string list_pointer = member_pointer(pointer, "telephone_numbers");
-        expect_count(numbers.size(), 1, 8, list_pointer);
+        std::vector<std::string> texts;
         for (size_t i = 0; i < numbers.size(); i++) {
-            check_text(numbers[i], item_pointer(list_pointer, i), 2048);
+            expect_xml_text(numbers[i].text, item_pointer(list_pointer, i), 2048);
+            texts.push_back(numbers[i].text);
         }
-        expect_unique_texts(numbers, list_pointer);
+        expect_unique_texts(texts, list_pointer);
     }
 }
 
@@ -257,16 +248,17 @@ static void check_attribute_values(const std::vector<DescriptorAttributeValue> &
     }
 }
 
-// The members `name`, `name_format` and `friendly_name` of a saml:Attribute.
-static void check_attribute_names(const std::string &name, const std::optional<std::string> &format,
-                                  const std::optional<std::string> &friendly_name,
+// The members `name`, `name_format` and `friendly_name` of a saml:Attribute. The JSON
+// layer checks the form of `name` and `friendly_name` (descriptor_reflect.hpp).
+static void check_attribute_names(const Text &name, const std::optional<std::string> &format,
+                                  const std::optional<Text> &friendly_name,
                                   const std::string &pointer) {
-    check_text(name, member_pointer(pointer, "name"), 2048);
+    expect_xml_text(name.text, member_pointer(pointer, "name"), 2048);
     if (format.has_value()) {
         check_uri(format.value(), member_pointer(pointer, "name_format"), 2048);
     }
     if (friendly_name.has_value()) {
-        check_text(friendly_name.value(), member_pointer(pointer, "friendly_name"), 2048);
+        expect_xml_text(friendly_name.value().text, member_pointer(pointer, "friendly_name"), 2048);
     }
 }
 
@@ -284,13 +276,7 @@ static void check_attribute_declaration(const AttributeDeclaration &value,
 }
 
 static void check_requested_attribute(const RequestedAttribute &value, const std::string &pointer) {
-    check_text(value.name, member_pointer(pointer, "name"), 2048);
-    if (value.name_format.has_value()) {
-        check_uri(value.name_format.value(), member_pointer(pointer, "name_format"), 2048);
-    }
-    if (value.friendly_name.has_value()) {
-        check_text(value.friendly_name.value(), member_pointer(pointer, "friendly_name"), 2048);
-    }
+    check_attribute_names(value.name, value.name_format, value.friendly_name, pointer);
     if (value.values.has_value()) {
         check_attribute_values(value.values.value(), member_pointer(pointer, "values"));
     }
@@ -690,9 +676,7 @@ static void check_algorithm_support(const AlgorithmSupport &value, const std::st
 static void check_registration(const Registration &value, const std::string &pointer) {
     check_uri(value.authority, member_pointer(pointer, "authority"), 2048);
     if (value.instant.has_value()) {
-        std::string instant_pointer = member_pointer(pointer, "instant");
-        expect_text_length(value.instant.value(), instant_pointer, 1, 20);
-        expect_form(is_utc_time(value.instant.value()), instant_pointer, "a UTC time");
+        expect_xml_text(value.instant.value().text, member_pointer(pointer, "instant"), 20);
     }
     if (value.policies.has_value()) {
         check_localized_urls(value.policies.value(), member_pointer(pointer, "policies"));
@@ -910,11 +894,10 @@ static void check_common_tail(const SamlForm &form) {
     if (organization.has_value()) {
         check_organization(organization.value(), "/organization");
     }
-    const std::optional<std::vector<Contact>> &contacts = contacts_of(form);
+    const std::optional<Contacts> &contacts = contacts_of(form);
     if (contacts.has_value()) {
-        expect_count(contacts.value().size(), 1, 32, "/contacts");
-        for (size_t i = 0; i < contacts.value().size(); i++) {
-            check_contact(contacts.value()[i], item_pointer("/contacts", i));
+        for (size_t i = 0; i < contacts.value().items.size(); i++) {
+            check_contact(contacts.value().items[i], item_pointer("/contacts", i));
         }
     }
     const std::optional<Registration> &registration = registration_of(form);

@@ -23,6 +23,20 @@ static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const
     }
 }
 
+static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                              const std::optional<Text> &text) {
+    if (text.has_value()) {
+        put_text(doc, object, name, text.value().text);
+    }
+}
+
+static void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                              const std::optional<UtcTime> &text) {
+    if (text.has_value()) {
+        put_text(doc, object, name, text.value().text);
+    }
+}
+
 static void put_word(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                      std::string_view word) {
     yyjson_mut_obj_add_strncpy(doc, object, name, word.data(), word.size());
@@ -58,12 +72,12 @@ static void put_localized_texts(yyjson_mut_doc *doc, yyjson_mut_val *object, con
 }
 
 static void put_localized_urls(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
-                               const std::vector<LocalizedUrl> &urls) {
-    if (urls.empty()) {
+                               const LocalizedUrls &urls) {
+    if (urls.items.empty()) {
         return;
     }
     yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, name);
-    for (const LocalizedUrl &url : urls) {
+    for (const LocalizedUrl &url : urls.items) {
         yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
         put_text(doc, item, "lang", url.lang.text);
         put_text(doc, item, "url", url.url.text);
@@ -105,7 +119,7 @@ static void put_entity_attributes(yyjson_mut_doc *doc, yyjson_mut_val *object,
     yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "entity_attributes");
     for (const DescriptorAttribute &attribute : attributes) {
         yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
-        put_text(doc, item, "name", attribute.name);
+        put_text(doc, item, "name", attribute.name.text);
         put_optional_text(doc, item, "name_format", attribute.name_format);
         put_optional_text(doc, item, "friendly_name", attribute.friendly_name);
         put_attribute_values(doc, item, attribute.values);
@@ -121,7 +135,7 @@ static void put_attribute_declarations(yyjson_mut_doc *doc, yyjson_mut_val *obje
     yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "attributes");
     for (const AttributeDeclaration &attribute : attributes) {
         yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
-        put_text(doc, item, "name", attribute.name);
+        put_text(doc, item, "name", attribute.name.text);
         put_optional_text(doc, item, "name_format", attribute.name_format);
         put_optional_text(doc, item, "friendly_name", attribute.friendly_name);
         put_attribute_values(doc, item,
@@ -157,9 +171,9 @@ static yyjson_mut_val *encode_ui_info(yyjson_mut_doc *doc, const UiInfo &info) {
         }
     }
     put_localized_urls(doc, object, "information_urls",
-                       info.information_urls.value_or(std::vector<LocalizedUrl>{}));
+                       info.information_urls.value_or(LocalizedUrls{}));
     put_localized_urls(doc, object, "privacy_statement_urls",
-                       info.privacy_statement_urls.value_or(std::vector<LocalizedUrl>{}));
+                       info.privacy_statement_urls.value_or(LocalizedUrls{}));
     if (info.logos.has_value()) {
         yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, object, "logos");
         for (const Logo &logo : info.logos.value()) {
@@ -365,7 +379,7 @@ static void put_sp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const SpDe
             yyjson_mut_val *requested = yyjson_mut_obj_add_arr(doc, item, "requested_attributes");
             for (const RequestedAttribute &attribute : service.requested_attributes) {
                 yyjson_mut_val *entry = yyjson_mut_arr_add_obj(doc, requested);
-                put_text(doc, entry, "name", attribute.name);
+                put_text(doc, entry, "name", attribute.name.text);
                 put_optional_text(doc, entry, "name_format", attribute.name_format);
                 put_optional_text(doc, entry, "friendly_name", attribute.friendly_name);
                 yyjson_mut_obj_add_bool(doc, entry, "is_required", attribute.is_required);
@@ -432,22 +446,30 @@ static void put_idp_members(yyjson_mut_doc *doc, yyjson_mut_val *root, const Idp
     }
 }
 
-static void put_contacts(yyjson_mut_doc *doc, yyjson_mut_val *root,
-                         const std::vector<Contact> &contacts) {
-    if (contacts.empty()) {
+static void put_contacts(yyjson_mut_doc *doc, yyjson_mut_val *root, const Contacts &contacts) {
+    if (contacts.items.empty()) {
         return;
     }
     yyjson_mut_val *array = yyjson_mut_obj_add_arr(doc, root, "contacts");
-    for (const Contact &contact : contacts) {
+    for (const Contact &contact : contacts.items) {
         yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, array);
         put_word(doc, item, "type", contact_type_text(contact.type));
         put_optional_text(doc, item, "company", contact.company);
         put_optional_text(doc, item, "given_name", contact.given_name);
         put_optional_text(doc, item, "sur_name", contact.sur_name);
-        put_texts(doc, item, "email_addresses",
-                  contact.email_addresses.value_or(std::vector<std::string>{}));
-        put_texts(doc, item, "telephone_numbers",
-                  contact.telephone_numbers.value_or(std::vector<std::string>{}));
+        if (contact.email_addresses.has_value() && !contact.email_addresses.value().items.empty()) {
+            yyjson_mut_val *addresses = yyjson_mut_obj_add_arr(doc, item, "email_addresses");
+            for (const EmailAddress &address : contact.email_addresses.value().items) {
+                append_text(doc, addresses, address.text);
+            }
+        }
+        if (contact.telephone_numbers.has_value() &&
+            !contact.telephone_numbers.value().items.empty()) {
+            yyjson_mut_val *numbers = yyjson_mut_obj_add_arr(doc, item, "telephone_numbers");
+            for (const Text &number : contact.telephone_numbers.value().items) {
+                append_text(doc, numbers, number.text);
+            }
+        }
     }
 }
 
@@ -517,15 +539,14 @@ void put_saml_descriptor_members(yyjson_mut_doc *doc, yyjson_mut_val *root,
         put_localized_texts(doc, object, "display_names", organization.display_names);
         put_localized_urls(doc, object, "urls", organization.urls);
     }
-    put_contacts(doc, root, contacts_of(form).value_or(std::vector<Contact>{}));
+    put_contacts(doc, root, contacts_of(form).value_or(Contacts{}));
     const std::optional<Registration> &registration_member = registration_of(form);
     if (registration_member.has_value()) {
         const Registration &value = registration_member.value();
         yyjson_mut_val *registration = yyjson_mut_obj_add_obj(doc, root, "registration");
         put_text(doc, registration, "authority", value.authority);
         put_optional_text(doc, registration, "instant", value.instant);
-        put_localized_urls(doc, registration, "policies",
-                           value.policies.value_or(std::vector<LocalizedUrl>{}));
+        put_localized_urls(doc, registration, "policies", value.policies.value_or(LocalizedUrls{}));
     }
     put_entity_attributes(doc, root,
                           entity_attributes_of(form).value_or(std::vector<DescriptorAttribute>{}));

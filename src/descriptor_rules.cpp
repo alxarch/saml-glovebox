@@ -67,9 +67,9 @@ static std::vector<std::string> languages_of(const LocalizedTexts &texts) {
     return languages;
 }
 
-static std::vector<std::string> languages_of(const std::vector<LocalizedUrl> &urls) {
+static std::vector<std::string> languages_of(const LocalizedUrls &urls) {
     std::vector<std::string> languages;
-    for (const LocalizedUrl &url : urls) {
+    for (const LocalizedUrl &url : urls.items) {
         languages.push_back(url.lang.text);
     }
     return languages;
@@ -212,11 +212,10 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
             keyword_languages.push_back(keywords.lang);
         }
         check_languages(keyword_languages, "/ui_info/keywords", found);
-        check_languages(languages_of(info.information_urls.value_or(std::vector<LocalizedUrl>{})),
+        check_languages(languages_of(info.information_urls.value_or(LocalizedUrls{})),
                         "/ui_info/information_urls", found);
-        check_languages(
-            languages_of(info.privacy_statement_urls.value_or(std::vector<LocalizedUrl>{})),
-            "/ui_info/privacy_statement_urls", found);
+        check_languages(languages_of(info.privacy_statement_urls.value_or(LocalizedUrls{})),
+                        "/ui_info/privacy_statement_urls", found);
     }
 
     std::set<std::pair<std::string, std::string>> attribute_names;
@@ -224,7 +223,7 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
          entity_attributes_of(form).value_or(std::vector<DescriptorAttribute>{})) {
         // An attribute with no name format and one with the format "" are different in the
         // reference; the format of the JSON is never "".
-        std::pair<std::string, std::string> name = {attribute.name,
+        std::pair<std::string, std::string> name = {attribute.name.text,
                                                     attribute.name_format.value_or("")};
         if (!attribute_names.insert(name).second) {
             found.push_back(problem("descriptor-ATTR-01", "/entity_attributes",
@@ -539,7 +538,7 @@ static void check_eidas_entity_attributes(const SamlDescriptor &descriptor,
     std::vector<DescriptorAttribute> attributes =
         entity_attributes_of(descriptor.form).value_or(std::vector<DescriptorAttribute>{});
     for (size_t i = 0; i < attributes.size(); i++) {
-        if (attributes[i].name != SUPPORTED_ENCRYPTION_ALGORITHMS) {
+        if (attributes[i].name.text != SUPPORTED_ENCRYPTION_ALGORITHMS) {
             continue;
         }
         for (const DescriptorAttributeValue &value : attributes[i].values) {
@@ -563,7 +562,7 @@ static void check_eidas_sp_entity_attributes(const SpDescriptor &sp,
     std::vector<DescriptorAttribute> attributes =
         sp.entity_attributes.value_or(std::vector<DescriptorAttribute>{});
     for (size_t i = 0; i < attributes.size(); i++) {
-        if (attributes[i].name == SUPPORTED_ENCRYPTION_ALGORITHMS) {
+        if (attributes[i].name.text == SUPPORTED_ENCRYPTION_ALGORITHMS) {
             found.push_back(problem("descriptor-EIDAS-01",
                                     "/entity_attributes/" + std::to_string(i),
                                     "eIDAS: only an identity provider has the attribute "

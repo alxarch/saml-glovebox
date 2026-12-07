@@ -313,7 +313,9 @@ void StructPart<T>::write(const ReflectWriter &writer, const T &value, const Jso
 //
 // The patterns of descriptor.schema.json for ctre: a full match of the bytes, \xHH for a
 // byte, and "-" escaped in a class. A byte of 0x80 or more is a part of a character that is
-// not ASCII, and agrees with a class with "^".
+// not ASCII, and agrees with a class with "^". A pattern has no lookahead over the full
+// text: ctre goes one level deeper for each byte there, and a long text overflows the
+// stack. Each pattern agrees with the same texts as the pattern of the schema.
 
 using UriPattern =
     rfl::PatternValidator<R"(^[A-Za-z][A-Za-z0-9+.\-]*:[^\x00-\x20\x7f]+$)", "an absolute URI">;
@@ -321,9 +323,14 @@ using HttpUrlPattern =
     rfl::PatternValidator<R"(^https?://[^\x00-\x20\x7f]+$)", "an http or https URL">;
 using LangPattern =
     rfl::PatternValidator<R"(^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$)", "a language tag">;
-using TextPattern =
-    rfl::PatternValidator<R"(^(?![ \t\r\n])(?![\s\S]*[ \t\r\n]$)[^\x00-\x08\x0b\x0c\x0e-\x1f]+$)",
-                          "a text with no white space at its ends">;
+// The definition `text`: parts with no white space and no control character, with white
+// space between two parts.
+using TextPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
+                                          "a text with no white space at its ends">;
+using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
+using UtcTimePattern =
+    rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
+                          "a UTC time">;
 
 // The characters of a text that the schema counts: the code points of UTF-8, not the bytes
 // (descriptor_texts.cpp).
@@ -494,8 +501,14 @@ extern template struct TextPart<EntityId, UriPattern, 1, 1024>;
 extern template struct TextPart<HttpUrl, HttpUrlPattern, 1, 2048>;
 extern template struct TextPart<Lang, LangPattern, 1, 64>;
 extern template struct TextPart<Text, TextPattern, 1, 2048>;
+extern template struct TextPart<EmailAddress, EmailPattern, 1, 1024>;
+extern template struct TextPart<UtcTime, UtcTimePattern, 1, 20>;
 extern template struct NumberPart<EndpointIndex, 0, 65535>;
 extern template struct ListPart<LocalizedTexts>;
+extern template struct ListPart<LocalizedUrls>;
+extern template struct ListPart<Items<EmailAddress, 1, 8>>;
+extern template struct ListPart<Items<Text, 1, 8>>;
+extern template struct ListPart<Contacts>;
 extern template struct StructPart<LocalizedText>;
 extern template struct StructPart<LocalizedUrl>;
 extern template struct StructPart<Organization>;
@@ -651,6 +664,12 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, Lang, ::json::Reflec
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, Text, ::json::ReflectProcessors>
     : ::json::TextPart<Text, ::json::TextPattern, 1, 2048> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, EmailAddress, ::json::ReflectProcessors>
+    : ::json::TextPart<EmailAddress, ::json::EmailPattern, 1, 1024> {};
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, UtcTime, ::json::ReflectProcessors>
+    : ::json::TextPart<UtcTime, ::json::UtcTimePattern, 1, 20> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, EndpointIndex,
               ::json::ReflectProcessors> : ::json::NumberPart<EndpointIndex, 0, 65535> {};

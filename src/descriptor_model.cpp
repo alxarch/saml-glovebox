@@ -73,7 +73,7 @@ const std::optional<Organization> &organization_of(const SamlForm &form) {
     }
 }
 
-const std::optional<std::vector<Contact>> &contacts_of(const SamlForm &form) {
+const std::optional<Contacts> &contacts_of(const SamlForm &form) {
     switch (role_of(form)) {
     case SpDescriptor::role:
         return std::get<SpDescriptor>(form).contacts;

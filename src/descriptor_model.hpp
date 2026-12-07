@@ -22,8 +22,9 @@
 // - A union with a different set of forms has its own tag enum (ExtensionLeafContent).
 // - A value whose definition has a pattern, a length or a range is a struct with one field
 //   (EntityId, HttpUrl). A list whose definition has minItems or maxItems is an Items with
-//   its limits (items.hpp): `Items<DescriptorKey, 1, 8> keys;`. These types have no check:
-//   src/json refuses a JSON value that does not have the form, when it reads it.
+//   its limits (items.hpp): `Items<Contact, 1, 32>`, or an alias when more than one member
+//   has the list (`DescriptorKeys keys;`). These types have no check: src/json refuses a
+//   JSON value that does not have the form, when it reads it.
 #pragma once
 
 #include <cstddef>
@@ -133,6 +134,19 @@ struct Text {
     bool operator==(const Text &other) const = default;
 };
 
+// The e-mail address of a contact: "mailto:" and no white space, 1 to 1024 characters.
+struct EmailAddress {
+    std::string text;
+    bool operator==(const EmailAddress &other) const = default;
+};
+
+// The definition `utc_time`: a time in UTC to the second, for example
+// "2026-12-06T10:00:00Z".
+struct UtcTime {
+    std::string text;
+    bool operator==(const UtcTime &other) const = default;
+};
+
 // The definition `index`: a number from 0 to 65535 (xs:unsignedShort).
 struct EndpointIndex {
     int64_t number = 0;
@@ -158,24 +172,31 @@ struct LocalizedUrl {
     bool operator==(const LocalizedUrl &other) const = default;
 };
 
+// The definition `localized_urls`: 1 to 32 URLs.
+using LocalizedUrls = Items<LocalizedUrl, 1, 32>;
+
 // md:Organization.
 struct Organization {
     LocalizedTexts names;
     LocalizedTexts display_names;
-    std::vector<LocalizedUrl> urls;
+    LocalizedUrls urls;
     bool operator==(const Organization &other) const = default;
 };
 
-// md:ContactPerson. Each e-mail address is a mailto: URI.
+// md:ContactPerson. 1 to 8 e-mail addresses and 1 to 8 telephone numbers; two equal items
+// are refused (descriptor_checks.cpp).
 struct Contact {
     ContactType type = ContactType::TECHNICAL;
-    std::optional<std::string> company;
-    std::optional<std::string> given_name;
-    std::optional<std::string> sur_name;
-    std::optional<std::vector<std::string>> email_addresses;
-    std::optional<std::vector<std::string>> telephone_numbers;
+    std::optional<Text> company;
+    std::optional<Text> given_name;
+    std::optional<Text> sur_name;
+    std::optional<Items<EmailAddress, 1, 8>> email_addresses;
+    std::optional<Items<Text, 1, 8>> telephone_numbers;
     bool operator==(const Contact &other) const = default;
 };
+
+// The contacts of a descriptor: 1 to 32.
+using Contacts = Items<Contact, 1, 32>;
 
 // ---- Attributes ----
 
@@ -209,27 +230,27 @@ inline AttributeValueType type_of(const DescriptorAttributeValue &value) {
 
 // A saml:Attribute of entity_attributes: it has values.
 struct DescriptorAttribute {
-    std::string name;
+    Text name;
     std::optional<std::string> name_format;
-    std::optional<std::string> friendly_name;
+    std::optional<Text> friendly_name;
     std::vector<DescriptorAttributeValue> values;
     bool operator==(const DescriptorAttribute &other) const = default;
 };
 
 // A saml:Attribute of `attributes` of an identity provider: the values are optional.
 struct AttributeDeclaration {
-    std::string name;
+    Text name;
     std::optional<std::string> name_format;
-    std::optional<std::string> friendly_name;
+    std::optional<Text> friendly_name;
     std::optional<std::vector<DescriptorAttributeValue>> values;
     bool operator==(const AttributeDeclaration &other) const = default;
 };
 
 // md:RequestedAttribute. The XML always has isRequired.
 struct RequestedAttribute {
-    std::string name;
+    Text name;
     std::optional<std::string> name_format;
-    std::optional<std::string> friendly_name;
+    std::optional<Text> friendly_name;
     bool is_required = false;
     std::optional<std::vector<DescriptorAttributeValue>> values;
     bool operator==(const RequestedAttribute &other) const = default;
@@ -378,8 +399,8 @@ struct UiInfo {
     std::optional<LocalizedTexts> display_names;
     std::optional<LocalizedTexts> descriptions;
     std::optional<std::vector<Keywords>> keywords;
-    std::optional<std::vector<LocalizedUrl>> information_urls;
-    std::optional<std::vector<LocalizedUrl>> privacy_statement_urls;
+    std::optional<LocalizedUrls> information_urls;
+    std::optional<LocalizedUrls> privacy_statement_urls;
     std::optional<std::vector<Logo>> logos;
     bool operator==(const UiInfo &other) const = default;
 };
@@ -445,11 +466,11 @@ struct AlgorithmSupport {
     bool operator==(const AlgorithmSupport &other) const = default;
 };
 
-// mdrpi:RegistrationInfo. `instant` is UTC text, for example "2026-12-06T10:00:00Z".
+// mdrpi:RegistrationInfo.
 struct Registration {
     std::string authority;
-    std::optional<std::string> instant;
-    std::optional<std::vector<LocalizedUrl>> policies;
+    std::optional<UtcTime> instant;
+    std::optional<LocalizedUrls> policies;
     bool operator==(const Registration &other) const = default;
 };
 
@@ -578,7 +599,7 @@ struct SpDescriptor {
     std::optional<SpEidas> eidas;
     std::optional<std::vector<ExtensionElement1>> role_extensions;
     std::optional<Organization> organization;
-    std::optional<std::vector<Contact>> contacts;
+    std::optional<Contacts> contacts;
     std::optional<Registration> registration;
     std::optional<std::vector<DescriptorAttribute>> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
@@ -605,7 +626,7 @@ struct IdpDescriptor {
     std::optional<IdpEidas> eidas;
     std::optional<std::vector<ExtensionElement1>> role_extensions;
     std::optional<Organization> organization;
-    std::optional<std::vector<Contact>> contacts;
+    std::optional<Contacts> contacts;
     std::optional<Registration> registration;
     std::optional<std::vector<DescriptorAttribute>> entity_attributes;
     std::optional<AlgorithmSupport> algorithm_support;
@@ -664,7 +685,7 @@ const std::optional<std::vector<std::string>> &name_id_formats_of(const SamlForm
 const std::optional<UiInfo> &ui_info_of(const SamlForm &form);
 const std::optional<std::vector<ExtensionElement1>> &role_extensions_of(const SamlForm &form);
 const std::optional<Organization> &organization_of(const SamlForm &form);
-const std::optional<std::vector<Contact>> &contacts_of(const SamlForm &form);
+const std::optional<Contacts> &contacts_of(const SamlForm &form);
 const std::optional<Registration> &registration_of(const SamlForm &form);
 const std::optional<std::vector<DescriptorAttribute>> &entity_attributes_of(const SamlForm &form);
 const std::optional<AlgorithmSupport> &algorithm_support_of(const SamlForm &form);

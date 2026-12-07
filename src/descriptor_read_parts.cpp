@@ -291,10 +291,14 @@ static std::vector<DescriptorAttributeValue> attribute_values(const Marked &mark
 DescriptorAttribute read_attribute(xml::Node element) {
     Marked marked = marked_parts(element);
     DescriptorAttribute result = {
-        .name = exact_text(take_necessary(marked, {"Name"}), "the Name of saml:Attribute"),
+        .name = {.text =
+                     exact_text(take_necessary(marked, {"Name"}), "the Name of saml:Attribute")},
         .name_format = take_uri(marked, {"NameFormat"}),
-        .friendly_name = take_string(marked, {"FriendlyName"}),
     };
+    std::optional<std::string> friendly_name = take_string(marked, {"FriendlyName"});
+    if (friendly_name.has_value()) {
+        result.friendly_name = Text{.text = friendly_name.value()};
+    }
     expect_all_taken(marked);
     expect_no_text(marked);
     result.values = attribute_values(marked);
@@ -317,10 +321,14 @@ AttributeDeclaration read_attribute_declaration(xml::Node element) {
 RequestedAttribute read_requested_attribute(xml::Node element) {
     Marked marked = marked_parts(element);
     RequestedAttribute result = {
-        .name = exact_text(take_necessary(marked, {"Name"}), "the Name of md:RequestedAttribute"),
+        .name = {.text = exact_text(take_necessary(marked, {"Name"}),
+                                    "the Name of md:RequestedAttribute")},
         .name_format = take_uri(marked, {"NameFormat"}),
-        .friendly_name = take_string(marked, {"FriendlyName"}),
     };
+    std::optional<std::string> friendly_name = take_string(marked, {"FriendlyName"});
+    if (friendly_name.has_value()) {
+        result.friendly_name = Text{.text = friendly_name.value()};
+    }
     std::optional<std::string> required = take(marked, {"isRequired"});
     if (required.has_value()) {
         result.is_required = read_boolean(required.value(), "isRequired");

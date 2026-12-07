@@ -38,6 +38,11 @@ static std::optional<std::string> text_value(std::string_view text) {
     return std::string(text);
 }
 
+// The value of the definition `text` in the model.
+static Text to_text(const std::string &text) {
+    return Text{.text = text};
+}
+
 // The definition `uri`: an absolute URI of 2048 characters at most.
 static std::optional<std::string> uri_value(std::string_view text) {
     if (!is_xml_text_within(text, 2048) || !is_uri(text)) {
@@ -160,12 +165,12 @@ static LocalizedTexts localized_texts(xml::Node parent, const xml::Name &name) {
 }
 
 // The localized URLs of the children with this name: 32 at most.
-static std::vector<LocalizedUrl> localized_urls(xml::Node parent, const xml::Name &name) {
-    std::vector<LocalizedUrl> urls;
+static LocalizedUrls localized_urls(xml::Node parent, const xml::Name &name) {
+    LocalizedUrls urls;
     for (xml::Node child : parent.children(name)) {
         std::optional<LocalizedUrl> url = localized_url(child);
-        if (url.has_value() && urls.size() < 32) {
-            urls.push_back(url.value());
+        if (url.has_value() && urls.items.size() < LocalizedUrls::max_items) {
+            urls.items.push_back(url.value());
         }
     }
     return urls;
@@ -226,9 +231,10 @@ static std::optional<DescriptorAttribute> describe_attribute(xml::Node element) 
         return std::nullopt;
     }
     DescriptorAttribute attribute = {
-        .name = name.value(),
+        .name = to_text(name.value()),
         .name_format = element.attr("NameFormat").transform(trim).and_then(uri_value),
-        .friendly_name = element.attr("FriendlyName").transform(trim).and_then(text_value),
+        .friendly_name =
+            element.attr("FriendlyName").transform(trim).and_then(text_value).transform(to_text),
         .values = describe_attribute_values(element),
     };
     return attribute;
@@ -287,9 +293,10 @@ static std::optional<RequestedAttribute> describe_requested_attribute(xml::Node 
         return std::nullopt;
     }
     RequestedAttribute attribute = {
-        .name = name.value(),
+        .name = to_text(name.value()),
         .name_format = element.attr("NameFormat").transform(trim).and_then(uri_value),
-        .friendly_name = element.attr("FriendlyName").transform(trim).and_then(text_value),
+        .friendly_name =
+            element.attr("FriendlyName").transform(trim).and_then(text_value).transform(to_text),
         .is_required = is_required.value(),
     };
     std::vector<DescriptorAttributeValue> values = describe_attribute_values(element);
@@ -530,9 +537,8 @@ static std::optional<Logo> describe_logo(xml::Node element) {
 static std::optional<UiInfo> describe_ui_info(xml::Node element) {
     LocalizedTexts display_names = localized_texts(element, xml::MDUI.DisplayName);
     LocalizedTexts descriptions = localized_texts(element, xml::MDUI.Description);
-    std::vector<LocalizedUrl> information_urls = localized_urls(element, xml::MDUI.InformationURL);
-    std::vector<LocalizedUrl> privacy_statement_urls =
-        localized_urls(element, xml::MDUI.PrivacyStatementURL);
+    LocalizedUrls information_urls = localized_urls(element, xml::MDUI.InformationURL);
+    LocalizedUrls privacy_statement_urls = localized_urls(element, xml::MDUI.PrivacyStatementURL);
     std::vector<Keywords> keywords;
     for (xml::Node child : element.children(xml::MDUI.Keywords)) {
         std::optional<Keywords> item = describe_keywords(child);
@@ -557,10 +563,10 @@ static std::optional<UiInfo> describe_ui_info(xml::Node element) {
     if (!keywords.empty()) {
         info.keywords = keywords;
     }
-    if (!information_urls.empty()) {
+    if (!information_urls.items.empty()) {
         info.information_urls = information_urls;
     }
-    if (!privacy_statement_urls.empty()) {
+    if (!privacy_statement_urls.items.empty()) {
         info.privacy_statement_urls = privacy_statement_urls;
     }
     if (!logos.empty()) {
@@ -654,7 +660,7 @@ static std::optional<Organization> describe_organization(xml::Node element) {
         .urls = localized_urls(element, xml::MD.OrganizationURL),
     };
     if (organization.names.items.empty() || organization.display_names.items.empty() ||
-        organization.urls.empty()) {
+        organization.urls.items.empty()) {
         return std::nullopt;
     }
     return organization;
@@ -669,12 +675,18 @@ static std::optional<Contact> describe_contact(xml::Node element) {
     }
     Contact contact = {
         .type = type.value(),
-        .company =
-            element.find_child(xml::MD.Company).transform(own_trimmed_text).and_then(text_value),
-        .given_name =
-            element.find_child(xml::MD.GivenName).transform(own_trimmed_text).and_then(text_value),
-        .sur_name =
-            element.find_child(xml::MD.SurName).transform(own_trimmed_text).and_then(text_value),
+        .company = element.find_child(xml::MD.Company)
+                       .transform(own_trimmed_text)
+                       .and_then(text_value)
+                       .transform(to_text),
+        .given_name = element.find_child(xml::MD.GivenName)
+                          .transform(own_trimmed_text)
+                          .and_then(text_value)
+                          .transform(to_text),
+        .sur_name = element.find_child(xml::MD.SurName)
+                        .transform(own_trimmed_text)
+                        .and_then(text_value)
+                        .transform(to_text),
     };
     std::vector<std::string> email_addresses;
     for (xml::Node child : element.children(xml::MD.EmailAddress)) {
@@ -684,7 +696,11 @@ static std::optional<Contact> describe_contact(xml::Node element) {
         }
     }
     if (!email_addresses.empty()) {
-        contact.email_addresses = email_addresses;
+        Items<EmailAddress, 1, 8> addresses;
+        for (const std::string &address : email_addresses) {
+            addresses.items.push_back({.text = address});
+        }
+        contact.email_addresses = addresses;
     }
     std::vector<std::string> telephone_numbers;
     for (xml::Node child : element.children(xml::MD.TelephoneNumber)) {
@@ -694,7 +710,11 @@ static std::optional<Contact> describe_contact(xml::Node element) {
         }
     }
     if (!telephone_numbers.empty()) {
-        contact.telephone_numbers = telephone_numbers;
+        Items<Text, 1, 8> numbers;
+        for (const std::string &number : telephone_numbers) {
+            numbers.items.push_back(to_text(number));
+        }
+        contact.telephone_numbers = numbers;
     }
     return contact;
 }
@@ -708,13 +728,13 @@ static std::optional<Registration> describe_registration(xml::Node element) {
         return std::nullopt;
     }
     Registration registration = {.authority = authority.value()};
-    std::vector<LocalizedUrl> policies = localized_urls(element, xml::MDRPI.RegistrationPolicy);
-    if (!policies.empty()) {
+    LocalizedUrls policies = localized_urls(element, xml::MDRPI.RegistrationPolicy);
+    if (!policies.items.empty()) {
         registration.policies = policies;
     }
     std::optional<std::string_view> instant = element.attr("registrationInstant").transform(trim);
     if (instant.has_value() && is_utc_time(instant.value())) {
-        registration.instant = std::string(instant.value());
+        registration.instant = UtcTime{.text = std::string(instant.value())};
     }
     return registration;
 }
@@ -807,7 +827,7 @@ static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescrip
         sp.eidas = SpEidas{.node_country = role.node_country, .sp_type = role.sp_type};
     }
     if (!common.contacts.empty()) {
-        sp.contacts = common.contacts;
+        sp.contacts = Contacts{.items = common.contacts};
     }
     if (!common.entity_attributes.empty()) {
         sp.entity_attributes = common.entity_attributes;
@@ -847,7 +867,7 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
         idp.eidas = IdpEidas{.node_country = role.node_country.value()};
     }
     if (!common.contacts.empty()) {
-        idp.contacts = common.contacts;
+        idp.contacts = Contacts{.items = common.contacts};
     }
     if (!common.entity_attributes.empty()) {
         idp.entity_attributes = common.entity_attributes;

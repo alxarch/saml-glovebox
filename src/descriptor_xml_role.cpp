@@ -135,11 +135,10 @@ static xml::Element ui_info_element(const UiInfo &info) {
             .text = logo.url,
         });
     }
-    for (const LocalizedUrl &url : info.information_urls.value_or(std::vector<LocalizedUrl>{})) {
+    for (const LocalizedUrl &url : info.information_urls.value_or(LocalizedUrls{}).items) {
         element.children.push_back(localized_url_element(xml::MDUI.InformationURL, url));
     }
-    for (const LocalizedUrl &url :
-         info.privacy_statement_urls.value_or(std::vector<LocalizedUrl>{})) {
+    for (const LocalizedUrl &url : info.privacy_statement_urls.value_or(LocalizedUrls{}).items) {
         element.children.push_back(localized_url_element(xml::MDUI.PrivacyStatementURL, url));
     }
     return element;
@@ -267,9 +266,9 @@ static xml::Element attribute_consuming_service_element(const AttributeConsuming
             .name = xml::MD.RequestedAttribute,
             .attributes =
                 {
-                    {{"Name"}, attribute.name},
+                    {{"Name"}, attribute.name.text},
                     {{"NameFormat"}, attribute.name_format},
-                    {{"FriendlyName"}, attribute.friendly_name},
+                    {{"FriendlyName"}, optional_text(attribute.friendly_name)},
                     {{"isRequired"}, bool_text(attribute.is_required)},
                 },
         };

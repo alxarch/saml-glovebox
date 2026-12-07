@@ -19,6 +19,10 @@ std::string number_text(int64_t number);
 // "true" or "false".
 std::string bool_text(bool value);
 
+// The text of an optional value of the model, or nothing.
+std::optional<std::string> optional_text(const std::optional<Text> &value);
+std::optional<std::string> optional_text(const std::optional<UtcTime> &value);
+
 // An element with the name `name`, with xml:lang and the text.
 xml::Element localized_text_element(const xml::Name &name, const LocalizedText &text);
 
@@ -33,9 +37,8 @@ std::optional<std::string> default_attribute(int64_t index, int64_t default_inde
 xml::Element attribute_value_element(const DescriptorAttributeValue &value);
 
 // A saml:Attribute with its values.
-xml::Element attribute_element(const std::string &name,
-                               const std::optional<std::string> &name_format,
-                               const std::optional<std::string> &friendly_name,
+xml::Element attribute_element(const Text &name, const std::optional<std::string> &name_format,
+                               const std::optional<Text> &friendly_name,
                                const std::vector<DescriptorAttributeValue> &values);
 
 // True if the element has a child element or content with names of the caller.

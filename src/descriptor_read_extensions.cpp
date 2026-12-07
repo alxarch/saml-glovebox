@@ -317,10 +317,10 @@ static UiInfo read_ui_info(xml::Node element) {
         info.keywords = keywords;
     }
     if (!information_urls.empty()) {
-        info.information_urls = information_urls;
+        info.information_urls = LocalizedUrls{.items = information_urls};
     }
     if (!privacy_statement_urls.empty()) {
-        info.privacy_statement_urls = privacy_statement_urls;
+        info.privacy_statement_urls = LocalizedUrls{.items = privacy_statement_urls};
     }
     if (!logos.empty()) {
         info.logos = logos;
