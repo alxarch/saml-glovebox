@@ -7,7 +7,7 @@ namespace json {
 
 template struct UnionPart<DescriptorCertificate, JsonCertificate>;
 template struct UnionPart<DescriptorKey, JsonKey>;
-template struct ListPart<DescriptorKeys>;
+template struct ListPart<Items<DescriptorKey, 1, 8>>;
 template struct UnionPart<Scope, JsonScope>;
 
 } // namespace json

@@ -65,8 +65,17 @@ This rule is for all the code: the reading of XML, the parameters, the results.
 - Namespaces, but as the section "Namespaces" tells: one for each directory, as a package
   of Go.
 
-One named exception to this list, and no other: **the tag function of a union** (see
-"Unions") has `std::visit`, a lambda and `auto`, in its one statement.
+Two named exceptions to this list, and no other:
+
+- **The tag function of a union** (see "Unions") has `std::visit`, a lambda and `auto`, in
+  its one statement.
+- **`Items<Item, Min, Max>`** (`src/items.hpp`) is a list with a minimum and a maximum
+  number of items: `std::vector<Item> items`, the constants `min_items` and `max_items`, and
+  `operator==`. It is the only template of the project outside `src/json`. A list of the
+  descriptor whose definition has minItems or maxItems has this type:
+  `Items<DescriptorKey, 1, 8> keys;`. The limits are part of the type, so the JSON layer
+  refuses an array with a different number of items when it reads it. Each list is one line
+  at its member, and not one struct for each list. Code reads the list in `items`.
 
 ## Unions
 
@@ -420,7 +429,7 @@ the word of an enum and the tag of a union. The model has no type of reflect-cpp
   `json/descriptor_reflect.hpp` gives that member its JSON name. A `static_assert` on the
   number of fields stops the build when a field is added to the struct or removed from it.
 - **The templates of this layer.** This layer is the one place with templates of the
-  project: `WordParser`, `StructPart`, `UnionPart`, `MirrorPart`, `TextPart`, `NumberPart`,
+  project, but for `Items` (see "Do not use"): `WordParser`, `StructPart`, `UnionPart`, `MirrorPart`, `TextPart`, `NumberPart`,
   `ListPart` and the specializations of `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
   it does not know. The headers of reflect-cpp are system headers (`-isystem`). A warning
   in them does not stop the build.
@@ -438,8 +447,10 @@ a second copy of each part.
 
 **The values with a form.** A definition of the schema with a pattern, a length or a range is
 a struct of the model with one field (`EntityId { std::string text; }`), and a list with
-minItems or maxItems is a struct with the list in `items` and the constants `min_items` and
-`max_items` (`DescriptorKeys`). These structs have no check and no type of reflect-cpp. Their
+minItems or maxItems is an `Items` with its limits (`Items<DescriptorKey, 1, 8>`). These
+types have no check and no type of reflect-cpp. One partial specialization of
+`rfl::parsing::Parser` gives each `Items` its `ListPart`, and the `.cpp` file of its group
+has the explicit instance (`template struct ListPart<Items<DescriptorKey, 1, 8>>;`). Their
 part (`TextPart`, `NumberPart`, `ListPart`) refuses a JSON value that does not agree, when
 reflect-cpp reads it, and writes each value as it is. The error message has the first 32
 bytes of a refused text at most.

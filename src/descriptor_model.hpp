@@ -21,9 +21,9 @@
 //   `case`, std::get<Form> gives the form. The compiler stops if a form has no `case`.
 // - A union with a different set of forms has its own tag enum (ExtensionLeafContent).
 // - A value whose definition has a pattern, a length or a range is a struct with one field
-//   (EntityId, HttpUrl). A list whose definition has minItems or maxItems is a struct with
-//   the list in `items` and its limits as constants (DescriptorKeys). These structs have no
-//   check: src/json refuses a JSON value that does not have the form, when it reads it.
+//   (EntityId, HttpUrl). A list whose definition has minItems or maxItems is an Items with
+//   its limits (items.hpp): `Items<DescriptorKey, 1, 8> keys;`. These types have no check:
+//   src/json refuses a JSON value that does not have the form, when it reads it.
 #pragma once
 
 #include <cstddef>
@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "algorithms.hpp"
+#include "items.hpp"
 #include "profiles.hpp"
 #include "words.hpp"
 
@@ -148,12 +149,7 @@ struct LocalizedText {
 };
 
 // The definition `localized_texts`: 1 to 32 texts.
-struct LocalizedTexts {
-    static constexpr size_t min_items = 1;
-    static constexpr size_t max_items = 32;
-    std::vector<LocalizedText> items;
-    bool operator==(const LocalizedTexts &other) const = default;
-};
+using LocalizedTexts = Items<LocalizedText, 1, 32>;
 
 // A URL with a language: md:OrganizationURL, mdui:InformationURL and the others.
 struct LocalizedUrl {
@@ -355,14 +351,6 @@ using DescriptorKey = std::variant<SigningKey, EncryptionKey, SigningAndEncrypti
 inline KeyUse use_of(const DescriptorKey &key) {
     return std::visit([](const auto &form) { return form.use; }, key);
 }
-
-// The definition `keys`: 1 to 8 keys.
-struct DescriptorKeys {
-    static constexpr size_t min_items = 1;
-    static constexpr size_t max_items = 8;
-    std::vector<DescriptorKey> items;
-    bool operator==(const DescriptorKeys &other) const = default;
-};
 
 // ---- Information for a user interface and for discovery ----
 
@@ -576,7 +564,8 @@ struct SpDescriptor {
     EntityId entity_id;
     bool authn_requests_signed = false;
     bool want_assertions_signed = false;
-    DescriptorKeys keys;
+    // The definition `keys`: 1 to 8 keys.
+    Items<DescriptorKey, 1, 8> keys;
     AssertionConsumerServices assertion_consumer_services;
     std::optional<std::vector<SingleLogoutService>> single_logout_services;
     std::optional<std::vector<std::string>> name_id_formats;
@@ -601,7 +590,8 @@ struct IdpDescriptor {
     std::vector<profiles::Profile> conforms_to;
     EntityId entity_id;
     bool want_authn_requests_signed = false;
-    DescriptorKeys keys;
+    // The definition `keys`: 1 to 8 keys.
+    Items<DescriptorKey, 1, 8> keys;
     std::vector<SingleSignOnService> single_sign_on_services;
     std::optional<std::vector<SingleLogoutService>> single_logout_services;
     std::optional<std::vector<std::string>> name_id_formats;

@@ -401,29 +401,30 @@ void NumberPart<Value, Minimum, Maximum>::write(const ReflectWriter &writer, con
     ReflectParser<int64_t>::write(writer, value.number, parent);
 }
 
-// A struct of the model with a list in `items` and the constants `min_items` and
-// `max_items`: the JSON is an array of that number of items. The write does not examine the
-// number: metadata.describe writes a descriptor with no keys.
+// A list of the model with its limits, `Items<Item, Min, Max>` (items.hpp): the JSON is an
+// array of `Min` to `Max` items. The write does not examine the number: metadata.describe
+// writes a descriptor with no keys.
 template <class List> struct ListPart {
-    using Items = decltype(List::items);
+    using Vector = decltype(List::items);
     static rfl::Result<List> read(const ReflectReader &reader, const ReflectInput &var);
     static void write(const ReflectWriter &writer, const List &value, const JsonObject &parent);
 };
 
 template <class List>
 rfl::Result<List> ListPart<List>::read(const ReflectReader &reader, const ReflectInput &var) {
-    return ReflectParser<Items>::read(reader, var).and_then([](Items &&items) -> rfl::Result<List> {
-        if (items.size() < List::min_items || items.size() > List::max_items) {
-            return rfl::error("the number of items is not permitted");
-        }
-        return List{.items = std::move(items)};
-    });
+    return ReflectParser<Vector>::read(reader, var)
+        .and_then([](Vector &&items) -> rfl::Result<List> {
+            if (items.size() < List::min_items || items.size() > List::max_items) {
+                return rfl::error("the number of items is not permitted");
+            }
+            return List{.items = std::move(items)};
+        });
 }
 
 template <class List>
 void ListPart<List>::write(const ReflectWriter &writer, const List &value,
                            const JsonObject &parent) {
-    ReflectParser<Items>::write(writer, value.items, parent);
+    ReflectParser<Vector>::write(writer, value.items, parent);
 }
 
 // A union of the model. It is a std::variant, and reflect-cpp reads and writes the tagged
@@ -528,7 +529,7 @@ extern template struct StructPart<AlgorithmSupport>;
 // descriptor_keys.cpp
 extern template struct UnionPart<DescriptorCertificate, JsonCertificate>;
 extern template struct UnionPart<DescriptorKey, JsonKey>;
-extern template struct ListPart<DescriptorKeys>;
+extern template struct ListPart<Items<DescriptorKey, 1, 8>>;
 extern template struct UnionPart<Scope, JsonScope>;
 
 // descriptor_extensions.cpp
@@ -653,12 +654,11 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, Text, ::json::Reflec
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, EndpointIndex,
               ::json::ReflectProcessors> : ::json::NumberPart<EndpointIndex, 0, 65535> {};
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, LocalizedTexts,
-              ::json::ReflectProcessors> : ::json::ListPart<LocalizedTexts> {};
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, DescriptorKeys,
-              ::json::ReflectProcessors> : ::json::ListPart<DescriptorKeys> {};
+// One partial specialization for all lists with limits. The explicit instance of the
+// ListPart of each list is in one .cpp file, as for the other parts.
+template <class Item, size_t Min, size_t Max>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, Items<Item, Min, Max>,
+              ::json::ReflectProcessors> : ::json::ListPart<Items<Item, Min, Max>> {};
 
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, LocalizedText,
