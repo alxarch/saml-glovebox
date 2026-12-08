@@ -227,7 +227,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends ccache \
     && rm -rf /var/lib/apt/lists/*
 ARG VERSION=0.0.0
-COPY Makefile openrpc.json descriptor.schema.json /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json /project/
 COPY src /project/src
 RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
     CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERTYPE=clang \
@@ -242,7 +242,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends clang-format clang-tidy cppcheck \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /project
-COPY Makefile openrpc.json descriptor.schema.json .clang-format .clang-tidy /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json .clang-format .clang-tidy /project/
 COPY src /project/src
 RUN --network=none make lint TIDY_TARGET="--target=$(cat /etc/filc-triple)" && touch /lint-passed
 
