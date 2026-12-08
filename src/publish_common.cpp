@@ -211,9 +211,9 @@ PublishRequest load_request(const std::string &path) {
     std::string text = read_file(path, MAX_REQUEST_FILE_BYTES, "the request");
     PublishRequest request;
     try {
-        request = json::decode_publish_request(text);
+        request = json::decode_publish_request(text, path);
     } catch (const Refusal &refusal) {
-        throw StartError{"the request is not correct: " + refusal.message};
+        throw StartError{refusal.message};
     }
     check_request(request);
     return request;

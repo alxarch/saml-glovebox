@@ -409,10 +409,65 @@ class RequestTest(unittest.TestCase):
         status, lines = self.work.verify(FEED, self.body, request=request)
         self.assertEqual(status, EXIT_INPUT, lines)
 
+    def refusal_text(self, request):
+        """The text of stderr for a request that is refused."""
+        status, lines = self.work.verify(FEED, self.body, request=request)
+        self.assertEqual(status, EXIT_INPUT, lines)
+        text = "\n".join(line.get("text", json.dumps(line)) for line in lines)
+        # A file is not a parameter of a method: the text names the file.
+        self.assertNotIn("parameter", text)
+        return text
+
+    def request_path(self):
+        return os.path.join(self.work.root, "request.json")
+
     def test_unknown_member(self):
         request = self.work.request()
         request["extra"] = 1
         self.refused(request)
+
+    def test_text_of_a_file_that_is_not_json(self):
+        text = self.refusal_text('{"version": 1,')
+        self.assertIn(f"the file {self.request_path()} is not JSON", text)
+
+    def test_text_of_an_unknown_member(self):
+        request = self.work.request()
+        request["settings"]["extra"] = 1
+        text = self.refusal_text(request)
+        self.assertIn(
+            f"the file {self.request_path()} has a member that it must not have"
+            " at settings: extra",
+            text,
+        )
+
+    def test_text_of_a_missing_member(self):
+        request = self.work.request()
+        del request["settings"]["keep_manifests"]
+        text = self.refusal_text(request)
+        self.assertIn(
+            f"the file {self.request_path()} has no member keep_manifests at settings",
+            text,
+        )
+
+    def test_text_of_a_value_out_of_range(self):
+        request = self.work.request()
+        request["settings"]["keep_manifests"] = 0
+        text = self.refusal_text(request)
+        self.assertIn(
+            f"the file {self.request_path()} has a value that is not correct"
+            " at settings.keep_manifests: the number is out of range",
+            text,
+        )
+
+    def test_text_of_a_value_of_a_wrong_type(self):
+        request = self.work.request()
+        request["sources"][0]["max_stale_seconds"] = "a day"
+        text = self.refusal_text(request)
+        self.assertIn(
+            f"the file {self.request_path()} has a value that is not correct"
+            " at sources.max_stale_seconds: the value must be an integer",
+            text,
+        )
 
     def test_duplicate_member(self):
         self.refused('{"version": 1, "version": 1}')

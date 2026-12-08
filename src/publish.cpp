@@ -109,13 +109,13 @@ static bool newer_first(const Body &first, const Body &second) {
 static std::vector<Body> list_bodies(const std::string &downloads, const FeedSource &source) {
     std::vector<Body> bodies;
     std::string directory = join(downloads, sha256_hex(source.url));
-    std::optional<std::string> source_json =
-        read_limited(join(directory, "source.json"), MAX_SMALL_FILE_BYTES);
+    std::string source_path = join(directory, "source.json");
+    std::optional<std::string> source_json = read_limited(source_path, MAX_SMALL_FILE_BYTES);
     if (!source_json.has_value()) {
         return bodies;
     }
     try {
-        if (json::decode_source_url(source_json.value()) != source.url) {
+        if (json::decode_source_url(source_json.value(), source_path) != source.url) {
             log_event("warning", "source_url",
                       {{.name = "url", .text = source.url},
                        {.name = "message", .text = "source.json is for a different URL"}});
@@ -133,13 +133,13 @@ static std::vector<Body> list_bodies(const std::string &downloads, const FeedSou
             !is_sha256_hex(name.substr(0, 64))) {
             continue;
         }
-        std::optional<std::string> text =
-            read_limited(join(body_directory, name), MAX_SMALL_FILE_BYTES);
+        std::string body_path = join(body_directory, name);
+        std::optional<std::string> text = read_limited(body_path, MAX_SMALL_FILE_BYTES);
         if (!text.has_value()) {
             continue;
         }
         try {
-            Body body = json::decode_body(text.value());
+            Body body = json::decode_body(text.value(), body_path);
             body.hash = {.hex = name.substr(0, 64)};
             body.path = join(body_directory, body.hash.hex + ".xml");
             bodies.push_back(body);
@@ -173,13 +173,13 @@ static std::optional<SourceBody> usable_body(const FeedSource &source,
         if (body.confirmed_at + source.max_stale <= now) {
             continue;
         }
-        std::optional<std::string> text = read_limited(
-            join(join(verified, body.hash.hex), "verified.json"), MAX_SMALL_FILE_BYTES);
+        std::string verified_path = join(join(verified, body.hash.hex), "verified.json");
+        std::optional<std::string> text = read_limited(verified_path, MAX_SMALL_FILE_BYTES);
         if (!text.has_value()) {
             continue;
         }
         try {
-            VerifiedBody header = json::decode_verified(text.value());
+            VerifiedBody header = json::decode_verified(text.value(), verified_path);
             if (!(header.trust == trust) || header.url != source.url ||
                 !(header.body == body.hash)) {
                 continue;
@@ -491,13 +491,13 @@ static const char *outcome_text(ChannelOutcome outcome) {
 
 // The current manifest of a channel, or nothing.
 static std::optional<Manifest> current_manifest(const std::string &channel_directory) {
-    std::optional<std::string> text = read_limited(
-        join(join(channel_directory, "current"), "manifest.json"), MAX_SMALL_FILE_BYTES);
+    std::string manifest_path = join(join(channel_directory, "current"), "manifest.json");
+    std::optional<std::string> text = read_limited(manifest_path, MAX_SMALL_FILE_BYTES);
     if (!text.has_value()) {
         return std::nullopt;
     }
     try {
-        return json::decode_manifest(text.value());
+        return json::decode_manifest(text.value(), manifest_path);
     } catch (const Refusal &refusal) {
         log_event("warning", "manifest_json",
                   {{.name = "path", .text = channel_directory},
@@ -640,13 +640,14 @@ struct Run {
 static std::map<std::string, std::optional<xml::PublicationValues>>
 previous_removed(const std::string &channel_directory) {
     std::map<std::string, std::optional<xml::PublicationValues>> removed;
-    std::optional<std::string> text = read_limited(
-        join(join(channel_directory, "current"), "entities.jsonl"), MAX_ENTITIES_BYTES);
+    std::string entities_path = join(join(channel_directory, "current"), "entities.jsonl");
+    std::optional<std::string> text = read_limited(entities_path, MAX_ENTITIES_BYTES);
     if (!text.has_value()) {
         return removed;
     }
     try {
-        for (const ManifestEntity &entity : json::decode_manifest_entities(text.value())) {
+        for (const ManifestEntity &entity :
+             json::decode_manifest_entities(text.value(), entities_path)) {
             removed[entity.entity_id + "\t" + entity.descriptor.hex] = entity.removed_publication;
         }
     } catch (const Refusal &refusal) {
@@ -700,8 +701,8 @@ static ChannelOutcome publish_channel(const Channel &channel, const Run &run) {
 
     std::vector<std::vector<VerifiedEntity>> entities;
     for (const SourceBody &body : bodies) {
-        std::optional<std::string> text = read_limited(
-            join(join(run.verified, body.body.hash.hex), "entities.jsonl"), MAX_ENTITIES_BYTES);
+        std::string entities_path = join(join(run.verified, body.body.hash.hex), "entities.jsonl");
+        std::optional<std::string> text = read_limited(entities_path, MAX_ENTITIES_BYTES);
         if (!text.has_value()) {
             log_event("error", "channel_not_published",
                       {{.name = "channel", .text = channel.name},
@@ -720,7 +721,7 @@ static ChannelOutcome publish_channel(const Channel &channel, const Run &run) {
                  {.name = "message", .text = "entities.jsonl is not the file that stage A wrote"}});
             return ChannelOutcome::FAILED;
         }
-        entities.push_back(json::decode_verified_entities(text.value()));
+        entities.push_back(json::decode_verified_entities(text.value(), entities_path));
     }
 
     std::map<std::string, int64_t> skipped;

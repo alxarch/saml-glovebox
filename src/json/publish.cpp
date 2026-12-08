@@ -32,7 +32,6 @@
 #include "../keys.hpp"
 #include "../publish_common.hpp"
 #include "../refusal.hpp"
-#include "params_reflect.hpp"
 #include "reflect.hpp"
 
 namespace json {
@@ -91,16 +90,97 @@ template <class T> static std::string file_text(const T &value, yyjson_write_fla
     return text.value();
 }
 
-// The value of type T of the JSON text of the file `what`. Throws the Refusal
+// True for a detail word of a value type of this file: lower-case letters and "_".
+static bool is_detail_word(std::string_view text) {
+    if (text.empty()) {
+        return false;
+    }
+    for (char character : text) {
+        if ((character < 'a' || character > 'z') && character != '_') {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The kind of value of a cast that reflect-cpp could not make.
+static std::string kind_of_cast(const std::string &error) {
+    if (error.starts_with("Could not cast to string")) {
+        return "text";
+    }
+    if (error.starts_with("Could not cast to boolean")) {
+        return "true or false";
+    }
+    if (error.starts_with("Could not cast to object")) {
+        return "an object";
+    }
+    if (error.starts_with("Could not cast to array")) {
+        return "a list";
+    }
+    if (error.starts_with("Could not cast to int") || error.starts_with("Could not cast to uint")) {
+        return "an integer";
+    }
+    return "of a different type";
+}
+
+// The text after "<prefix>" up to the next "'" of `error`.
+static std::string quoted_name(const std::string &error, const std::string &prefix) {
+    size_t end = error.find('\'', prefix.size());
+    return error.substr(prefix.size(), end - prefix.size());
+}
+
+// The refusal "invalid_params" for the error text of reflect-cpp in the file `path`. The
+// message names the file, the problem and the place of the value: the members from the
+// root, with "." between them. reflect-cpp puts "Failed to parse field 'name': " in front of
+// the error of a member, one time for each level.
+static Refusal file_refusal(const std::string &path, const std::string &error_text) {
+    static const std::string FIELD = "Failed to parse field '";
+    std::string place;
+    size_t at = 0;
+    while (error_text.compare(at, FIELD.size(), FIELD) == 0) {
+        size_t end = error_text.find("': ", at + FIELD.size());
+        if (end == std::string::npos) {
+            break;
+        }
+        if (!place.empty()) {
+            place += ".";
+        }
+        place += error_text.substr(at + FIELD.size(), end - at - FIELD.size());
+        at = end + 3;
+    }
+    std::string error = error_text.substr(at);
+    std::string file = "the file " + path;
+    std::string where = place.empty() ? " at the root" : " at " + place;
+
+    static const std::string UNKNOWN = "Value named '";
+    if (error.starts_with(UNKNOWN)) {
+        return invalid_params("unknown_member", file + " has a member that it must not have" +
+                                                    where + ": " + quoted_name(error, UNKNOWN));
+    }
+    static const std::string MISSING = "Field named '";
+    if (error.starts_with(MISSING)) {
+        return invalid_params("missing_member",
+                              file + " has no member " + quoted_name(error, MISSING) + where);
+    }
+    size_t colon = error.find(": ");
+    if (colon != std::string::npos && is_detail_word(std::string_view(error).substr(0, colon))) {
+        return invalid_params(error.substr(0, colon), file + " has a value that is not correct" +
+                                                          where + ": " + error.substr(colon + 2));
+    }
+    return invalid_params("wrong_type", file + " has a value that is not correct" + where +
+                                            ": the value must be " + kind_of_cast(error));
+}
+
+// The value of type T of the JSON text of the file `path`. Throws the Refusal
 // "invalid_params" for text that is not JSON, and for the first problem of its content.
-template <class T> static T file_value(const std::string &text, const std::string &what) {
+template <class T> static T file_value(const std::string &text, const std::string &path) {
     rfl::Result<T> read = read_json<T>(text);
     if (!read) {
         std::string error = read.error().what();
         if (error.starts_with("Could not parse document")) {
-            throw invalid_params("not_json", what + " is not JSON");
+            throw invalid_params("not_json", "the file " + path + " is not JSON");
         }
-        throw params_refusal(error);
+        throw file_refusal(path, error);
     }
     T value = std::move(read.value());
     return value;
@@ -119,10 +199,10 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::BoundedText<
                               const ::json::ReflectInput &var) {
         Result<std::string> text = reader.to_basic_type<std::string>(var);
         if (!text) {
-            return error("wrong_type: the member must be text:");
+            return error("wrong_type: the value must be text");
         }
         if (text.value().empty() || text.value().size() > MaxBytes) {
-            return error("out_of_range: the length of the member is not permitted:");
+            return error("out_of_range: the length of the text is not permitted");
         }
         return Value{.text = std::move(text.value())};
     }
@@ -142,10 +222,10 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::BoundedNumbe
                               const ::json::ReflectInput &var) {
         Result<int64_t> number = reader.to_basic_type<int64_t>(var);
         if (!number) {
-            return error("wrong_type: the member must be an integer:");
+            return error("wrong_type: the value must be an integer");
         }
         if (number.value() < Minimum || number.value() > Maximum) {
-            return error("out_of_range: the member is out of range:");
+            return error("out_of_range: the number is out of range");
         }
         return Value{.number = number.value()};
     }
@@ -166,7 +246,7 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter,
         return ::json::ReflectParser<std::vector<Item>>::read(reader, var)
             .and_then([](std::vector<Item> &&items) -> Result<Value> {
                 if (items.size() < MinItems || items.size() > MaxItems) {
-                    return error("out_of_range: the number of items is not permitted:");
+                    return error("out_of_range: the number of items is not permitted");
                 }
                 return Value{.items = std::move(items)};
             });
@@ -185,7 +265,8 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::Sha256Text,
                                            const ::json::ReflectInput &var) {
         Result<std::string> text = reader.to_basic_type<std::string>(var);
         if (!text || !is_sha256_hex(text.value())) {
-            return error("wrong_type: the member must be a SHA-256:");
+            return error(
+                "wrong_type: the value must be a SHA-256 as 64 lowercase hexadecimal digits");
         }
         return ::json::Sha256Text{.hex = std::move(text.value())};
     }
@@ -204,11 +285,11 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::TimeText,
                                          const ::json::ReflectInput &var) {
         Result<std::string> text = reader.to_basic_type<std::string>(var);
         if (!text) {
-            return error("wrong_type: the member must be a time in UTC:");
+            return error("wrong_type: the value must be a time in UTC");
         }
         std::optional<Time> time = parse_time(text.value());
         if (!time.has_value()) {
-            return error("wrong_type: the member must be a time in UTC:");
+            return error("wrong_type: the value must be a time in UTC");
         }
         return ::json::TimeText{.time = time.value()};
     }
@@ -227,11 +308,11 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::TrustModeWor
                                               const ::json::ReflectInput &var) {
         Result<std::string> text = reader.to_basic_type<std::string>(var);
         if (!text) {
-            return error("wrong_type: the member must be text:");
+            return error("wrong_type: the value must be text");
         }
         std::optional<TrustMode> mode = trust_mode_from_text(text.value());
         if (!mode.has_value()) {
-            return error("out_of_range: trust.mode is not known");
+            return error("out_of_range: the word is not a trust mode");
         }
         return ::json::TrustModeWord{.mode = mode.value()};
     }
@@ -276,11 +357,11 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::PriorityNumb
                                                const ::json::ReflectInput &var) {
         Result<double> number = reader.to_basic_type<double>(var);
         if (!number) {
-            return error("wrong_type: the member must be a number:");
+            return error("wrong_type: the value must be a number");
         }
         if (!std::isfinite(number.value()) || number.value() < -::json::MAX_PRIORITY ||
             number.value() > ::json::MAX_PRIORITY) {
-            return error("out_of_range: priority is out of range");
+            return error("out_of_range: the number is out of range");
         }
         return ::json::PriorityNumber{.number = number.value()};
     }
@@ -580,37 +661,48 @@ static bool is_assets_base_url(std::string_view text) {
 }
 
 // The trust of the source `url`, one function for each form of `trust`.
-static Trust to_model(const SignatureTrustJson &trust, const std::string &url) {
+static Trust to_model(const SignatureTrustJson &trust, const std::string &url,
+                      const std::string &path) {
     SignatureTrust result = {.require_valid_until = trust.require_valid_until};
     for (const BoundedText<MAX_PEM_BYTES> &pem : trust.certificates.items) {
         std::optional<Certificate> certificate = certificate_from_pem(pem.text);
         if (!certificate.has_value()) {
-            throw invalid_params("certificate", "a certificate of a source cannot be read: " + url);
+            throw invalid_params("certificate", "the file " + path +
+                                                    " has a certificate that cannot be read, for "
+                                                    "the source " +
+                                                    url);
         }
         result.certificates.push_back(certificate.value());
     }
     return result;
 }
 
-static Trust to_model(const ConfiguredTrustJson &trust, const std::string &url) {
+static Trust to_model(const ConfiguredTrustJson &trust, const std::string &url,
+                      const std::string &path) {
     (void)url;
+    (void)path;
     return ConfiguredTrust{.require_valid_until = trust.require_valid_until};
 }
 
-static Trust to_model(const TrustJson &trust, const std::string &url) {
-    return trust.variant().visit([&url](const auto &form) { return to_model(form, url); });
+static Trust to_model(const TrustJson &trust, const std::string &url, const std::string &path) {
+    return trust.variant().visit(
+        [&url, &path](const auto &form) { return to_model(form, url, path); });
 }
 
-static Channel to_model(const ChannelJson &channel) {
+static Channel to_model(const ChannelJson &channel, const std::string &path) {
     if (!is_channel_name(channel.name)) {
-        throw invalid_params("out_of_range", "the name of a channel is not permitted");
+        throw invalid_params("out_of_range",
+                             "the file " + path +
+                                 " has a channel name that is not permitted: " + channel.name);
     }
     Channel result = {.name = channel.name};
     if (channel.assets_base_url.value.has_value()) {
         const std::string &base_url = channel.assets_base_url.value.value();
         if (!is_assets_base_url(base_url)) {
             throw invalid_params("out_of_range",
-                                 "assets_base_url is not an http or https URL that ends with /");
+                                 "the file " + path + " has an assets_base_url that is not an " +
+                                     "http or https URL that ends with /, for the channel " +
+                                     channel.name);
         }
         result.assets_base_url = base_url;
     }
@@ -624,8 +716,8 @@ static Channel to_model(const ChannelJson &channel) {
     return result;
 }
 
-PublishRequest decode_publish_request(const std::string &text) {
-    RequestJson request = file_value<RequestJson>(text, "the request");
+PublishRequest decode_publish_request(const std::string &text, const std::string &path) {
+    RequestJson request = file_value<RequestJson>(text, path);
     PublishRequest result = {
         .settings =
             {
@@ -640,25 +732,25 @@ PublishRequest decode_publish_request(const std::string &text) {
     for (const SourceJson &source : request.sources.items) {
         result.sources.push_back({
             .url = source.url.text,
-            .trust = to_model(source.trust, source.url.text),
+            .trust = to_model(source.trust, source.url.text, path),
             .max_validity = Duration(source.max_validity_seconds.number),
             .max_stale = Duration(source.max_stale_seconds.number),
         });
     }
     for (const ChannelJson &channel : request.channels.items) {
-        result.channels.push_back(to_model(channel));
+        result.channels.push_back(to_model(channel, path));
     }
     return result;
 }
 
 // ---- The files of the host ----
 
-std::string decode_source_url(const std::string &text) {
-    return file_value<SourceFileJson>(text, "source.json").url.text;
+std::string decode_source_url(const std::string &text, const std::string &path) {
+    return file_value<SourceFileJson>(text, path).url.text;
 }
 
-Body decode_body(const std::string &text) {
-    BodyFileJson body = file_value<BodyFileJson>(text, "a body file");
+Body decode_body(const std::string &text, const std::string &path) {
+    BodyFileJson body = file_value<BodyFileJson>(text, path);
     return {
         .size = body.size.number,
         .fetched_at = body.fetched_at.time,
@@ -684,8 +776,8 @@ std::string encode_verified(const VerifiedBody &verified) {
     return file_text(file, YYJSON_WRITE_PRETTY_TWO_SPACES) + "\n";
 }
 
-VerifiedBody decode_verified(const std::string &text) {
-    VerifiedJson file = file_value<VerifiedJson>(text, "verified.json");
+VerifiedBody decode_verified(const std::string &text, const std::string &path) {
+    VerifiedJson file = file_value<VerifiedJson>(text, path);
     return {
         .url = file.url,
         .body = {.hex = file.body_sha256.hex},
@@ -712,8 +804,8 @@ std::string encode_refused(const RefusedBody &refused) {
     return file_text(file, YYJSON_WRITE_PRETTY_TWO_SPACES) + "\n";
 }
 
-RefusedBody decode_refused(const std::string &text) {
-    RefusedJson file = file_value<RefusedJson>(text, "refused.json");
+RefusedBody decode_refused(const std::string &text, const std::string &path) {
+    RefusedJson file = file_value<RefusedJson>(text, path);
     return {
         .url = file.url,
         .body = {.hex = file.body_sha256.hex},
@@ -754,10 +846,11 @@ std::string encode_verified_entities(const std::vector<VerifiedEntity> &entities
     return text;
 }
 
-std::vector<VerifiedEntity> decode_verified_entities(const std::string &text) {
+std::vector<VerifiedEntity> decode_verified_entities(const std::string &text,
+                                                     const std::string &path) {
     std::vector<VerifiedEntity> entities;
     for (const std::string &line : lines_of(text)) {
-        VerifiedEntityLine items = file_value<VerifiedEntityLine>(line, "a line of entities.jsonl");
+        VerifiedEntityLine items = file_value<VerifiedEntityLine>(line, path);
         entities.push_back({
             .entity_id = std::get<0>(items),
             .hash = {.hex = std::get<1>(items).hex},
@@ -806,8 +899,8 @@ std::string encode_manifest(const Manifest &manifest) {
     return file_text(file, YYJSON_WRITE_PRETTY_TWO_SPACES) + "\n";
 }
 
-Manifest decode_manifest(const std::string &text) {
-    ManifestJson file = file_value<ManifestJson>(text, "manifest.json");
+Manifest decode_manifest(const std::string &text, const std::string &path) {
+    ManifestJson file = file_value<ManifestJson>(text, path);
     Manifest manifest = {
         .channel = file.channel,
         .manifest_id = file.manifest_id,
@@ -856,10 +949,11 @@ std::string encode_manifest_entities(const std::vector<ManifestEntity> &entities
     return text;
 }
 
-std::vector<ManifestEntity> decode_manifest_entities(const std::string &text) {
+std::vector<ManifestEntity> decode_manifest_entities(const std::string &text,
+                                                     const std::string &path) {
     std::vector<ManifestEntity> entities;
     for (const std::string &line : lines_of(text)) {
-        ManifestEntityLine items = file_value<ManifestEntityLine>(line, "a line of entities.jsonl");
+        ManifestEntityLine items = file_value<ManifestEntityLine>(line, path);
         entities.push_back({
             .entity_id = std::get<0>(items),
             .source = static_cast<size_t>(std::get<1>(items)),

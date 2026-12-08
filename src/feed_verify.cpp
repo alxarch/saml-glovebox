@@ -218,11 +218,11 @@ ExitStatus run_feed_verify(const FeedVerify &command) {
     // A body that was verified or refused with the same trust settings is not read again.
     std::optional<BodyHash> named = hash_of_name(body_path);
     if (named.has_value()) {
-        std::optional<std::string> text =
-            read_limited(join(join(directory, named.value().hex), "verified.json"), MAX_JSON_BYTES);
+        std::string verified_path = join(join(directory, named.value().hex), "verified.json");
+        std::optional<std::string> text = read_limited(verified_path, MAX_JSON_BYTES);
         if (text.has_value()) {
             try {
-                VerifiedBody known = json::decode_verified(text.value());
+                VerifiedBody known = json::decode_verified(text.value(), verified_path);
                 if (known.trust == trust && known.url == source.url &&
                     known.body == named.value()) {
                     log_event("info", "already_verified",
@@ -235,11 +235,11 @@ ExitStatus run_feed_verify(const FeedVerify &command) {
                           {{.name = "message", .text = refusal.message}});
             }
         }
-        std::optional<std::string> refused_text =
-            read_limited(join(directory, named.value().hex + ".refused.json"), MAX_JSON_BYTES);
+        std::string refused_path = join(directory, named.value().hex + ".refused.json");
+        std::optional<std::string> refused_text = read_limited(refused_path, MAX_JSON_BYTES);
         if (refused_text.has_value()) {
             try {
-                RefusedBody known = json::decode_refused(refused_text.value());
+                RefusedBody known = json::decode_refused(refused_text.value(), refused_path);
                 if (known.trust == trust && known.url == source.url) {
                     log_event("warning", "already_refused",
                               {{.name = "url", .text = source.url},
