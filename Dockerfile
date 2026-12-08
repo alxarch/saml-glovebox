@@ -114,8 +114,13 @@ RUN fetch openssl \
       --prefix=/static --libdir=lib \
     && make -j"$(nproc)" \
     && make install_sw
-# libxml2 without ICU: it reads UTF-8, UTF-16, ISO-8859-1 and ASCII, which is sufficient
-# for SAML.
+# libxml2 with only the parts that saml-glovebox and xmlsec use: the tree, the push parser, the
+# reader (saml-glovebox publish), XPath, XPointer (the XPointer transform of xmlsec calls
+# xmlXPtrEval), canonicalization and output. The parts that can load a resource or read a
+# DTD are not in the library: catalogs, XInclude, DTD validation, XML Schemas, RELAX NG and
+# Schematron (with their regular expressions and patterns). HTML, SAX1 and the xmlWriter
+# are not used. Without ICU and iconv it reads UTF-8, UTF-16, the ISO-8859 encodings and
+# ASCII, which is sufficient for SAML.
 ARG LIBXML2_VERSION=2.15.4
 ARG LIBXML2_SHA256=98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821
 RUN fetch libxml2 \
@@ -136,6 +141,18 @@ RUN fetch libxml2 \
       --without-debug \
       --without-modules \
       --without-legacy \
+      --without-catalog \
+      --without-xinclude \
+      --without-valid \
+      --without-schemas \
+      --without-relaxng \
+      --without-schematron \
+      --without-html \
+      --without-iconv \
+      --without-pattern \
+      --without-regexps \
+      --without-sax1 \
+      --without-writer \
     && make -j"$(nproc)" \
     && make install
 # zlib, for the HTTP-Redirect binding: the message is deflated.
@@ -173,6 +190,8 @@ RUN fetch reflect-cpp \
 # - OpenSSL is the only crypto backend, linked in directly: --disable-crypto-dl removes the
 #   run-time loading of backends, and with it libltdl.
 # - libxslt is disabled: SAML does not use XSLT transforms.
+# - --disable-files removes the reader of file URIs: a transform of a reference cannot
+#   read a file. HTTP and FTP are off by default.
 # - --disable-pedantic: pedantic mode adds -Werror, and the Fil-C clang (20) stops on
 #   warnings in the xmlsec sources.
 # - --enable-ml-kem: the experimental ML-KEM (FIPS 203) key transport of xmlsec 1.3.13.
@@ -211,6 +230,7 @@ RUN fetch xmlsec1 \
       --disable-docs \
       --disable-manpages \
       --disable-pedantic \
+      --disable-files \
       --enable-ml-kem \
       --enable-ml-dsa \
     && make -j"$(nproc)" \

@@ -106,6 +106,13 @@ library, without the `xmlsec1` command) with Fil-C, checks the SHA-256 of each s
 archive, and compiles `src/` with the Fil-C C++ compiler. A compiler warning in `src/`
 stops the build.
 
+libxml2 has only the parts that saml-glovebox and xmlsec use: the tree, the push parser, the
+reader, XPath, XPointer, canonicalization and output. Catalogs, XInclude, DTD validation,
+XML Schemas, RELAX NG, Schematron, HTML, SAX1, the xmlWriter, ICU and iconv are not in the
+library, and xmlsec has no reader of file URIs (`--disable-files`). At run time the parser
+does not substitute entities or load a DTD, and the entity loader refuses each resource
+(SPECIFICATION.md, section 6.3).
+
 The `build` stage compiles through ccache, with a BuildKit cache (id `saml-glovebox-ccache`) that
 the builds of one builder share: a build compiles again only the files that changed. In a
 development container, give each container the same named volume, so that the containers
