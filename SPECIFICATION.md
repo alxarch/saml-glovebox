@@ -409,7 +409,7 @@ Each rule has the measured attack that it stops. The measurements are from the e
 | Not more than 64 attributes on one element | The time of canonicalization increases with the square of this number |
 | Not more than 64 levels of elements, counted from the root, also in decrypted data | 300 levels. Functions call themselves for each level |
 | `XML_PARSE_HUGE` is off. xmlsec sets it by default, so the process clears it in the default parser options of xmlsec | With it, the parser has no limits of its own (256 levels, 50000 bytes for a name) |
-| `XML_PARSE_NONET` is on, and no entity loader is installed | The parser must not open a file or a URL |
+| `XML_PARSE_NOENT`, `XML_PARSE_DTDLOAD`, `XML_PARSE_DTDATTR` and `XML_PARSE_DTDVALID` are off, and `XML_PARSE_NO_XXE` and `XML_PARSE_NONET` are on. The entity loader of the process refuses each resource, also for the parser contexts that xmlsec makes | The parser must not substitute an entity, load a DTD, or open a file or a URL |
 | Not more than 32 namespace declarations in scope for one element | Inclusive canonicalization with many declarations: 9.6 s. The limit also bounds the copy of an element |
 | A namespace URI is 2048 bytes or less, and a prefix is 64 bytes or less | Exclusive canonicalization writes the declaration again for each sibling element that uses it, and the JSON has the URI for each element. 2000 signed elements with a URI of 100 KB: 0.81 s. 9000 elements with that URI in the JSON: more than 5 s |
 | An ID value is on one element only, also after decryption. IDs are the `ID` attribute of SAML elements and the `Id` attribute of XML Encryption elements | Signature wrapping: a reference that finds a different element than the reader |
