@@ -105,6 +105,18 @@ struct VerificationOut {
     MetadataUseOut metadata;
 };
 
+// The fields of the replay contract. The contract is flat in `process.info.replay`, and an
+// object in `response.verify.replay_contract`.
+struct ReplayContractOut {
+    std::string authority;
+    std::string dialect;
+    int64_t contract_version = 0;
+    std::optional<int64_t> schema_version;
+    std::optional<int64_t> function_version;
+    std::optional<int64_t> script_version;
+    std::optional<std::string> script_sha256;
+};
+
 // The conversions (encode_shapes.cpp).
 ElementOut to_result(const CallerElement &element);
 NameIdOut to_result(const NameId &name_id);
@@ -112,6 +124,7 @@ StatusOut to_result(const Status &status);
 MetadataUseOut to_result(const MetadataInfo &metadata);
 EndpointOut to_result(const Endpoint &endpoint);
 VerificationOut to_result(const Verification &verification);
+ReplayContractOut to_result(const ReplayContract &contract);
 
 // The value of an optional struct of types.hpp as its mirror, or nothing.
 template <class Out, class Value> std::optional<Out> to_result(const std::optional<Value> &value) {

@@ -87,6 +87,18 @@ EndpointOut to_result(const Endpoint &endpoint) {
     };
 }
 
+ReplayContractOut to_result(const ReplayContract &contract) {
+    return ReplayContractOut{
+        .authority = contract.authority,
+        .dialect = contract.dialect,
+        .contract_version = contract.contract_version,
+        .schema_version = contract.schema_version,
+        .function_version = contract.function_version,
+        .script_version = contract.script_version,
+        .script_sha256 = contract.script_sha256,
+    };
+}
+
 VerificationOut to_result(const Verification &verification) {
     VerificationOut result = {.metadata = to_result(verification.metadata)};
     for (const VerifiedSignature &signature : verification.signatures) {

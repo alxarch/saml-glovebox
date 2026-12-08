@@ -106,6 +106,8 @@ ProcessInfo process_info() {
     info.enforce_authn_statement = state.settings.enforce_authn_statement;
     info.clock_skew_seconds = state.settings.clock_skew_seconds;
     info.max_message_age_seconds = state.settings.max_message_age_seconds;
+    info.replay.mode = "report";
+    info.replay.contract = postgres_replay_contract();
     info.profile.default_name = std::string(profiles::name(state.settings.profile.default_profile));
     for (const auto &[entity_id, profile] : state.settings.profile.peers) {
         info.profile.peers.push_back({entity_id, std::string(profiles::name(profile))});

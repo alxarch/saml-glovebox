@@ -10,6 +10,7 @@
 #include "process.hpp"
 #include "profile_rules.hpp"
 #include "refusal.hpp"
+#include "replay.hpp"
 #include "times.hpp"
 #include "xml/xml.hpp"
 
@@ -596,9 +597,34 @@ VerifiedResponse response_content(const VerifiedMessage &message,
         if (has_verified_signature(message, item.assertion)) {
             covered_by = CoveredBy::OWN_SIGNATURE;
         }
-        result.assertions.push_back(
-            Assertion::from_element(message, item.assertion, covered_by, item.confirmation));
+        Assertion assertion =
+            Assertion::from_element(message, item.assertion, covered_by, item.confirmation);
+        if (result.replay.size() >= REPLAY_MAX_ENTRIES) {
+            throw limit_error("replay_entries", "the response has too many accepted assertions");
+        }
+        std::optional<std::string> conditions_not_on_or_after;
+        if (assertion.conditions.has_value()) {
+            conditions_not_on_or_after = assertion.conditions->not_on_or_after;
+        }
+        std::optional<std::string> confirmation_not_on_or_after;
+        if (assertion.subject.has_value() && assertion.subject->confirmation.has_value()) {
+            confirmation_not_on_or_after = assertion.subject->confirmation->not_on_or_after;
+        }
+        ReplayEntry entry = make_replay_entry(
+            assertion.issuer, assertion.id, conditions_not_on_or_after,
+            confirmation_not_on_or_after, process_state().settings.clock_skew_seconds);
+        // The gate refuses a duplicate key as malformed. Two accepted assertions with the
+        // same key are a defect of the message or of the process: stop before the array
+        // exists, rather than emit one that the gate must reject.
+        for (const ReplayEntry &existing : result.replay) {
+            if (existing.replay_key == entry.replay_key) {
+                throw internal_error("replay", "two accepted assertions have the same replay key");
+            }
+        }
+        result.replay.push_back(std::move(entry));
+        result.assertions.push_back(std::move(assertion));
     }
+    result.replay_contract = postgres_replay_contract();
 
     result.not_decrypted = message.not_decrypted;
     result.verification = Verification::from_message(message);

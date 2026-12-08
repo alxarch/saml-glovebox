@@ -145,7 +145,7 @@ emulation. The `test` stage runs the executable, so the default target for anoth
 architecture needs emulation. The `untested` target has no tests.
 
 The `test` stage has only the executable and Python 3, no Fil-C files and no network. It
-runs the 461 tests of `test/`. `test/run_tests.py` runs each module in its own process, and
+runs the tests of `test/`. `test/run_tests.py` runs each module in its own process, and
 the modules that measure time after the others. The tests are for:
 
 - the command line, each rule of the transport, the time limit, and the stop after
@@ -159,6 +159,22 @@ the modules that measure time after the others. The tests are for:
   other SAML implementations ([docs/advisories.md](docs/advisories.md) has the table with
   the links);
 - the worst message of each shape, with a limit for its time and memory.
+
+The replay DDL and function are tested outside the sealed stage, against a real
+PostgreSQL 16, 17 or 18 server:
+
+```sh
+docker build --target test-postgres -t saml-glovebox-test-postgres projects/saml-glovebox
+docker network create saml-glovebox-pg-net
+docker run -d --name saml-glovebox-pg --network saml-glovebox-pg-net \
+  -e POSTGRES_USER=saml_glovebox -e POSTGRES_PASSWORD=saml_glovebox -e POSTGRES_DB=saml_glovebox \
+  postgres:16
+docker run --rm --network saml-glovebox-pg-net \
+  -e SAML_GLOVEBOX_POSTGRES_URL=postgresql://saml_glovebox:saml_glovebox@saml-glovebox-pg:5432/saml_glovebox \
+  saml-glovebox-test-postgres
+```
+
+The CI job `test:saml-glovebox:postgres` runs the same test against PostgreSQL 16, 17 and 18.
 
 The tests sign and encrypt their messages with the `xmlsec1` command of Debian, which is a
 different build than the libraries of the executable. A second executable, `saml-glovebox-test`,

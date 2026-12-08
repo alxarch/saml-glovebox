@@ -249,6 +249,7 @@ RUN apt-get update \
 ARG VERSION=0.0.0
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json /project/
 COPY src /project/src
+COPY sql /project/sql
 RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
     CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERTYPE=clang \
     make -C /project -j"$(nproc)" VERSION="${VERSION}" COMPILER_LAUNCHER=ccache \
@@ -264,6 +265,7 @@ RUN apt-get update \
 WORKDIR /project
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json .clang-format .clang-tidy /project/
 COPY src /project/src
+COPY sql /project/sql
 RUN --network=none make lint TIDY_TARGET="--target=$(cat /etc/filc-triple)" && touch /lint-passed
 
 # The headers that the compiler reads, for the editor of a developer: tools/editor-setup.py
@@ -303,6 +305,7 @@ COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 # The executable with the test methods. It is not in the final image.
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test
+COPY sql /test/sql
 COPY openrpc.json settings.schema.json descriptor.schema.json /test/
 ARG VERSION=0.0.0
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
@@ -311,6 +314,23 @@ ARG MESSAGE_MUTATION_ROUNDS=1500
 ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}"
 RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I /test/run_tests.py
+
+# The PostgreSQL replay integration tests. They need a running server, so this image has
+# the client, the executable and the test. Run it on a network with a
+# postgres:$POSTGRES_VERSION container and give SAML_GLOVEBOX_POSTGRES_URL:
+#   docker run --rm --network saml-glovebox-pg-net \
+#     -e SAML_GLOVEBOX_POSTGRES_URL=postgresql://saml_glovebox:saml_glovebox@saml-glovebox-pg:5432/saml_glovebox \
+#     saml-glovebox-test-postgres
+FROM ${DEBIAN_IMAGE} AS test-postgres
+RUN apt-get update \
+    && apt-get install --assume-yes --no-install-recommends postgresql-client python3 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
+COPY test/postgres /test/postgres
+COPY sql /test/sql
+ENV SAML_GLOVEBOX=/usr/bin/saml-glovebox
+WORKDIR /test
+CMD ["python3", "-I", "/test/postgres/test_replay_postgres.py"]
 
 # A smoke run for a target that the build machine cannot execute, for example arm64 under
 # QEMU: the protocol and start/self-test modules only, not the timing tests.
@@ -321,6 +341,7 @@ RUN apt-get update \
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test
+COPY sql /test/sql
 COPY openrpc.json settings.schema.json descriptor.schema.json /test/
 ARG VERSION=0.0.0
 RUN --network=none test ! -e /opt/filc \

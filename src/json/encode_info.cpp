@@ -124,6 +124,12 @@ struct PolicyOut {
     ChecksPolicyOut checks;
 };
 
+// The startup interlock of the gate: the mode, then the fields of the contract.
+struct ReplayReportOut {
+    std::string mode;
+    rfl::Flatten<ReplayContractOut> contract;
+};
+
 struct ProfileOut {
     // `default` is a keyword of C++.
     rfl::Rename<"default", std::string> default_name;
@@ -146,6 +152,7 @@ struct ProcessInfoOut {
     std::string metadata_trust;
     size_t metadata_trust_certificates = 0;
     PolicyOut policy;
+    ReplayReportOut replay;
     ProfileOut profile;
     std::vector<std::string> methods;
 };
@@ -211,6 +218,11 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
                         .clock_skew_seconds = info.clock_skew_seconds,
                         .max_message_age_seconds = info.max_message_age_seconds,
                     },
+            },
+        .replay =
+            {
+                .mode = info.replay.mode,
+                .contract = to_result(info.replay.contract),
             },
         .profile = {.default_name = info.profile.default_name},
         .methods = info.methods,

@@ -15,6 +15,10 @@ static const char settings_schema_file[] = {
 #embed "../settings.schema.json"
 };
 
+static const char replay_v1_sql_file[] = {
+#embed "../sql/replay/0001_replay.sql"
+};
+
 std::string_view openrpc_bytes() {
     return {openrpc_file, sizeof(openrpc_file)};
 }
@@ -25,4 +29,8 @@ std::string_view descriptor_schema_bytes() {
 
 std::string_view settings_schema_bytes() {
     return {settings_schema_file, sizeof(settings_schema_file)};
+}
+
+std::string_view replay_v1_sql_bytes() {
+    return {replay_v1_sql_file, sizeof(replay_v1_sql_file)};
 }

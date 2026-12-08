@@ -9,7 +9,7 @@
     {
       "name": "process.info",
       "summary": "Version, limits and the local entity",
-      "description": "Gives the version of the executable and of this interface, the effective limits, and the local entity with its certificates and endpoints. The caller uses `limits.request_ms` for its own timer, `metadata_dir` to know where the metadata files go, `metadata_trust` with `metadata_trust_certificates` to see the explicit trust decision, and `policy` to see the effective verification, response, decryption and check policy. The result has no private key and no path.",
+      "description": "Gives the version of the executable and of this interface, the effective limits, and the local entity with its certificates and endpoints. The caller uses `limits.request_ms` for its own timer, `metadata_dir` to know where the metadata files go, `metadata_trust` with `metadata_trust_certificates` to see the explicit trust decision, and `policy` to see the effective verification, response, decryption and check policy. The result has no private key and no path. `replay` is the startup interlock: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept before it sends a login.",
       "tags": [
         {
           "name": "process"
@@ -327,6 +327,10 @@
                 "decryption",
                 "checks"
               ]
+            },
+            "replay": {
+              "$ref": "#/components/schemas/ProcessReplay",
+              "description": "The startup interlock of the gate: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept."
             }
           },
           "required": [
@@ -341,7 +345,8 @@
             "metadata_trust",
             "metadata_trust_certificates",
             "profile",
-            "policy"
+            "policy",
+            "replay"
           ]
         }
       },
@@ -446,6 +451,14 @@
                   "clock_skew_seconds": 60,
                   "max_message_age_seconds": 300
                 }
+              },
+              "replay": {
+                "mode": "report",
+                "authority": "gate",
+                "dialect": "postgres",
+                "contract_version": 1,
+                "schema_version": 1,
+                "function_version": 1
               }
             }
           }
@@ -455,7 +468,7 @@
     {
       "name": "response.verify",
       "summary": "Verify and decrypt a response",
-      "description": "Role of the local entity: `sp`.\n\nVerifies the `Response` that an identity provider sent to an assertion consumer service of the local entity (HTTP-POST), decrypts the assertions, does the SAML checks, and gives the verified content as JSON. The result has only data that a verified signature covers: a root with no signature has no `signed_response`, and its signed assertions are in `assertions`.\n\nThe process knows from the descriptor of the local entity and from its settings: the endpoints (for `Destination` and `Recipient`), the entity ID (for the audience), the signature policy, and if a response with no request is acceptable. It gets the certificates of the issuer from the metadata file of the issuer. If the directory has no usable file, the error is `metadata` with `data.cause` and `data.path`. Only for the causes `missing`, `stale` and `expired`: write the file to `data.path` and send the same request again. Each other cause is a refusal (SPECIFICATION.md, section 9.7).\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nThe process does not detect a replay. Keep the `id` of each assertion until its `not_on_or_after` time and refuse an ID that you have seen. The process does not detect replay; the caller must keep the assertion IDs until the earliest not_on_or_after.",
+      "description": "Role of the local entity: `sp`.\n\nVerifies the `Response` that an identity provider sent to an assertion consumer service of the local entity (HTTP-POST), decrypts the assertions, does the SAML checks, and gives the verified content as JSON. The result has only data that a verified signature covers: a root with no signature has no `signed_response`, and its signed assertions are in `assertions`.\n\nThe process knows from the descriptor of the local entity and from its settings: the endpoints (for `Destination` and `Recipient`), the entity ID (for the audience), the signature policy, and if a response with no request is acceptable. It gets the certificates of the issuer from the metadata file of the issuer. If the directory has no usable file, the error is `metadata` with `data.cause` and `data.path`. Only for the causes `missing`, `stale` and `expired`: write the file to `data.path` and send the same request again. Each other cause is a refusal (SPECIFICATION.md, section 9.7).\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nThe process does not detect replay and keeps no state. `replay` has one entry for each accepted assertion: a SHA-256 key and the earliest expiry including `checks.clock_skew_seconds`. `replay_contract` gives the fixed PostgreSQL function version and schema version that the gate uses. The gate reserves the keys in the transaction that accepts the login and fails closed; a non-success response has `replay: []`.",
       "tags": [
         {
           "name": "incoming"
@@ -610,6 +623,19 @@
                 "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
                 "valid_until": "2026-12-08T00:00:00Z",
                 "age_seconds": 420
+              },
+              "replay": [
+                {
+                  "replay_key": "603535b4dff1682b25e71b1205fced4dd5934e51fe714e8a37cd324f17e9ddcf",
+                  "expires_at_ms": 1796119560000
+                }
+              ],
+              "replay_contract": {
+                "authority": "gate",
+                "dialect": "postgres",
+                "contract_version": 1,
+                "schema_version": 1,
+                "function_version": 1
               }
             }
           }
@@ -2948,9 +2974,152 @@
           }
         }
       },
+      "ReplayEntry": {
+        "type": "object",
+        "description": "One accepted assertion that the gate must reserve. The process reports it; the gate stores it.",
+        "additionalProperties": false,
+        "properties": {
+          "replay_key": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "SHA-256 of `saml-glovebox-replay-v1`, 0x00, the issuer, 0x00 and the assertion ID, as 64 lowercase hexadecimal digits. The raw issuer and ID are not in the key."
+          },
+          "expires_at_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The earliest of `Conditions.NotOnOrAfter` when present and the accepted `SubjectConfirmationData.NotOnOrAfter`, plus `checks.clock_skew_seconds`, as Unix milliseconds. The gate keeps the key at least until this time."
+          }
+        },
+        "required": [
+          "replay_key",
+          "expires_at_ms"
+        ]
+      },
+      "ReplayContract": {
+        "type": "object",
+        "description": "How the gate reserves the replay entries. The process never connects to the backend. The gate maps `function_version` through a fixed allowlist to one fixed function name; no function name or SQL text is in the RPC.",
+        "additionalProperties": false,
+        "properties": {
+          "authority": {
+            "type": "string",
+            "enum": [
+              "gate"
+            ],
+            "description": "`gate`: the gate owns the database and the transaction that accepts the login."
+          },
+          "dialect": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "redis"
+            ],
+            "description": "The backend. `postgres` is implemented. `redis` is reserved for a later Lua backend and is not emitted by this version."
+          },
+          "contract_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of this JSON contract."
+          },
+          "schema_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The installed PostgreSQL schema version. It must match `saml-glovebox sql schema-version`. Absent for a backend without a schema."
+          },
+          "function_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The version of the gate function. The gate maps it to a fixed function name."
+          },
+          "script_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The Redis Lua script version. Absent for PostgreSQL and not implemented now."
+          },
+          "script_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The SHA-256 of the Redis Lua script. Absent for PostgreSQL and not implemented now."
+          }
+        },
+        "required": [
+          "authority",
+          "dialect",
+          "contract_version"
+        ]
+      },
+      "ProcessReplay": {
+        "type": "object",
+        "description": "The replay interlock of the gate at start. `mode` is `report`: the process reports entries in `response.verify` and never reserves them.",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "report"
+            ],
+            "description": "The process only reports replay entries."
+          },
+          "authority": {
+            "type": "string",
+            "enum": [
+              "gate"
+            ],
+            "description": "`gate`: the gate owns the database and the transaction."
+          },
+          "dialect": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "redis"
+            ],
+            "description": "The backend. `postgres` is implemented; `redis` is reserved."
+          },
+          "contract_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of the replay contract."
+          },
+          "schema_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The installed PostgreSQL schema version."
+          },
+          "function_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The version of the gate function."
+          },
+          "script_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The Redis Lua script version. Not implemented now."
+          },
+          "script_sha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The SHA-256 of the Redis Lua script. Not implemented now."
+          }
+        },
+        "required": [
+          "mode",
+          "authority",
+          "dialect",
+          "contract_version"
+        ]
+      },
       "VerifiedResponse": {
         "type": "object",
-        "description": "The content of a `Response`. It has no XML text, and only data that a verified signature covers. A root with no signature has no fields here; its signed assertions are in `assertions`. A signature that is not valid never gives data: the message is refused, or the element is removed (`removed`). The process does not detect replay: the caller must keep (issuer, assertion id) until the earliest not_on_or_after of the assertion conditions and accepted subject confirmation, using an atomic check-and-set in a cache shared by all workers and pods, and must refuse the login if the cache is unavailable.",
+        "description": "The content of a `Response`. It has no XML text, and only data that a verified signature covers. A root with no signature has no fields here; its signed assertions are in `assertions`. A signature that is not valid never gives data: the message is refused, or the element is removed (`removed`). The process does not detect replay: `replay` has one key for each accepted assertion and `replay_contract` tells the gate how to reserve them. The gate executes the fixed PostgreSQL function in the transaction that accepts the login. The process has no database client and no network.",
         "additionalProperties": false,
         "properties": {
           "signed_response": {
@@ -2967,6 +3136,18 @@
             "items": {
               "$ref": "#/components/schemas/Assertion"
             }
+          },
+          "replay": {
+            "type": "array",
+            "maxItems": 256,
+            "description": "One entry for each accepted assertion; empty when the status is not success. The key is a digest: the raw issuer and assertion ID are not in it. The gate reserves each key until `expires_at_ms`.",
+            "items": {
+              "$ref": "#/components/schemas/ReplayEntry"
+            }
+          },
+          "replay_contract": {
+            "$ref": "#/components/schemas/ReplayContract",
+            "description": "How the gate reserves the entries: the backend, the contract version, and the backend versions. The process never connects to the backend."
           },
           "signatures": {
             "type": "array",
@@ -3001,7 +3182,9 @@
           "signatures",
           "removed",
           "metadata",
-          "not_decrypted"
+          "not_decrypted",
+          "replay",
+          "replay_contract"
         ]
       },
       "DecodedAuthnRequest": {

@@ -82,6 +82,35 @@ const std::vector<CommandDefinition> &command_definitions() {
                 "the settings file and descriptor is the descriptor file.",
         },
         {
+            .name = CommandName::SQL_MIGRATIONS,
+            .words = {"sql", "migrations"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options =
+                {
+                    {
+                        .name = "--format",
+                        .value = "FORMAT",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {"sql", "json"},
+                        .description = "sql (the default) writes the bytes of each migration;\n"
+                                       "      json writes the version, name, SHA-256 and text of\n"
+                                       "      each migration as an array.",
+                    },
+                },
+            .description = "Writes the SQL that the gate installs. The process never runs SQL.",
+        },
+        {
+            .name = CommandName::SQL_SCHEMA_VERSION,
+            .words = {"sql", "schema-version"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options = {},
+            .description = "Writes the version of the embedded SQL schema.",
+        },
+        {
             .name = CommandName::VERSION,
             .words = {"version"},
             .argument = "",
@@ -235,6 +264,21 @@ static ListedOptions read_listed_options(const CommandDefinition &definition,
     return result;
 }
 
+// The MigrationsFormat of the option --format. No option: SQL.
+static MigrationsFormat migrations_format(const ListedOptions &options) {
+    if (!options.contains("--format")) {
+        return MigrationsFormat::SQL;
+    }
+    const std::string &word = options.at("--format")[0];
+    if (word == "sql") {
+        return MigrationsFormat::SQL;
+    }
+    if (word == "json") {
+        return MigrationsFormat::JSON;
+    }
+    throw std::logic_error("the parser accepted a --format that is not known: " + word);
+}
+
 // The SchemaName of a word that read_argument accepted.
 static SchemaName schema_name_from_text(const std::string &text) {
     for (SchemaName name : schema_names()) {
@@ -282,6 +326,11 @@ Command parse_command(const std::vector<std::string> &arguments) {
         read_listed_options(definition, rest);
         return PrintSchema{.schema = schema};
     }
+    case PrintMigrations::name:
+        return PrintMigrations{.format = migrations_format(read_listed_options(definition, rest))};
+    case PrintSqlSchemaVersion::name:
+        read_listed_options(definition, rest);
+        return PrintSqlSchemaVersion{};
     case PrintVersion::name:
         read_listed_options(definition, rest);
         return PrintVersion{};

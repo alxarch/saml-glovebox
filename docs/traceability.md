@@ -71,7 +71,10 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Root type, version, issuer, one issuer for all signatures | `test_response.py`; `test_requests.py`; `test_advisories.py`, `ConditionTest` |
 | Destination and `InResponseTo` | `test_response.py`; `test_requests.py`; `test_advisories.py` |
 | Status and no assertion after a non-success status | `test_response.py`; `test_create.py` |
-| Replay key and expirations in each accepted assertion; the shared atomic cache is an integration gate | `test_response.py`, `ContentTest.test_result_has_the_replay_key_and_expiry`; `docs/satosa-integration-plan.md`, section 2.1 |
+| Replay key and expiry in each accepted assertion; the contract of the gate function | `test_replay.py`, `ReplayResultTest`; `test_response.py`, `ContentTest.test_result_has_the_replay_key_and_expiry` |
+| The embedded DDL, its SHA-256, `saml-glovebox sql migrations`, `saml-glovebox sql schema-version`, and the SQL validation text | `test_replay.py`, `MigrationsTest` |
+| The DDL and function on a real PostgreSQL 16, 17 and 18: atomicity, `P0001`, `22023`/`54000`, exact expiry, namespace isolation, privileges, and concurrent separate processes | `test/postgres/test_replay_postgres.py`, `MigrationsTest`/`ReplayPostgresTest`; CI `test:saml-glovebox:postgres` |
+| The gate executes the fixed function in the login transaction and fails closed when the database is unavailable; that connection/transaction integration is an acceptance gate of the gate | `docs/satosa-integration-plan.md`, section 2.1; `docs/assumptions-of-use.md` |
 | Message age, issue time, conditions, clock skew | `test_response.py`; `test_requests.py`; `test_advisories.py`, `ConditionTest` |
 | Audience, subject confirmation, bearer method, recipient | `test_response.py`; `test_advisories.py`, `ConditionTest` |
 | Authentication statement and session end | `test_response.py` |

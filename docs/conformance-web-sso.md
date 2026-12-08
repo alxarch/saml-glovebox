@@ -23,7 +23,7 @@ respects", the table says so explicitly.
 | **OK, strict** | Enforced more strictly than the base profile requires. |
 | **RELAX** | Enforced by default, but a setting named in SPECIFICATION.md section 6.6 can turn the check off. |
 | **GAP** | The base-profile rule is not enforced, or an API can emit a message that violates it. |
-| **DELEGATED** | The rule is actor behaviour outside XML validation (session management, IdP policy, replay cache). Glovebox returns the data the caller needs, but the process itself does not enforce the rule. |
+| **DELEGATED** | The rule is actor behaviour outside XML validation (session management, IdP policy, replay reservation). Glovebox returns the data the caller needs, but the process itself does not enforce the rule. |
 | **N/A** | The rule concerns a binding, actor, or optional feature that this version does not implement. |
 
 Setting names in this document are the names in the implementation and in
@@ -185,7 +185,7 @@ is additional, not from the profile.
 | --- | --- | --- | --- | --- |
 | 4.1.4.3: verify signatures on the assertion(s) and the response | The signature policy comes from the descriptor and the optional stricter setting; invalid signature on root or top assertion refuses the message; invalid signature elsewhere removes the element | `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`, `verify_signature`; `src/signature.cpp::verify_signature`, `examine_signature` | `test_signatures.VerifyTest.test_signed_response`, `test_signatures.VerifyTest.test_changed_response`, `test_signatures.VerifyTest.test_changed_assertion`, `test_signatures.PolicyTest.*` | OK |
 | 4.1.4.5 / 4.1.3.5: with HTTP-POST, the enclosed assertion(s) MUST be signed | Default policy `either` accepts a signed response whose assertion has no signature; `verification.signature_policy=response` also accepts it. This is a named `web_sso` relaxation for status-only IdPs. `WantAssertionsSigned=true` selects `assertions` and does require it; `saml2int`/`eidas` can enforce the strict rule | `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`; `SPECIFICATION.md` 6.4.4 | `test_response.PolicyAndRoleTest.test_setting_signature_policy`, `test_signatures.PolicyTest.test_want_assertions_signed_of_the_descriptor_is_not_weaker_than_either` | RELAX (named) |
-| 4.1.4.5: the SP MUST ensure bearer assertions are not replayed | No replay detection in the process. The result gives the replay key `(issuer, assertion ID)` and the earliest expiry; SPECIFICATION.md section 6.6 delegates the atomic shared cache to the caller | `src/content.cpp::Assertion::from_element`; no check in `src/checks.cpp` | `test_response.ContentTest.test_result_has_the_replay_key_and_expiry` (key only) | DELEGATED |
+| 4.1.4.5: the SP MUST ensure bearer assertions are not replayed | No replay detection in the process. The result gives one `replay` entry for each accepted assertion: the SHA-256 key and the earliest expiry including the clock skew. `replay_contract` names the gate's fixed PostgreSQL function; SPECIFICATION.md section 6.6 makes the gate reserve the keys in the login transaction and fail closed | `src/content.cpp::response_content`, `src/replay.cpp::make_replay_entry`; no check in `src/checks.cpp`; DDL in `sql/replay/0001_replay.sql` | `test_replay.ReplayResultTest`, `test_replay.MigrationsTest`; `test/postgres/test_replay_postgres.py` against PostgreSQL 16-18; the gate's login transaction remains an integration gate | DELEGATED (contract) |
 | 4.1.4.3: bearer `SubjectConfirmationData/@Recipient` must match the ACS URL that received the response | `require.recipient` is the receiving ACS; it must be a local ACS location, and the assertion `Recipient` must equal it exactly | `src/methods.cpp::response_verify`; `src/checks.cpp::check_subject_confirmation` | `test_response` recipient tests; the required parameter is covered in `test_response.ParametersTest.test_parameters` | OK, strict |
 | 4.1.4.3: bearer `NotOnOrAfter` must not have passed, subject to clock skew | `NotOnOrAfter` must be present and in the future; a missing value or an expired value fails | `src/checks.cpp::check_subject_confirmation` | `test_response.CheckTest.test_subject_confirmation`, `test_response.CheckTest.test_times_of_the_conditions_with_the_clock_skew` | OK |
 | 4.1.4.3: bearer data MUST NOT contain `NotBefore` | Any `NotBefore` on the bearer confirmation data fails the check | `src/checks.cpp::check_subject_confirmation` | `test_response.CheckTest.test_subject_confirmation` | OK |
@@ -348,13 +348,19 @@ option, can accept or emit a message that does not satisfy the base profile.
    `test_create.ResponseCreateTest.test_what_is_signed`.
 
 2. **Replay detection is not performed (4.1.4.5).**
-   The profile makes the SP responsible for keeping used bearer assertion IDs for their
-   validity window. Glovebox explicitly does not; it returns `(issuer, assertion ID)` and the
-   earliest expiry, and SPECIFICATION.md section 6.6 makes the atomic shared cache a caller
-   obligation. A caller that ignores this is nonconformant; the process alone does not
-   satisfy the rule.
-   Evidence: `src/checks.cpp` (no replay state); `src/content.cpp::Assertion::from_element`;
-   `test_response.ContentTest.test_result_has_the_replay_key_and_expiry` (key only).
+   The profile makes the SP responsible for keeping used bearer assertions for their
+   validity window. Glovebox explicitly has no database and no state; it reports one `replay`
+   entry for each accepted assertion (a SHA-256 key and the earliest expiry including the
+   clock skew) and a `replay_contract` for the gate's fixed PostgreSQL function.
+   SPECIFICATION.md section 6.6 makes the reservation, the transaction and the fail-closed
+   decision obligations of the gate. A gate that ignores them is nonconformant; the
+   process alone does not satisfy the rule.
+   Evidence: `src/checks.cpp` (no replay state); `src/content.cpp::response_content`;
+   `src/replay.cpp::make_replay_entry`; `sql/replay/0001_replay.sql`;
+   `test_replay.py`, `ReplayResultTest` and `MigrationsTest`;
+   `test/postgres/test_replay_postgres.py` against PostgreSQL 16, 17 and 18, including
+   concurrent separate processes. The gate's own login transaction remains an integration
+   gate.
 
 3. **`response.verify` does not require `SessionIndex` although SLO is supported (4.1.4.2).**
    The profile says any `AuthnStatement` in an IdP that supports Single Logout must carry
@@ -408,7 +414,7 @@ above is listed again only if its absence of a test is independent of the gap.
 | `response.create` | 4.1.4.2: at least one `AuthnStatement` in the set | Not enforced; no test supplies an assertion with zero `authn_statements`. |
 | `response.create` | 4.1.4.2: bearer assertion has an `AudienceRestriction` containing the SP | Not enforced; `test_lifetimes_and_conditions` only uses a list that contains the SP. |
 | `response.verify` | 4.1.4.2: `SessionIndex` required when SLO is supported | Not enforced; the test builder always writes `_s1`. |
-| `response.verify` | 4.1.4.5: replay detection | Delegated; only the replay key is tested, not the refusal of a replayed assertion. |
+| `response.verify` | 4.1.4.5: replay detection | Delegated; the key vector, the expiry and the contract are tested, and the DDL/function are tested on PostgreSQL 16-18 including concurrent separate processes. The gate's login transaction and the refusal path through it remain gate integration tests. |
 | `response.verify` | 4.1.4.3: `Address` attribute is optional and MAY be checked | Not checked by design (no client address in the process). The profile makes it optional; no test is needed for conformance. |
 | `logout_request.verify` | 4.4.4.1: `<Issuer>` Format is entity | The shared issuer code is tested for `response.verify`; no logout-specific test. |
 | `logout_response.verify` | 4.4.3.4/4.4.3.5: a `LogoutResponse` without a `Status` is refused | Enforced by `status_code`, but no test removes the status element; `test_logout_response` only uses success. |
@@ -422,12 +428,12 @@ above is listed again only if its absence of a test is independent of the gap.
 
 | Method | Base-profile posture |
 | --- | --- |
-| `process.info` | Informational; reports the endpoints, certificates and effective policy that the profile rules depend on. No message rules. |
+| `process.info` | Informational; reports the endpoints, certificates, effective policy and the `replay` mode and contract that the profile rules depend on. No message rules. |
 | `metadata.describe` | Returns the 4.1.6 / 4.4.5 metadata facts and applies the metadata validity rules. No message rules. |
 | `authn_request.create` | Conformant for 4.1.3.3 / 4.1.4.1, stricter on destination; `AllowCreate` policy delegated. |
 | `authn_request.decode` | Conformant and stricter; `AllowCreate` / `ForceAuthn` are delegated. |
 | `response.create` | Conformant by default. A supplied audience that omits the SP is a `web_sso` capability and a profile-boundary rule for `saml2int`/`eidas`. `response.signing=response` is refused at start; a success response needs an `AuthnStatement`. |
-| `response.verify` | Conformant and stricter, except the POST assertion-signature rule under the default `either` policy and no replay detection. Named relaxations weaken audience/authn-statement/Destination. `Recipient` is the exact receiving ACS. |
+| `response.verify` | Conformant and stricter, except the POST assertion-signature rule under the default `either` policy and no replay detection. Replay is a gate obligation: the process reports the keys and the contract. Named relaxations weaken audience/authn-statement/Destination. `Recipient` is the exact receiving ACS. |
 | `logout_request.create` | Conformant and always signed; a local SP must supply a `SessionIndex`, a local IdP may omit it. |
 | `logout_request.verify` | Conformant; a local IdP requires a `SessionIndex` from an SP, a local SP accepts an IdP session-authority request without one. NameID-to-session match is the caller's. |
 | `logout_response.create` | Conformant; always signed; status choice is the caller's. |

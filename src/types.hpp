@@ -18,6 +18,7 @@
 
 #include "algorithms.hpp"
 #include "descriptor.hpp"
+#include "replay.hpp"
 #include "xml/forward.hpp"
 
 // A message after verification (verify.hpp).
@@ -438,6 +439,11 @@ struct VerifiedResponse {
     // The fields of the root, only if the root has a verified signature.
     std::optional<ResponseFields> signed_response;
     std::vector<Assertion> assertions;
+    // One entry for each accepted assertion: the key that the gate reserves and the
+    // earliest time that it must keep it. Empty when the status is not success.
+    std::vector<ReplayEntry> replay;
+    // How the gate reserves the entries. The process does not reserve them.
+    ReplayContract replay_contract;
     int64_t not_decrypted = 0;
     Verification verification;
 };
@@ -764,6 +770,10 @@ struct ProcessInfo {
     bool enforce_authn_statement = true;
     int64_t clock_skew_seconds = 0;
     int64_t max_message_age_seconds = 0;
+
+    // The startup interlock of the gate: the process reports entries and never reserves
+    // them.
+    ReplayReport replay;
 
     ProfileInfo profile;
     std::vector<std::string> methods;

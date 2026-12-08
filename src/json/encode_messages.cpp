@@ -23,9 +23,17 @@ struct ResponseFieldsOut {
     std::optional<std::vector<CallerElement>> extensions;
 };
 
+struct ReplayEntryOut {
+    std::string replay_key;
+    int64_t expires_at_ms = 0;
+};
+
 struct VerifiedResponseOut {
     std::optional<ResponseFieldsOut> signed_response;
     std::vector<Assertion> assertions;
+    // Always written: an empty list when no assertion was accepted.
+    std::vector<ReplayEntryOut> replay;
+    ReplayContractOut replay_contract;
     int64_t not_decrypted = 0;
     rfl::Flatten<VerificationOut> verification;
 };
@@ -33,9 +41,16 @@ struct VerifiedResponseOut {
 std::string encode_verified_response(const std::string &id, const VerifiedResponse &response) {
     VerifiedResponseOut result = {
         .assertions = response.assertions,
+        .replay_contract = to_result(response.replay_contract),
         .not_decrypted = response.not_decrypted,
         .verification = to_result(response.verification),
     };
+    for (const ReplayEntry &entry : response.replay) {
+        result.replay.push_back(ReplayEntryOut{
+            .replay_key = entry.replay_key,
+            .expires_at_ms = entry.expires_at_ms,
+        });
+    }
     if (response.signed_response.has_value()) {
         const ResponseFields &fields = response.signed_response.value();
         result.signed_response = ResponseFieldsOut{

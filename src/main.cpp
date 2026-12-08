@@ -16,6 +16,7 @@
 #include "libraries.hpp"
 #include "limits.hpp"
 #include "log.hpp"
+#include "migrations.hpp"
 #include "process.hpp"
 #include "refusal.hpp"
 #include "rpc/dispatch.hpp"
@@ -124,8 +125,19 @@ static std::string schema_text(SchemaName name) {
     throw std::logic_error("a SchemaName with no schema");
 }
 
+// The migrations that the gate installs, in the form that `saml-glovebox sql migrations` names.
+static std::string migrations_output(MigrationsFormat format) {
+    switch (format) {
+    case MigrationsFormat::SQL:
+        return migrations_text();
+    case MigrationsFormat::JSON:
+        return migrations_json();
+    }
+    throw std::logic_error("a MigrationsFormat with no output");
+}
+
 // Does the work of the command line. Returns the exit status. Each command starts only the
-// parts that it uses: the help and the schemas start no library.
+// parts that it uses: the help, the schemas and the SQL start no library.
 static int32_t run(const std::vector<std::string> &arguments) {
     Command command = parse_command(arguments);
     switch (name_of(command)) {
@@ -149,6 +161,10 @@ static int32_t run(const std::vector<std::string> &arguments) {
         start_process(std::get<JsonrpcSelfTest>(command).settings);
         run_self_test();
         return print("saml-glovebox: the self-test passed\n");
+    case PrintMigrations::name:
+        return print(migrations_output(std::get<PrintMigrations>(command).format));
+    case PrintSqlSchemaVersion::name:
+        return print(std::to_string(sql_schema_version()) + "\n");
     }
     throw std::logic_error("a CommandName with no work");
 }

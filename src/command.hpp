@@ -18,6 +18,8 @@ enum class CommandName : uint8_t {
     JSONRPC_CHECK,
     JSONRPC_SELF_TEST,
     SCHEMA,
+    SQL_MIGRATIONS,
+    SQL_SCHEMA_VERSION,
     VERSION,
     HELP,
 };
@@ -27,6 +29,14 @@ enum class SchemaName : uint8_t {
     OPENRPC,
     SETTINGS,
     DESCRIPTOR,
+};
+
+// The forms of the output of `saml-glovebox sql migrations`.
+enum class MigrationsFormat : uint8_t {
+    // The bytes of each migration, in order.
+    SQL,
+    // A JSON array with the version, the name, the SHA-256 and the SQL of each migration.
+    JSON,
 };
 
 // All values of SchemaName, in the order of the help.
@@ -62,6 +72,17 @@ struct PrintSchema {
     SchemaName schema;
 };
 
+// saml-glovebox sql migrations: the SQL that the gate installs (SPECIFICATION.md, section 6.6).
+struct PrintMigrations {
+    static constexpr CommandName name = CommandName::SQL_MIGRATIONS;
+    MigrationsFormat format;
+};
+
+// saml-glovebox sql schema-version: the version of the embedded SQL schema.
+struct PrintSqlSchemaVersion {
+    static constexpr CommandName name = CommandName::SQL_SCHEMA_VERSION;
+};
+
 // saml-glovebox version: the executable and each library.
 struct PrintVersion {
     static constexpr CommandName name = CommandName::VERSION;
@@ -74,8 +95,8 @@ struct PrintHelp {
     std::optional<CommandName> command;
 };
 
-using Command =
-    std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema, PrintVersion, PrintHelp>;
+using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema,
+                             PrintMigrations, PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
 inline CommandName name_of(const Command &command) {
     return std::visit([](const auto &form) { return form.name; }, command);
 }

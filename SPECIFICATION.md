@@ -266,7 +266,7 @@ method. A method for the other role is refused with `unsupported`.
 | Method | Role | Parameters (`*` is necessary) | Purpose |
 | --- | --- | --- | --- |
 | `rpc.discover` | each | | The OpenRPC document of this interface, as `saml-glovebox schema openrpc` writes it |
-| `process.info` | each | | Version, the effective limits, the local entity with its certificates and endpoints |
+| `process.info` | each | | Version, the effective limits, the local entity with its certificates and endpoints, and the `replay` mode and contract (section 6.6) |
 | `response.verify` | `sp` | `message`* (only HTTP-POST), `require`* | Verify and decrypt a `Response`. Do the SAML checks. Give the verified content as JSON |
 | `authn_request.decode` | `idp` | `message`* | Decode an `AuthnRequest` |
 | `logout_request.verify` | each | `message`*, `issuer`* | Verify the `LogoutRequest` of a peer |
@@ -635,15 +635,58 @@ exception that is data of one login: `require` (section 5).
   that needs it: `enforce_audience`, `enforce_destination_when_signed`,
   `enforce_authn_statement`. A request cannot relax a check.
 
-Not in the process: replay detection. It needs state that all processes and all pods share.
-The result has the ID of each assertion and its times: `issuer`, `id`, the
-`Conditions.NotOnOrAfter` when present, and the accepted
-`SubjectConfirmationData.NotOnOrAfter`. The caller must keep the key
-`(issuer, assertion ID)` until the earliest of those expirations, and refuse a key that it
-has seen. The shared cache must use an atomic check-and-set, because a check followed by a
-separate insert lets two concurrent replays both pass. The caller must refuse the login if
-the cache is unavailable. The root maximum age bounds the message; it is not the replay
-control for an assertion inside a fresh root.
+Replay detection: the process reports, the gate reserves.
+
+- The process does no replay detection and keeps no state. Each accepted assertion of a
+  successful `response.verify` is one entry in `replay`:
+  `{"replay_key": "<64 lowercase hex>", "expires_at_ms": <int64>}`.
+- `replay_key` is `SHA-256("saml-glovebox-replay-v1" || 0x00 || issuer || 0x00 || assertion_id)`,
+  over UTF-8 bytes, as 64 lowercase hexadecimal digits. NUL cannot occur in XML 1.0 text,
+  so the two separators are unambiguous. The database key is the digest: the raw issuer
+  and assertion ID are never stored.
+- `expires_at_ms` is the earliest of `Conditions.NotOnOrAfter` when present and the
+  accepted `SubjectConfirmationData.NotOnOrAfter`, plus `checks.clock_skew_seconds`, as
+  Unix milliseconds. The subject confirmation check requires `NotOnOrAfter`; if it is
+  missing for a checked assertion the process fails closed with `internal_error` and emits
+  no entry rather than a weaker one.
+- A response whose status is not `Success` has no assertions and therefore `replay: []`.
+- `replay_contract` for PostgreSQL is
+  `{"authority":"gate","dialect":"postgres","contract_version":1,"schema_version":1,"function_version":1}`.
+  `process.info.replay` has `mode: "report"` and the same contract. It is the startup
+  interlock of the gate: the gate refuses to start with an unknown dialect or version.
+- The gate maps `function_version` through a fixed allowlist to `saml_glovebox.lock_replay_v1`.
+  The RPC carries no SQL text, no function name and no executable code.
+- The gate calls `saml_glovebox.lock_replay_v1(namespace, entries)` in the same transaction that
+  accepts the login, with the `replay` array as `jsonb`. The function validates the array,
+  inserts each key with `ON CONFLICT DO NOTHING`, and raises SQLSTATE `P0001` if the number
+  inserted is smaller than the array: an assertion was used. The gate refuses the login and
+  rolls the transaction back. A partial set is never committed, also when two logins race,
+  because the primary key and the transaction decide. If the database is unavailable the
+  gate fails closed; it does not fall back to no replay control.
+- The function validates the namespace, the array size, each key's exact 64-character
+  lowercase form, each integer future time, exactly two fields per entry and duplicate
+  keys within the array. Malformed data raises SQLSTATE `22023`; more than 256 entries
+  raises `54000`. It is `SECURITY INVOKER`, has a fixed `search_path`, uses no dynamic SQL,
+  and `PUBLIC` has no privilege on the schema, the table or the function. The gate grants
+  only `USAGE`, the table DML that it needs and `EXECUTE` to the runtime role.
+- The root maximum age bounds the message; it is not the replay control for an assertion
+  inside a fresh root. A lost response is a cost, not a replay: the gate must not repeat a
+  login after it may have committed the keys unless it can prove that no commit happened,
+  because the second attempt then fails closed.
+- The schema and the function are operator artifacts in `sql/replay/0001_replay.sql`. They
+  are immutable and versioned; `saml-glovebox sql migrations` writes the exact canonical bytes,
+  `saml-glovebox sql migrations --format json` writes the version, name, SHA-256 and SQL, and
+  `saml-glovebox sql schema-version` writes the schema version. The DDL records the schema version in
+  `saml_glovebox.schema_version` (`component = 'replay'`), so the gate can compare it with
+  `process.info.replay.schema_version` and refuse to start on a mismatch. The gate installs
+  the DDL before it starts the process and grants the runtime role `USAGE` on the schema,
+  `SELECT` on `saml_glovebox.schema_version`, `SELECT`, `INSERT` and `DELETE` on
+  `saml_glovebox.replay`, and `EXECUTE` on the function.
+- The process has no PostgreSQL client, no libpq, no child process and no network. The SQL
+  is inert embedded data.
+- Redis (future): the same `replay` array with a dialect-specific `replay_contract`
+  (`script_version`, `script_sha256`) and a Lua script plus CLI later. It is not
+  implemented in this version.
 
 ### 6.7 Encrypted elements
 
@@ -725,8 +768,9 @@ Each method for an incoming message has its own result type (`VerifiedResponse`,
 `DecodedAuthnRequest`, `VerifiedLogoutRequest`, `VerifiedLogoutResponse`). The result has, as JSON data (section 7): the ID,
 the issuer, the destination, the status, the assertions, the fields of the request types,
 `relay_state`, `signatures` (which elements have a verified signature, and the SHA-256
-fingerprint of the certificate), `removed`, `not_decrypted`, and `metadata` (the path and
-the age of the metadata file that was used).
+fingerprint of the certificate), `removed`, `not_decrypted`, `metadata` (the path and the
+age of the metadata file that was used), and, for `VerifiedResponse`, `replay` (one entry
+for each accepted assertion) and `replay_contract` (the gate contract of section 6.6).
 
 The result has no XML text, and no data from an element that was removed because its
 signature is not valid. A signature that is not valid never gives data.
@@ -1748,8 +1792,9 @@ saml-glovebox metadata sign --descriptor FILE --key FILE
 | `metadata.trust_certificate`, in `signed` mode | |
 
 The obligations that this trust puts on the caller are in
-[docs/assumptions-of-use.md](docs/assumptions-of-use.md): stderr, memory, rate, replay,
-the UI page, the typed result, the opaque message strings, and the metadata source.
+[docs/assumptions-of-use.md](docs/assumptions-of-use.md): stderr, memory, rate, replay
+reservation, the UI page, the typed result, the opaque message strings, and the metadata
+source.
 
 ### 14.2 Hostile
 
@@ -1773,7 +1818,8 @@ The process opens no socket. No input can make it use the network.
 - Add a false identity provider, if the attacker controls the metadata source of the
   caller or can write to the metadata directory, and the process runs with
   `metadata.trust: source` (section 9.5). The start refuses an implicit trust decision.
-- Send a replay of a valid message, if the caller does not keep the assertion IDs.
+- Send a replay of a valid message, if the gate does not reserve the `replay` entries in
+  the login transaction, or if it falls back to no reservation when the database fails.
 - Give a wrong result if the process has a logic error. The tests of section 15 and the
   small interface are the defence.
 
@@ -1813,6 +1859,7 @@ test fails the build. The stage has no network.
 | Time limit | Test-only methods (`test.spin`, `test.repeat`) that are only in a second executable, `saml-glovebox-test`, which the image does not have: a request that does not end stops the process with status 70 near the limit |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133 or 70, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
+| PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; CI runs it in the `test:saml-glovebox:postgres` matrix |
 
 ### 15.3 Traceability, mutation and the self-test
 
@@ -1844,6 +1891,7 @@ executable. `saml-glovebox jsonrpc self-test` is the known-answer check of the F
 | `test:saml-glovebox` | Merge request that changes `projects/saml-glovebox` | The Docker build to the `test` stage, amd64 |
 | `check:saml-glovebox` | The same | The `lint` stage: 15.4 |
 | `test:saml-glovebox:arm64` | The same | The arm64 smoke stage under QEMU: protocol, start and self-test |
+| `test:saml-glovebox:postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `fuzz:saml-glovebox` | A schedule, or by hand | The test stage with 100000 request mutations and 20000 message mutations |
 | `check:saml-glovebox:schema` | Merge request that changes `openrpc.json` | `docs/check-schema.py` |
 | `release:binaries:saml-glovebox` | A protected `saml-glovebox-v*` tag | The executable for amd64 (tested) and arm64 (cross-compiled, not run), as for `xmlsec1-filc` |
@@ -1876,7 +1924,13 @@ the arm64 evidence is the protocol/start smoke stage, not a full test run under 
   process needs no network and writes no file, so a strict sandbox is possible. It is a
   good addition, in the deployment.
 - The code of the caller that gets metadata files and limits its requests (section 9.3).
-- Replay detection (section 6.6).
+- The replay reservation itself (section 6.6). The process reports the entries and the
+  contract; the gate owns the PostgreSQL connection, the transaction that accepts the login
+  and reserves the keys together, the migration run, and the fail-closed decision. There is
+  no database client in the process.
+- The Redis replay backend. The contract has a `dialect` field and the slots for a script
+  version and checksum, but this version has no Redis code, no Lua artifact and no
+  hiredis.
 
 ## 17. Implementation steps
 
@@ -1898,6 +1952,8 @@ request has all the steps.
 | 11 | `response.create` with encryption, the logout methods |
 | 12 | `check:saml-glovebox`, the traceability and self-test, the arm64 smoke, the fuzz job, the release job |
 | 13 (TODO) | The offline `metadata sign` command of section 13.4: the JSON descriptor, its embedded schema, the builder, the profile-selected signature, the atomic output and the tests |
+| 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.info`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
+| Later | Redis replay (section 6.6), a Lua script and CLI with the same entries and a different contract |
 | Later | Integration in pysaml2 and SATOSA (section 16) |
 
 ## 18. Rules of the earlier work that changed
