@@ -78,17 +78,36 @@ has the rules.
 ### 4.1 Start
 
 ```
-saml-glovebox --descriptor FILE --key FILE [--key FILE ...]
-             [--retired-key FILE ...]
-             [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox --check --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox --self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox --help
-saml-glovebox --version
-saml-glovebox --schema
-saml-glovebox --settings-schema
-saml-glovebox --descriptor-schema
+saml-glovebox jsonrpc serve --descriptor FILE --key FILE [--key FILE ...]
+                     [--retired-key FILE ...]
+                     [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox jsonrpc check --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox jsonrpc self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox schema openrpc|settings|descriptor
+saml-glovebox version
+saml-glovebox help [COMMAND]
+saml-glovebox COMMAND --help
 ```
+
+The command line is a list of commands, and each command has its own words and options:
+
+- **One command, one form.** Each command is one form of a union of typed structs in the
+  code (`src/command.hpp`). A command has exactly one name: there is no alias, and no flag
+  that changes a command into a different command. `jsonrpc check` and `jsonrpc self-test`
+  are commands, not options of `jsonrpc serve`, so the process cannot get two of them.
+- **One table.** One table in the code has the words, the argument and the options of each
+  command. The parser and the help use that table, so the help cannot be different from what
+  the parser accepts. The options of the `jsonrpc` commands come from the table of the
+  settings (section 13.3).
+- **The values are typed at the edge.** The parser converts each value to its type (a word
+  of a list of choices becomes an enum) before a command runs. A command does not read
+  `argv`.
+- **No default action.** A command line with no command, a command or an option that is not
+  known, an option with no value or with an empty value, a value that is not one of the
+  choices, and an option that is given too many times are start errors (exit status 2).
+  `--help` is the only option of a command that is not in the table, and only when it is the
+  one option.
+- Each command starts only what it uses: `schema` and `help` start no library.
 
 One process serves one local entity in one role. The descriptor of that entity is the
 configuration of the process. The metadata that the operator publishes is the XML of the
@@ -246,7 +265,7 @@ method. A method for the other role is refused with `unsupported`.
 
 | Method | Role | Parameters (`*` is necessary) | Purpose |
 | --- | --- | --- | --- |
-| `rpc.discover` | each | | The OpenRPC document of this interface, as `saml-glovebox --schema` writes it |
+| `rpc.discover` | each | | The OpenRPC document of this interface, as `saml-glovebox schema openrpc` writes it |
 | `process.info` | each | | Version, the effective limits, the local entity with its certificates and endpoints |
 | `response.verify` | `sp` | `message`* (only HTTP-POST), `require`* | Verify and decrypt a `Response`. Do the SAML checks. Give the verified content as JSON |
 | `authn_request.decode` | `idp` | `message`* | Decode an `AuthnRequest` |
@@ -1318,7 +1337,7 @@ line.
 with the protocol `saml`: the JSON form of one `md:EntityDescriptor` with one SAML 2.0
 role.
 [descriptor.schema.json](descriptor.schema.json) is its JSON Schema, and
-`saml-glovebox --descriptor-schema` writes that file.
+`saml-glovebox schema descriptor` writes that file.
 
 The descriptor has the facts of the entity and the list of the profiles that it obeys
 (13.1.3). It has no validity and no private key: the settings have the keys (13.2), and
@@ -1633,7 +1652,7 @@ and `_`:
   and a field that it does not know, a value of a wrong type, and a value out of its range.
   The error names the option or the field.
 - One table in the code defines each setting: its name, type, default and range. The
-  options, the file and `--help` come from that table, so they cannot be different.
+  options, the file and the help come from that table, so they cannot be different.
 - A relative path in the file is relative to the directory of the file.
 - The setting `profile` is an object in the file and has no command line option. It gives
   the interoperability profile of each peer: `web_sso` (the default), `saml2int` or
@@ -1671,7 +1690,7 @@ The baseline that every profile adds to, and the tests that prove it, is
 [docs/conformance-web-sso.md](docs/conformance-web-sso.md).
 
 [settings.schema.json](settings.schema.json) is the JSON Schema of the file.
-The executable has the file as bytes, and `saml-glovebox --settings-schema` writes them. A test
+The executable has the file as bytes, and `saml-glovebox schema settings` writes them. A test
 checks that the schema states the table of the settings: each setting with its type, its
 description, its limits, its default and its words. A setting is added to the table in the
 step that first uses it: the table has no setting that does nothing.
@@ -1804,7 +1823,7 @@ does not speak for the Fil-C artifact.
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
 `fuzz:saml-glovebox` CI job runs it with many more rounds on a schedule or by hand.
 `test:saml-glovebox:arm64` runs the protocol and start/self-test modules under QEMU on the arm64
-executable. `saml-glovebox --self-test` is the known-answer check of the Fil-C build.
+executable. `saml-glovebox jsonrpc self-test` is the known-answer check of the Fil-C build.
 
 ### 15.4 Checks on the sources, with no second build
 

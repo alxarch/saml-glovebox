@@ -155,8 +155,8 @@ static void read_local_descriptor() {
     }
 }
 
-void start_process(const std::vector<std::string> &options) {
-    state.settings = read_settings(options);
+void start_process(const Settings &settings) {
+    state.settings = settings;
     read_local_descriptor();
     if (state.entity.endpoints.empty()) {
         throw StartError{

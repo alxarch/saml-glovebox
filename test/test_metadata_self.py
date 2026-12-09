@@ -137,7 +137,8 @@ class MetadataSelfTest(unittest.TestCase):
             result = subprocess.run(
                 [
                     EXECUTABLE,
-                    "--check",
+                    "jsonrpc",
+                    "check",
                     *self.options(period=None),
                     "--metadata-trust",
                     "source",
@@ -151,7 +152,7 @@ class MetadataSelfTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2, period)
             self.assertIn("--self-metadata-valid-for-seconds", result.stderr)
         status = subprocess.run(
-            [EXECUTABLE, "--settings-schema"],
+            [EXECUTABLE, "schema", "settings"],
             capture_output=True,
             text=True,
             check=True,
@@ -333,7 +334,8 @@ class SigningMethodRuleTest(unittest.TestCase):
         return subprocess.run(
             [
                 EXECUTABLE,
-                "--check",
+                "jsonrpc",
+                "check",
                 "--descriptor",
                 descriptor_file("alg.json", value),
                 "--key",

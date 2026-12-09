@@ -89,7 +89,8 @@ def start(*options):
 
 def check(*options):
     return start(
-        "--check",
+        "jsonrpc",
+        "check",
         "--metadata-dir",
         metadata_dir(),
         "--metadata-trust",

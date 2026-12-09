@@ -19,7 +19,7 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          {},
          "The descriptor of the local entity: a JSON file of descriptor.schema.json "
-         "(saml-glovebox --descriptor-schema). A relative path in it is relative to its directory. "
+         "(saml-glovebox schema descriptor). A relative path in it is relative to its directory. "
          "Necessary."},
         {"key",
          SettingType::PATH_LIST,
@@ -367,12 +367,28 @@ static void check_value(const SettingDefinition &definition, const std::string &
     }
 }
 
+// True if `name` is --settings or the option of a setting.
+static bool is_settings_option(const std::string &name) {
+    if (name == "--settings") {
+        return true;
+    }
+    for (const SettingDefinition &definition : setting_definitions()) {
+        if (option_name(definition.path) == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Reads the options of the command line into `given`. Returns the path of the settings
 // file, or "" if the command line has no --settings.
 static std::string read_options(const std::vector<std::string> &options, GivenValues &given) {
     std::string settings_file;
     for (size_t i = 0; i < options.size(); i = i + 2) {
         const std::string &name = options[i];
+        if (!is_settings_option(name)) {
+            throw StartError{"the option is not known: " + name};
+        }
         if (i + 1 >= options.size()) {
             throw StartError{"the option has no value: " + name};
         }
@@ -382,12 +398,10 @@ static std::string read_options(const std::vector<std::string> &options, GivenVa
             settings_file = value;
             continue;
         }
-        bool known = false;
         for (const SettingDefinition &definition : setting_definitions()) {
             if (option_name(definition.path) != name) {
                 continue;
             }
-            known = true;
             if (definition.type == SettingType::PROFILE) {
                 throw StartError{"the setting is only in the settings file: " + name};
             }
@@ -396,9 +410,6 @@ static std::string read_options(const std::vector<std::string> &options, GivenVa
                 throw StartError{"the option is given two times: " + name};
             }
             given[definition.path].push_back(value);
-        }
-        if (!known) {
-            throw StartError{"the option is not known: " + name};
         }
     }
     return settings_file;
@@ -632,20 +643,8 @@ Settings read_settings(const std::vector<std::string> &options) {
     return settings;
 }
 
-std::string help_text() {
-    std::string text = "saml-glovebox: SAML to JSON Adapter\n"
-                       "\n"
-                       "usage: saml-glovebox --descriptor FILE --key FILE [OPTION VALUE ...]\n"
-                       "       saml-glovebox --check --descriptor FILE --key FILE [OPTION VALUE ...]\n"
-                       "       saml-glovebox --self-test --descriptor FILE --key FILE [OPTION VALUE ...]\n"
-                       "       saml-glovebox --version | --schema | --settings-schema | --help\n"
-                       "       saml-glovebox --descriptor-schema\n"
-                       "\n"
-                       "Reads JSON-RPC 2.0 requests from stdin, one for each line, and writes the\n"
-                       "responses to stdout. --check examines the settings and stops. --self-test\n"
-                       "verifies a fixed signature and signs one message with the local key.\n"
-                       "\n"
-                       "  --settings FILE\n"
+std::string settings_help_text() {
+    std::string text = "  --settings FILE\n"
                        "      A JSON file with settings. An option overrides the file.\n";
     for (const SettingDefinition &definition : setting_definitions()) {
         if (definition.type == SettingType::PROFILE) {

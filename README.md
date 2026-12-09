@@ -20,10 +20,10 @@ Each role has the four logout methods, `metadata.describe`, `rpc.discover` and
 that call it are the next step.
 
 ```sh
-saml-glovebox --help
-saml-glovebox --check --descriptor sp.json --key sp.key --metadata-trust source
-saml-glovebox --self-test --descriptor sp.json --key sp.key --metadata-trust source
-echo '{"jsonrpc":"2.0","id":1,"method":"process.info"}' | saml-glovebox --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox help
+saml-glovebox jsonrpc check --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox jsonrpc self-test --descriptor sp.json --key sp.key --metadata-trust source
+echo '{"jsonrpc":"2.0","id":1,"method":"process.info"}' | saml-glovebox jsonrpc serve --descriptor sp.json --key sp.key --metadata-trust source
 ```
 
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
@@ -59,14 +59,14 @@ with neither the process refuses to start. `process.info` gives the effective
 | [docs/assumptions-of-use.md](docs/assumptions-of-use.md) | What the caller must do (stderr, memory, rate, replay, UI, trust) and how each obligation is verified |
 | [docs/traceability.md](docs/traceability.md) | Each rule and limit of the specification, and the tests that exercise it |
 | [openrpc.json](openrpc.json) | The JSON-RPC interface as an [OpenRPC](https://spec.open-rpc.org/) document: each method, its parameters, its result and its errors as JSON Schema, with descriptions |
-| [settings.schema.json](settings.schema.json) | The JSON Schema of the settings file. The executable has the file as bytes, `saml-glovebox --settings-schema` writes it, and a test checks that it states the table of the settings |
+| [settings.schema.json](settings.schema.json) | The JSON Schema of the settings file. The executable has the file as bytes, `saml-glovebox schema settings` writes it, and a test checks that it states the table of the settings |
 | [docs/feasibility.md](docs/feasibility.md) | The measurements that show that C++ with Fil-C can do this work |
 | [docs/code-style.md](docs/code-style.md) | The rules that keep the C++ plain for a reader who does not write C++ |
 | [docs/check-schema.py](docs/check-schema.py) | Checks `openrpc.json`: references, and each example against its schema |
 | [docs/render-docs.py](docs/render-docs.py) | Writes one HTML page that shows `openrpc.json` for a person to read, from `docs/docs-template.html` |
 | [tools/editor-setup.py](tools/editor-setup.py) | Gives an editor the headers and the compiler options of the build (section Editor) |
 
-`openrpc.json` is in the executable: `saml-glovebox --schema` and the method `rpc.discover` give
+`openrpc.json` is in the executable: `saml-glovebox schema openrpc` and the method `rpc.discover` give
 it. The first command checks the document, and the second makes a page to read:
 
 ```sh
@@ -78,7 +78,7 @@ python3 projects/saml-glovebox/docs/render-docs.py /tmp/saml-glovebox-interface.
 
 | Directory | Namespace | Content |
 | --- | --- | --- |
-| `src/` | none | The SAML logic: the verification of a message (`verify`, `signature`, `decrypt`, `checks`), its content as structs (`content`, `types`), the making of a message (`create`, `build`), the metadata, the settings, and `main` |
+| `src/` | none | The SAML logic: the verification of a message (`verify`, `signature`, `decrypt`, `checks`), its content as structs (`content`, `types`), the making of a message (`create`, `build`), the metadata, the settings, the command line (`command`), and `main` |
 | `src/xml/` | `xml` | The reading of XML (`xml::Node`, `xml::parse`), the names of the elements, and the writing of XML from a declared tree (`xml::Element`, `xml::build_document`) |
 | `src/json/` | `json` | The JSON of a request to a parameter struct, and a result struct to JSON. Only this directory and `src/rpc/` use the JSON library |
 | `src/rpc/` | `rpc` | JSON-RPC: the lines of stdin and stdout, the request loop, the methods by name |
@@ -154,7 +154,7 @@ image copies the executable from the test stage, so a build fails if a test fail
 
 | Build argument | Default |
 | --- | --- |
-| `VERSION` | `0.0.0`: the version that `saml-glovebox --version` gives |
+| `VERSION` | `0.0.0`: the version that `saml-glovebox version` gives |
 | `FILC_VERSION`, `FILC_SHA256_AMD64`, `FILC_SHA256_ARM64` | `0.687` and the SHA-256 of the two `filc-*` archives |
 | `OPENSSL_VERSION`, `OPENSSL_SHA256` | `3.6.5` |
 | `LIBXML2_VERSION`, `LIBXML2_SHA256` | `2.15.4` |

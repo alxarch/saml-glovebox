@@ -22,7 +22,7 @@ def run(*arguments):
 
 class VersionTest(unittest.TestCase):
     def test_version_has_the_executable_and_each_library(self):
-        result = run("--version")
+        result = run("version")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         lines = result.stdout.splitlines()
@@ -35,7 +35,10 @@ class VersionTest(unittest.TestCase):
 
     def test_schema_is_the_openrpc_document(self):
         result = subprocess.run(
-            [EXECUTABLE, "--schema"], capture_output=True, timeout=10, check=False
+            [EXECUTABLE, "schema", "openrpc"],
+            capture_output=True,
+            timeout=10,
+            check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         with open(

@@ -29,11 +29,11 @@ struct ProcessState {
     std::vector<Certificate> metadata_trust;
 };
 
-// Does all the work of the start: reads the settings, the descriptor and the keys, pairs
-// the keys with the certificates, and prepares the metadata directory. `options` are the
-// command line options. Throws StartError if something is not correct. After this call,
+// Does all the work of the start with the settings of the command line: reads the
+// descriptor and the keys, pairs the keys with the certificates, and prepares the metadata
+// directory. Throws StartError if something is not correct. After this call,
 // process_state() gives the result.
-void start_process(const std::vector<std::string> &options);
+void start_process(const Settings &settings);
 
 // The state that start_process made.
 const ProcessState &process_state();

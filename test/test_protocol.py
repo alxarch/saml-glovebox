@@ -11,6 +11,7 @@ from harness import (
     EXIT_UNEXPECTED,
     MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
+    SERVE,
     TEST_EXECUTABLE,
     Process,
     check_error,
@@ -290,6 +291,7 @@ class IoFaultTest(unittest.TestCase):
     def start(self):
         return [
             EXECUTABLE,
+            *SERVE,
             *default_options(),
             "--metadata-trust",
             "source",

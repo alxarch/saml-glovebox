@@ -5,8 +5,10 @@ import subprocess
 import unittest
 
 from harness import (
+    CHECK,
     EXECUTABLE,
     MAX_REQUEST_BYTES,
+    SERVE,
     Process,
     check_error,
     default_options,
@@ -20,10 +22,18 @@ def request_line(request_id):
     return json.dumps(message).encode() + b"\n"
 
 
-def start(*options):
-    """Starts the process with the default options and these. Returns (status, stderr)."""
+def start(*options, command=SERVE):
+    """Runs the jsonrpc command `command` with the default options and these. Returns
+    (status, stderr)."""
     result = subprocess.run(
-        [EXECUTABLE, *default_options(), "--metadata-trust", "source", *options],
+        [
+            EXECUTABLE,
+            *command,
+            *default_options(),
+            "--metadata-trust",
+            "source",
+            *options,
+        ],
         capture_output=True,
         text=True,
         timeout=10,
@@ -146,12 +156,12 @@ class MaxRequestsTest(unittest.TestCase):
                 self.assertIn("process.max_requests", error)
 
     def test_maximum_is_accepted(self):
-        status, error = start("--check", "--process-max-requests", "1000000")
+        status, error = start("--process-max-requests", "1000000", command=CHECK)
         self.assertEqual(status, 0, error)
 
     def test_help_has_the_option(self):
         result = subprocess.run(
-            [EXECUTABLE, "--help"],
+            [EXECUTABLE, "help"],
             capture_output=True,
             text=True,
             timeout=10,

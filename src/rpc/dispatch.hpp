@@ -12,7 +12,7 @@ namespace rpc {
 // start. Throws a Refusal if the document is not JSON.
 void load_schema();
 
-// The bytes of the OpenRPC document, for `saml-glovebox --schema`.
+// The bytes of the OpenRPC document, for `saml-glovebox schema openrpc`.
 std::string schema_text();
 
 // Calls the method of `request`, a request of the line `line`: reads the parameters of the

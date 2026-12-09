@@ -1,0 +1,138 @@
+// The command line of saml-glovebox (SPECIFICATION.md, section 4.1). Each command is one form of
+// the union Command, with typed values. One table, command_definitions(), has the words,
+// the argument and the options of each command. parse_command and help_text both use the
+// table, so the help cannot be different from what the parser accepts.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "settings.hpp"
+
+enum class CommandName : uint8_t {
+    JSONRPC_SERVE,
+    JSONRPC_CHECK,
+    JSONRPC_SELF_TEST,
+    SCHEMA,
+    VERSION,
+    HELP,
+};
+
+// The JSON Schemas that the executable has as bytes.
+enum class SchemaName : uint8_t {
+    OPENRPC,
+    SETTINGS,
+    DESCRIPTOR,
+};
+
+// All values of SchemaName, in the order of the help.
+const std::vector<SchemaName> &schema_names();
+
+// The word of a schema on the command line: "openrpc".
+std::string_view schema_name_text(SchemaName name);
+
+// ---- The forms of a command ----
+
+// saml-glovebox jsonrpc serve: the request loop on stdin and stdout.
+struct JsonrpcServe {
+    static constexpr CommandName name = CommandName::JSONRPC_SERVE;
+    Settings settings;
+};
+
+// saml-glovebox jsonrpc check: the start of the request loop, and no request.
+struct JsonrpcCheck {
+    static constexpr CommandName name = CommandName::JSONRPC_CHECK;
+    Settings settings;
+};
+
+// saml-glovebox jsonrpc self-test: the start of the request loop, and the known-answer check of
+// the build.
+struct JsonrpcSelfTest {
+    static constexpr CommandName name = CommandName::JSONRPC_SELF_TEST;
+    Settings settings;
+};
+
+// saml-glovebox schema NAME: writes one JSON Schema to stdout.
+struct PrintSchema {
+    static constexpr CommandName name = CommandName::SCHEMA;
+    SchemaName schema;
+};
+
+// saml-glovebox version: the executable and each library.
+struct PrintVersion {
+    static constexpr CommandName name = CommandName::VERSION;
+};
+
+// saml-glovebox help [COMMAND], and saml-glovebox COMMAND --help.
+struct PrintHelp {
+    static constexpr CommandName name = CommandName::HELP;
+    // Nothing: the help of all commands.
+    std::optional<CommandName> command;
+};
+
+using Command =
+    std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema, PrintVersion, PrintHelp>;
+inline CommandName name_of(const Command &command) {
+    return std::visit([](const auto &form) { return form.name; }, command);
+}
+
+// ---- The table ----
+
+// Where the options of a command come from.
+enum class OptionSource : uint8_t {
+    // The `options` of the definition.
+    LISTED,
+    // The table of the settings (settings.hpp): the options and the settings file.
+    SETTINGS,
+};
+
+// How many times an option can be given.
+enum class OptionCount : uint8_t {
+    // Exactly one time.
+    REQUIRED,
+    // One time or not at all.
+    OPTIONAL,
+    // Zero times or more.
+    REPEATED,
+};
+
+struct OptionDefinition {
+    // With the two dashes: "--out".
+    std::string name;
+    // The value in the help: "FILE". An option always has a value.
+    std::string value;
+    OptionCount count;
+    // The permitted values. Empty: each value that is not empty.
+    std::vector<std::string> choices;
+    std::string description;
+};
+
+struct CommandDefinition {
+    CommandName name;
+    // The words after "saml-glovebox": {"jsonrpc", "serve"}.
+    std::vector<std::string> words;
+    // The one argument after the words, as the help names it, for example "NAME". "": the
+    // command has no argument.
+    std::string argument;
+    // The permitted values of the argument.
+    std::vector<std::string> argument_choices;
+    OptionSource source;
+    std::vector<OptionDefinition> options;
+    std::string description;
+};
+
+// The table of all commands, in the order of the help.
+const std::vector<CommandDefinition> &command_definitions();
+
+// The command of the command line, without the name of the program. Throws StartError for
+// a command or an option that is not known, an option with no value, an option that is
+// given too many times or is missing, and a value that is not one of the choices. For the
+// jsonrpc commands it also reads the settings file (read_settings).
+Command parse_command(const std::vector<std::string> &arguments);
+
+// The text of `saml-glovebox help`, or of `saml-glovebox COMMAND --help`. Nothing: all commands.
+std::string help_text(std::optional<CommandName> command);

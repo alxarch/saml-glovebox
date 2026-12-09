@@ -139,7 +139,7 @@ class DescriptorSchemaTest(unittest.TestCase):
 
     def test_descriptor_schema_is_the_file_of_the_repository(self):
         result = subprocess.run(
-            [EXECUTABLE, "--descriptor-schema"],
+            [EXECUTABLE, "schema", "descriptor"],
             capture_output=True,
             text=True,
             timeout=10,

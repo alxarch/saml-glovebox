@@ -1,4 +1,4 @@
-// A fixed known-answer signature vector for `saml-glovebox --self-test`. It was made once
+// A fixed known-answer signature vector for `saml-glovebox jsonrpc self-test`. It was made once
 // with xmlsec1 and OpenSSL and is public data: a SAML Response with an RSA-SHA256
 // exclusive-canonicalization signature, and the certificate of its key. The private key is
 // not in the repository. The self-test verifies it with the Fil-C build of libxml2, xmlsec

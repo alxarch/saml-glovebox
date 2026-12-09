@@ -58,7 +58,8 @@ def start(*options, environment=None):
 def check(*options):
     """Runs --check with these options and a metadata directory."""
     return start(
-        "--check",
+        "jsonrpc",
+        "check",
         "--metadata-dir",
         metadata_dir(),
         "--metadata-trust",
@@ -90,7 +91,8 @@ class StartTest(unittest.TestCase):
     def test_self_test(self):
         main = key("main")
         status, error, output = start(
-            "--self-test",
+            "jsonrpc",
+            "self-test",
             "--descriptor",
             main_sp("self-test-sp.json"),
             "--key",
@@ -248,24 +250,18 @@ class StartTest(unittest.TestCase):
         status, error, output = check("--descriptor", descriptor, "--key", main.path)
         self.assertEqual((status, error), (0, ""))
         self.assertIn("correct", output)
-        # --check can be after the other options.
-        status, error, output = start(
-            "--descriptor",
-            descriptor,
-            "--key",
-            main.path,
-            "--metadata-dir",
-            metadata_dir(),
-            "--metadata-trust",
-            "source",
-            "--check",
+        # The flags of the earlier command line are not commands and not options.
+        for old in ["--check", "--self-test", "--schema", "--version", "--help"]:
+            self.assert_start_error(start(old), "the command is not known: " + old)
+        self.assert_start_error(
+            check("--descriptor", descriptor, "--key", main.path, "--check"),
+            "the option is not known: --check",
         )
-        self.assertEqual(status, 0, error)
 
     def test_descriptor_and_key_are_necessary(self):
         main = key("main")
         descriptor = main_sp()
-        self.assert_start_error(start(), "--descriptor is necessary")
+        self.assert_start_error(start("jsonrpc", "serve"), "--descriptor is necessary")
         self.assert_start_error(check("--key", main.path), "--descriptor is necessary")
         self.assert_start_error(check("--descriptor", descriptor), "--key")
         self.assert_start_error(
@@ -273,6 +269,89 @@ class StartTest(unittest.TestCase):
         )
         self.assert_start_error(
             check("--descriptor", descriptor, "--key", "/no/such/key"), "cannot be read"
+        )
+
+
+class CommandLineTest(unittest.TestCase):
+    """SPECIFICATION.md, section 4.1: one table gives the commands, their options and the
+    help."""
+
+    def assert_start_error(self, result, text):
+        status, error, output = result
+        self.assertEqual(status, 2, error)
+        self.assertEqual(output, "")
+        self.assertIn(text, error)
+
+    def test_no_command(self):
+        self.assert_start_error(start(), "the command line has no command")
+
+    def test_help_lists_each_command(self):
+        status, error, output = start("help")
+        self.assertEqual((status, error), (0, ""))
+        for usage in [
+            "saml-glovebox jsonrpc serve --descriptor FILE",
+            "saml-glovebox jsonrpc check --descriptor FILE",
+            "saml-glovebox jsonrpc self-test --descriptor FILE",
+            "saml-glovebox schema NAME",
+            "saml-glovebox version",
+            "saml-glovebox help [COMMAND]",
+        ]:
+            self.assertIn(usage, output)
+
+    def test_help_of_one_command(self):
+        for arguments in [("help", "schema"), ("schema", "--help")]:
+            status, error, output = start(*arguments)
+            self.assertEqual((status, error), (0, ""), arguments)
+            # The descriptions name other commands, so only the usage lines tell
+            # which commands the help has.
+            self.assertIn("usage: saml-glovebox schema NAME\n\n", output)
+            self.assertIn("NAME: openrpc, settings, descriptor", output)
+            self.assertNotIn("saml-glovebox jsonrpc serve --descriptor", output)
+            self.assertNotIn("--limits-request-ms", output)
+        status, error, output = start("jsonrpc", "serve", "--help")
+        self.assertEqual((status, error), (0, ""))
+        self.assertIn(
+            "usage: saml-glovebox jsonrpc serve --descriptor FILE --key FILE", output
+        )
+        self.assertIn("--limits-request-ms", output)
+        self.assertNotIn("saml-glovebox schema NAME", output)
+        self.assert_start_error(
+            start("help", "jsonrpc"), "jsonrpc needs one of the commands"
+        )
+        self.assert_start_error(
+            start("help", "schema", "settings"), "help takes the words of one command"
+        )
+
+    def test_a_group_word_names_its_commands(self):
+        self.assert_start_error(
+            start("jsonrpc"),
+            "jsonrpc needs one of the commands: serve, check, self-test",
+        )
+        self.assert_start_error(
+            start("jsonrpc", "run"), "jsonrpc needs one of the commands"
+        )
+
+    def test_each_schema_name(self):
+        for name, member in [
+            ("openrpc", "openrpc"),
+            ("settings", "$schema"),
+            ("descriptor", "$schema"),
+        ]:
+            status, error, output = start("schema", name)
+            self.assertEqual((status, error), (0, ""), name)
+            self.assertIn(member, json.loads(output), name)
+
+    def test_schema_refuses_a_wrong_argument(self):
+        self.assert_start_error(start("schema"), "saml-glovebox schema needs NAME")
+        self.assert_start_error(start("schema", "--x"), "saml-glovebox schema needs NAME")
+        self.assert_start_error(
+            start("schema", "openrpc2"), "NAME of saml-glovebox schema must be"
+        )
+        self.assert_start_error(
+            start("schema", "settings", "--x", "1"), "the option is not known: --x"
+        )
+        self.assert_start_error(
+            start("version", "extra"), "the option is not known: extra"
         )
 
 
@@ -305,7 +384,7 @@ class RoleTest(unittest.TestCase):
         )
         self.assertEqual(status, 2, error)
         self.assertIn("has a field that is not known: role", error)
-        status, _, output = start("--settings-schema")
+        status, _, output = start("schema", "settings")
         self.assertNotIn("role", json.loads(output)["properties"])
 
 
@@ -690,7 +769,8 @@ class DescriptorFileTest(unittest.TestCase):
         )
         # The directory of the process is not the base.
         status, error, _ = start(
-            "--check",
+            "jsonrpc",
+            "check",
             "--descriptor",
             descriptor_file("other/sp.json", value),
             "--key",
@@ -1021,7 +1101,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(result["profile"]["rules"], {"web_sso": []})
 
     def test_profile_names_round_trip(self):
-        status, error, output = start("--settings-schema")
+        status, error, output = start("schema", "settings")
         self.assertEqual((status, error), (0, ""))
         names = json.loads(output)["properties"]["profile"]["properties"]["default"][
             "properties"
@@ -1295,7 +1375,7 @@ class SettingsTest(unittest.TestCase):
         )
 
     def test_help_has_each_setting(self):
-        status, error, output = start("--help")
+        status, error, output = start("help")
         self.assertEqual((status, error), (0, ""))
         for option in ["--descriptor", "--key", "--retired-key", "--limits-request-ms",
                        "--metadata-dir", "--metadata-trust", "--metadata-max-age-seconds",
@@ -1303,11 +1383,11 @@ class SettingsTest(unittest.TestCase):
                        "--response-encryption", "--response-encryption-algorithm",
                        "--response-key-transport", "--signature-rsa-padding",
                        "--decryption-signed-only", "--checks-enforce-audience",
-                       "--settings", "--check"]:  # fmt: skip
+                       "--settings", "jsonrpc check"]:  # fmt: skip
             self.assertIn(option, output)
 
     def test_settings_schema_is_the_file_of_the_repository(self):
-        status, error, output = start("--settings-schema")
+        status, error, output = start("schema", "settings")
         self.assertEqual((status, error), (0, ""))
         with open(
             os.path.join(os.path.dirname(__file__), "settings.schema.json")
@@ -1323,10 +1403,10 @@ class SettingsTest(unittest.TestCase):
         """The executable has settings.schema.json as bytes, and the table of the settings
         gives the options, --help and the fields of the file: --help shows the table, and
         each setting of it has the same form in the schema."""
-        status, error, output = start("--settings-schema")
+        status, error, output = start("schema", "settings")
         self.assertEqual((status, error), (0, ""))
         schema = json.loads(output)
-        status, error, help_text = start("--help")
+        status, error, help_text = start("help")
         self.assertEqual((status, error), (0, ""))
         # One entry of --help for each setting: the value of the option, the
         # description, and the path in the file.
@@ -1411,14 +1491,14 @@ class MetadataDirectoryTest(unittest.TestCase):
 
     def test_directory_that_does_not_exist(self):
         status, error, _ = start(
-            "--check", *self.base, "--metadata-dir", "/no/such/directory"
+            "jsonrpc", "check", *self.base, "--metadata-dir", "/no/such/directory"
         )
         self.assertEqual(status, 2)
         self.assertIn("the metadata directory does not exist", error)
 
     def test_directory_that_is_a_file(self):
         status, error, _ = start(
-            "--check", *self.base, "--metadata-dir", self.main.path
+            "jsonrpc", "check", *self.base, "--metadata-dir", self.main.path
         )
         self.assertEqual(status, 2)
         self.assertIn("is not a directory", error)
@@ -1427,7 +1507,7 @@ class MetadataDirectoryTest(unittest.TestCase):
         path = os.path.join(self.tmp, "shared")
         os.makedirs(path)
         os.chmod(path, 0o777)
-        status, error, _ = start("--check", *self.base, "--metadata-dir", path)
+        status, error, _ = start("jsonrpc", "check", *self.base, "--metadata-dir", path)
         self.assertEqual(status, 2)
         self.assertIn("other users can write", error)
 
@@ -1435,7 +1515,7 @@ class MetadataDirectoryTest(unittest.TestCase):
         path = os.path.join(self.tmp, "private")
         os.makedirs(path)
         os.chmod(path, 0o700)
-        status, error, _ = start("--check", *self.base, "--metadata-dir", path)
+        status, error, _ = start("jsonrpc", "check", *self.base, "--metadata-dir", path)
         self.assertEqual(status, 0, error)
 
     def test_default_directory_is_made_and_is_the_same_for_each_process(self):
@@ -1452,7 +1532,9 @@ class MetadataDirectoryTest(unittest.TestCase):
         target = os.path.join(self.tmp, "target")
         os.makedirs(target)
         os.symlink(target, self.parent)
-        status, error, _ = start("--check", *self.base, environment=self.environment)
+        status, error, _ = start(
+            "jsonrpc", "check", *self.base, environment=self.environment
+        )
         self.assertEqual(status, 2)
         self.assertIn("is not a directory", error)
 
@@ -1463,7 +1545,7 @@ class MetadataDirectoryTest(unittest.TestCase):
             os.chmod(self.default, 0o700)
             os.chmod(path, 0o777)
             status, error, _ = start(
-                "--check", *self.base, environment=self.environment
+                "jsonrpc", "check", *self.base, environment=self.environment
             )
             self.assertEqual(status, 2, path)
             self.assertIn("other users can write", error)
@@ -1474,7 +1556,9 @@ class MetadataDirectoryTest(unittest.TestCase):
     def test_default_directory_of_a_different_user(self):
         os.makedirs(self.default)
         os.chown(self.parent, 12345, 12345)
-        status, error, _ = start("--check", *self.base, environment=self.environment)
+        status, error, _ = start(
+            "jsonrpc", "check", *self.base, environment=self.environment
+        )
         self.assertEqual(status, 2)
         self.assertIn("a different user owns", error)
 
@@ -1497,7 +1581,7 @@ class MetadataTrustTest(unittest.TestCase):
         self.certificate = self.federation.path.replace(".key", ".crt")
 
     def start_error(self, *options):
-        status, error, _ = start(*self.base, *options)
+        status, error, _ = start("jsonrpc", "serve", *self.base, *options)
         self.assertEqual(status, 2, error)
         return error
 

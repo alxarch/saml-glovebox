@@ -1,15 +1,17 @@
 // saml-glovebox, the SAML to JSON Adapter: all the XML work of SAML behind JSON-RPC on stdin and
 // stdout.
-// SPECIFICATION.md describes the program. This file has the command line and the request
-// loop.
+// SPECIFICATION.md describes the program. This file runs the command of the command line
+// (command.hpp), and has the request loop of jsonrpc serve.
 #include <chrono>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "command.hpp"
 #include "embedded.hpp"
 #include "libraries.hpp"
 #include "limits.hpp"
@@ -109,55 +111,46 @@ static int32_t serve() {
     }
 }
 
-// Does the work of the command line. Returns the exit status.
-static int32_t run(std::vector<std::string> options) {
-    // The commands that do no SAML work: one option, and no other option with it.
-    if (options.size() == 1 && options[0] == "--help") {
-        return print(help_text());
+// The bytes of a JSON Schema of the executable.
+static std::string schema_text(SchemaName name) {
+    switch (name) {
+    case SchemaName::OPENRPC:
+        return rpc::schema_text();
+    case SchemaName::SETTINGS:
+        return settings_schema_text();
+    case SchemaName::DESCRIPTOR:
+        return std::string(descriptor_schema_bytes());
     }
-    if (options.size() == 1 && options[0] == "--schema") {
-        return print(rpc::schema_text());
-    }
-    if (options.size() == 1 && options[0] == "--settings-schema") {
-        return print(settings_schema_text());
-    }
-    if (options.size() == 1 && options[0] == "--descriptor-schema") {
-        return print(std::string(descriptor_schema_bytes()));
-    }
+    throw std::logic_error("a SchemaName with no schema");
+}
 
-    start_libraries();
-    if (options.size() == 1 && options[0] == "--version") {
+// Does the work of the command line. Returns the exit status. Each command starts only the
+// parts that it uses: the help and the schemas start no library.
+static int32_t run(const std::vector<std::string> &arguments) {
+    Command command = parse_command(arguments);
+    switch (name_of(command)) {
+    case PrintHelp::name:
+        return print(help_text(std::get<PrintHelp>(command).command));
+    case PrintSchema::name:
+        return print(schema_text(std::get<PrintSchema>(command).schema));
+    case PrintVersion::name:
+        start_libraries();
         return print(version_text());
-    }
-
-    // --check and --self-test can be at each place between the other options.
-    bool check_only = false;
-    bool self_test = false;
-    for (size_t i = 0; i < options.size();) {
-        if (options[i] == "--check") {
-            check_only = true;
-            options.erase(options.begin() + static_cast<int64_t>(i));
-            continue;
-        }
-        if (options[i] == "--self-test") {
-            self_test = true;
-            options.erase(options.begin() + static_cast<int64_t>(i));
-            continue;
-        }
-        i = i + 1;
-    }
-
-    start_process(options);
-    if (check_only || self_test) {
-        if (self_test) {
-            run_self_test();
-        }
-        if (check_only) {
-            return print("saml-glovebox: the settings, the descriptor and the keys are correct\n");
-        }
+    case JsonrpcServe::name:
+        start_libraries();
+        start_process(std::get<JsonrpcServe>(command).settings);
+        return serve();
+    case JsonrpcCheck::name:
+        start_libraries();
+        start_process(std::get<JsonrpcCheck>(command).settings);
+        return print("saml-glovebox: the settings, the descriptor and the keys are correct\n");
+    case JsonrpcSelfTest::name:
+        start_libraries();
+        start_process(std::get<JsonrpcSelfTest>(command).settings);
+        run_self_test();
         return print("saml-glovebox: the self-test passed\n");
     }
-    return serve();
+    throw std::logic_error("a CommandName with no work");
 }
 
 int main(int argc, char **argv) {
@@ -166,14 +159,14 @@ int main(int argc, char **argv) {
     std::signal(SIGPIPE, SIG_IGN);
     try {
         // argv[0] is the name of the program. The options start at argv[1].
-        std::vector<std::string> options;
+        std::vector<std::string> arguments;
         for (int32_t i = 1; i < argc; i++) {
-            options.push_back(argv[i]);
+            arguments.push_back(argv[i]);
         }
-        return run(options);
+        return run(arguments);
     } catch (const StartError &error) {
         std::fprintf(stderr, "saml-glovebox: %s\n", error.message.c_str());
-        std::fputs("saml-glovebox: --help gives the options\n", stderr);
+        std::fputs("saml-glovebox: saml-glovebox help gives the commands and their options\n", stderr);
         return EXIT_START_ERROR;
     } catch (const Refusal &refusal) {
         std::fprintf(stderr, "saml-glovebox: %s\n", refusal.message.c_str());

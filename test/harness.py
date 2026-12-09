@@ -9,6 +9,10 @@ EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
 # The executable with the test methods (src/testing/test_methods.cpp).
 TEST_EXECUTABLE = os.environ.get("SAML_GLOVEBOX_TEST", "/test-bin/saml-glovebox-test")
 
+# The command words of the jsonrpc commands (SPECIFICATION.md, section 4.1).
+SERVE = ["jsonrpc", "serve"]
+CHECK = ["jsonrpc", "check"]
+
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 EXIT_TIME_LIMIT = 70
@@ -317,7 +321,7 @@ class Process:
         # and then the process waits in the write of a log line and gives no response.
         self.log_file = tempfile.TemporaryFile()
         self.process = subprocess.Popen(
-            [executable, *options],
+            [executable, *SERVE, *options],
             env=environment,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
