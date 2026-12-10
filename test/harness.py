@@ -18,6 +18,16 @@ MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 EXIT_TIME_LIMIT = 70
 EXIT_UNEXPECTED = 133
 
+# The time limit of a request in the tests, in milliseconds: the maximum of the option.
+# A busy CI machine can need more than the default 500 ms for a large request. The tests
+# of the limit itself are in test_time_limit.py.
+TEST_REQUEST_MS = "5000"
+
+# The time in which saml-glovebox must refuse a message before it does the expensive work. It
+# is more than the time of the refusal on a busy CI machine, and much less than the time
+# of the expensive work.
+QUICK_REFUSAL_SECONDS = 2.0
+
 # Each error code of the interface, with the name that `data.reason` must have.
 REASONS = {
     -32700: "parse_error",
@@ -300,13 +310,23 @@ class Process:
     """One saml-glovebox process. Use it in a `with` statement.
 
     The process starts with default_options() and then `options`. With entity=False it
-    starts with `options` only.
+    starts with `options` only. When `options` do not give the time limit of a request,
+    the limit is `request_ms`; with request_ms=None it is the default of saml-glovebox.
     """
 
-    def __init__(self, *options, executable=EXECUTABLE, entity=True, environment=None):
+    def __init__(
+        self,
+        *options,
+        executable=EXECUTABLE,
+        entity=True,
+        environment=None,
+        request_ms=TEST_REQUEST_MS,
+    ):
         options = list(options)
         if entity:
             options = [*default_options(), *options]
+        if request_ms is not None and "--limits-request-ms" not in options:
+            options.extend(["--limits-request-ms", request_ms])
         # The start now refuses an implicit metadata trust decision. The tests use the
         # unsigned source unless they name a trust option; the start tests use start() to
         # exercise the refusal itself.

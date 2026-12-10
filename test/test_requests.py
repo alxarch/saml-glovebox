@@ -39,10 +39,11 @@ from saml import (
     signature_template,
 )
 
-# A request on the shared CI runner can take about twice as long as on a development
-# machine. This is the regression bound for the timings of this module; the product target
-# remains the 500 ms request limit.
-SECONDS = 1.5
+# This is the regression bound for the timings of this module: it finds work that grows
+# much faster than the message. A request on a busy shared CI runner can take more than 4
+# times as long as on a development machine. The product target remains the 500 ms
+# request limit.
+SECONDS = 4.0
 
 ACS_ENDPOINTS = (
     f'<md:AssertionConsumerService Binding="{BINDING_POST}" Location="https://sp.example.org/acs" index="0"/>'

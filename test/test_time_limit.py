@@ -59,7 +59,7 @@ class TimeLimitTest(unittest.TestCase):
             process.close()
 
     def test_default_limit_is_500_ms(self):
-        process = Process(executable=TEST_EXECUTABLE)
+        process = Process(executable=TEST_EXECUTABLE, request_ms=None)
         start = time.monotonic()
         self.assertIsNone(process.request("test.spin", {"milliseconds": 30000}))
         seconds = time.monotonic() - start

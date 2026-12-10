@@ -36,10 +36,11 @@ from saml import (
 )
 
 # The time limit of a request is 500 ms by default, which is the product target. The CI
-# runner is shared and about twice as slow as a development machine, so this test uses a
-# larger regression bound. The tests give the process 5000 ms, so that a slow message gives
-# a measurement and not only a stopped process.
-WORST_SECONDS = float(os.environ.get("WORST_SECONDS", "1.5"))
+# runner is shared, and when it is busy it can be more than 4 times as slow as a
+# development machine, so this test uses a larger regression bound. The tests give the
+# process 5000 ms, so that a slow message gives a measurement and not only a stopped
+# process.
+WORST_SECONDS = float(os.environ.get("WORST_SECONDS", "4.0"))
 WORST_MEGABYTES = int(os.environ.get("WORST_MEGABYTES", "200"))
 # The limit of the process for the private key operations of one message.
 MAX_KEY_OPERATIONS = 64

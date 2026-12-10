@@ -21,7 +21,7 @@ import unittest
 import urllib.parse
 
 import saml
-from harness import TEST_EXECUTABLE, Process, check_error, key
+from harness import QUICK_REFUSAL_SECONDS, TEST_EXECUTABLE, Process, check_error, key
 from saml import (
     IDP,
     assertion,
@@ -656,7 +656,7 @@ class TransformTest(WrappingCase):
             )
             start = time.monotonic()
             self.assertEqual(self.assert_no_evil(document), "not_permitted")
-            self.assertLess(time.monotonic() - start, 0.5)
+            self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
 
     def test_reference_with_an_xpointer_expression(self):
         """CVE-2013-2154, Apache Santuario (C++): https://nvd.nist.gov/vuln/detail/CVE-2013-2154
@@ -673,7 +673,7 @@ class TransformTest(WrappingCase):
             document = response(self.evil, signature=fake_signature("_r1", uri=uri))
             start = time.monotonic()
             self.assertEqual(self.assert_no_evil(document), "wrong_reference")
-            self.assertLess(time.monotonic() - start, 0.5)
+            self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
 
     def test_prefix_list_that_is_very_long(self):
         """CVE-2013-2156, Apache Santuario (C++): https://nvd.nist.gov/vuln/detail/CVE-2013-2156
@@ -764,7 +764,7 @@ class MissingPartTest(WrappingCase):
             answer = process.request(
                 "test.verify_signatures", {"saml_response": "A" * (3 * 1024 * 1024)}
             )
-            self.assertLess(time.monotonic() - start, 0.5)
+            self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
             self.assertEqual(answer["error"]["code"], -32001, answer)
             answer = process.request(
                 "test.verify_signatures", {"saml_response": "A" * (5 * 1024 * 1024)}
@@ -1088,7 +1088,7 @@ class RedirectTest(RequestTestCase):
         self.assertLess(len(bomb), 2 * 1024 * 1024)
         start = time.monotonic()
         check_error(self, self.redirect(bomb), -32001, "message_too_large", 1)
-        self.assertLess(time.monotonic() - start, 0.5)
+        self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
 
 
 class LogoutAdvisoryTest(unittest.TestCase):

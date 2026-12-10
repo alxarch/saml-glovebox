@@ -69,8 +69,14 @@ def check(*options):
 
 
 def info(*options):
-    """Starts the process with these options and returns the result of process.info."""
-    with Process("--metadata-dir", metadata_dir(), *options, entity=False) as process:
+    """Starts the process with these options and returns the result of process.info.
+
+    The time limit of a request is the one of the options or the settings file, and
+    else the default of saml-glovebox.
+    """
+    with Process(
+        "--metadata-dir", metadata_dir(), *options, entity=False, request_ms=None
+    ) as process:
         response = process.request("process.info")
     return response["result"]
 
@@ -1274,7 +1280,7 @@ class SettingsTest(unittest.TestCase):
         }
         path = write_file("settings.json", json.dumps(settings))
         # The paths of the file are relative to the directory of the file.
-        with Process("--settings", path, entity=False) as process:
+        with Process("--settings", path, entity=False, request_ms=None) as process:
             result = process.request("process.info")["result"]
         self.assertEqual(result["limits"]["request_ms"], 300)
         self.assertEqual(result["metadata_max_age_seconds"], 60)

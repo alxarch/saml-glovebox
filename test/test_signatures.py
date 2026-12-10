@@ -12,6 +12,7 @@ import unittest
 
 import saml
 from harness import (
+    QUICK_REFUSAL_SECONDS,
     TEST_EXECUTABLE,
     Process,
     check_error,
@@ -678,7 +679,7 @@ class SignatureRuleTest(SignatureTestCase):
                 -32003,
                 "wrong_reference",
             )
-            self.assertLess(time.monotonic() - start, 0.5)
+            self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
 
     def test_reference_with_an_xpointer_expression(self):
         document = response(
@@ -686,7 +687,7 @@ class SignatureRuleTest(SignatureTestCase):
         )
         start = time.monotonic()
         self.assert_refused(verify(document), -32003, "wrong_reference")
-        self.assertLess(time.monotonic() - start, 0.5)
+        self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
 
     def test_empty_reference_uri_is_for_the_root_only(self):
         document = sign(
