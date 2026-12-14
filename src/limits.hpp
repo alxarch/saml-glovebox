@@ -6,19 +6,19 @@
 #include <cstdint>
 
 // The bytes of one request line, without the line feed.
-const size_t MAX_REQUEST_BYTES = 4 * 1024 * 1024;
+const size_t MAX_REQUEST_BYTES = size_t{4} * 1024 * 1024;
 // The bytes of one response line, without the line feed.
-const size_t MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const size_t MAX_RESPONSE_BYTES = size_t{8} * 1024 * 1024;
 // The levels of arrays and objects in the JSON of a request.
 const size_t MAX_JSON_DEPTH = 64;
 
 // The bytes of one SAML message after decoding.
-const size_t MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+const size_t MAX_MESSAGE_BYTES = size_t{2} * 1024 * 1024;
 // The bytes of one metadata document: the descriptor of the local entity, or of a peer.
-const size_t MAX_METADATA_BYTES = 1024 * 1024;
+const size_t MAX_METADATA_BYTES = size_t{1024} * 1024;
 // The bytes of a settings file and of a private key file.
-const size_t MAX_SETTINGS_BYTES = 1024 * 1024;
-const size_t MAX_KEY_BYTES = 64 * 1024;
+const size_t MAX_SETTINGS_BYTES = size_t{1024} * 1024;
+const size_t MAX_KEY_BYTES = size_t{64} * 1024;
 
 // The limits for the content of one XML document. SPECIFICATION.md, section 6.3.
 const int64_t MAX_ELEMENT_ATTRIBUTES = 64;
