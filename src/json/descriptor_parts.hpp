@@ -1,305 +1,219 @@
-// The templates of the parts of the descriptor that do not name a struct of the model: the
-// parser of a word of an enum, the patterns of the values, and the parts of a text, a
-// number, a list and a union. The header of each group of the model includes it
-// (descriptor_texts.hpp, descriptor_keys.hpp, ...). It does not include descriptor_model.hpp:
-// a change of a struct does not change it.
+// The parts of the reader and the writer of the descriptor that more than one file of
+// src/json uses. Only the files descriptor*.cpp, encode_entity.cpp and encode_metadata.cpp
+// include this header: it names yyjson.
 //
-// The parts. reflect-cpp makes the read of a struct `always_inline`, so the read of the root
-// object puts the code of each struct of the model in one function, and `extern template`
-// does not stop that. Here each struct and each union that is a member of a different struct
-// is a part: its read and its write are functions that are not inline (StructPart,
-// UnionPart, MirrorPart), and the .cpp file of its group has their code (descriptor_texts.cpp,
-// descriptor_keys.cpp, ...). A file compiles the members of its own structs only, and calls
-// the functions of the parts that are in different files.
+// The read functions. Each one takes a JSON value and gives the struct of
+// descriptor_model.hpp, or throws FormProblem for the first value that does not have the
+// form of descriptor.schema.json. In an object the first problem is the first one in the
+// order of the text: a member that the object cannot have, or a member whose value does
+// not have its form. A necessary member that is not there comes after these, in the order
+// of the schema. A list is examined item by item, and its number of items after that.
 //
-// A group header has the parsers of its types, and includes the group headers of the types
-// of its members. A file that reads or writes a struct of the model includes the header of
-// its group: with no parser of a type, reflect-cpp reads the type with no check.
+// `context` is the text in front of the message of a problem: it names each member from the
+// root object to the value ("Failed to parse field 'ui_info': "). descriptor.cpp makes the
+// JSON pointer of a problem from these names, so the texts of the messages are fixed.
+//
+// The write functions. Each one gives the JSON value of a struct, made in `doc`. A member
+// with no value is not written, and a list with no item is not written (put_list).
+//
+// The files: descriptor_values.cpp (the JSON types, the values with a form, the words),
+// descriptor_texts.cpp, descriptor_endpoints.cpp, descriptor_keys.cpp, descriptor_ui.cpp,
+// descriptor_extensions.cpp (one group of the model each), descriptor_sp.cpp and
+// descriptor_idp.cpp (the members of a role).
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
+#include <vector>
 
-#include <rfl.hpp>
-#include <rfl/json.hpp>
-
-#include "../algorithms.hpp"
-#include "../items.hpp"
-#include "../profiles/profiles.hpp"
-#include "../words.hpp"
-#include "reflect.hpp"
+#include "../descriptor_model.hpp"
+#include "yy.hpp"
 
 namespace json {
 
-// ---- The parser of a word of an enum ----
-//
-// The JSON of an `enum class` of fixed words is the text of its word. `Text` gives the word
-// of a value and `Word` gives the value of a word; both are functions of words.hpp or of
-// algorithms.hpp, so the words are stated once. It is small, so it stays inline.
-
-template <class R, class W, class Enum, class ProcessorsType, std::string_view (*Text)(Enum),
-          std::optional<Enum> (*Word)(std::string_view)>
-struct WordParser {
-    using InputVarType = typename R::InputVarType;
-
-    // The value of the JSON text `var`, or an error if the text is not a word of the list.
-    static rfl::Result<Enum> read(const R &reader, const InputVarType &var) {
-        using Node = rfl::Result<Enum>;
-        return rfl::parsing::Parser<R, W, std::string, ProcessorsType>::read(reader, var)
-            .and_then([](const std::string &text) -> Node {
-                std::optional<Enum> value = Word(text);
-                if (!value.has_value()) {
-                    return rfl::error("the text is not a word of the list");
-                }
-                return value.value();
-            });
-    }
-
-    // Writes the word of `value` into `parent`.
-    template <class P> static void write(const W &writer, const Enum &value, const P &parent) {
-        rfl::parsing::Parser<R, W, std::string, ProcessorsType>::write(
-            writer, std::string(Text(value)), parent);
-    }
+// A value that does not have the form of the schema. `message` is the full text, with the
+// context in front.
+struct FormProblem {
+    std::string message;
 };
 
-// ---- The values with a form and the lists with a number of items ----
-//
-// The patterns of descriptor.schema.json for ctre: a full match of the bytes, \xHH for a
-// byte, and "-" escaped in a class. A byte of 0x80 or more is a part of a character that is
-// not ASCII, and agrees with a class with "^". A pattern has no lookahead over the full
-// text: ctre goes one level deeper for each byte there, and a long text overflows the
-// stack. Each pattern agrees with the same texts as the pattern of the schema.
+// ---- The JSON types (descriptor_values.cpp) ----
 
-using UriPattern =
-    rfl::PatternValidator<R"(^[A-Za-z][A-Za-z0-9+.\-]*:[^\x00-\x20\x7f]+$)", "an absolute URI">;
-using HttpUrlPattern =
-    rfl::PatternValidator<R"(^https?://[^\x00-\x20\x7f]+$)", "an http or https URL">;
-using LangPattern =
-    rfl::PatternValidator<R"(^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$)", "a language tag">;
-// The definition `text`: parts with no white space and no control character, with white
-// space between two parts.
-using TextPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
-                                          "a text with no white space at its ends">;
-using TokenPattern = rfl::PatternValidator<R"(^[^\x00-\x20\x7f]+$)", "a text with no white space">;
-using PathPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
-                                          "a path with no white space at its ends">;
-using DerBase64Pattern =
-    rfl::PatternValidator<R"(^([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$)",
-                          "base64 text with no white space">;
-using LogoUrlPattern = rfl::PatternValidator<
-    R"(^(https?://[^\x00-\x20\x7f]+|data:image/(png|jpeg|gif|webp)[;,][^\x00-\x20\x7f]*)$)",
-    "an http or https URL, or a data URL of an image">;
-using KeywordPattern = rfl::PatternValidator<R"(^[^\x00-\x20+]+( [^\x00-\x20+]+)*$)", "a keyword">;
-using ExtensionNamePattern =
-    rfl::PatternValidator<R"(^[A-Za-z_][A-Za-z0-9._\-]*$)", "an XML name with no prefix">;
-// The definition `extension_value`: the two forms of the schema, with and without a line
-// feed at the end, are one class of characters.
-using ExtensionValuePattern =
-    rfl::PatternValidator<R"(^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$)", "a value of an extension">;
-using AttributeValuePattern =
-    rfl::PatternValidator<R"(^([^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*)?$)",
-                          "a text with no white space at its ends">;
-using NodeCountryPattern = rfl::PatternValidator<R"(^[A-Z]{2}$)", "an ISO 3166-1 alpha-2 code">;
-using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
-using UtcTimePattern =
-    rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
-                          "a UTC time">;
+// The members of a JSON object, in the order of the text.
+using Members = std::vector<std::pair<std::string, yyjson_val *>>;
 
-// The characters of a text that the schema counts: the code points of UTF-8, not the bytes
-// (descriptor_texts.cpp).
+// The members of `value`. Throws if it is not a JSON object.
+Members expect_object(yyjson_val *value, const std::string &context);
+
+// The context of the member `name` of the object with the context `context`.
+std::string member_context(const std::string &context, std::string_view name);
+
+// The problem of a member that the object cannot have.
+FormProblem unused_member(const std::string &context, std::string_view name);
+
+// Throws if `object` does not have the member `name`.
+void expect_member(yyjson_val *object, const char *name, const std::string &context);
+
+// The items of `value`. Throws if it is not a JSON array.
+std::vector<yyjson_val *> expect_array(yyjson_val *value, const std::string &context);
+
+// Throws if a list of `count` items does not have `minimum` to `maximum` items.
+void expect_item_count(size_t count, size_t minimum, size_t maximum, const std::string &context);
+
+// The text of a JSON string.
+std::string read_string(yyjson_val *value, const std::string &context);
+
+// The text of a JSON string of `minimum` to `maximum` characters.
+std::string read_string_of(yyjson_val *value, size_t minimum, size_t maximum,
+                           const std::string &context);
+
+// true or false.
+bool read_bool(yyjson_val *value, const std::string &context);
+
+// A JSON integer from `minimum` to `maximum`. A number with a fraction or an exponent is
+// not an integer.
+int64_t read_number(yyjson_val *value, int64_t minimum, int64_t maximum,
+                    const std::string &context);
+
+// The problem of a text that does not have its form. `form` names the form: "a language
+// tag".
+FormProblem wrong_form(const std::string &context, std::string_view text, std::string_view form);
+
+// The problem of a text that is not a word of its list.
+FormProblem not_a_word(const std::string &context);
+
+// The characters of a text that the schema counts: the code points of UTF-8, not the bytes.
 size_t text_characters(std::string_view text);
 
-// The first characters of a text for an error message: 32 bytes at most, with "..." if the
-// text is longer. A long value is not repeated in the message.
-std::string short_prefix(std::string_view text);
+// ---- The unions (descriptor_values.cpp) ----
+//
+// A union is a JSON object with a tag member: its word selects the form, and the other
+// members are those of the form.
 
-// A struct of the model with one text field, `text`: the JSON is a string of
-// `MinCharacters` to `MaxCharacters` characters that agrees with `Pattern`. The write does
-// not examine the value.
-template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters> struct TextPart {
-    static rfl::Result<Value> read(const ReflectReader &reader, const ReflectInput &var);
-    static void write(const ReflectWriter &writer, const Value &value, const JsonObject &parent);
-    static void write(const ReflectWriter &writer, const Value &value, const JsonArray &parent);
-};
+// The word of the tag member `tag` of the union `value`. Throws if `value` is not an
+// object, or has no tag that is a text.
+std::string read_union_tag(yyjson_val *value, const char *tag, const std::string &context);
 
-template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters>
-rfl::Result<Value>
-TextPart<Value, Pattern, MinCharacters, MaxCharacters>::read(const ReflectReader &reader,
-                                                             const ReflectInput &var) {
-    return ReflectParser<std::string>::read(reader, var)
-        .and_then([](std::string &&text) -> rfl::Result<Value> {
-            size_t count = text_characters(text);
-            if (count < MinCharacters || count > MaxCharacters) {
-                return rfl::error("the length of the text '" + short_prefix(text) +
-                                  "' is not permitted");
-            }
-            if (!Pattern::validate(text)) {
-                using Name = typename Pattern::Name;
-                return rfl::error("the text '" + short_prefix(text) +
-                                  "' does not have the form of " + Name().str());
-            }
-            return Value{.text = std::move(text)};
-        });
-}
+// The context of the members of the form with the word `word`.
+std::string form_context(const std::string &context, std::string_view tag, std::string_view word);
 
-template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters>
-void TextPart<Value, Pattern, MinCharacters, MaxCharacters>::write(const ReflectWriter &writer,
-                                                                   const Value &value,
-                                                                   const JsonObject &parent) {
-    ReflectParser<std::string>::write(writer, value.text, parent);
-}
+// The problem of a tag whose word is no form. `words` has the words of the forms: "file,
+// inline".
+FormProblem unknown_form(const std::string &context, std::string_view tag, std::string_view word,
+                         std::string_view words);
 
-template <class Value, class Pattern, size_t MinCharacters, size_t MaxCharacters>
-void TextPart<Value, Pattern, MinCharacters, MaxCharacters>::write(const ReflectWriter &writer,
-                                                                   const Value &value,
-                                                                   const JsonArray &parent) {
-    ReflectParser<std::string>::write(writer, value.text, parent);
-}
+// ---- The values with a form (descriptor_values.cpp) ----
 
-// A struct of the model with one number field, `number`: the JSON is an integer from
-// `Minimum` to `Maximum`. The write does not examine the value.
-template <class Value, int64_t Minimum, int64_t Maximum> struct NumberPart {
-    static rfl::Result<Value> read(const ReflectReader &reader, const ReflectInput &var);
-    static void write(const ReflectWriter &writer, const Value &value, const JsonObject &parent);
-};
+EntityId read_entity_id(yyjson_val *value, const std::string &context);
+Uri read_uri(yyjson_val *value, const std::string &context);
+HttpUrl read_http_url(yyjson_val *value, const std::string &context);
+Lang read_lang(yyjson_val *value, const std::string &context);
+Text read_text(yyjson_val *value, const std::string &context);
+EndpointIndex read_endpoint_index(yyjson_val *value, const std::string &context);
 
-template <class Value, int64_t Minimum, int64_t Maximum>
-rfl::Result<Value> NumberPart<Value, Minimum, Maximum>::read(const ReflectReader &reader,
-                                                             const ReflectInput &var) {
-    return ReflectParser<int64_t>::read(reader, var)
-        .and_then([](int64_t number) -> rfl::Result<Value> {
-            if (number < Minimum || number > Maximum) {
-                return rfl::error("the number " + std::to_string(number) + " is out of range");
-            }
-            return Value{.number = number};
-        });
-}
+// The member `conforms_to`: a list of the names of profiles, with no limit here.
+std::vector<profiles::Profile> read_conforms_to(yyjson_val *value, const std::string &context);
 
-template <class Value, int64_t Minimum, int64_t Maximum>
-void NumberPart<Value, Minimum, Maximum>::write(const ReflectWriter &writer, const Value &value,
-                                                const JsonObject &parent) {
-    ReflectParser<int64_t>::write(writer, value.number, parent);
-}
+// ---- The groups of the model: read ----
 
-// A list of the model with its limits, `Items<Item, Min, Max>` (items.hpp): the JSON is an
-// array of `Min` to `Max` items. The write does not examine the number, and a list with no
-// item is not written: a descriptor has none, and the projection of metadata.describe
-// (encode_metadata.cpp) does not write one.
-template <class List> struct ListPart {
-    using Vector = decltype(List::items);
-    static rfl::Result<List> read(const ReflectReader &reader, const ReflectInput &var);
-    static void write(const ReflectWriter &writer, const List &value, const JsonObject &parent);
-};
+// descriptor_texts.cpp
+LocalizedTexts read_localized_texts(yyjson_val *value, const std::string &context);
+LocalizedUrls read_localized_urls(yyjson_val *value, const std::string &context);
+Organization read_organization(yyjson_val *value, const std::string &context);
+Contacts read_contacts(yyjson_val *value, const std::string &context);
+Registration read_registration(yyjson_val *value, const std::string &context);
+AttributeValues read_attribute_values(yyjson_val *value, const std::string &context);
+EntityAttributes read_entity_attributes(yyjson_val *value, const std::string &context);
+AttributeDeclarations read_attribute_declarations(yyjson_val *value, const std::string &context);
 
-template <class List>
-rfl::Result<List> ListPart<List>::read(const ReflectReader &reader, const ReflectInput &var) {
-    return ReflectParser<Vector>::read(reader, var)
-        .and_then([](Vector &&items) -> rfl::Result<List> {
-            if (items.size() < List::min_items || items.size() > List::max_items) {
-                return rfl::error("the number of items is not permitted");
-            }
-            return List{.items = std::move(items)};
-        });
-}
+// descriptor_endpoints.cpp
+AssertionConsumerServices read_assertion_consumer_services(yyjson_val *value,
+                                                           const std::string &context);
+AttributeConsumingServices read_attribute_consuming_services(yyjson_val *value,
+                                                             const std::string &context);
+DiscoveryResponses read_discovery_responses(yyjson_val *value, const std::string &context);
+SingleSignOnServices read_single_sign_on_services(yyjson_val *value, const std::string &context);
+SingleLogoutServices read_single_logout_services(yyjson_val *value, const std::string &context);
+NameIdFormats read_name_id_formats(yyjson_val *value, const std::string &context);
 
-template <class List>
-void ListPart<List>::write(const ReflectWriter &writer, const List &value,
-                           const JsonObject &parent) {
-    if (value.items.empty()) {
-        return;
-    }
-    ReflectParser<Vector>::write(writer, value.items, parent);
-}
+// descriptor_keys.cpp
+DescriptorKeys read_keys(yyjson_val *value, const std::string &context);
+AlgorithmSupport read_algorithm_support(yyjson_val *value, const std::string &context);
+Scopes read_scopes(yyjson_val *value, const std::string &context);
 
-// A union of the model. It is a std::variant, and reflect-cpp reads and writes the tagged
-// union `Json` of the same forms. A form is selected by its tag, so no form is tried.
-template <class Variant, class Json> struct UnionPart {
-    static rfl::Result<Variant> read(const ReflectReader &reader, const ReflectInput &var);
-    static void write(const ReflectWriter &writer, const Variant &value, const JsonObject &parent);
-    static void write(const ReflectWriter &writer, const Variant &value, const JsonArray &parent);
-};
+// descriptor_ui.cpp
+UiInfo read_ui_info(yyjson_val *value, const std::string &context);
+DiscoHints read_disco_hints(yyjson_val *value, const std::string &context);
+SpEidas read_sp_eidas(yyjson_val *value, const std::string &context);
+IdpEidas read_idp_eidas(yyjson_val *value, const std::string &context);
 
-template <class Variant, class Json>
-rfl::Result<Variant> UnionPart<Variant, Json>::read(const ReflectReader &reader,
-                                                    const ReflectInput &var) {
-    return ReflectParser<Json>::read(reader, var).transform([](const Json &value) {
-        return value.variant().visit([](const auto &form) { return Variant(form); });
-    });
-}
+// descriptor_extensions.cpp
+ExtensionList1 read_extensions(yyjson_val *value, const std::string &context);
 
-template <class Variant, class Json>
-void UnionPart<Variant, Json>::write(const ReflectWriter &writer, const Variant &value,
-                                     const JsonObject &parent) {
-    std::visit([&writer, &parent](
-                   const auto &form) { ReflectParser<Json>::write(writer, Json(form), parent); },
-               value);
-}
+// The descriptor of a role of the root object `root`: the members of the role, and the
+// members `document`, `version`, `protocol` and `role`, which descriptor.cpp examined
+// (descriptor_sp.cpp and descriptor_idp.cpp).
+SpDescriptor read_sp_descriptor(yyjson_val *root);
+IdpDescriptor read_idp_descriptor(yyjson_val *root);
 
-template <class Variant, class Json>
-void UnionPart<Variant, Json>::write(const ReflectWriter &writer, const Variant &value,
-                                     const JsonArray &parent) {
-    std::visit([&writer, &parent](
-                   const auto &form) { ReflectParser<Json>::write(writer, Json(form), parent); },
-               value);
-}
+// ---- The groups of the model: write ----
+
+// Adds the member `name` with the JSON array `list` at the end of `object`. Adds nothing
+// for an array with no item: a descriptor has no list with no item, and the projection of
+// metadata.describe and the file of an entity do not write one.
+void put_list(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name, yyjson_mut_val *list);
+
+// descriptor_texts.cpp
+yyjson_mut_val *localized_texts_value(yyjson_mut_doc *doc, const LocalizedTexts &texts);
+yyjson_mut_val *localized_urls_value(yyjson_mut_doc *doc, const LocalizedUrls &urls);
+yyjson_mut_val *organization_value(yyjson_mut_doc *doc, const Organization &organization);
+yyjson_mut_val *contacts_value(yyjson_mut_doc *doc, const Contacts &contacts);
+yyjson_mut_val *registration_value(yyjson_mut_doc *doc, const Registration &registration);
+yyjson_mut_val *attribute_values_value(yyjson_mut_doc *doc, const AttributeValues &values);
+yyjson_mut_val *entity_attributes_value(yyjson_mut_doc *doc, const EntityAttributes &attributes);
+yyjson_mut_val *attribute_declarations_value(yyjson_mut_doc *doc,
+                                             const AttributeDeclarations &attributes);
+
+// descriptor_endpoints.cpp
+yyjson_mut_val *assertion_consumer_services_value(yyjson_mut_doc *doc,
+                                                  const AssertionConsumerServices &services);
+yyjson_mut_val *attribute_consuming_services_value(yyjson_mut_doc *doc,
+                                                   const AttributeConsumingServices &services);
+yyjson_mut_val *discovery_responses_value(yyjson_mut_doc *doc, const DiscoveryResponses &responses);
+yyjson_mut_val *single_sign_on_services_value(yyjson_mut_doc *doc,
+                                              const SingleSignOnServices &services);
+yyjson_mut_val *single_logout_services_value(yyjson_mut_doc *doc,
+                                             const SingleLogoutServices &services);
+yyjson_mut_val *name_id_formats_value(yyjson_mut_doc *doc, const NameIdFormats &formats);
+
+// descriptor_keys.cpp
+yyjson_mut_val *keys_value(yyjson_mut_doc *doc, const DescriptorKeys &keys);
+yyjson_mut_val *algorithm_support_value(yyjson_mut_doc *doc, const AlgorithmSupport &support);
+yyjson_mut_val *scopes_value(yyjson_mut_doc *doc, const Scopes &scopes);
+
+// descriptor_ui.cpp
+yyjson_mut_val *ui_info_value(yyjson_mut_doc *doc, const UiInfo &ui_info);
+yyjson_mut_val *disco_hints_value(yyjson_mut_doc *doc, const DiscoHints &hints);
+yyjson_mut_val *sp_eidas_value(yyjson_mut_doc *doc, const SpEidas &eidas);
+yyjson_mut_val *idp_eidas_value(yyjson_mut_doc *doc, const IdpEidas &eidas);
+
+// descriptor_extensions.cpp
+yyjson_mut_val *extensions_value(yyjson_mut_doc *doc, const ExtensionList1 &extensions);
+
+// Adds the members of a role that are optional and that the descriptor and the projection
+// of metadata.describe have, at the end of `object`: `single_logout_services` to
+// `entity_extensions`, in the order of the schema (descriptor_sp.cpp and
+// descriptor_idp.cpp).
+void put_sp_optional_members(yyjson_mut_doc *doc, yyjson_mut_val *object, const SpDescriptor &sp);
+void put_idp_optional_members(yyjson_mut_doc *doc, yyjson_mut_val *object,
+                              const IdpDescriptor &idp);
+
+// Adds the members of the role of a descriptor at the end of `object`: `conforms_to` to
+// `entity_extensions` (descriptor_sp.cpp and descriptor_idp.cpp).
+void put_sp_descriptor(yyjson_mut_doc *doc, yyjson_mut_val *object, const SpDescriptor &sp);
+void put_idp_descriptor(yyjson_mut_doc *doc, yyjson_mut_val *object, const IdpDescriptor &idp);
 
 } // namespace json
-
-namespace rfl::parsing {
-
-// The words of the enums: one partial specialization for each enum class.
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, profiles::Profile, ProcessorsType>
-    : ::json::WordParser<R, W, profiles::Profile, ProcessorsType, profiles::name,
-                         profiles::from_text> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, ContactType, ProcessorsType>
-    : ::json::WordParser<R, W, ContactType, ProcessorsType, contact_type_text,
-                         contact_type_from_text> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, Binding, ProcessorsType>
-    : ::json::WordParser<R, W, Binding, ProcessorsType, binding_text, binding_from_text> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, SpType, ProcessorsType>
-    : ::json::WordParser<R, W, SpType, ProcessorsType, sp_type_text, sp_type_from_text> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, XsiType, ProcessorsType>
-    : ::json::WordParser<R, W, XsiType, ProcessorsType, xsi_type_name, xsi_type_from_name> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, EncryptionMethod, ProcessorsType>
-    : ::json::WordParser<R, W, EncryptionMethod, ProcessorsType, encryption_method_word,
-                         encryption_method_from_word> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, KeyTransportAlgorithm, ProcessorsType>
-    : ::json::WordParser<R, W, KeyTransportAlgorithm, ProcessorsType, key_transport_text,
-                         key_transport_from_text> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, SignatureMethod, ProcessorsType>
-    : ::json::WordParser<R, W, SignatureMethod, ProcessorsType, signature_method_word,
-                         signature_method_from_word> {};
-
-template <class R, class W, class ProcessorsType>
-struct Parser<R, W, DigestMethod, ProcessorsType>
-    : ::json::WordParser<R, W, DigestMethod, ProcessorsType, digest_method_word,
-                         digest_method_from_word> {};
-
-// One partial specialization for all lists with limits. The explicit instance of the
-// ListPart of each list is in the .cpp file of its group, as for the other parts.
-template <class Item, size_t Min, size_t Max>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, Items<Item, Min, Max>,
-              ::json::ReflectProcessors> : ::json::ListPart<Items<Item, Min, Max>> {};
-
-} // namespace rfl::parsing
