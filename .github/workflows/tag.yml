@@ -1,7 +1,7 @@
 name: tag
 
-# Releases main when it has another version of OpenSSL, libxml2 or xmlsec than the last
-# release: after the workflow `test` passes on main, it makes the tag of the next patch
+# Releases main when it has another version of Fil-C, OpenSSL, libxml2, xmlsec, zlib or yyjson
+# than the last release: after the workflow `test` passes on main, it makes the tag of the next patch
 # version and starts the workflow `release`. It does nothing before the first release.
 on:
   workflow_run:

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Writes the tag of the release that HEAD needs, or nothing. HEAD needs a release when its
-# Dockerfile has another version of OpenSSL, libxml2 or xmlsec than the last release. The tag
-# is the next patch version. The workflow `tag` uses it. The clone must have all the tags.
+# Dockerfile has another version of Fil-C or of a library that tools/update-library.py
+# updates than the last release. The tag is the next patch version. The workflow `tag` uses it. The clone must have all the tags.
 set -eu
 
 versions() {
-  git show "$1:Dockerfile" | grep -E '^ARG (OPENSSL|LIBXML2|XMLSEC1)_VERSION='
+  git show "$1:Dockerfile" | grep -E '^ARG (FILC|OPENSSL|LIBXML2|ZLIB|YYJSON|XMLSEC1)_VERSION='
 }
 
 # A later commit of main can have its release before the tests of HEAD are complete.

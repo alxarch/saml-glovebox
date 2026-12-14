@@ -183,11 +183,11 @@ image copies the executable from the test stage, so a build fails if a test fail
 | Build argument | Default |
 | --- | --- |
 | `VERSION` | `0.0.0`: the version that `saml-glovebox version` gives |
-| `FILC_VERSION`, `FILC_SHA256_AMD64`, `FILC_SHA256_ARM64` | `0.687` and the SHA-256 of the two `filc-*` archives |
+| `FILC_VERSION`, `FILC_SHA256_AMD64`, `FILC_SHA256_ARM64` | In the `Dockerfile` |
 | `OPENSSL_VERSION`, `OPENSSL_SHA256` | In the `Dockerfile` |
 | `LIBXML2_VERSION`, `LIBXML2_SHA256` | In the `Dockerfile` |
-| `ZLIB_VERSION`, `ZLIB_SHA256` | `1.4` |
-| `YYJSON_VERSION`, `YYJSON_SHA256` | `0.13.0` |
+| `ZLIB_VERSION`, `ZLIB_SHA256` | In the `Dockerfile` |
+| `YYJSON_VERSION`, `YYJSON_SHA256` | In the `Dockerfile` |
 | `XMLSEC1_VERSION`, `XMLSEC1_SHA256` | In the `Dockerfile` |
 
 [patches/](patches/README.md) has the changes of xmlsec that are not in a release. The start
@@ -249,7 +249,7 @@ Run the script again when the version of a library or of Fil-C changes.
 | `test`, `schema` | The same | `docs/check-schema.py` |
 | `test`, `python` | The same | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
-| `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2 and xmlsec |
+| `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
 | `tag` | After `test` passes on `main` | The tag of the next patch version, if the version of one of these libraries is not the one of the last release |
 | `release` | A `v*` tag, or the workflow `tag` | The tested executables for Linux amd64 and arm64 and `SHA256SUMS`, as a GitHub release |
 
@@ -260,19 +260,24 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-### Updates of OpenSSL, libxml2 and xmlsec
+### Updates of the libraries and of Fil-C
 
-A new release of one of these libraries becomes a release of `saml-glovebox` in three steps.
-Only the second one needs a person:
+A new release of OpenSSL, libxml2, xmlsec, zlib, yyjson or Fil-C becomes a release of
+`saml-glovebox` in three steps. Only the second one needs a person:
 
 1. The workflow `update` runs `tools/update-library.py` for each library. The script checks
-   the signature of the source archive (for libxml2 only the SHA-256 that GNOME publishes),
-   writes the version and the SHA-256 to the `Dockerfile`, and deletes a patch that the
-   release has. The workflow opens the pull request and starts the workflow `test` on it.
+   the archive, writes the version and the SHA-256 to the `Dockerfile`, and deletes a patch
+   that the release has. The workflow opens the pull request and starts the workflow `test` on it.
 2. A person reads the release notes and the result of the tests, and merges.
 3. The workflow `test` passes on `main`. The workflow `tag` then makes the tag of the next
    patch version and starts the workflow `release`. The release has all of `main`, not only
    the update.
+
+| Library | Check of the archive |
+| --- | --- |
+| OpenSSL, xmlsec, zlib | The signature of the project, with the fingerprint of its key in the script |
+| libxml2 | The SHA-256 that GNOME publishes. There is no signature |
+| yyjson, Fil-C | None: the projects publish no signature. The SHA-256 only fixes the archive that the script got, so the review of the pull request is the check |
 
 A newer release of the same series (`MAJOR.MINOR`) has priority over a new series, and the
 pull request says when the series changes. To refuse a version, close its pull request: the
@@ -285,5 +290,5 @@ python3 tools/update-library.py openssl
 The workflow needs the setting "Allow GitHub Actions to create and approve pull requests"
 (Settings, Actions, General), and the workflow `tag` needs a first release by hand. The
 script stops if a project changes its signing key: compare the new fingerprint with the one
-that the project publishes, and then write it to `LIBRARIES` in the script. Fil-C, zlib,
-yyjson and reflect-cpp have no automatic update.
+that the project publishes, and then write it to `LIBRARIES` in the script. reflect-cpp has
+no automatic update.

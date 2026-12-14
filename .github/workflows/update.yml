@@ -1,7 +1,7 @@
 name: update
 
-# Opens a pull request for each new release of OpenSSL, libxml2 and xmlsec, and starts its
-# tests. A person reads and merges it. Then the workflow `tag` makes the release.
+# Opens a pull request for each new release of a library of tools/update-library.py, and
+# starts its tests. A person reads and merges it. Then the workflow `tag` makes the release.
 #
 # The setting "Allow GitHub Actions to create and approve pull requests" of the repository
 # (Settings, Actions, General) must be on.
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        library: [openssl, libxml2, xmlsec1]
+        library: [openssl, libxml2, xmlsec1, zlib, yyjson, filc]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

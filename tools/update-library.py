@@ -4,6 +4,9 @@
     python3 tools/update-library.py openssl
     python3 tools/update-library.py libxml2
     python3 tools/update-library.py xmlsec1
+    python3 tools/update-library.py zlib
+    python3 tools/update-library.py yyjson
+    python3 tools/update-library.py filc
 
 The workflow `update` runs this each day and opens a pull request with the change. The
 script:
@@ -11,9 +14,10 @@ script:
 1. reads the list of the releases. The newest release with the same MAJOR.MINOR as now has
    priority, because a security fix must not wait for the work on a new series. If there is
    none, the script takes the newest release of all;
-2. downloads the source archive and checks it. OpenSSL and xmlsec sign their archives: the
+2. downloads the archives and checks them. OpenSSL, xmlsec and zlib sign their archives: the
    signature must be from the key whose fingerprint is in LIBRARIES. libxml2 has no
-   signature, only the SHA-256 that GNOME publishes beside the archive;
+   signature, only the SHA-256 that GNOME publishes beside the archive. yyjson and Fil-C
+   publish nothing to check: the SHA-256 only fixes the archive that the script got;
 3. writes the version and the SHA-256 to the Dockerfile;
 4. deletes each patches/NAME-*.patch that the new release already has.
 
@@ -52,54 +56,104 @@ class Signer:
 
 @dataclass(frozen=True)
 class Library:
-    title: str
-    # The build arguments are ARGUMENT_VERSION and ARGUMENT_SHA256.
-    argument: str
-    # The repository on GitHub, and the tag of a stable release. None: releases of GNOME.
-    repository: Optional[str]
-    tag: str
-    archive: str
-    signature: Optional[str]
-    signer: Optional[Signer]
-    notes: str
+    """Each URL has the places {version} and {series}."""
 
+    title: str
+    # The build argument of the version is ARGUMENT_VERSION.
+    argument: str
+    # The build argument of each SHA-256, and the URL of its archive.
+    archives: dict
+    notes: str
+    # The repository on GitHub, and the tag of a stable release. None: releases of GNOME.
+    repository: Optional[str] = None
+    tag: str = ""
+    # The check of the archive: a signature with its signer, or a file of SHA-256 sums.
+    signature: Optional[str] = None
+    signer: Optional[Signer] = None
+    sums: Optional[str] = None
+    # How many numbers of the version are its series.
+    series_parts: int = 2
+
+
+OPENSSL = "https://github.com/openssl/openssl/releases"
+XMLSEC = "https://github.com/lsh123/xmlsec/releases"
+ZLIB = "https://github.com/madler/zlib/releases"
+YYJSON = "https://github.com/ibireme/yyjson"
+FILC = "https://github.com/pizlonator/fil-c/releases"
 
 LIBRARIES = {
     "openssl": Library(
         title="OpenSSL",
         argument="OPENSSL",
+        archives={
+            "OPENSSL_SHA256": OPENSSL
+            + "/download/openssl-{version}/openssl-{version}.tar.gz"
+        },
+        notes=OPENSSL + "/tag/openssl-{version}",
         repository="openssl/openssl",
         tag="openssl-{version}",
-        archive="openssl-{version}.tar.gz",
-        signature="openssl-{version}.tar.gz.asc",
+        signature=OPENSSL + "/download/openssl-{version}/openssl-{version}.tar.gz.asc",
         signer=Signer(
             key_url="https://openssl-library.org/source/pubkeys.asc",
             fingerprint="B146647E45A7B33947AB226B2A2C87D161692D40",
         ),
-        notes="https://github.com/openssl/openssl/releases/tag/openssl-{version}",
     ),
     "libxml2": Library(
         title="libxml2",
         argument="LIBXML2",
-        repository=None,
-        tag="",
-        archive="libxml2-{version}.tar.xz",
-        signature=None,
-        signer=None,
+        archives={"LIBXML2_SHA256": GNOME + "/{series}/libxml2-{version}.tar.xz"},
         notes=GNOME + "/{series}/libxml2-{version}.news",
+        sums=GNOME + "/{series}/libxml2-{version}.sha256sum",
     ),
     "xmlsec1": Library(
         title="xmlsec",
         argument="XMLSEC1",
+        archives={
+            "XMLSEC1_SHA256": XMLSEC + "/download/{version}/xmlsec1-{version}.tar.gz"
+        },
+        notes=XMLSEC + "/tag/{version}",
         repository="lsh123/xmlsec",
         tag="{version}",
-        archive="xmlsec1-{version}.tar.gz",
-        signature="xmlsec1-{version}.sig",
+        signature=XMLSEC + "/download/{version}/xmlsec1-{version}.sig",
         signer=Signer(
             key_url="https://www.aleksey.com/xmlsec/download/aleksey%40aleksey.com.gpg",
             fingerprint="00FDD6A7DFB81C88F34B9BF0E63ECDEF9E1D829E",
         ),
-        notes="https://github.com/lsh123/xmlsec/releases/tag/{version}",
+    ),
+    "zlib": Library(
+        title="zlib",
+        argument="ZLIB",
+        archives={"ZLIB_SHA256": ZLIB + "/download/v{version}/zlib-{version}.tar.xz"},
+        notes=ZLIB + "/tag/v{version}",
+        repository="madler/zlib",
+        tag="v{version}",
+        signature=ZLIB + "/download/v{version}/zlib-{version}.tar.xz.asc",
+        signer=Signer(
+            key_url="https://madler.net/madler/pgp.html",
+            fingerprint="5ED46A6721D365587791E2AA783FCD8E58BCAFBA",
+        ),
+    ),
+    "yyjson": Library(
+        title="yyjson",
+        argument="YYJSON",
+        archives={"YYJSON_SHA256": YYJSON + "/archive/refs/tags/{version}.tar.gz"},
+        notes=YYJSON + "/releases/tag/{version}",
+        repository="ibireme/yyjson",
+        tag="{version}",
+    ),
+    "filc": Library(
+        title="Fil-C",
+        argument="FILC",
+        archives={
+            "FILC_SHA256_AMD64": FILC
+            + "/download/v{version}/filc-{version}-linux-x86_64.tar.xz",
+            "FILC_SHA256_ARM64": FILC
+            + "/download/v{version}/filc-{version}-linux-aarch64.tar.xz",
+        },
+        notes=FILC + "/tag/v{version}",
+        repository="pizlonator/fil-c",
+        tag="v{version}",
+        series_parts=1,
     ),
 }
 
@@ -118,17 +172,21 @@ def numbers(version: str) -> tuple:
     return tuple(int(part) for part in version.split("."))
 
 
-def series(version: str) -> str:
-    """MAJOR.MINOR of a version."""
-    return ".".join(version.split(".")[:2])
+def series(library: Library, version: str) -> str:
+    """The first numbers of a version: MAJOR.MINOR, but for Fil-C only MAJOR."""
+    return ".".join(version.split(".")[: library.series_parts])
+
+
+def fill(library: Library, url: str, version: str) -> str:
+    return url.format(version=version, series=series(library, version))
 
 
 def stable_versions(library: Library) -> list:
-    """The versions of the stable releases: X.Y.Z, and no alpha, beta or candidate."""
+    """The versions of the stable releases: only numbers, and no alpha, beta or candidate."""
     if library.repository is None:
         # cache.json of GNOME: [format, files by version, versions, ...].
         names = json.loads(fetch(f"{GNOME}/cache.json"))[2]["libxml2"]
-        pattern = r"(\d+\.\d+\.\d+)"
+        pattern = r"(\d+(?:\.\d+)+)"
     else:
         releases = json.loads(
             fetch(
@@ -140,7 +198,7 @@ def stable_versions(library: Library) -> list:
             for release in releases
             if not release["prerelease"] and not release["draft"]
         ]
-        pattern = re.escape(library.tag).replace(r"\{version\}", r"(\d+\.\d+\.\d+)")
+        pattern = re.escape(library.tag).replace(r"\{version\}", r"(\d+(?:\.\d+)+)")
     matches = [re.fullmatch(pattern, name) for name in names]
     versions = [match.group(1) for match in matches if match]
     if not versions:
@@ -148,19 +206,12 @@ def stable_versions(library: Library) -> list:
     return versions
 
 
-def choose(current: str, versions: list) -> Optional[str]:
+def choose(library: Library, current: str, versions: list) -> Optional[str]:
     """The version to update to, or None."""
     newer = [version for version in versions if numbers(version) > numbers(current)]
-    same_series = [version for version in newer if series(version) == series(current)]
+    now = series(library, current)
+    same_series = [version for version in newer if series(library, version) == now]
     return max(same_series or newer, key=numbers, default=None)
-
-
-def download_url(library: Library, version: str, name: str) -> str:
-    name = name.format(version=version)
-    if library.repository is None:
-        return f"{GNOME}/{series(version)}/{name}"
-    tag = library.tag.format(version=version)
-    return f"https://github.com/{library.repository}/releases/download/{tag}/{name}"
 
 
 def check_signature(signer: Signer, archive: Path, signature: Path) -> None:
@@ -187,20 +238,23 @@ def check_signature(signer: Signer, archive: Path, signature: Path) -> None:
         sys.exit(f"{archive.name}: no good signature of the key {signer.fingerprint}")
 
 
-def download(library: Library, version: str, directory: Path) -> Path:
-    """The source archive in the directory, after the check of its origin."""
-    archive = directory / library.archive.format(version=version)
-    archive.write_bytes(fetch(download_url(library, version, library.archive)))
-    if library.signer is not None and library.signature is not None:
-        signature = directory / "signature"
-        signature.write_bytes(fetch(download_url(library, version, library.signature)))
-        check_signature(library.signer, archive, signature)
-    else:
-        sums = fetch(download_url(library, version, "libxml2-{version}.sha256sum"))
-        expected = f"{sha256(archive)}  {archive.name}"
-        if expected not in sums.decode().splitlines():
-            sys.exit(f"{archive.name}: the SHA-256 is not the one that GNOME publishes")
-    return archive
+def download(library: Library, version: str, directory: Path) -> dict:
+    """The archives in the directory by build argument, after the check of their origin."""
+    archives = {}
+    for argument, url in library.archives.items():
+        url = fill(library, url, version)
+        archives[argument] = directory / url.rsplit("/", 1)[1]
+        archives[argument].write_bytes(fetch(url))
+    for archive in archives.values():
+        if library.signature is not None and library.signer is not None:
+            signature = directory / "signature"
+            signature.write_bytes(fetch(fill(library, library.signature, version)))
+            check_signature(library.signer, archive, signature)
+        elif library.sums is not None:
+            sums = fetch(fill(library, library.sums, version)).decode().splitlines()
+            if f"{sha256(archive)}  {archive.name}" not in sums:
+                sys.exit(f"{archive.name}: the SHA-256 is not the published one")
+    return archives
 
 
 def sha256(path: Path) -> str:
@@ -251,20 +305,26 @@ def update_patches(name: str, archive: Path, directory: Path) -> list:
 
 
 def summary(library: Library, current: str, version: str, patches: list) -> str:
-    notes = library.notes.format(version=version, series=series(version))
+    notes = fill(library, library.notes, version)
     if library.signer is not None:
-        origin = f"a good signature of the key `{library.signer.fingerprint}`"
+        origin = f"The archive has a good signature of `{library.signer.fingerprint}`."
+    elif library.sums is not None:
+        origin = "The archive has the SHA-256 that the project publishes. No signature."
     else:
-        origin = "the SHA-256 that GNOME publishes (libxml2 has no signature)"
+        origin = (
+            f"**{library.title} publishes no signature and no SHA-256.** The Dockerfile "
+            "has the SHA-256 of the archive that the script got: examine the release."
+        )
     lines = [
         f"{library.title} {current} → {version}: [release notes]({notes}).",
         "",
-        f"- The source archive has {origin}.",
+        f"- {origin}",
     ]
-    if series(current) != series(version):
+    old, new = series(library, current), series(library, version)
+    if old != new:
         lines.append(
-            f"- **This is a new series, {series(version)}**: read its incompatible "
-            f"changes. There is no newer release of {series(current)}."
+            f"- **This is a new series, {new}**: read its incompatible changes. There is "
+            f"no newer release of {old}."
         )
     lines += [f"- {line}" for line in patches]
     lines += [
@@ -292,18 +352,17 @@ def main() -> None:
     if match is None:
         sys.exit(f"the Dockerfile has no line `ARG {library.argument}_VERSION=`")
     current = match.group(1)
-    version = arguments.version or choose(current, stable_versions(library))
+    version = arguments.version or choose(library, current, stable_versions(library))
     if version is None or version == current:
         print(f"{library.title} {current} is the newest release", file=sys.stderr)
         return
 
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
-        archive = download(library, version, directory)
+        archives = download(library, version, directory)
         dockerfile = set_argument(dockerfile, f"{library.argument}_VERSION", version)
-        dockerfile = set_argument(
-            dockerfile, f"{library.argument}_SHA256", sha256(archive)
-        )
+        for argument, archive in archives.items():
+            dockerfile = set_argument(dockerfile, argument, sha256(archive))
         patches = update_patches(arguments.name, archive, directory)
     DOCKERFILE.write_text(dockerfile)
     if arguments.summary is not None:
