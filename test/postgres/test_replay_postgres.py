@@ -79,7 +79,7 @@ class ReplayPostgresTest(unittest.TestCase):
 
         # A fresh schema and a fresh test helper for each run. The CI database is
         # disposable; this also makes a local run repeatable.
-        cls.psql("DROP SCHEMA IF EXISTS saml-glovebox CASCADE")
+        cls.psql("DROP SCHEMA IF EXISTS saml_glovebox CASCADE")
         cls.psql("DROP SCHEMA IF EXISTS replay_test CASCADE")
         cls.apply_sql()
         cls.apply_sql()
@@ -263,14 +263,14 @@ $$;
         self.assertEqual(
             self.scalar(
                 "SELECT count(*) FROM pg_class c JOIN pg_namespace n "
-                "ON n.oid = c.relnamespace WHERE n.nspname = 'saml-glovebox' "
+                "ON n.oid = c.relnamespace WHERE n.nspname = 'saml_glovebox' "
                 "AND c.relname = 'replay' AND c.relkind = 'r';"
             ),
             "1",
         )
         self.assertEqual(
             self.scalar(
-                "SELECT count(*) FROM pg_indexes WHERE schemaname = 'saml-glovebox' "
+                "SELECT count(*) FROM pg_indexes WHERE schemaname = 'saml_glovebox' "
                 "AND tablename = 'replay' "
                 "AND indexname = 'saml_glovebox_replay_expires_at_idx';"
             ),
@@ -290,7 +290,7 @@ $$;
                 "SELECT (prosecdef = false AND EXISTS ("
                 "SELECT 1 FROM unnest(proconfig) AS setting "
                 "WHERE setting LIKE 'search_path=%' "
-                "AND setting LIKE '%pg_catalog%' AND setting LIKE '%saml-glovebox%'"
+                "AND setting LIKE '%pg_catalog%' AND setting LIKE '%saml_glovebox%'"
                 "))::text FROM pg_proc WHERE oid = "
                 "'saml_glovebox.lock_replay_v1(text,jsonb)'::regprocedure;"
             ),
@@ -313,7 +313,7 @@ $$;
                 "UNION ALL "
                 "SELECT a.grantee FROM pg_namespace n, "
                 "aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a "
-                "WHERE n.oid = 'saml-glovebox'::regnamespace"
+                "WHERE n.oid = 'saml_glovebox'::regnamespace"
                 ") AS grants WHERE grants.grantee = 0;"
             ),
             "0",
