@@ -129,7 +129,7 @@ static bool mask_generation_permitted(xml::Node mask_generation, DigestMethod di
     std::optional<xml::Node> digest_method = mask_generation.find_one_child(xml::DSIG.DigestMethod);
     return digest_method.has_value() && digest_method.value().count() == 0 &&
            algorithm_attribute_permitted(digest_method.value(), digest_method_uri(digest),
-                                          AlgorithmAttribute::REQUIRED);
+                                         AlgorithmAttribute::REQUIRED);
 }
 
 // True if the content of ds:SignatureMethod is permitted. A method that is not RSA-PSS has
@@ -234,8 +234,7 @@ ElementPosition position_of(xml::Node element, xml::Node root) {
 // 6.4.1. `id` is the ID of the signed element. An InvalidSignature is a rule that refuses
 // the signature; an ExaminedSignature has passed every rule before xmlsec.
 static SignatureExamination examine_signature(xml::Node signature, const std::string &id,
-                                              ElementPosition position,
-                                              profiles::Profile profile) {
+                                              ElementPosition position, profiles::Profile profile) {
     // Exactly one ds:SignedInfo. Beside it only ds:SignatureValue and ds:KeyInfo: no
     // ds:Object, which can carry a manifest or data that no reader expects.
     std::optional<xml::Node> found_signed_info = signature.find_one_child(xml::DSIG.SignedInfo);

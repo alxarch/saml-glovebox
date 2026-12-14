@@ -816,14 +816,12 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
             "a logout request of a session participant needs at least one SessionIndex");
     }
     if (params.binding.has_value()) {
-        profiles::check_logout_create(profile, params.binding.value(),
-                                  profiles::LOGOUT_REQUEST);
+        profiles::check_logout_create(profile, params.binding.value(), profiles::LOGOUT_REQUEST);
     }
     PeerMetadata metadata = load_peer_metadata(params.peer);
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
-    profiles::check_logout_create(profile, service.binding,
-                                  profiles::LOGOUT_REQUEST);
+    profiles::check_logout_create(profile, service.binding, profiles::LOGOUT_REQUEST);
     std::string destination = service.location;
 
     std::string id = new_id();
@@ -864,13 +862,12 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
     const profiles::Profile peer_profile = profiles::for_peer(state.settings.profile, params.peer);
     if (params.binding.has_value()) {
         profiles::check_logout_create(peer_profile, params.binding.value(),
-                                  profiles::LOGOUT_RESPONSE);
+                                      profiles::LOGOUT_RESPONSE);
     }
     PeerMetadata metadata = load_peer_metadata(params.peer);
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
-    profiles::check_logout_create(peer_profile, service.binding,
-                                  profiles::LOGOUT_RESPONSE);
+    profiles::check_logout_create(peer_profile, service.binding, profiles::LOGOUT_RESPONSE);
     // The endpoint can have a different location for responses.
     std::string destination = service.response_location.value_or(service.location);
 

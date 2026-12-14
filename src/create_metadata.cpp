@@ -76,13 +76,12 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
     std::optional<xml::Node> signature = root.find_child(xml::DSIG.Signature);
     std::vector<Certificate> own = {certificate};
     SigningCertificates certificates = prepare_certificates(own);
-    if (!signature.has_value() ||
-        !is_valid_signature(verify_signature({
-            .element = root,
-            .signature = signature.value(),
-            .position = ElementPosition::ROOT,
-            .certificates = certificates,
-        }))) {
+    if (!signature.has_value() || !is_valid_signature(verify_signature({
+                                      .element = root,
+                                      .signature = signature.value(),
+                                      .position = ElementPosition::ROOT,
+                                      .certificates = certificates,
+                                  }))) {
         throw internal_error("own_signature", "the process cannot verify its own signature");
     }
 }

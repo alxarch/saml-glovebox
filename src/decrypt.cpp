@@ -804,7 +804,7 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
             xml::remove_node(child.raw);
         }
         XmlNodeOwner key_name_owner(xmlNewDocNode(recipient.value().raw->doc, nullptr,
-                                                   BAD_CAST "KeyName", BAD_CAST name.c_str()));
+                                                  BAD_CAST "KeyName", BAD_CAST name.c_str()));
         if (key_name_owner == nullptr) {
             throw internal_error("decryption", "no memory for the recipient key name");
         }

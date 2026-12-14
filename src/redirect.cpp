@@ -308,10 +308,9 @@ bool signature_value_valid(SignatureMethod method, const std::string &signature_
                 EVP_PKEY_CTX_set_rsa_pss_saltlen(padding, RSA_PSS_SALTLEN_DIGEST) == 1 &&
                 EVP_PKEY_CTX_set_rsa_mgf1_md(padding, digest) == 1;
     }
-    valid = valid &&
-            EVP_DigestVerify(context.get(), reinterpret_cast<const uint8_t *>(signature.data()),
-                             signature.size(),
-                             reinterpret_cast<const uint8_t *>(signed_bytes.data()),
-                             signed_bytes.size()) == 1;
+    valid = valid && EVP_DigestVerify(
+                         context.get(), reinterpret_cast<const uint8_t *>(signature.data()),
+                         signature.size(), reinterpret_cast<const uint8_t *>(signed_bytes.data()),
+                         signed_bytes.size()) == 1;
     return valid;
 }

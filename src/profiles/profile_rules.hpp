@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "../algorithms.hpp"
-#include "profiles.hpp"
 #include "../types.hpp"
 #include "../words.hpp"
 #include "../xml/xml.hpp"
+#include "profiles.hpp"
 
 struct Settings;
 

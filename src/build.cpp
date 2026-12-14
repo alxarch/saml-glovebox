@@ -174,10 +174,10 @@ void sign_element(xmlDoc *document, const std::string &id) {
     // has it.
     XmlNodeOwner signature_owner(
         signature_template(document, {
-                                        .method = signing_signature_method(),
-                                        .uri = "#" + id,
-                                        .inclusive_prefixes = "xs",
-                                    }));
+                                         .method = signing_signature_method(),
+                                         .uri = "#" + id,
+                                         .inclusive_prefixes = "xs",
+                                     }));
     xmlNode *signature = signature_owner.get();
     // SAML: the signature is after the issuer.
     std::optional<xml::Node> issuer = xml::Node(element).find_one_child(xml::SAML.Issuer);
@@ -199,10 +199,10 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
     // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
     // has it.
     XmlNodeOwner signature_owner(signature_template(document, {
-                                                                .method = method,
-                                                                .uri = "",
-                                                                .inclusive_prefixes = "xs",
-                                                            }));
+                                                                  .method = method,
+                                                                  .uri = "",
+                                                                  .inclusive_prefixes = "xs",
+                                                              }));
     xmlNode *signature = signature_owner.get();
     // The signature is the first child of the root.
     xmlNode *first = xmlFirstElementChild(root);
@@ -431,8 +431,8 @@ static Pkey generate_ephemeral_key(EVP_PKEY *recipient) {
         throw internal_error("encrypt", "OpenSSL cannot make a key agreement context");
     }
     EVP_PKEY *generated = nullptr;
-    bool done = EVP_PKEY_keygen_init(context.get()) > 0 &&
-                EVP_PKEY_generate(context.get(), &generated) > 0;
+    bool done =
+        EVP_PKEY_keygen_init(context.get()) > 0 && EVP_PKEY_generate(context.get(), &generated) > 0;
     Pkey ephemeral(generated);
     if (!done) {
         throw internal_error("encrypt", "OpenSSL cannot make an ephemeral key");
@@ -483,8 +483,8 @@ static void add_ec_key_value(xmlNode *parent, EVP_PKEY *key) {
     // coordinates.
     std::array<uint8_t, 256> point = {};
     size_t length = 0;
-    if (EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, point.data(),
-                                        point.size(), &length) != 1) {
+    if (EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, point.data(), point.size(),
+                                        &length) != 1) {
         throw internal_error("encrypt", "OpenSSL cannot read the ephemeral public key");
     }
     int32_t bits = EVP_PKEY_get_bits(key);

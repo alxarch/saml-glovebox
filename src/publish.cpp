@@ -231,8 +231,8 @@ struct SelectionInput {
 // The selection of section 13.5.6: for each entity, the descriptor of the source with the
 // highest priority, then the lowest descriptor hash, then the first source of the channel. A
 // source whose omit list names the entity gives no descriptor for it.
-static std::map<std::string, Selected>
-select_descriptors(const SelectionInput &input, std::map<std::string, int64_t> &skipped) {
+static std::map<std::string, Selected> select_descriptors(const SelectionInput &input,
+                                                          std::map<std::string, int64_t> &skipped) {
     const Channel &channel = input.channel;
     const std::vector<SourceBody> &bodies = input.bodies;
     const std::vector<std::vector<VerifiedEntity>> &entities = input.entities;
@@ -454,9 +454,9 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     // path.
     if (selected.logos_key.has_value() && context.assets_base_url.has_value()) {
         const std::string &base_url = context.assets_base_url.value();
-        xml::replace_logos(
-            document.get(),
-            [&base_url](const std::string &text) { return logo_url(base_url, text); });
+        xml::replace_logos(document.get(), [&base_url](const std::string &text) {
+            return logo_url(base_url, text);
+        });
     }
     SignedFile result = {.signed_now = true};
     if (publisher.inputs.mdrpi_publisher.has_value()) {
@@ -732,15 +732,14 @@ static ChannelOutcome publish_channel(const Channel &channel, const Run &run) {
 
     std::optional<Manifest> current = current_manifest(channel_directory);
     bool current_has_entity_files = current.has_value() && has_entity_files(channel_directory);
-    if (current_has_entity_files &&
-        channel_is_current({
-            .channel = channel,
-            .manifest = current.value(),
-            .bodies = bodies,
-            .request = request,
-            .publisher = publisher,
-            .now = run.now,
-        })) {
+    if (current_has_entity_files && channel_is_current({
+                                        .channel = channel,
+                                        .manifest = current.value(),
+                                        .bodies = bodies,
+                                        .request = request,
+                                        .publisher = publisher,
+                                        .now = run.now,
+                                    })) {
         return ChannelOutcome::CURRENT;
     }
 

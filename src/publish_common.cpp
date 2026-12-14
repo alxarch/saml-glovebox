@@ -1,8 +1,8 @@
 #include "publish_common.hpp"
 
-#include <cstdint>
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <set>
@@ -70,8 +70,7 @@ static bool is_logo_url(std::string_view text) {
         return false;
     }
     for (char character : text) {
-        if (static_cast<uint8_t>(character) <= 0x20 ||
-            static_cast<uint8_t>(character) == 0x7f) {
+        if (static_cast<uint8_t>(character) <= 0x20 || static_cast<uint8_t>(character) == 0x7f) {
             return false;
         }
     }

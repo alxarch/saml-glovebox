@@ -289,12 +289,12 @@ static void check_saml2int_entity(const RoleDescriptor &entity) {
         throw StartError{"saml2int-SDP-MD05: a KeyDescriptor must have an X509Certificate"};
     }
     check_local_metadata(entity, {
-                                    .rsa_bits = MIN_RSA_BITS,
-                                    .ec_bits = MIN_EC_BITS,
-                                    .named_curve = false,
-                                    .rsa_rule = "saml2int-SDP-MD06",
-                                    .ec_rule = "saml2int-SDP-MD07",
-                                });
+                                     .rsa_bits = MIN_RSA_BITS,
+                                     .ec_bits = MIN_EC_BITS,
+                                     .named_curve = false,
+                                     .rsa_rule = "saml2int-SDP-MD06",
+                                     .ec_rule = "saml2int-SDP-MD07",
+                                 });
     if (entity.role == Role::IDP && (entity.scopes.empty() || entity.scope_regexp)) {
         throw StartError{
             "saml2int-SDP-IDP14: an idp descriptor must have a shibmd:Scope without regexp"};
@@ -1067,8 +1067,7 @@ static Refusal authn_context_invalid(const std::string &rule, const std::string 
 }
 
 static void check_required_authn_context(const VerifiedMessage &message,
-                                         const Requirement &requirement,
-                                         const std::string &rule) {
+                                         const Requirement &requirement, const std::string &rule) {
     const AuthnContextRequirement *required = authn_context_of(requirement);
     if (required == nullptr) {
         return;
