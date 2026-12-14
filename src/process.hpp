@@ -2,6 +2,7 @@
 // and the metadata directory. SPECIFICATION.md, section 13.
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,9 @@ struct ProcessState {
     std::string descriptor_sha256;
     std::vector<PrivateKey> keys;
     std::vector<PrivateKey> retired_keys;
+    // The key of `keys` and the certificate of `entity` that sign each message. Nothing before
+    // the start.
+    std::optional<SigningPair> signing;
     // The absolute path of the metadata directory.
     std::string metadata_dir;
     // The certificates that sign the metadata of peers, from the setting

@@ -15,6 +15,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <sys/stat.h>
@@ -49,7 +50,7 @@ static const int64_t RULES_VERSION = 2;
 // ---- The publisher key ----
 
 struct Publisher {
-    SigningMaterial material;
+    PrivateKey key;
     Certificate certificate;
     SignatureMethod method = SignatureMethod::RSA_SHA256;
     Time not_after;
@@ -60,24 +61,18 @@ struct Publisher {
 };
 
 static Publisher load_publisher(const Publish &command, const PublishSettings &settings) {
-    const std::string &key_path = command.key;
-    std::vector<PrivateKey> keys = load_private_keys({key_path});
+    std::vector<PrivateKey> keys = load_private_keys({command.key});
     std::vector<Certificate> certificates = load_certificate_files({command.certificate});
     if (keys.size() != 1 || certificates.size() != 1 ||
         !key_matches_certificate(keys[0], certificates[0])) {
         throw StartError{"the publisher key is not the key of the publisher certificate"};
-    }
-    struct stat status = {};
-    if (stat(key_path.c_str(), &status) == 0 && (status.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
-        log_event("warning", "key_permissions",
-                  {{.name = "message", .text = "the publisher key can be read by other users"}});
     }
     std::optional<Time> not_after = parse_time(certificates[0].not_after);
     if (!not_after.has_value()) {
         throw StartError{"the end of the validity of the publisher certificate cannot be read"};
     }
     Publisher publisher = {
-        .material = {.key_pem = keys[0].pem, .certificate_der = certificates[0].der},
+        .key = std::move(keys[0]),
         .certificate = certificates[0],
         .not_after = not_after.value(),
         .inputs =
@@ -459,7 +454,7 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     xmlNode *signature =
         signature_template(document.get(), {.method = publisher.method, .uri = ""});
     xml::put_root_signature(document.get(), signature);
-    sign_template(signature, publisher.material);
+    sign_template(signature, publisher.key, publisher.certificate);
     std::string signed_bytes = serialize(document.get());
     check_metadata_document(signed_bytes, selected.entity_id, {publisher.certificate});
     std::string name = compact_time(selected.valid_until) + ".xml";

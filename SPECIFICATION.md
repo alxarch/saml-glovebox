@@ -1240,6 +1240,14 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 - Keys are files that are named at start. A request cannot give a private key or a path.
   Reason: a path in a request would let a caller with a defect read any file, and a key in
   a request would put key bytes in the request line, in buffers and maybe in logs.
+- Each command that reads a private key (`jsonrpc serve`, `check` and `self-test`,
+  `metadata sign`, `publish`) has the same rules for the key file. It is a regular file of
+  64 KiB at most, with one PEM private key with no password. A symbolic link to such a file
+  is permitted: each file of a Kubernetes secret is a symbolic link.
+- If the group or other users have a permission for the key file, the log has the warning
+  `key_permissions`, and the command continues. It is not an error, because a Kubernetes
+  secret has the mode 0644 by default, and a process that is not root reads a secret with
+  the permission of its group (`fsGroup`).
 - A request cannot give a certificate. The certificates of a peer come from its metadata.
 - The key that signs is the key of the first signing certificate of the descriptor, in
   document order, that has a private key.
@@ -1256,7 +1264,8 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 
 - Private keys, and bytes of them.
 - Decrypted session keys.
-- The paths of key files in a result. (The log at start has the paths.)
+- The paths of key files in a result. An error at start and the warning `key_permissions`
+  have the path, on stderr. The log line `start` does not have it.
 - The content of a message in a log.
 
 `process.info` gives the names of the keys and their certificates.
@@ -1286,6 +1295,24 @@ or ECDH-ES. The eIDAS transports use AES-GCM.
 An algorithm that is not permitted in a signature makes the signature not valid for the
 rules of 6.4.3. An encrypted element with an algorithm that is not permitted stays
 encrypted.
+
+### 10.4 The private keys in the memory
+
+- A key file is read one time and parsed one time. The text of the file is set to 0 in the
+  memory after that, also after an error. The process keeps one parsed key for each key
+  file, and xmlsec and OpenSSL use that key: a signature or a decryption makes no copy of
+  the file and parses no key.
+- Before a command reads a private key, it makes the memory of the process private
+  (`PR_SET_DUMPABLE` is 0). The kernel then writes no core dump, and a different process of
+  the same user cannot read the memory (`ptrace`, `/proc/PID/mem`). A command that cannot
+  do this stops with status 2. The process does not use `RLIMIT_CORE`: it does not stop a
+  core dump that goes to a program, and it does not stop a read of the memory.
+- A process with the capability `CAP_SYS_PTRACE`, and the kernel, can read the memory. The
+  memory can go to the swap: the deployment must encrypt the swap or have none.
+- Fil-C makes the process safe against memory errors. It does not clear memory, and it does
+  not hide it from the system.
+- A decrypted element is not a key. It is in the result, so the process does not clear
+  each copy of it.
 
 ## 11. Limits
 
@@ -1374,6 +1401,7 @@ line.
 | --- | --- | --- | --- |
 | `start` | `info` | The process reads requests | `version`, `request_ms`, `metadata_trust`, `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error | One response is written | `id`, `method`, `code`, `ms` |
+| `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
 | `stop` | `info` | The end of stdin, a stdin read error, or stdout is closed | `cause`: `end of stdin`, `stdin error` or `stdout is closed` |
 | `max_requests` | `info` | The process wrote the response of its last request (section 4.5) and stops with status 0 | `requests` |
 
@@ -1810,8 +1838,8 @@ the code of the rule.
 2. **The validity of the certificates.** Each certificate of the descriptor is valid at the
    present time, and it does not end before `--valid-until` (`descriptor-CERT-03`).
    Metadata must not publish a key whose certificate is not valid.
-3. **The key.** The key file is a regular file with one PEM private key with no password:
-   RSA of 2048 bits at least, or EC of 256 bits at least. The command reads it one time
+3. **The key.** The key file has the form of section 10.1: RSA of 2048 bits at least, or EC
+   of 256 bits at least. The command reads it one time
    and does not write it to a log. Its public key is in exactly one certificate of the keys
    that sign (`descriptor-PAIR-05`). That certificate is in `ds:KeyInfo`.
 4. **The signature method** (13.4.3) is in `algorithm_support`, if the descriptor has
@@ -1972,7 +2000,7 @@ saml-glovebox schema publish-request
 | `--body FILE` | Stage A: the body, a file of the downloads (13.5.4) |
 | `--verified DIR` | The verified directory: stage A writes it, stage B reads it |
 | `--downloads DIR` | Stage B: the downloads of the host, for `confirmed_at`. Read only |
-| `--key FILE` | Stage B: the publisher private key, PEM. Read one time. A key that other users can read gives a WARNING |
+| `--key FILE` | Stage B: the publisher private key, PEM. Read one time, with the rules of section 10.1 |
 | `--certificate FILE` | Stage B: the publisher certificate, PEM. It must agree with `--key` (section 13.2) |
 | `--out DIR` | Stage B: the output directory (13.5.9) |
 | `--channel NAME` | Stage B: only these channels. Repeatable. Default: each channel of the request |
@@ -2675,6 +2703,7 @@ test fails the build. The stage has no network.
 | Round trip | The JSON of a verified assertion, given to `response.create`, and verified again, gives the same JSON |
 | Metadata | Files in a test directory: no file, an old file, an expired document, a document for a different entity, a file of more than 1 MiB, a file that breaks each XML rule, a file with no certificate for the role, more than 8 certificates, a name that is not the SHA-1. Each `metadata` error has the correct `cause` and `path`. A file that the test writes after a `missing` answer is used by the same request, sent again. With `metadata.trust: signed` and a trust certificate: a good and a bad signature. The start refuses no trust decision, signed with no certificate, and source with a certificate; certificates without the setting mean signed; `process.info` and the start log give the effective mode and count. With no `metadata.dir`: two processes give the same directory in `process.info`, and the process refuses a default directory that is a symbolic link, that a different user owns, or that other users can write. The directory is the same after the tests: the process wrote nothing |
 | Start | Each code of the descriptor (section 13.1) at start: the form, the version, the protocol, the profiles of `conforms_to`, the certificates and law 1 of section 13.1.5. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.info` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
+| Key files and memory | `test/test_key_files.py`, for each command that reads a private key: the permissions that give the warning, the symbolic links of a Kubernetes secret, a pipe, a directory, a file that does not exist, the maximum size, and no bytes of a key in the output of a correct run or of an error. A different process of the same user cannot open the memory of the process |
 | Time limit | Test-only methods (`test.spin`, `test.repeat`) that are only in a second executable, `saml-glovebox-test`, which the image does not have: a request that does not end stops the process with status 70 near the limit |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133 or 70, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |

@@ -314,6 +314,7 @@ class Process:
     The process starts with default_options() and then `options`. With entity=False it
     starts with `options` only. When `options` do not give the time limit of a request,
     the limit is `request_ms`; with request_ms=None it is the default of saml-glovebox.
+    `user` is the number of the user and of the group of the process.
     """
 
     def __init__(
@@ -323,6 +324,7 @@ class Process:
         entity=True,
         environment=None,
         request_ms=TEST_REQUEST_MS,
+        user=None,
     ):
         options = list(options)
         if entity:
@@ -348,6 +350,8 @@ class Process:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=self.log_file,
+            user=user,
+            group=user,
         )
 
     def __enter__(self):

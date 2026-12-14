@@ -19,6 +19,9 @@ has no named test is a gap; when a rule is added, its row is added here.
 | An exception that is not a `Refusal` stops with status 133 | `test_protocol.py`, `UnexpectedExceptionTest` |
 | Descriptor, role, endpoints, settings file, `process.info` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |
+| The rules of a key file in each command, the warning `key_permissions`, no bytes of a key in the output | `test_key_files.py`, `KeyFileTest` |
+| The key of the first signing certificate with a key signs, for each order of the options | `test_key_files.py`, `SigningKeyTest` |
+| A different process of the same user cannot read the memory | `test_key_files.py`, `MemoryTest` |
 | Default metadata directory and its safety | `test_start.py`, `MetadataDirectoryTest` |
 | Configured metadata directory writable by others | `test_start.py`, `MetadataDirectoryTest.test_configured_directory_must_not_be_writable_by_others` |
 | Self-test of the Fil-C libraries with a fixed signature and the local key | `test_start.py`, `StartTest.test_self_test` |

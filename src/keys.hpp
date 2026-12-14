@@ -1,6 +1,8 @@
 // The private keys of the local entity. SPECIFICATION.md, sections 10.1 and 13.2.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -8,22 +10,45 @@
 #include "descriptor.hpp"
 #include "handles.hpp"
 
+// A private key. The text of the key file is not in it: the file is read and parsed one time,
+// and its text is cleared. The struct cannot be copied, so the process has one copy of each
+// key.
 struct PrivateKey {
     // The path of the key file. It is only for messages at start: it is never in a result.
     std::string path;
-    // The bytes of the file (PEM). They are never in a result or in a log.
-    std::string pem;
+    // The key. xmlsec and OpenSSL use this one object (xmlsec_key).
+    Pkey pkey;
     // The size of the key in bits. The eIDAS key transports have a minimum size.
     int32_t bits = 0;
 };
 
-// Reads the private key files. Throws StartError if a file is not one PEM private key with
-// no password, if the key is not RSA of MIN_RSA_BITS or EC of MIN_EC_BITS at least, or if
-// one key is in the list two times.
+// The private key and the certificate that sign: indexes of the lists that pair_keys got.
+struct SigningPair {
+    size_t key = 0;
+    size_t certificate = 0;
+};
+
+// A key file that cannot be opened or read.
+struct KeyFileError {
+    std::string message;
+};
+
+// Reads one private key file. Throws KeyFileError if the file cannot be read, and StartError
+// if it is not a regular file with one PEM private key with no password, or if the key is not
+// RSA of MIN_RSA_BITS or EC of MIN_EC_BITS at least. Writes the warning `key_permissions` to
+// the log if the group or other users have a permission for the file.
+PrivateKey load_private_key(const std::string &path);
+
+// Reads the private key files with load_private_key. Throws StartError for each failure, and
+// if one key is in the list two times.
 std::vector<PrivateKey> load_private_keys(const std::vector<std::string> &paths);
 
 // True if `key` is the private key of the public key of `certificate`.
 bool key_matches_certificate(const PrivateKey &key, const Certificate &certificate);
+
+// A key of xmlsec that shares `key`: it holds a reference and makes no copy of the private
+// key. nullptr if xmlsec cannot use the key.
+XmlSecKey xmlsec_key(const Pkey &key);
 
 // The public key of a certificate, or nullptr if OpenSSL cannot read the certificate.
 Pkey certificate_public_key(const Certificate &certificate);
@@ -54,11 +79,12 @@ std::optional<Certificate> certificate_from_pem(const std::string &pem);
 std::vector<Certificate> load_certificate_files(const std::vector<std::string> &paths);
 
 // Pairs the keys with the certificates of the local entity, and sets has_key of each
-// certificate that has a key. Throws StartError for each state that SPECIFICATION.md,
-// section 13.2, refuses. The message starts with the code:
+// certificate that has a key. Returns the first signing certificate that has a key, in
+// document order, and its key: they sign each message. Throws StartError for each state that
+// SPECIFICATION.md, section 13.2, refuses. The message starts with the code:
 // - descriptor-PAIR-01: a key that no certificate of the descriptor has,
 // - descriptor-PAIR-02: an encryption certificate with no key,
 // - descriptor-PAIR-03: no signing certificate with a key,
 // - descriptor-PAIR-04: a retired key that a certificate of the descriptor has.
-void pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
-               const std::vector<PrivateKey> &retired_keys);
+SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
+                      const std::vector<PrivateKey> &retired_keys);

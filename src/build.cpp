@@ -46,45 +46,27 @@ std::string utc_text(int64_t offset_seconds) {
 const std::vector<xml::Namespace> MESSAGE_NAMESPACES = {{"samlp", xml::NS_SAMLP},
                                                         {"saml", xml::NS_SAML}};
 
-// The signing key of the local entity, with its certificate.
-struct LocalSigningKey {
-    PrivateKey key;
-    Certificate certificate;
-};
-
-// The signing key of the local entity: the key of the first signing certificate of the
-// descriptor that has a key, and that certificate.
-static LocalSigningKey signing_key() {
-    const ProcessState &state = process_state();
-    for (const Certificate &candidate : state.entity.certificates) {
-        if (!candidate.for_signing || !candidate.has_key) {
-            continue;
-        }
-        for (const PrivateKey &key : state.keys) {
-            if (key_matches_certificate(key, candidate)) {
-                return {.key = key, .certificate = candidate};
-            }
-        }
+// The key and the certificate that pair_keys selected at the start.
+static const SigningPair &signing_pair() {
+    const std::optional<SigningPair> &signing = process_state().signing;
+    if (!signing.has_value()) {
+        throw internal_error("signing_key", "the local entity has no signing key");
     }
-    throw internal_error("signing_key", "the local entity has no signing key");
+    return signing.value();
 }
 
-// The signing key as an OpenSSL key.
-static Pkey signing_pkey() {
-    LocalSigningKey signing = signing_key();
-    Bio input(
-        BIO_new_mem_buf(signing.key.pem.data(), static_cast<int32_t>(signing.key.pem.size())));
-    Pkey parsed(PEM_read_bio_PrivateKey(input.get(), nullptr, nullptr, nullptr));
-    if (parsed == nullptr) {
-        throw internal_error("signing_key", "OpenSSL cannot read the signing key");
-    }
-    return parsed;
+// The signing key of the local entity: the key of signing_certificate.
+static const PrivateKey &signing_key() {
+    return process_state().keys[signing_pair().key];
+}
+
+const Certificate &signing_certificate() {
+    return process_state().entity.certificates[signing_pair().certificate];
 }
 
 // True if the signing key is an elliptic curve key.
 static bool signing_key_is_elliptic() {
-    Pkey key = signing_pkey();
-    return EVP_PKEY_get_base_id(key.get()) == EVP_PKEY_EC;
+    return EVP_PKEY_get_base_id(signing_key().pkey.get()) == EVP_PKEY_EC;
 }
 
 SignatureMethod signing_signature_method() {
@@ -156,17 +138,14 @@ xmlNode *signature_template(xmlDoc *document, const SignatureTemplate &shape) {
     return owner.release();
 }
 
-void sign_template(xmlNode *signature, const SigningMaterial &material) {
-    const std::string &pem = material.key_pem;
-    const std::string &der = material.certificate_der;
-    XmlSecKey loaded(xmlSecCryptoAppKeyLoadMemory(
-        reinterpret_cast<const xmlSecByte *>(pem.data()), static_cast<xmlSecSize>(pem.size()),
-        xmlSecKeyDataFormatPem, nullptr, nullptr, nullptr));
+void sign_template(xmlNode *signature, const PrivateKey &key, const Certificate &certificate) {
+    const std::string &der = certificate.der;
+    XmlSecKey loaded = xmlsec_key(key.pkey);
     if (loaded == nullptr ||
         xmlSecCryptoAppKeyCertLoadMemory(
             loaded.get(), reinterpret_cast<const xmlSecByte *>(der.data()),
             static_cast<xmlSecSize>(der.size()), xmlSecKeyDataFormatCertDer) < 0) {
-        throw internal_error("sign", "xmlsec cannot read the signing key");
+        throw internal_error("sign", "xmlsec cannot use the signing key");
     }
 
     DSigContext context(xmlSecDSigCtxCreate(nullptr));
@@ -204,15 +183,11 @@ void sign_element(xmlDoc *document, const std::string &id) {
         throw internal_error("sign", "the element to sign has no issuer");
     }
 
-    // The key with its certificate, for xmlsec.
-    LocalSigningKey signing = signing_key();
-    sign_template(signature, {
-                                 .key_pem = signing.key.pem,
-                                 .certificate_der = signing.certificate.der,
-                             });
+    sign_template(signature, signing_key(), signing_certificate());
 }
 
-void sign_root_with_key(xmlDoc *document, SignatureMethod method, const SigningMaterial &material) {
+void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateKey &key,
+                        const Certificate &certificate) {
     xmlNode *root = xmlDocGetRootElement(document);
     if (root == nullptr) {
         throw internal_error("sign", "the document has no root element");
@@ -237,25 +212,15 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const SigningM
         xmlFreeNode(signature);
         throw internal_error("sign", "the signature cannot be put in the document");
     }
-    sign_template(signature, material);
+    sign_template(signature, key, certificate);
 }
 
 void sign_root(xmlDoc *document) {
-    // The key with its certificate, for xmlsec.
-    LocalSigningKey signing = signing_key();
-    sign_root_with_key(document, signing_signature_method(),
-                       {
-                           .key_pem = signing.key.pem,
-                           .certificate_der = signing.certificate.der,
-                       });
-}
-
-Certificate signing_certificate() {
-    return signing_key().certificate;
+    sign_root_with_key(document, signing_signature_method(), signing_key(), signing_certificate());
 }
 
 int64_t signing_key_bits() {
-    return signing_key().key.bits;
+    return signing_key().bits;
 }
 
 std::string serialize(xmlDoc *document) {
@@ -275,7 +240,7 @@ void check_own_message(const std::string &xml, bool root_signed) {
         xml::register_ids(document.get());
         // The signed element is the root, or an assertion in it: each element with a
         // signature child is verified with the signing certificate of the local entity.
-        std::vector<Certificate> own = {signing_key().certificate};
+        std::vector<Certificate> own = {signing_certificate()};
         SigningCertificates certificates = prepare_certificates(own);
         xml::Node root = xml::root_of(document.get());
         std::vector<xml::Node> candidates = {root};
@@ -372,7 +337,7 @@ static std::string percent_encode(const std::string &text) {
 // `method`. For an elliptic curve key the result is the two numbers r and s, as XML
 // Signature has them.
 static std::string sign_text(const std::string &text, SignatureMethod method) {
-    Pkey key = signing_pkey();
+    const Pkey &key = signing_key().pkey;
     EVP_MD_CTX *context = EVP_MD_CTX_new();
     if (context == nullptr) {
         throw internal_error("sign", "OpenSSL cannot make a signature context");
@@ -471,7 +436,7 @@ static Pkey generate_ephemeral_key(EVP_PKEY *recipient) {
 
 // The keys manager of one ECDH-ES encryption: the public key of the service provider and
 // the ephemeral private key of the message, each with the name that the KeyInfo gives.
-static KeysManager ecdh_keys_manager(const Certificate &certificate, EVP_PKEY *ephemeral) {
+static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey &ephemeral) {
     KeysManager manager(xmlSecKeysMngrCreate());
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
         throw internal_error("encrypt", "xmlsec cannot make a keys manager");
@@ -486,24 +451,13 @@ static KeysManager ecdh_keys_manager(const Certificate &certificate, EVP_PKEY *e
         throw internal_error("encrypt", "xmlsec cannot use the encryption certificate");
     }
 
-    Bio output(BIO_new(BIO_s_mem()));
-    if (output == nullptr || PEM_write_bio_PrivateKey(output.get(), ephemeral, nullptr, nullptr, 0,
-                                                      nullptr, nullptr) != 1) {
-        throw internal_error("encrypt", "OpenSSL cannot write the ephemeral key");
-    }
-    char *data = nullptr;
-    long size = BIO_get_mem_data(output.get(), &data);
-    if (data == nullptr || size <= 0) {
-        throw internal_error("encrypt", "OpenSSL cannot write the ephemeral key");
-    }
-    xmlSecKey *originator = xmlSecCryptoAppKeyLoadMemory(
-        reinterpret_cast<const xmlSecByte *>(data), static_cast<xmlSecSize>(size),
-        xmlSecKeyDataFormatPem, nullptr, nullptr, nullptr);
-    if (originator == nullptr || xmlSecKeySetName(originator, BAD_CAST "_originator") < 0 ||
-        xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), originator) < 0) {
-        xmlSecKeyDestroy(originator);
+    XmlSecKey originator = xmlsec_key(ephemeral);
+    if (originator == nullptr || xmlSecKeySetName(originator.get(), BAD_CAST "_originator") < 0 ||
+        xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), originator.get()) < 0) {
         throw internal_error("encrypt", "xmlsec cannot use the ephemeral key");
     }
+    // The manager owns the key after this line.
+    (void)originator.release();
     return manager;
 }
 
@@ -749,7 +703,7 @@ void encrypt_element(xmlNode *element, const char *wrapper_name, const Certifica
             throw internal_error("encrypt", "xmlsec cannot make the key information");
         }
         add_ecdh_agreement(encrypted_key_info, ephemeral.get(), certificate);
-        peer_manager = ecdh_keys_manager(certificate, ephemeral.get());
+        peer_manager = ecdh_keys_manager(certificate, ephemeral);
     } else {
         peer_manager = key_manager_of(certificate);
     }

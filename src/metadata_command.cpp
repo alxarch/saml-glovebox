@@ -13,9 +13,7 @@
 
 #include <fcntl.h>
 #include <libxml/tree.h>
-#include <openssl/bio.h>
 #include <openssl/evp.h>
-#include <openssl/pem.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -92,52 +90,6 @@ static std::string read_input_file(const std::string &path, size_t max_bytes,
         bytes.resize(max_bytes + 1);
     }
     return bytes;
-}
-
-// OpenSSL calls this function for the password of an encrypted key. It gives no password,
-// so an encrypted key is an error and OpenSSL never asks on the terminal.
-static int32_t no_password(char *buffer, int32_t size, int32_t writing, void *user_data) {
-    (void)buffer;
-    (void)size;
-    (void)writing;
-    (void)user_data;
-    return -1;
-}
-
-// The private key of the key file `path`: one PEM private key with no password, RSA of
-// MIN_RSA_BITS or EC of MIN_EC_BITS at least. Throws StartError if it is not, and
-// MetadataIoError if the file cannot be read.
-static PrivateKey load_key(const std::string &path) {
-    std::string pem = read_input_file(path, MAX_KEY_BYTES, "the key file");
-    if (pem.size() > MAX_KEY_BYTES) {
-        throw StartError{"the key file is too large: " + path};
-    }
-    Bio input(BIO_new_mem_buf(pem.data(), static_cast<int32_t>(pem.size())));
-    if (input == nullptr) {
-        throw StartError{"the key file cannot be read: " + path};
-    }
-    Pkey parsed(PEM_read_bio_PrivateKey(input.get(), nullptr, no_password, nullptr));
-    if (parsed == nullptr) {
-        throw StartError{"the key file is not a PEM private key with no password: " + path};
-    }
-    int32_t type = EVP_PKEY_get_base_id(parsed.get());
-    int32_t bits = EVP_PKEY_get_bits(parsed.get());
-    if (type == EVP_PKEY_RSA) {
-        if (bits < MIN_RSA_BITS) {
-            throw StartError{"the RSA key is too small: " + path};
-        }
-    } else if (type == EVP_PKEY_EC) {
-        if (bits < MIN_EC_BITS) {
-            throw StartError{"the EC key is too small: " + path};
-        }
-    } else {
-        throw StartError{"the key is not an RSA key or an EC key: " + path};
-    }
-    PrivateKey key;
-    key.path = path;
-    key.pem = pem;
-    key.bits = bits;
-    return key;
 }
 
 static std::string parent_directory(const std::string &path) {
@@ -387,15 +339,7 @@ static Certificate paired_signing_certificate(const std::vector<Certificate> &ce
 // has eidas, and RSA-SHA256 if not.
 static SignatureMethod metadata_signature_method(const PrivateKey &key,
                                                  const SamlDescriptor &descriptor) {
-    Bio input(BIO_new_mem_buf(key.pem.data(), static_cast<int32_t>(key.pem.size())));
-    if (input == nullptr) {
-        throw std::runtime_error("OpenSSL cannot read the key");
-    }
-    Pkey parsed(PEM_read_bio_PrivateKey(input.get(), nullptr, no_password, nullptr));
-    if (parsed == nullptr) {
-        throw std::runtime_error("OpenSSL cannot read the key");
-    }
-    if (EVP_PKEY_get_base_id(parsed.get()) == EVP_PKEY_EC) {
+    if (EVP_PKEY_get_base_id(key.pkey.get()) == EVP_PKEY_EC) {
         return SignatureMethod::ECDSA_SHA256;
     }
     for (profiles::Profile profile : conforms_to_of(descriptor.form)) {
@@ -440,7 +384,8 @@ static std::vector<std::string> profile_words(const SamlDescriptor &descriptor) 
 
 // ---- The command ----
 
-// The work of run_metadata_sign. Throws MetadataIoError for a failure of a file operation.
+// The work of run_metadata_sign. Throws MetadataIoError for a failure of a file operation,
+// and KeyFileError if the key file cannot be read.
 static void sign_metadata(const MetadataSign &sign) {
     int64_t valid_until = sign.valid_until;
 
@@ -452,7 +397,7 @@ static void sign_metadata(const MetadataSign &sign) {
     std::vector<Certificate> certificates = descriptor_certificates(resolved);
     expect_valid_certificates(certificates, valid_until);
 
-    PrivateKey key = load_key(sign.key);
+    PrivateKey key = load_private_key(sign.key);
     Certificate signing = paired_signing_certificate(certificates, key);
     SignatureMethod method = metadata_signature_method(key, resolved);
     std::vector<DescriptorProblem> problems =
@@ -475,11 +420,7 @@ static void sign_metadata(const MetadataSign &sign) {
 
     std::string xml;
     try {
-        sign_root_with_key(document.get(), method,
-                           {
-                               .key_pem = key.pem,
-                               .certificate_der = signing.der,
-                           });
+        sign_root_with_key(document.get(), method, key, signing);
         xml = serialize(document.get());
         issuance.signed_root = true;
         check_own_metadata(xml, resolved, issuance, signing);
@@ -501,6 +442,9 @@ int32_t run_metadata_sign(const MetadataSign &sign) {
     try {
         sign_metadata(sign);
     } catch (const MetadataIoError &error) {
+        std::fprintf(stderr, "saml-glovebox: %s\n", error.message.c_str());
+        return 1;
+    } catch (const KeyFileError &error) {
         std::fprintf(stderr, "saml-glovebox: %s\n", error.message.c_str());
         return 1;
     }
