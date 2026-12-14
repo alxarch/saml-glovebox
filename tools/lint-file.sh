@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the static analyzer of the Fil-C compiler and clang-tidy on one source file:
 #
-#     CXX=... ANALYZE_FLAGS=... LINT_TIDY_FLAGS=... tools/lint-file.sh src/keys.cpp
+#     CXX=... CLANG_TIDY=... ANALYZE_FLAGS=... LINT_TIDY_FLAGS=... tools/lint-file.sh src/keys.cpp
 #
 # `make lint` runs it for each file. With LINT_CACHE=DIR, a file that passed is not checked
 # again while nothing that the two tools read has changed. The name of the record in DIR is a
@@ -12,13 +12,14 @@
 # checked each time.
 set -eu
 file=$1
+CLANG_TIDY=${CLANG_TIDY:-clang-tidy}
 
 # The options have quotes ('"0.0.0"'), so `eval` reads them as the shell of make does.
 check() {
   analyzer_start=$(date +%s%N)
   eval "$CXX --analyze --analyzer-output text -Werror $ANALYZE_FLAGS \"\$file\" -o /dev/null"
   analyzer_end=$(date +%s%N)
-  eval "clang-tidy --quiet \"\$file\" -- $LINT_TIDY_FLAGS"
+  eval "$CLANG_TIDY --quiet \"\$file\" -- $LINT_TIDY_FLAGS"
   clang_tidy_end=$(date +%s%N)
   analyzer_ms=$(((analyzer_end - analyzer_start) / 1000000))
   clang_tidy_ms=$(((clang_tidy_end - analyzer_end) / 1000000))
@@ -35,7 +36,7 @@ fi
 rule=$(eval "$CXX $ANALYZE_FLAGS -M \"\$file\"")
 inputs=$(printf '%s\n' "$rule" | sed -e '1s/^[^:]*://' -e 's/\\$//' | tr -s ' ' '\n' | sed '/^$/d')
 digests=$(printf '%s\n' "$inputs" | sort -u | xargs sha256sum .clang-tidy "$0")
-versions=$("$CXX" --version; clang-tidy --version)
+versions=$("$CXX" --version; "$CLANG_TIDY" --version)
 record=$(printf '%s\n' "$file" "$digests" "$versions" "$ANALYZE_FLAGS" "$LINT_TIDY_FLAGS" \
   | sha256sum | cut -d ' ' -f 1)
 

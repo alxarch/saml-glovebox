@@ -84,6 +84,10 @@ ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"
 # The include directories that the compiler prints, each one as an -isystem option.
 COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
   | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')
+# The clang-tidy program. From version 22 it does not run its checks on the declarations of
+# the system headers (the libraries, -isystem): a file that includes reflect-cpp takes about
+# 4 seconds, and not 20. The `lint` stage of the Dockerfile gives clang-tidy-22.
+CLANG_TIDY ?= clang-tidy
 # The compiler options of clang-tidy.
 TIDY_FLAGS = $(TIDY_TARGET) -nostdinc -nostdinc++ $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)
 CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
@@ -100,6 +104,7 @@ LINT_CACHE ?=
 LINT_PART ?= 1
 LINT_PARTS ?= 1
 lint: export CXX := $(CXX)
+lint: export CLANG_TIDY := $(CLANG_TIDY)
 lint: export LINT_CACHE := $(LINT_CACHE)
 lint: export ANALYZE_FLAGS := $(ANALYZE_FLAGS)
 lint: export LINT_TIDY_FLAGS = $(TIDY_FLAGS)
@@ -129,7 +134,7 @@ build/lint/%.stamp: src/%.cpp .clang-tidy Makefile
 	@mkdir -p $(@D)
 	$(CXX) --analyze --analyzer-output text -Werror $(ANALYZE_FLAGS) \
 	  -MMD -MP -MF build/lint/$*.d -MT $@ $< -o /dev/null
-	clang-tidy --quiet $< -- $(TIDY_FLAGS)
+	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
 	touch $@
 
 # The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to the

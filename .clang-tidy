@@ -3,7 +3,8 @@
 #   bugprone-easily-swappable-parameters  many functions have two text parameters
 #   cert-dcl37-c, cert-dcl51-cpp          the same check as bugprone-reserved-identifier
 #   cert-err33-c                          the result of fclose, fprintf, strftime is not used
-#   cert-err58-cpp                        constant lists of text are made at the start
+#   cert-err58-cpp, bugprone-throwing-static-initialization
+#                                         constant lists of text are made at the start
 #   misc-const-correctness                `const` on each local variable makes the code harder to read
 #   misc-header-include-cycle             reports the headers of libxml2
 #   misc-include-cleaner                  wants a direct include for each name
@@ -25,6 +26,7 @@ Checks: >
   -cert-dcl51-cpp,
   -cert-err33-c,
   -cert-err58-cpp,
+  -bugprone-throwing-static-initialization,
   -misc-const-correctness,
   -misc-header-include-cycle,
   -misc-include-cleaner,
@@ -43,3 +45,6 @@ CheckOptions:
   # The code style uses plain structs with public fields, also if they have methods. A type
   # with public and private fields together is still a finding.
   misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
+  # A struct or an enum of one .cpp file is not in an anonymous namespace (see
+  # misc-use-anonymous-namespace). Functions and variables of one file are `static`.
+  misc-use-internal-linkage.AnalyzeTypes: false
