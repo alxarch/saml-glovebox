@@ -29,10 +29,10 @@ struct CertificateRule {
 };
 
 // The rule set that a certificate check reports: start-time or peer metadata.
-enum class CertificateRuleScope { START, PEER };
+enum class CertificateRuleScope : std::uint8_t { START, PEER };
 
 // One part of a SIA value: the unique ID or the scope.
-enum class SiaPart { UNIQUE_ID, SCOPE };
+enum class SiaPart : std::uint8_t { UNIQUE_ID, SCOPE };
 
 constexpr std::size_t MAX_PROFILE_ENTITY_ID_BYTES = 256;
 constexpr std::size_t MAX_PROFILE_VALUE_BYTES = 256;
@@ -198,7 +198,7 @@ static void check_peer_keys(const RoleDescriptor &role, const std::string &entit
             }
             throw metadata_error({
                 .cause = "invalid",
-                .rule = refusal.rule.value(),
+                .rule = refusal.rule,
                 .message = refusal.message,
                 .entity = entity,
                 .path = path,

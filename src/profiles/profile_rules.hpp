@@ -3,6 +3,7 @@
 // case to every switch.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -86,7 +87,7 @@ void check_authn_request_create(const AuthnRequestCreateParams &params, Profile 
 void check_response_create(const ResponseCreateParams &params, Profile profile);
 // `request` is true for logout_request.create and false for logout_response.create.
 // The kind of logout message that a create method makes.
-enum class LogoutMessageKind {
+enum class LogoutMessageKind : std::uint8_t {
     REQUEST,
     RESPONSE,
 };

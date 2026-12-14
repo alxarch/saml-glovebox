@@ -2,6 +2,7 @@
 // SPECIFICATION.md, sections 6.4.1 and 6.4.2.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <variant>
@@ -62,7 +63,7 @@ const ValidSignature *valid_signature(const SignatureResult &result);
 bool is_valid_signature(const SignatureResult &result);
 
 // The position of the signed element in the message.
-enum class ElementPosition {
+enum class ElementPosition : std::uint8_t {
     ROOT,
     CHILD,
 };

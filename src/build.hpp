@@ -80,7 +80,7 @@ int64_t signing_key_bits();
 std::string serialize(xmlDoc *document);
 
 // The rule for the signature of the root of a message that the process made.
-enum class RootSignature {
+enum class RootSignature : std::uint8_t {
     ALLOW_ABSENT,
     REQUIRED,
 };
@@ -112,7 +112,7 @@ void encrypt_element(const EncryptElement &input);
 std::string encode_post(const std::string &xml);
 
 // The signature of a query string.
-enum class QuerySignature {
+enum class QuerySignature : std::uint8_t {
     NONE,
     SIGNED,
 };

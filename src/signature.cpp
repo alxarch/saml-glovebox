@@ -96,7 +96,7 @@ static std::optional<int64_t> digest_bytes(DigestMethod digest) {
 }
 
 // The presence of an Attribute with the name "Algorithm".
-enum class AlgorithmAttribute { REQUIRED, OPTIONAL };
+enum class AlgorithmAttribute : std::uint8_t { REQUIRED, OPTIONAL };
 
 // True if the element has at most one Attribute, named "Algorithm", with the value
 // `algorithm`. An absent Attribute is permitted only for OPTIONAL.
