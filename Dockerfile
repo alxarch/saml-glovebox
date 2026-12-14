@@ -178,14 +178,6 @@ RUN fetch yyjson \
     && ar rcs /static/lib/libyyjson.a yyjson.o \
     && cp src/yyjson.h /static/include/ \
     && rm yyjson.o
-# reflect-cpp: the headers and the C++ files that read and write the JSON of the descriptor.
-# The sources stay in /src/reflect-cpp: the Makefile compiles the two C++ files of the JSON
-# part. reflect-cpp uses the yyjson of the executable, so its own copy of yyjson is not built.
-ARG REFLECTCPP_VERSION=0.27.1
-ARG REFLECTCPP_SHA256=c50b221080687b42f852b58e651441d8130107ece17312218e5d31ce081206ea
-RUN fetch reflect-cpp \
-      "https://github.com/munich-data-engineering/reflect-cpp/archive/refs/tags/v${REFLECTCPP_VERSION}.tar.gz" \
-      "${REFLECTCPP_SHA256}"
 # xmlsec as a library only: the xmlsec1 command is not built.
 # - OpenSSL is the only crypto backend, linked in directly: --disable-crypto-dl removes the
 #   run-time loading of backends, and with it libltdl.
@@ -316,7 +308,6 @@ RUN set -eu; \
     mkdir /headers; \
     mv /flags.txt /headers/flags.txt; \
     cp -RL --parents /static/include /headers/; \
-    cp -RL --parents /src/reflect-cpp/include /headers/; \
     sed -n -e 's/^-I//' -e '/^\//p' /headers/flags.txt | while read -r dir; do \
       if [ ! -e "/headers${dir}" ]; then cp -RL --parents "${dir}" /headers/; fi; \
     done

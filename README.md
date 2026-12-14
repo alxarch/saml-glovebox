@@ -292,5 +292,4 @@ python3 tools/update-library.py openssl
 The workflow needs the setting "Allow GitHub Actions to create and approve pull requests"
 (Settings, Actions, General), and the workflow `tag` needs a first release by hand. The
 script stops if a project changes its signing key: compare the new fingerprint with the one
-that the project publishes, and then write it to `LIBRARIES` in the script. reflect-cpp has
-no automatic update.
+that the project publishes, and then write it to `LIBRARIES` in the script.

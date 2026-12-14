@@ -35,10 +35,8 @@ Checks: >
   -performance-inefficient-vector-operation
 WarningsAsErrors: "*"
 # The findings in the headers of this project are reported too. Without this, clang-tidy
-# reports only the findings in the .cpp files. `/src/` is also in the path of reflect-cpp
-# (/src/reflect-cpp), which is not code of this project.
+# reports only the findings in the .cpp files.
 HeaderFilterRegex: "/src/"
-ExcludeHeaderFilterRegex: "/reflect-cpp/"
 CheckOptions:
   # `(void)` before a call tells that its result is not used.
   bugprone-unused-return-value.AllowCastToVoid: true

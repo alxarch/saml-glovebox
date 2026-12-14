@@ -3,8 +3,13 @@
 #include <cstdlib>
 
 #include "../refusal.hpp"
+#include "library.hpp"
 
 namespace json {
+
+const char *library_version() {
+    return YYJSON_VERSION_STRING;
+}
 
 Doc read_document(std::string_view text) {
     // yyjson does not change the text without the flag YYJSON_READ_INSITU.

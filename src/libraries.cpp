@@ -10,10 +10,10 @@
 #include <xmlsec/parser.h>
 #include <xmlsec/version.h>
 #include <xmlsec/xmlsec.h>
-#include <yyjson.h>
 #include <zlib.h>
 
 #include "refusal.hpp"
+#include "json/library.hpp"
 
 // libxml2 calls this function for each error of the parser. It writes nothing: stderr has
 // only the log lines of the process, and an error has text of the document.
@@ -105,6 +105,6 @@ std::vector<Library> library_versions() {
     libraries.push_back(Library{"libxml2", LIBXML_DOTTED_VERSION});
     libraries.push_back(Library{"openssl", OpenSSL_version(OPENSSL_VERSION_STRING)});
     libraries.push_back(Library{"zlib", zlibVersion()});
-    libraries.push_back(Library{"yyjson", YYJSON_VERSION_STRING});
+    libraries.push_back(Library{"yyjson", json::library_version()});
     return libraries;
 }

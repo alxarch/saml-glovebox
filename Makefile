@@ -15,32 +15,15 @@ WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
 # #embed is in the C23 and C++26 standards, and clang has it for C++23 as an extension.
 # -Wno-missing-designated-field-initializers: a struct is made with its field names
 # (`Name value = {.field = ...}`), and a field that is not named gets its default.
-# reflect-cpp reads and writes all JSON of the process (src/json/reflect.hpp).
-# It needs its headers, and its C++ files are built as their own objects. These objects
-# include no header of this project, so ccache keeps them when a struct changes. reflect-cpp
-# uses the yyjson of the executable: its own copy is not in the include path, and its C file
-# is not compiled.
-#   REFLECTCPP_DIR      the tree of reflect-cpp 0.27.1
-#   REFLECTCPP_INCLUDE  the headers of reflect-cpp
-#   REFLECTCPP_SOURCES  the two C++ files of reflect-cpp that JSON needs
-REFLECTCPP_DIR ?= /src/reflect-cpp
-REFLECTCPP_INCLUDE ?= $(REFLECTCPP_DIR)/include
-REFLECTCPP_SOURCES ?= $(REFLECTCPP_DIR)/src/reflectcpp.cpp \
-  $(REFLECTCPP_DIR)/src/reflectcpp_json.cpp
-REFLECTCPP_OBJECTS := $(patsubst %.cpp,build/%.o,$(notdir $(REFLECTCPP_SOURCES)))
 # The headers of the libraries are system headers: a warning in them is not a warning in the
 # sources of this project, and -Werror does not stop the build. The analyzer and clang-tidy
 # do not examine the library headers. pkg-config gives its include options with -I.
 PACKAGE_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PACKAGES))
 PACKAGE_SYSTEM_CFLAGS := $(patsubst -I%,-isystem %,$(PACKAGE_CFLAGS))
-# The sources of reflect-cpp are not the sources of this project: they get no -Werror.
-REFLECTCPP_CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections \
-  -isystem $(REFLECTCPP_INCLUDE) $(PACKAGE_SYSTEM_CFLAGS)
-
 # -ffunction-sections, -fdata-sections and --gc-sections remove the library code that the
 # executable does not use.
 CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
-  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE)
+  $(PACKAGE_SYSTEM_CFLAGS)
 # -MMD -MP: the compiler writes build/X.d, the headers and the #embed files that build/X.o
 # reads. make reads these files, so a change of a header compiles only the files that read it.
 DEPENDENCY_FLAGS := -MMD -MP
@@ -52,7 +35,7 @@ LIBS := -lyyjson $(shell $(PKG_CONFIG) --static --libs $(PACKAGES))
 # Each directory of src/ with code of a namespace (docs/code-style.md, "Namespaces").
 NAMESPACES := xml json rpc profiles
 SOURCES := $(sort $(wildcard src/*.cpp $(NAMESPACES:%=src/%/*.cpp)))
-OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES)) $(REFLECTCPP_OBJECTS)
+OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES))
 HEADERS := $(wildcard src/*.hpp src/testing/*.hpp $(NAMESPACES:%=src/%/*.hpp))
 BUILD_DIRECTORIES := build/testing $(NAMESPACES:%=build/%)
 
@@ -80,14 +63,6 @@ build/embedded.o: override COMPILER_LAUNCHER :=
 # Only build/version.o has the version, so a different VERSION compiles one file.
 build/version.o: CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'
 
-# The two objects of reflect-cpp. The rule names the source explicitly: the objects are in
-# build/ and the sources are not in src/.
-build/reflectcpp.o: $(word 1,$(REFLECTCPP_SOURCES)) | $(BUILD_DIRECTORIES)
-	$(COMPILER_LAUNCHER) $(CXX) $(REFLECTCPP_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
-
-build/reflectcpp_json.o: $(word 2,$(REFLECTCPP_SOURCES)) | $(BUILD_DIRECTORIES)
-	$(COMPILER_LAUNCHER) $(CXX) $(REFLECTCPP_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
-
 # The dependency files of the objects (build/, build/NAMESPACE/) and of `lint-changed`
 # (build/lint/, build/lint/NAMESPACE/).
 -include $(wildcard build/*.d build/*/*.d build/*/*/*.d)
@@ -105,7 +80,7 @@ ALL_SOURCES := $(SOURCES) $(sort $(wildcard src/testing/*.cpp))
 # The checks of each file run at the same time, one process for each CPU.
 JOBS ?= $(shell nproc)
 ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"' \
-  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE)
+  $(PACKAGE_SYSTEM_CFLAGS)
 # The include directories that the compiler prints, each one as an -isystem option.
 COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
   | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')

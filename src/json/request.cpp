@@ -1,21 +1,19 @@
-// The envelope of JSON-RPC 2.0 with reflect-cpp. The checks of a request line are in the
-// order of SPECIFICATION.md, section 4.2, each with its own detail: they read the members
-// of the root object one by one, so that the first problem gives the error.
+// The envelope of JSON-RPC 2.0. The checks of a request line are in the order of
+// SPECIFICATION.md, section 4.2, each with its own detail: they read the members of the
+// root object one by one, so that the first problem gives the error.
 #include "request.hpp"
 
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
-#include <vector>
 
 #include "../embedded.hpp"
 #include "../limits.hpp"
 #include "levels.hpp"
-#include "reflect.hpp"
-#include "response.hpp"
+#include "yy.hpp"
 
 namespace json {
 
@@ -27,10 +25,10 @@ struct RequestProblem {
     std::string message;
 };
 
-// What the checks of JSON-RPC 2.0 found in a request line: the ID if the line has one that
-// a response can have, the method, and the first problem.
-struct EnvelopeJson {
-    std::optional<RequestIdJson> id;
+// What the checks of JSON-RPC 2.0 found in a request line: the ID as JSON text if the line
+// has one that a response can have, the method, and the first problem.
+struct Envelope {
+    std::optional<std::string> id;
     std::string method;
     std::optional<RequestProblem> problem;
 };
@@ -43,189 +41,96 @@ static Refusal request_refusal(const RequestProblem &problem) {
     return invalid_request(problem.detail, problem.message);
 }
 
-} // namespace json
-
-namespace rfl::parsing {
-
-Result<::json::RequestIdJson>
-Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::RequestIdJson,
-       ::json::ReflectProcessors>::read(const ::json::ReflectReader &reader,
-                                        const ::json::ReflectInput &var) {
-    Result<std::string> text = reader.to_basic_type<std::string>(var);
-    if (text) {
-        return ::json::RequestIdJson{.value = text.value()};
+// The ID `id` as JSON text, with the type that the request gave it, or nothing if it is
+// not text or a number.
+static std::optional<std::string> id_text(yyjson_val *id) {
+    if (!yyjson_is_str(id) && !yyjson_is_num(id)) {
+        return std::nullopt;
     }
-    // A whole number that is not negative, then a negative one, then a number with a
-    // fraction: each keeps its type in the response.
-    Result<uint64_t> whole = reader.to_basic_type<uint64_t>(var);
-    if (whole) {
-        if (whole.value() <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-            return ::json::RequestIdJson{.value = static_cast<int64_t>(whole.value())};
-        }
-        return ::json::RequestIdJson{.value = whole.value()};
-    }
-    Result<int64_t> negative = reader.to_basic_type<int64_t>(var);
-    if (negative) {
-        return ::json::RequestIdJson{.value = negative.value()};
-    }
-    Result<double> number = reader.to_basic_type<double>(var);
-    if (number) {
-        return ::json::RequestIdJson{.value = number.value()};
-    }
-    return error("the id is not text or a number");
+    MutDoc doc = new_document();
+    return write_document(doc.get(), yyjson_val_mut_copy(doc.get(), id));
 }
 
-void Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::RequestIdJson,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const ::json::RequestIdJson &id,
-                                              const Parent<::json::ReflectWriter>::Root &parent) {
-    std::visit(
-        [&writer, &parent](const auto &value) {
-            using Value = std::remove_cvref_t<decltype(value)>;
-            ::json::ReflectParser<Value>::write(writer, value, parent);
-        },
-        id.value);
-}
-
-void Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::RequestIdJson,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const ::json::RequestIdJson &id,
-                                              const ::json::JsonObject &parent) {
-    std::visit(
-        [&writer, &parent](const auto &value) {
-            using Value = std::remove_cvref_t<decltype(value)>;
-            ::json::ReflectParser<Value>::write(writer, value, parent);
-        },
-        id.value);
-}
-
-void Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::ResponseIdJson,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const ::json::ResponseIdJson &id,
-                                              const ::json::JsonObject &parent) {
-    if (!id.id.has_value()) {
-        Parent<::json::ReflectWriter>::add_null(writer, parent);
-        return;
-    }
-    ::json::ReflectParser<::json::RequestIdJson>::write(writer, id.id.value(), parent);
-}
-
-// The checks of the envelope. The read always gives an EnvelopeJson: a problem of the
-// request is its `problem`, so that the ID that the line has stays for the response.
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
-              ::json::ReflectProcessors> {
-    static Result<::json::EnvelopeJson> read(const ::json::ReflectReader &reader,
-                                             const ::json::ReflectInput &var);
-};
-
-Result<::json::EnvelopeJson>
-Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
-       ::json::ReflectProcessors>::read(const ::json::ReflectReader &reader,
-                                        const ::json::ReflectInput &var) {
-    ::json::EnvelopeJson envelope;
-    if (reader.to_array(var)) {
-        envelope.problem = ::json::RequestProblem{
-            .detail = "batch", .message = "a batch of requests is not permitted"};
+// The checks of the envelope, for the root value of a request line. A problem of the
+// request is the `problem` of the result, so that the ID that the line has stays for the
+// response.
+static Envelope check_envelope(yyjson_val *root) {
+    Envelope envelope;
+    if (yyjson_is_arr(root)) {
+        envelope.problem =
+            RequestProblem{.detail = "batch", .message = "a batch of requests is not permitted"};
         return envelope;
     }
-    Result<::json::ReflectReader::InputObjectType> root = reader.to_object(var);
-    if (!root) {
-        envelope.problem = ::json::RequestProblem{.detail = "not_an_object",
-                                                  .message = "a request must be a JSON object"};
+    if (!yyjson_is_obj(root)) {
+        envelope.problem =
+            RequestProblem{.detail = "not_an_object", .message = "a request must be a JSON object"};
         return envelope;
     }
 
     // The response to a bad request has the ID of the request if it has one.
-    Result<::json::ReflectInput> id = reader.get_field_from_object("id", root.value());
-    if (id) {
-        Result<::json::RequestIdJson> usable =
-            ::json::ReflectParser<::json::RequestIdJson>::read(reader, id.value());
-        if (usable) {
-            envelope.id = usable.value();
-        }
-    }
+    envelope.id = id_text(member_of(root, "id"));
 
     // Each member must be one of the four that a request has.
-    for (const std::pair<std::string, ::json::ReflectInput> &member :
-         ::json::members_of(reader, var)
-             .value_or(std::vector<std::pair<std::string, ::json::ReflectInput>>{})) {
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(root)) {
         const std::string &name = member.first;
         if (name != "jsonrpc" && name != "id" && name != "method" && name != "params") {
             envelope.problem =
-                ::json::RequestProblem{.detail = "unknown_member",
-                                       .message = "a request has only jsonrpc, id, method, params"};
+                RequestProblem{.detail = "unknown_member",
+                               .message = "a request has only jsonrpc, id, method, params"};
             return envelope;
         }
     }
 
-    Result<std::string> version = reader.get_field_from_object("jsonrpc", root.value())
-                                      .and_then([&reader](const ::json::ReflectInput &value) {
-                                          return reader.to_basic_type<std::string>(value);
-                                      });
-    if (!version || version.value() != "2.0") {
+    if (text_of(member_of(root, "jsonrpc")) != "2.0") {
         envelope.problem =
-            ::json::RequestProblem{.detail = "version", .message = "jsonrpc must be \"2.0\""};
+            RequestProblem{.detail = "version", .message = "jsonrpc must be \"2.0\""};
         return envelope;
     }
 
     if (!envelope.id.has_value()) {
         // JSON-RPC gives no answer to a request with no ID. Here each line gets an answer,
         // so the caller cannot wait for one that does not come.
-        envelope.problem = ::json::RequestProblem{
+        envelope.problem = RequestProblem{
             .detail = "id", .message = "a request must have an id that is text or a number"};
         return envelope;
     }
 
-    Result<std::string> method = reader.get_field_from_object("method", root.value())
-                                     .and_then([&reader](const ::json::ReflectInput &value) {
-                                         return reader.to_basic_type<std::string>(value);
-                                     });
-    if (!method) {
-        envelope.problem =
-            ::json::RequestProblem{.detail = "method", .message = "method must be text"};
+    std::optional<std::string> method = text_of(member_of(root, "method"));
+    if (!method.has_value()) {
+        envelope.problem = RequestProblem{.detail = "method", .message = "method must be text"};
         return envelope;
     }
     envelope.method = method.value();
 
-    Result<::json::ReflectInput> params = reader.get_field_from_object("params", root.value());
-    if (params && !reader.to_object(params.value())) {
+    yyjson_val *params = member_of(root, "params");
+    if (params != nullptr && !yyjson_is_obj(params)) {
         envelope.problem =
-            ::json::RequestProblem{.code = CODE_INVALID_PARAMS,
-                                   .detail = "not_an_object",
-                                   .message = "params must be an object: parameters are by name"};
+            RequestProblem{.code = CODE_INVALID_PARAMS,
+                           .detail = "not_an_object",
+                           .message = "params must be an object: parameters are by name"};
     }
     return envelope;
 }
 
-} // namespace rfl::parsing
-
-namespace json {
-
-// The ID as JSON text.
-static std::string id_text(const RequestIdJson &id) {
-    return write_json(id).value_or("");
-}
-
 // The envelope of a request line, or nothing if the line is not strict JSON in UTF-8 or
 // has more levels than MAX_JSON_DEPTH.
-static std::optional<EnvelopeJson> read_envelope(const std::string &line) {
+static std::optional<Envelope> read_envelope(const std::string &line) {
     if (json_depth(line) > MAX_JSON_DEPTH) {
         return std::nullopt;
     }
-    rfl::Result<EnvelopeJson> envelope = read_json<EnvelopeJson>(line);
-    if (!envelope) {
+    // yyjson refuses text that is not UTF-8, and JSON that is not standard.
+    Doc document = read_document(line);
+    if (document == nullptr) {
         return std::nullopt;
     }
-    return envelope.value();
+    return check_envelope(yyjson_doc_get_root(document.get()));
 }
 
 Request read_request(const std::string &line) {
     if (json_depth(line) > MAX_JSON_DEPTH) {
         throw limit_error("json_depth", "the JSON of the request has too many levels");
     }
-    // yyjson refuses text that is not UTF-8, and JSON that is not standard.
-    std::optional<EnvelopeJson> envelope = read_envelope(line);
+    std::optional<Envelope> envelope = read_envelope(line);
     if (!envelope.has_value()) {
         throw parse_error("not_json", "the line is not JSON");
     }
@@ -233,113 +138,81 @@ Request read_request(const std::string &line) {
     if (problem.has_value()) {
         throw request_refusal(problem.value());
     }
-    const std::optional<RequestIdJson> &id = envelope.value().id;
+    const std::optional<std::string> &id = envelope.value().id;
     if (!id.has_value()) {
         throw invalid_request("id", "a request must have an id that is text or a number");
     }
-    return Request{.id = id_text(id.value()), .method = envelope.value().method};
+    return Request{.id = id.value(), .method = envelope.value().method};
 }
 
 std::string read_request_id(const std::string &line) {
-    std::optional<EnvelopeJson> envelope = read_envelope(line);
-    if (!envelope.has_value() || !envelope.value().id.has_value()) {
+    std::optional<Envelope> envelope = read_envelope(line);
+    if (!envelope.has_value()) {
         return "";
     }
-    return id_text(envelope.value().id.value());
-}
-
-ResponseIdJson response_id(const std::string &id) {
-    if (id.empty()) {
-        return ResponseIdJson{};
-    }
-    rfl::Result<RequestIdJson> read = read_json<RequestIdJson>(id);
-    if (!read) {
-        return ResponseIdJson{};
-    }
-    return ResponseIdJson{.id = read.value()};
-}
-
-std::string response_line(const std::optional<std::string> &text) {
-    if (!text.has_value()) {
-        throw internal_error("response", "the response cannot be written as JSON");
-    }
-    return text.value();
+    return envelope.value().id.value_or("");
 }
 
 // ---- The error response ----
 
-// The member `data` of an error. A member of the kind of the error is only there if it is
-// not empty.
-struct ErrorDataJson {
-    std::string reason;
-    std::string detail;
-    std::optional<std::string> rule;
-    std::optional<std::string> cause;
-    std::optional<std::string> check;
-    std::optional<std::string> entity;
-    std::optional<std::string> path;
-};
-
-struct ErrorJson {
-    int32_t code = 0;
-    std::string message;
-    ErrorDataJson data;
-};
-
-struct ErrorResponseJson {
-    rfl::Literal<"2.0"> jsonrpc;
-    ResponseIdJson id;
-    ErrorJson error;
-};
-
-// A text that is only in the JSON if it is not empty.
-static std::optional<std::string> unless_empty(const std::string &text) {
-    if (text.empty()) {
-        return std::nullopt;
+// Adds the member `name` to `object` if `text` is not empty.
+static void put_unless_empty(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                             const std::string &text) {
+    if (!text.empty()) {
+        put_text(doc, object, name, text);
     }
-    return text;
 }
 
 std::string write_error_response(const std::string &id, const Refusal &refusal) {
-    ErrorDataJson data = {
-        .reason = refusal.reason,
-        .detail = refusal.detail,
-        .rule = refusal.rule,
-    };
+    MutDoc document = new_document();
+    yyjson_mut_doc *doc = document.get();
+
+    // The member `data` of an error. A member of the kind of the error is only there if it
+    // is not empty. The order is: reason, detail, rule, cause, check, entity, path.
+    yyjson_mut_val *data = yyjson_mut_obj(doc);
+    put_text(doc, data, "reason", refusal.reason);
+    put_text(doc, data, "detail", refusal.detail);
+    put_optional_text(doc, data, "rule", refusal.rule);
     if (const MetadataErrorData *metadata = std::get_if<MetadataErrorData>(&refusal.data)) {
-        data.cause = unless_empty(metadata->cause);
-        data.entity = unless_empty(metadata->entity);
-        data.path = unless_empty(metadata->path);
+        put_unless_empty(doc, data, "cause", metadata->cause);
+        put_unless_empty(doc, data, "entity", metadata->entity);
+        put_unless_empty(doc, data, "path", metadata->path);
     } else if (const ConditionErrorData *condition =
                    std::get_if<ConditionErrorData>(&refusal.data)) {
-        data.check = unless_empty(condition->check);
+        put_unless_empty(doc, data, "check", condition->check);
     } else if (const IssuerErrorData *issuer = std::get_if<IssuerErrorData>(&refusal.data)) {
-        data.entity = unless_empty(issuer->entity);
+        put_unless_empty(doc, data, "entity", issuer->entity);
     }
-    const ErrorResponseJson response = {
-        .id = response_id(id),
-        .error = {.code = refusal.code, .message = refusal.message, .data = data},
-    };
-    return write_json(response).value_or("");
+
+    yyjson_mut_val *error = yyjson_mut_obj(doc);
+    put_integer(doc, error, "code", refusal.code);
+    put_text(doc, error, "message", refusal.message);
+    put_value(doc, error, "data", data);
+
+    yyjson_mut_val *response = yyjson_mut_obj(doc);
+    put_text(doc, response, "jsonrpc", "2.0");
+    put_value(doc, response, "id", id_value(doc, id));
+    put_value(doc, response, "error", error);
+    return write_document(doc, response).value_or("");
 }
 
 // ---- rpc.discover ----
 
-// The OpenRPC document as JSON values. load_openrpc sets it, and it stays to the end of the
-// process.
-static rfl::Generic openrpc_document;
+// The OpenRPC document. load_openrpc sets it, and it stays to the end of the process.
+static Doc openrpc_document;
 
 void load_openrpc() {
-    std::string_view bytes = openrpc_bytes();
-    rfl::Result<rfl::Generic> document = rfl::json::read<rfl::Generic>(bytes);
-    if (!document) {
+    Doc document = read_document(openrpc_bytes());
+    if (document == nullptr) {
         throw internal_error("schema", "the OpenRPC document of the executable is not JSON");
     }
-    openrpc_document = document.value();
+    openrpc_document = std::move(document);
 }
 
 std::string write_openrpc_response(const std::string &id) {
-    return write_result_response(id, openrpc_document);
+    MutDoc document = new_document();
+    yyjson_val *root = yyjson_doc_get_root(openrpc_document.get());
+    return result_response(document.get(), id, yyjson_val_mut_copy(document.get(), root));
 }
 
 } // namespace json
