@@ -1,5 +1,6 @@
 #include "times.hpp"
 
+#include <array>
 #include <cstdint>
 #include <ctime>
 
@@ -12,11 +13,11 @@ static bool is_leap_year(int64_t year) {
 
 // The days in a month of a year. The month is 1 for January.
 static int64_t days_in_month(int64_t year, int64_t month) {
-    static const int64_t lengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    static const std::array<int64_t, 12> lengths = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     if (month == 2 && is_leap_year(year)) {
         return 29;
     }
-    return lengths[month - 1];
+    return lengths[static_cast<size_t>(month - 1)];
 }
 
 // The number that the `count` digits at `position` of `text` are. Returns -1 if one of
@@ -100,7 +101,7 @@ std::string utc_seconds_text(int64_t seconds) {
     std::time_t value = static_cast<std::time_t>(seconds);
     std::tm parts = {};
     gmtime_r(&value, &parts);
-    char text[32];
-    std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &parts);
-    return text;
+    std::array<char, 32> text = {};
+    std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", &parts);
+    return std::string(text.data());
 }

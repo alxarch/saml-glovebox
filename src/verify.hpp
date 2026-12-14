@@ -9,11 +9,14 @@
 
 #include "handles.hpp"
 #include "metadata.hpp"
-#include "profiles.hpp"
+#include "profiles/profiles.hpp"
 #include "redirect.hpp"
 #include "types.hpp"
 #include "words.hpp"
 #include "xml/xml.hpp"
+
+// The top-level status code of a response. Throws a Refusal if the response has no status.
+std::string status_code(xml::Node root);
 
 // A message after verification. Each element that is still in the document has a verified
 // signature of its own, or has no signature of its own.
@@ -23,7 +26,7 @@ struct VerifiedMessage {
     std::string root_name;
     std::string issuer;
     // The profile of the issuer, selected from the settings by the issuer entity ID.
-    profiles::Profile profile = profiles::Profile::WEB_SSO;
+    profiles::Profile profile = profiles::WEB_SSO;
     PeerMetadata metadata;
     std::vector<VerifiedSignature> signatures;
     std::vector<RemovedElement> removed;

@@ -8,7 +8,7 @@
 #include "checks.hpp"
 #include "limits.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "replay.hpp"
 #include "times.hpp"
@@ -610,9 +610,13 @@ VerifiedResponse response_content(const VerifiedMessage &message,
         if (assertion.subject.has_value() && assertion.subject->confirmation.has_value()) {
             confirmation_not_on_or_after = assertion.subject->confirmation->not_on_or_after;
         }
-        ReplayEntry entry = make_replay_entry(
-            assertion.issuer, assertion.id, conditions_not_on_or_after,
-            confirmation_not_on_or_after, process_state().settings.clock_skew_seconds);
+        ReplayEntry entry = make_replay_entry({
+            .issuer = assertion.issuer,
+            .assertion_id = assertion.id,
+            .conditions_not_on_or_after = conditions_not_on_or_after,
+            .confirmation_not_on_or_after = confirmation_not_on_or_after,
+            .clock_skew_seconds = process_state().settings.clock_skew_seconds,
+        });
         // The gate refuses a duplicate key as malformed. Two accepted assertions with the
         // same key are a defect of the message or of the process: stop before the array
         // exists, rather than emit one that the gate must reject.

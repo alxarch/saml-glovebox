@@ -7,22 +7,10 @@
 #include "algorithms.hpp"
 #include "limits.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "times.hpp"
 #include "xml/xml.hpp"
-
-std::string status_code(xml::Node root) {
-    std::string_view value = root.expect_one_child(xml::SAMLP.Status, "status")
-                                 .expect_one_child(xml::SAMLP.StatusCode, "status")
-                                 .attr("Value")
-                                 .transform(trim)
-                                 .value_or("");
-    if (value.empty()) {
-        throw malformed("status", "the status code has no Value");
-    }
-    return std::string(value);
-}
 
 // True if `location` is the location of an endpoint of the local entity of the kind `kind`.
 static bool is_local_endpoint(std::string_view location, EndpointKind kind) {
@@ -129,11 +117,17 @@ static void check_conditions(xml::Node assertion, int64_t now, int64_t skew) {
     }
 }
 
+// The request and time values for the bearer confirmation check.
+struct ConfirmationCheck {
+    const std::string &request_id;
+    const std::string &recipient;
+    int64_t now;
+    int64_t skew;
+};
+
 // The saml:Subject of an assertion must have one bearer confirmation at least that is for
 // the local entity, for this request, and valid at this time. Returns the first one.
-static xml::Node check_subject_confirmation(xml::Node assertion, const std::string &request_id,
-                                            const std::string &recipient, int64_t now,
-                                            int64_t skew) {
+static xml::Node check_subject_confirmation(xml::Node assertion, const ConfirmationCheck &check) {
     // With no subject, the loop runs zero times and the function refuses the assertion.
     xml::Node subject =
         assertion.expect_at_most_one_child(xml::SAML.Subject, "assertion").value_or(xml::MISSING);
@@ -151,14 +145,14 @@ static xml::Node check_subject_confirmation(xml::Node assertion, const std::stri
 
         // Web SSO 4.1.4.3: the Recipient is the ACS that received the response, not just
         // any ACS of the local entity.
-        if (data.attr("Recipient").transform(trim).value_or("") != recipient) {
+        if (data.attr("Recipient").transform(trim).value_or("") != check.recipient) {
             failure = "the recipient of the subject confirmation is not the assertion "
                       "consumer service that received the response";
             continue;
         }
         std::optional<int64_t> not_on_or_after =
             data.attr("NotOnOrAfter").transform(trim).transform(expect_unix_seconds);
-        if (!not_on_or_after.has_value() || not_on_or_after.value() <= now - skew) {
+        if (!not_on_or_after.has_value() || not_on_or_after.value() <= check.now - check.skew) {
             failure = "the subject confirmation is not valid at this time";
             continue;
         }
@@ -168,11 +162,11 @@ static xml::Node check_subject_confirmation(xml::Node assertion, const std::stri
             continue;
         }
         std::optional<std::string_view> in_response_to = data.attr("InResponseTo");
-        if (request_id.empty() && in_response_to.has_value()) {
+        if (check.request_id.empty() && in_response_to.has_value()) {
             failure = "the subject confirmation answers a request that the caller did not give";
             continue;
         }
-        if (!request_id.empty() && in_response_to != request_id) {
+        if (!check.request_id.empty() && in_response_to != check.request_id) {
             failure = "the subject confirmation does not answer the request of the caller";
             continue;
         }
@@ -182,17 +176,21 @@ static xml::Node check_subject_confirmation(xml::Node assertion, const std::stri
 }
 
 std::string required_recipient(const Requirement &requirement) {
-    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
-        return solicited->recipient;
-    }
-    return std::get<Unsolicited>(requirement).recipient;
+    return std::visit([](const auto &form) { return form.recipient; }, requirement);
 }
 
 std::string required_issuer(const Requirement &requirement) {
-    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
-        return solicited->issuer;
-    }
-    return std::get<Unsolicited>(requirement).issuer;
+    return std::visit([](const auto &form) { return form.issuer; }, requirement);
+}
+
+// True if the requirement has the mode "solicited".
+static bool requirement_is_solicited(const Requirement &requirement) {
+    return std::holds_alternative<Solicited>(requirement);
+}
+
+// True if the requirement has the mode "unsolicited".
+static bool requirement_is_unsolicited(const Requirement &requirement) {
+    return std::holds_alternative<Unsolicited>(requirement);
 }
 
 // The ID of the request that the message must answer, or "" for the mode "unsolicited".
@@ -241,7 +239,7 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
 
     // InResponseTo. A response with no request is a login that the identity provider
     // starts: the settings must permit it. The caller cannot permit it.
-    if (std::holds_alternative<Unsolicited>(requirement) && !state.settings.allow_unsolicited) {
+    if (requirement_is_unsolicited(requirement) && !state.settings.allow_unsolicited) {
         throw condition_error("in_response_to", "a response with no request is not permitted");
     }
     check_in_response_to(root, request_id);
@@ -270,7 +268,13 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
         check_conditions(assertion, now, skew);
         checked.push_back({
             .assertion = assertion,
-            .confirmation = check_subject_confirmation(assertion, request_id, recipient, now, skew),
+            .confirmation = check_subject_confirmation(assertion,
+                                                       {
+                                                           .request_id = request_id,
+                                                           .recipient = recipient,
+                                                           .now = now,
+                                                           .skew = skew,
+                                                       }),
         });
         for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
             authn_statement = true;
@@ -400,7 +404,7 @@ void check_logout(const VerifiedMessage &message, const Requirement &requirement
     check_message_age(root, now, skew);
     check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE);
 
-    bool solicited = std::holds_alternative<Solicited>(requirement);
+    bool solicited = requirement_is_solicited(requirement);
     if (message.root_name == "LogoutResponse") {
         // A logout response is the answer to a request of the caller.
         if (!solicited) {

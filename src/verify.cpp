@@ -9,12 +9,24 @@
 #include "decrypt.hpp"
 #include "limits.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
 #include "xml/xml.hpp"
 
 static const char ENTITY_FORMAT[] = "urn:oasis:names:tc:SAML:2.0:nameid-format:entity";
+
+std::string status_code(xml::Node root) {
+    std::string_view value = root.expect_one_child(xml::SAMLP.Status, "status")
+                                 .expect_one_child(xml::SAMLP.StatusCode, "status")
+                                 .attr("Value")
+                                 .transform(trim)
+                                 .value_or("");
+    if (value.empty()) {
+        throw malformed("status", "the status code has no Value");
+    }
+    return std::string(value);
+}
 
 // The state of the walk through one message.
 struct Walk {
@@ -113,11 +125,17 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
             // Which signature counts is not clear.
             result = InvalidSignature{.reason = SignatureReason::TWO_SIGNATURES};
         } else {
-            result = verify_signature(element.raw, signature.value().raw, is_root,
-                                      walk.certificates, walk.message.profile);
+            result = verify_signature({
+                .element = element,
+                .signature = signature.value(),
+                .position = position_of(element, xml::Node(walk.root)),
+                .certificates = walk.certificates,
+                .profile = walk.message.profile,
+            });
         }
 
-        if (const InvalidSignature *invalid = std::get_if<InvalidSignature>(&result)) {
+        const InvalidSignature *invalid = invalid_signature(result);
+        if (invalid != nullptr) {
             // A signature that is present and not valid is never ignored.
             if (is_root || top_assertion) {
                 const std::string detail = std::string(signature_reason_text(invalid->reason));
@@ -132,7 +150,7 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
             remove_element(walk, element, invalid->reason);
             return;
         }
-        const ValidSignature &valid = std::get<ValidSignature>(result);
+        const ValidSignature &valid = *valid_signature(result);
         VerifiedSignature record = {
             .element = name,
             .id = element.attr("ID").transform(copy_text).value_or(""),
@@ -293,9 +311,12 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     SigningCertificates certificates = prepare_certificates(message.metadata.role.certificates);
     bool query_signed = redirect.has_value() && redirect.value().is_signed;
     if (certificates.entries.empty() && (query_signed || has_signature(root))) {
-        throw metadata_error("no_certificate",
-                             "the metadata of the entity has no signing certificate",
-                             message.issuer, message.metadata.path);
+        throw metadata_error({
+            .cause = "no_certificate",
+            .message = "the metadata of the entity has no signing certificate",
+            .entity = message.issuer,
+            .path = message.metadata.path,
+        });
     }
 
     // 6. The signature of the query string of a redirect. A valid one counts as a

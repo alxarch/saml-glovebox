@@ -83,12 +83,17 @@ Refusal unsupported(const std::string &detail, const std::string &message);
 Refusal condition_error(const std::string &check, const std::string &message);
 Refusal condition_error(const std::string &check, const std::string &rule,
                         const std::string &message);
-// `cause` is one of the causes of SPECIFICATION.md, section 9.7.
-Refusal metadata_error(const std::string &cause, const std::string &message,
-                       const std::string &entity, const std::string &path);
-Refusal metadata_error(const std::string &cause, const std::string &rule,
-                       const std::string &message, const std::string &entity,
-                       const std::string &path);
+// The fields of a metadata error. `cause` is one of the causes of SPECIFICATION.md,
+// section 9.7. `rule` is the stable profile rule, if any.
+struct MetadataErrorInput {
+    std::string cause;
+    std::optional<std::string> rule = std::nullopt;
+    std::string message;
+    std::string entity;
+    std::string path;
+};
+
+Refusal metadata_error(const MetadataErrorInput &input);
 
 // An error at the start of the process: a setting, the descriptor or a key is not correct.
 // main() writes the message to stderr and stops with the status 2.

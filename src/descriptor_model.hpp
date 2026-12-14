@@ -37,7 +37,7 @@
 
 #include "algorithms.hpp"
 #include "items.hpp"
-#include "profiles.hpp"
+#include "profiles/profiles.hpp"
 #include "words.hpp"
 
 // The version of the descriptor that this executable reads and writes.

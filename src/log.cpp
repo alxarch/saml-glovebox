@@ -1,5 +1,6 @@
 #include "log.hpp"
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -20,9 +21,9 @@ static std::string utc_now() {
     std::time_t seconds = std::time(nullptr);
     std::tm parts = {};
     gmtime_r(&seconds, &parts);
-    char text[32];
-    std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &parts);
-    return text;
+    std::array<char, 32> text = {};
+    std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", &parts);
+    return std::string(text.data());
 }
 
 // The head of a new log line.

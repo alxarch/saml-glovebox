@@ -1,5 +1,6 @@
 #include "descriptor.hpp"
 
+#include <array>
 #include <cstdint>
 #include <ctime>
 
@@ -44,9 +45,9 @@ static std::string certificate_time_text(const ASN1_TIME *time, const std::strin
     if (ASN1_TIME_to_tm(time, &parts) != 1) {
         throw malformed("certificate", "a certificate of the metadata has no correct " + what);
     }
-    char text[32];
-    std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &parts);
-    return text;
+    std::array<char, 32> text = {};
+    std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", &parts);
+    return std::string(text.data());
 }
 
 // Makes a Certificate from the text of one ds:X509Certificate element.

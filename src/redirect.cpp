@@ -1,5 +1,6 @@
 #include "redirect.hpp"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -70,16 +71,16 @@ static std::string inflate_message(const std::string &deflated) {
     stream.avail_in = static_cast<uInt>(deflated.size());
 
     std::string inflated;
-    char buffer[65536];
+    std::array<char, 65536> buffer = {};
     int32_t status = Z_OK;
     while (status == Z_OK) {
-        stream.next_out = reinterpret_cast<Bytef *>(buffer);
-        stream.avail_out = sizeof(buffer);
+        stream.next_out = reinterpret_cast<Bytef *>(buffer.data());
+        stream.avail_out = static_cast<uInt>(buffer.size());
         status = inflate(&stream, Z_NO_FLUSH);
         if (status != Z_OK && status != Z_STREAM_END) {
             break;
         }
-        inflated.append(buffer, sizeof(buffer) - stream.avail_out);
+        inflated.append(buffer.data(), buffer.size() - stream.avail_out);
         if (inflated.size() > MAX_MESSAGE_BYTES) {
             inflateEnd(&stream);
             throw limit_error("message_too_large", "the message is too large after inflation");
@@ -295,22 +296,21 @@ bool signature_value_valid(SignatureMethod method, const std::string &signature_
         }
     }
 
-    EVP_MD_CTX *context = EVP_MD_CTX_new();
+    DigestContext context(EVP_MD_CTX_new());
     if (context == nullptr) {
         return false;
     }
-    bool valid = EVP_DigestVerifyInit(context, nullptr, digest, nullptr, key.get()) == 1;
+    bool valid = EVP_DigestVerifyInit(context.get(), nullptr, digest, nullptr, key.get()) == 1;
     if (valid && signature_method_is_pss(method)) {
-        EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context);
+        EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context.get());
         valid = padding != nullptr &&
                 EVP_PKEY_CTX_set_rsa_padding(padding, RSA_PKCS1_PSS_PADDING) == 1 &&
                 EVP_PKEY_CTX_set_rsa_pss_saltlen(padding, RSA_PSS_SALTLEN_DIGEST) == 1 &&
                 EVP_PKEY_CTX_set_rsa_mgf1_md(padding, digest) == 1;
     }
-    valid = valid && EVP_DigestVerify(context, reinterpret_cast<const uint8_t *>(signature.data()),
-                                      signature.size(),
-                                      reinterpret_cast<const uint8_t *>(signed_bytes.data()),
-                                      signed_bytes.size()) == 1;
-    EVP_MD_CTX_free(context);
+    valid = valid && EVP_DigestVerify(
+                         context.get(), reinterpret_cast<const uint8_t *>(signature.data()),
+                         signature.size(), reinterpret_cast<const uint8_t *>(signed_bytes.data()),
+                         signed_bytes.size()) == 1;
     return valid;
 }

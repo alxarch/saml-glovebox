@@ -47,7 +47,7 @@ LDFLAGS := -static -Wl,--gc-sections
 LIBS := -lyyjson $(shell $(PKG_CONFIG) --static --libs $(PACKAGES))
 
 # Each directory of src/ with code of a namespace (docs/code-style.md, "Namespaces").
-NAMESPACES := xml json rpc
+NAMESPACES := xml json rpc profiles
 SOURCES := $(sort $(wildcard src/*.cpp $(NAMESPACES:%=src/%/*.cpp)))
 OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES)) $(REFLECTCPP_OBJECTS)
 HEADERS := $(wildcard src/*.hpp src/testing/*.hpp $(NAMESPACES:%=src/%/*.hpp))

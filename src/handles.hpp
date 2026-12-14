@@ -1,7 +1,7 @@
 // Types that release a pointer of a C library when the variable goes out of scope, as
-// `defer` does in Go and `with` does in Python. This is the one file with unusual C++
-// syntax (docs/code-style.md). The other files use the types and never call a release
-// function.
+// `defer` does in Go and `with` does in Python. This file and `src/xml/children.hpp` have
+// unusual C++ syntax (docs/code-style.md). The other files use the types and never call a
+// release function.
 //
 // How to read one of them:
 //
@@ -47,6 +47,14 @@ struct ReleasePkey {
 };
 // A private key or a public key of OpenSSL.
 using Pkey = std::unique_ptr<EVP_PKEY, ReleasePkey>;
+
+struct ReleasePkeyContext {
+    void operator()(EVP_PKEY_CTX *context) const {
+        EVP_PKEY_CTX_free(context);
+    }
+};
+// The state of an operation with a key of OpenSSL, for example a key agreement.
+using PkeyContext = std::unique_ptr<EVP_PKEY_CTX, ReleasePkeyContext>;
 
 struct ReleaseX509 {
     void operator()(X509 *certificate) const {

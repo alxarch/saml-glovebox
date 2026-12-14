@@ -6,7 +6,7 @@
 #include "limits.hpp"
 #include "metadata.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "verify.hpp"
 #include "version.hpp"
@@ -39,6 +39,17 @@ CertificateInfo CertificateInfo::from_certificate(const Certificate &certificate
         .has_key = certificate.has_key,
     };
     return info;
+}
+
+// Adds the rule IDs of one profile to the profile list if they are not there.
+static void add_profile_rules(std::vector<ProfileRulesInfo> &rules, profiles::Profile profile) {
+    std::string name(profiles::name(profile));
+    for (const ProfileRulesInfo &entry : rules) {
+        if (entry.name == name) {
+            return;
+        }
+    }
+    rules.push_back({name, profiles::rule_ids(profile)});
 }
 
 ProcessInfo process_info() {
@@ -89,11 +100,12 @@ ProcessInfo process_info() {
     info.metadata_max_age_seconds = state.settings.metadata_max_age_seconds;
     info.metadata_trust = std::string(metadata_trust_text(state.settings.metadata_trust));
     info.metadata_trust_certificates = state.metadata_trust.size();
-    info.verification_signature_policy =
-        state.settings.verification_signature_policy.has_value()
-            ? std::string(
-                  signature_policy_text(state.settings.verification_signature_policy.value()))
-            : "descriptor";
+    if (state.settings.verification_signature_policy.has_value()) {
+        info.verification_signature_policy = std::string(
+            signature_policy_text(state.settings.verification_signature_policy.value()));
+    } else {
+        info.verification_signature_policy = "descriptor";
+    }
     info.response_signing = std::string(response_signing_text(state.settings.response_signing));
     info.response_encryption =
         std::string(response_encryption_text(state.settings.response_encryption));
@@ -112,19 +124,10 @@ ProcessInfo process_info() {
     for (const auto &[entity_id, profile] : state.settings.profile.peers) {
         info.profile.peers.push_back({entity_id, std::string(profiles::name(profile))});
     }
-    auto add_rules = [&info](profiles::Profile profile) {
-        std::string name(profiles::name(profile));
-        for (const ProfileRulesInfo &entry : info.profile.rules) {
-            if (entry.name == name) {
-                return;
-            }
-        }
-        info.profile.rules.push_back({name, profiles::rule_ids(profile)});
-    };
-    add_rules(state.settings.profile.default_profile);
+    add_profile_rules(info.profile.rules, state.settings.profile.default_profile);
     for (const auto &[entity_id, profile] : state.settings.profile.peers) {
         (void)entity_id;
-        add_rules(profile);
+        add_profile_rules(info.profile.rules, profile);
     }
     info.methods = method_names();
     return info;
@@ -175,15 +178,28 @@ VerifiedResponse response_verify(const ResponseVerifyParams &params) {
 Expectation Expectation::for_authn_request() {
     expect_role(Role::IDP);
     const ProcessState &state = process_state();
+    SignaturePolicy policy = SignaturePolicy::OPTIONAL;
+    if (state.entity.want_authn_requests_signed) {
+        policy = SignaturePolicy::RESPONSE;
+    }
     Expectation expectation = {
         .root_names = {"AuthnRequest"},
         // A request needs a signature if the descriptor of the local entity wants signed
         // requests, or if the metadata of the requester says that it signs its requests.
-        .policy = state.entity.want_authn_requests_signed ? SignaturePolicy::RESPONSE
-                                                          : SignaturePolicy::OPTIONAL,
+        .policy = policy,
         .require_root_signature_if_peer_signs = true,
     };
     return expectation;
+}
+
+// The redirect input of a message, or nullptr for a post input.
+static const RedirectInput *redirect_input(const MessageInput &message) {
+    return std::get_if<RedirectInput>(&message);
+}
+
+// The post input of a message, or nullptr for a redirect input.
+static const PostInput *post_input(const MessageInput &message) {
+    return std::get_if<PostInput>(&message);
 }
 
 // The verified message of `message`: from the query string of a redirect, or from the
@@ -191,7 +207,8 @@ Expectation Expectation::for_authn_request() {
 // is SAMLRequest for a request and SAMLResponse for a response.
 static VerifiedMessage verify_message(const MessageInput &message, const Expectation &expectation,
                                       const std::string &field) {
-    if (const RedirectInput *redirect = std::get_if<RedirectInput>(&message)) {
+    const RedirectInput *redirect = redirect_input(message);
+    if (redirect != nullptr) {
         VerifiedMessage verified = verify_redirect_message(redirect->query, expectation);
         if (!verified.redirect.has_value()) {
             throw internal_error("redirect", "a message of a redirect has no query string");
@@ -202,7 +219,7 @@ static VerifiedMessage verify_message(const MessageInput &message, const Expecta
         }
         return verified;
     }
-    return verify_post_message(std::get<PostInput>(message).encoded, expectation);
+    return verify_post_message(post_input(message)->encoded, expectation);
 }
 
 DecodedAuthnRequest authn_request_decode(const AuthnRequestDecodeParams &params) {

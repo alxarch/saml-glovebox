@@ -15,6 +15,11 @@ MetadataDescription metadata_describe(const MetadataDescribeParams &params) {
     } catch (const Refusal &refusal) {
         // The file passed the role lookup but breaks a rule in an extension that
         // metadata.describe reads. It is a bad metadata file, not a bad request.
-        throw metadata_error("invalid", refusal.message, params.entity, peer.metadata.path);
+        throw metadata_error({
+            .cause = "invalid",
+            .message = refusal.message,
+            .entity = params.entity,
+            .path = peer.metadata.path,
+        });
     }
 }

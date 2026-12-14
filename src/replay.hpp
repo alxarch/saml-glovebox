@@ -61,11 +61,17 @@ ReplayContract postgres_replay_contract();
 // unambiguous.
 std::string replay_key(const std::string &issuer, const std::string &assertion_id);
 
+// The accepted assertion values for one replay entry.
+struct ReplayEntryInput {
+    const std::string &issuer;
+    const std::string &assertion_id;
+    const std::optional<std::string> &conditions_not_on_or_after;
+    const std::optional<std::string> &confirmation_not_on_or_after;
+    int64_t clock_skew_seconds;
+};
+
 // One entry for an accepted assertion. `expires_at_ms` is the earliest of the conditions
 // and the accepted subject confirmation, plus the clock skew, in Unix milliseconds. The
 // confirmation time is required: it is a check of section 6.6. Throws the Refusal
 // "internal_error" if it is missing, so that the process never reports a weaker entry.
-ReplayEntry make_replay_entry(const std::string &issuer, const std::string &assertion_id,
-                              const std::optional<std::string> &conditions_not_on_or_after,
-                              const std::optional<std::string> &confirmation_not_on_or_after,
-                              int64_t clock_skew_seconds);
+ReplayEntry make_replay_entry(const ReplayEntryInput &input);

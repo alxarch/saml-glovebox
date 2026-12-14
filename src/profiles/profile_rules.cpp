@@ -6,21 +6,33 @@
 #include <string>
 #include <string_view>
 
-#include "checks.hpp"
-#include "descriptor.hpp"
-#include "keys.hpp"
-#include "limits.hpp"
-#include "process.hpp"
-#include "refusal.hpp"
-#include "settings.hpp"
-#include "times.hpp"
-#include "types.hpp"
-#include "verify.hpp"
-#include "xml/xml.hpp"
+#include "../descriptor.hpp"
+#include "../keys.hpp"
+#include "../limits.hpp"
+#include "../process.hpp"
+#include "../refusal.hpp"
+#include "../settings.hpp"
+#include "../times.hpp"
+#include "../types.hpp"
+#include "../verify.hpp"
+#include "../xml/xml.hpp"
 
 namespace profiles {
 
-namespace {
+// The limits and the rule IDs for the key of one certificate.
+struct CertificateRule {
+    int32_t rsa_bits;
+    int32_t ec_bits;
+    bool named_curve;
+    std::string rsa_rule;
+    std::string ec_rule;
+};
+
+// The rule set that a certificate check reports: start-time or peer metadata.
+enum class CertificateRuleScope : std::uint8_t { START, PEER };
+
+// One part of a SIA value: the unique ID or the scope.
+enum class SiaPart : std::uint8_t { UNIQUE_ID, SCOPE };
 
 constexpr std::size_t MAX_PROFILE_ENTITY_ID_BYTES = 256;
 constexpr std::size_t MAX_PROFILE_VALUE_BYTES = 256;
@@ -41,7 +53,7 @@ constexpr char EIDAS_CURRENT_GIVEN_NAME[] =
 constexpr char EIDAS_DATE_OF_BIRTH[] =
     "http://eidas.europa.eu/attributes/naturalperson/DateOfBirth";
 
-std::optional<int> loa_rank(std::string_view class_ref) {
+static std::optional<int64_t> loa_rank(std::string_view class_ref) {
     if (class_ref == "http://eidas.europa.eu/LoA/low") {
         return 0;
     }
@@ -54,7 +66,7 @@ std::optional<int> loa_rank(std::string_view class_ref) {
     return std::nullopt;
 }
 
-bool named(const Selection &selection, Profile profile) {
+static bool named(const Selection &selection, Profile profile) {
     if (selection.default_profile == profile) {
         return true;
     }
@@ -67,7 +79,7 @@ bool named(const Selection &selection, Profile profile) {
     return false;
 }
 
-bool absolute_uri(std::string_view text) {
+static bool absolute_uri(std::string_view text) {
     if (text.empty() || text.size() > MAX_PROFILE_ENTITY_ID_BYTES) {
         return false;
     }
@@ -88,28 +100,33 @@ bool absolute_uri(std::string_view text) {
     return true;
 }
 
-void check_certificate_size(const Certificate &certificate, int32_t rsa_bits, int32_t ec_bits,
-                            bool named_curve, const std::string &rsa_rule,
-                            const std::string &ec_rule, bool start) {
+static void check_certificate_size(const Certificate &certificate, const CertificateRule &rule,
+                                   CertificateRuleScope scope) {
     Pkey key = certificate_public_key(certificate);
     int32_t type = key == nullptr ? 0 : EVP_PKEY_get_base_id(key.get());
     int32_t bits = key == nullptr ? 0 : EVP_PKEY_get_bits(key.get());
-    if (type == EVP_PKEY_RSA && bits >= rsa_bits) {
+    if (type == EVP_PKEY_RSA && bits >= rule.rsa_bits) {
         return;
     }
-    if (type == EVP_PKEY_EC && bits >= ec_bits &&
-        (!named_curve || certificate_suits_ecdh(certificate))) {
+    if (type == EVP_PKEY_EC && bits >= rule.ec_bits &&
+        (!rule.named_curve || certificate_suits_ecdh(certificate))) {
         return;
     }
-    const std::string &rule = type == EVP_PKEY_EC ? ec_rule : rsa_rule;
+    const std::string &failed_rule = type == EVP_PKEY_EC ? rule.ec_rule : rule.rsa_rule;
     const std::string message = "a certificate has a key that is too weak or of a wrong type";
-    if (start) {
-        throw StartError{rule + ": " + message};
+    if (scope == CertificateRuleScope::START) {
+        throw StartError{failed_rule + ": " + message};
     }
-    throw metadata_error("invalid", rule, message, "", "");
+    throw metadata_error({
+        .cause = "invalid",
+        .rule = failed_rule,
+        .message = message,
+        .entity = "",
+        .path = "",
+    });
 }
 
-bool has_signing_certificate(const RoleDescriptor &entity) {
+static bool has_signing_certificate(const RoleDescriptor &entity) {
     for (const Certificate &certificate : entity.certificates) {
         if (certificate.for_signing && certificate.has_key) {
             return true;
@@ -118,7 +135,7 @@ bool has_signing_certificate(const RoleDescriptor &entity) {
     return false;
 }
 
-bool has_encryption_certificate(const RoleDescriptor &entity) {
+static bool has_encryption_certificate(const RoleDescriptor &entity) {
     for (const Certificate &certificate : entity.certificates) {
         if (certificate.for_encryption && certificate.has_key) {
             return true;
@@ -127,7 +144,7 @@ bool has_encryption_certificate(const RoleDescriptor &entity) {
     return false;
 }
 
-bool has_peer_signing_certificate(const RoleDescriptor &entity) {
+static bool has_peer_signing_certificate(const RoleDescriptor &entity) {
     for (const Certificate &certificate : entity.certificates) {
         if (certificate.for_signing) {
             return true;
@@ -136,7 +153,7 @@ bool has_peer_signing_certificate(const RoleDescriptor &entity) {
     return false;
 }
 
-bool has_peer_encryption_certificate(const RoleDescriptor &entity) {
+static bool has_peer_encryption_certificate(const RoleDescriptor &entity) {
     for (const Certificate &certificate : entity.certificates) {
         if (certificate.for_encryption) {
             return true;
@@ -145,12 +162,9 @@ bool has_peer_encryption_certificate(const RoleDescriptor &entity) {
     return false;
 }
 
-void check_local_metadata(const RoleDescriptor &entity, int32_t rsa_bits, int32_t ec_bits,
-                          bool named_curve, const std::string &rsa_rule,
-                          const std::string &ec_rule) {
+static void check_local_metadata(const RoleDescriptor &entity, const CertificateRule &rule) {
     for (const Certificate &certificate : entity.certificates) {
-        check_certificate_size(certificate, rsa_bits, ec_bits, named_curve, rsa_rule, ec_rule,
-                               true);
+        check_certificate_size(certificate, rule, CertificateRuleScope::START);
     }
     if (entity.role == Role::IDP && !has_signing_certificate(entity)) {
         throw StartError{"saml2int-SDP-MD08: an idp descriptor must have a signing key"};
@@ -160,28 +174,35 @@ void check_local_metadata(const RoleDescriptor &entity, int32_t rsa_bits, int32_
     }
 }
 
-void check_peer_keys(const RoleDescriptor &role, const std::string &entity, const std::string &path,
-                     Profile profile) {
-    int32_t rsa_bits = MIN_RSA_BITS;
-    int32_t ec_bits = MIN_EC_BITS;
-    bool named_curve = false;
-    std::string rsa_rule = "saml2int-SDP-MD06";
-    std::string ec_rule = "saml2int-SDP-MD07";
+static void check_peer_keys(const RoleDescriptor &role, const std::string &entity,
+                            const std::string &path, Profile profile) {
+    CertificateRule rule = {
+        .rsa_bits = MIN_RSA_BITS,
+        .ec_bits = MIN_EC_BITS,
+        .named_curve = false,
+        .rsa_rule = "saml2int-SDP-MD06",
+        .ec_rule = "saml2int-SDP-MD07",
+    };
     if (profile == Profile::EIDAS) {
-        rsa_bits = MIN_EIDAS_RSA_BITS;
-        named_curve = true;
-        rsa_rule = "eidas-KEY-01";
-        ec_rule = "eidas-KEY-02";
+        rule.rsa_bits = MIN_EIDAS_RSA_BITS;
+        rule.named_curve = true;
+        rule.rsa_rule = "eidas-KEY-01";
+        rule.ec_rule = "eidas-KEY-02";
     }
     for (const Certificate &certificate : role.certificates) {
         try {
-            check_certificate_size(certificate, rsa_bits, ec_bits, named_curve, rsa_rule, ec_rule,
-                                   false);
+            check_certificate_size(certificate, rule, CertificateRuleScope::PEER);
         } catch (const Refusal &refusal) {
             if (!refusal.rule.has_value()) {
                 throw;
             }
-            throw metadata_error("invalid", refusal.rule.value(), refusal.message, entity, path);
+            throw metadata_error({
+                .cause = "invalid",
+                .rule = refusal.rule,
+                .message = refusal.message,
+                .entity = entity,
+                .path = path,
+            });
         }
     }
     const std::string signing_rule =
@@ -189,18 +210,28 @@ void check_peer_keys(const RoleDescriptor &role, const std::string &entity, cons
     const std::string encryption_rule =
         profile == Profile::EIDAS ? "eidas-KEY-02" : "saml2int-SDP-MD08";
     if (role.role == Role::IDP && !has_peer_signing_certificate(role)) {
-        throw metadata_error("invalid", signing_rule, "the idp metadata has no signing certificate",
-                             entity, path);
+        throw metadata_error({
+            .cause = "invalid",
+            .rule = signing_rule,
+            .message = "the idp metadata has no signing certificate",
+            .entity = entity,
+            .path = path,
+        });
     }
     if (role.role == Role::SP && !has_peer_encryption_certificate(role)) {
-        throw metadata_error("invalid", encryption_rule,
-                             "the sp metadata has no encryption certificate", entity, path);
+        throw metadata_error({
+            .cause = "invalid",
+            .rule = encryption_rule,
+            .message = "the sp metadata has no encryption certificate",
+            .entity = entity,
+            .path = path,
+        });
     }
 }
 
 // The text of an attribute value that SIA permits: a text value, or a value typed
 // xs:string. Returns false for another shape.
-bool sia_text(const AttributeValue &value, std::string &text) {
+static bool sia_text(const AttributeValue &value, std::string &text) {
     if (const AttributeText *item = std::get_if<AttributeText>(&value)) {
         text = item->text;
         return true;
@@ -216,7 +247,8 @@ bool sia_text(const AttributeValue &value, std::string &text) {
 }
 
 // One part of a SIA value: the unique ID before "@", or the scope after it.
-bool sia_part(std::string_view text, bool scope) {
+static bool sia_part(std::string_view text, SiaPart part) {
+    const bool scope = part == SiaPart::SCOPE;
     if (text.empty() || text.size() > 127) {
         return false;
     }
@@ -238,16 +270,17 @@ bool sia_part(std::string_view text, bool scope) {
 }
 
 // True if a subject-id or pairwise-id value has the SIA syntax uniqueID@scope.
-bool sia_value_is_valid(const std::string &value) {
+static bool sia_value_is_valid(const std::string &value) {
     std::size_t at = value.find('@');
     if (at == std::string::npos || value.find('@', at + 1) != std::string::npos) {
         return false;
     }
     std::string_view text(value);
-    return sia_part(text.substr(0, at), false) && sia_part(text.substr(at + 1), true);
+    return sia_part(text.substr(0, at), SiaPart::UNIQUE_ID) &&
+           sia_part(text.substr(at + 1), SiaPart::SCOPE);
 }
 
-void check_saml2int_entity(const RoleDescriptor &entity) {
+static void check_saml2int_entity(const RoleDescriptor &entity) {
     if (!absolute_uri(entity.entity_id)) {
         throw StartError{"saml2int-SDP-G04: the entityID must be an absolute URI of at most 256 "
                          "bytes"};
@@ -255,15 +288,20 @@ void check_saml2int_entity(const RoleDescriptor &entity) {
     if (entity.key_descriptors_without_x509 != 0) {
         throw StartError{"saml2int-SDP-MD05: a KeyDescriptor must have an X509Certificate"};
     }
-    check_local_metadata(entity, MIN_RSA_BITS, MIN_EC_BITS, false, "saml2int-SDP-MD06",
-                         "saml2int-SDP-MD07");
+    check_local_metadata(entity, {
+                                     .rsa_bits = MIN_RSA_BITS,
+                                     .ec_bits = MIN_EC_BITS,
+                                     .named_curve = false,
+                                     .rsa_rule = "saml2int-SDP-MD06",
+                                     .ec_rule = "saml2int-SDP-MD07",
+                                 });
     if (entity.role == Role::IDP && (entity.scopes.empty() || entity.scope_regexp)) {
         throw StartError{
             "saml2int-SDP-IDP14: an idp descriptor must have a shibmd:Scope without regexp"};
     }
 }
 
-void check_saml2int_start(const Settings &settings, const RoleDescriptor &entity) {
+static void check_saml2int_start(const Settings &settings, const RoleDescriptor &entity) {
     if (settings.clock_skew_seconds < 180 || settings.clock_skew_seconds > 300) {
         throw StartError{"saml2int-SDP-G01: checks.clock_skew_seconds must be 180 to 300"};
     }
@@ -293,7 +331,7 @@ void check_saml2int_start(const Settings &settings, const RoleDescriptor &entity
     check_saml2int_entity(entity);
 }
 
-void check_eidas_entity(const RoleDescriptor &entity) {
+static void check_eidas_entity(const RoleDescriptor &entity) {
     if (entity.role == Role::SP && !entity.authn_requests_signed) {
         throw StartError{"eidas-REQ-01: an sp descriptor must have AuthnRequestsSigned true"};
     }
@@ -318,8 +356,15 @@ void check_eidas_entity(const RoleDescriptor &entity) {
         throw StartError{"eidas-SIG-02: the RSA signing key must be at least 3072 bits"};
     }
     for (const Certificate &certificate : entity.certificates) {
-        check_certificate_size(certificate, MIN_EIDAS_RSA_BITS, MIN_EC_BITS, true, "eidas-KEY-01",
-                               "eidas-KEY-02", true);
+        check_certificate_size(certificate,
+                               {
+                                   .rsa_bits = MIN_EIDAS_RSA_BITS,
+                                   .ec_bits = MIN_EC_BITS,
+                                   .named_curve = true,
+                                   .rsa_rule = "eidas-KEY-01",
+                                   .ec_rule = "eidas-KEY-02",
+                               },
+                               CertificateRuleScope::START);
         Pkey key = certificate_public_key(certificate);
         if (key != nullptr && EVP_PKEY_get_base_id(key.get()) == EVP_PKEY_EC &&
             EVP_PKEY_get_bits(key.get()) < 384) {
@@ -335,7 +380,7 @@ void check_eidas_entity(const RoleDescriptor &entity) {
     }
 }
 
-void check_eidas_start(const Settings &settings, const RoleDescriptor &entity) {
+static void check_eidas_start(const Settings &settings, const RoleDescriptor &entity) {
     if (!settings.metadata_require_valid_until) {
         throw StartError{"eidas-MD-01: metadata.require_valid_until must be true"};
     }
@@ -362,8 +407,6 @@ void check_eidas_start(const Settings &settings, const RoleDescriptor &entity) {
     }
     check_eidas_entity(entity);
 }
-
-} // namespace
 
 bool is_implemented(Profile profile) {
     switch (profile) {
@@ -548,8 +591,12 @@ void check_local_entity(Profile profile, const RoleDescriptor &entity) {
     }
 }
 
-void check_peer_metadata(Profile profile, xml::Node root, const RoleDescriptor &role,
-                         const std::string &entity, const std::string &path) {
+void check_peer_metadata(const PeerMetadataInput &input) {
+    const Profile profile = input.profile;
+    const xml::Node root = input.root;
+    const RoleDescriptor &role = input.role;
+    const std::string &entity = input.entity;
+    const std::string &path = input.path;
     if (profile == Profile::WEB_SSO) {
         return;
     }
@@ -557,15 +604,35 @@ void check_peer_metadata(Profile profile, xml::Node root, const RoleDescriptor &
         std::string valid_until =
             root.attr("validUntil").transform(trim).transform(copy_text).value_or("");
         if (valid_until.empty()) {
-            throw metadata_error("invalid", "saml2int-SDP-MD03",
-                                 "the metadata file has no validUntil", entity, path);
+            throw metadata_error({
+                .cause = "invalid",
+                .rule = "saml2int-SDP-MD03",
+                .message = "the metadata file has no validUntil",
+                .entity = entity,
+                .path = path,
+            });
         }
         if (role.key_descriptors_without_x509 != 0) {
-            throw metadata_error("invalid", "saml2int-SDP-MD05",
-                                 "a KeyDescriptor has no X509Certificate", entity, path);
+            throw metadata_error({
+                .cause = "invalid",
+                .rule = "saml2int-SDP-MD05",
+                .message = "a KeyDescriptor has no X509Certificate",
+                .entity = entity,
+                .path = path,
+            });
         }
     }
     check_peer_keys(role, entity, path, profile);
+}
+
+// The force_authn_since requirement of a solicited request, or nullptr for an unsolicited
+// request.
+static const std::optional<std::string> *force_authn_since_of(const Requirement &requirement) {
+    const Solicited *solicited = std::get_if<Solicited>(&requirement);
+    if (solicited == nullptr) {
+        return nullptr;
+    }
+    return &solicited->force_authn_since;
 }
 
 void check_response(Profile profile, const VerifiedMessage &message,
@@ -620,9 +687,9 @@ void check_response(Profile profile, const VerifiedMessage &message,
     if (profile == Profile::SAML2INT || profile == Profile::EIDAS) {
         const std::string rule =
             profile == Profile::SAML2INT ? "saml2int-SDP-IDP07" : "eidas-IDP-07";
-        const Solicited *solicited = std::get_if<Solicited>(&requirement);
-        if (solicited != nullptr && solicited->force_authn_since.has_value()) {
-            std::optional<int64_t> boundary = parse_utc_time(solicited->force_authn_since.value());
+        const std::optional<std::string> *since = force_authn_since_of(requirement);
+        if (since != nullptr && since->has_value()) {
+            std::optional<int64_t> boundary = parse_utc_time(since->value());
             if (!boundary.has_value()) {
                 throw invalid_params("force_authn_since", "force_authn_since is not a time in UTC");
             }
@@ -794,6 +861,10 @@ void check_authn_request_create(const AuthnRequestCreateParams &params, Profile 
 
 // The text of an attribute value, for the length rule SDP-G02. Returns false for a value
 // that has no text.
+static const AttributeTyped *typed_attribute(const AttributeValue &value) {
+    return std::get_if<AttributeTyped>(&value);
+}
+
 static bool attribute_value_text(const AttributeValue &value, std::string &text) {
     if (const AttributeText *item = std::get_if<AttributeText>(&value)) {
         text = item->text;
@@ -871,7 +942,7 @@ static void check_eidas_response_create(const ResponseCreateParams &params) {
         throw invalid_params("attribute", "eidas-ATTR-03",
                              "DateOfBirth has exactly one typed value");
     }
-    const AttributeTyped *typed = std::get_if<AttributeTyped>(&birth->values[0]);
+    const AttributeTyped *typed = typed_attribute(birth->values[0]);
     if (typed == nullptr || typed->type.namespace_uri != XSD_NAMESPACE ||
         typed->type.name != "date") {
         throw invalid_params("attribute", "eidas-ATTR-03", "DateOfBirth has the xsd:date type");
@@ -959,48 +1030,44 @@ void check_response_create(const ResponseCreateParams &params, Profile profile) 
     }
 }
 
-void check_logout_create(Profile profile, Binding binding, bool request) {
+void check_logout_create(Profile profile, Binding binding, LogoutMessageKind kind) {
     if (profile != Profile::SAML2INT) {
         return;
     }
     if (binding != Binding::REDIRECT) {
-        const char *rule = request ? "saml2int-SDP-SP25" : "saml2int-SDP-IDP24";
+        const char *rule = "saml2int-SDP-IDP24";
+        if (kind == LogoutMessageKind::REQUEST) {
+            rule = "saml2int-SDP-SP25";
+        }
         throw invalid_params(rule, rule, "a saml2int logout message uses HTTP-Redirect");
     }
 }
 
-namespace {
-
-const AuthnContextRequirement *authn_context_of(const Requirement &requirement) {
-    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
-        if (solicited->authn_context.has_value()) {
-            return &solicited->authn_context.value();
-        }
+static const AuthnContextRequirement *authn_context_of(const Requirement &requirement) {
+    const std::optional<AuthnContextRequirement> *value =
+        std::visit([](const auto &form) { return &form.authn_context; }, requirement);
+    if (!value->has_value()) {
+        return nullptr;
     }
-    if (const Unsolicited *unsolicited = std::get_if<Unsolicited>(&requirement)) {
-        if (unsolicited->authn_context.has_value()) {
-            return &unsolicited->authn_context.value();
-        }
-    }
-    return nullptr;
+    return &value->value();
 }
 
-Refusal authn_context_condition(const std::string &rule, const std::string &message) {
+static Refusal authn_context_condition(const std::string &rule, const std::string &message) {
     if (rule.empty()) {
         return condition_error("authn_context", message);
     }
     return condition_error("authn_context", rule, message);
 }
 
-Refusal authn_context_invalid(const std::string &rule, const std::string &message) {
+static Refusal authn_context_invalid(const std::string &rule, const std::string &message) {
     if (rule.empty()) {
         return invalid_params("authn_context", message);
     }
     return invalid_params("authn_context", rule, message);
 }
 
-void check_required_authn_context(const VerifiedMessage &message, const Requirement &requirement,
-                                  const std::string &rule) {
+static void check_required_authn_context(const VerifiedMessage &message,
+                                         const Requirement &requirement, const std::string &rule) {
     const AuthnContextRequirement *required = authn_context_of(requirement);
     if (required == nullptr) {
         return;
@@ -1010,7 +1077,7 @@ void check_required_authn_context(const VerifiedMessage &message, const Requirem
         return;
     }
     const bool minimum = required->comparison == Comparison::MINIMUM;
-    std::optional<int> wanted;
+    std::optional<int64_t> wanted;
     if (minimum) {
         if (required->class_refs.size() != 1) {
             throw authn_context_invalid(rule, "a minimum requirement names exactly one class");
@@ -1026,15 +1093,18 @@ void check_required_authn_context(const VerifiedMessage &message, const Requirem
         for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
             any_statement = true;
             std::optional<xml::Node> context = statement.find_one_child(xml::SAML.AuthnContext);
-            std::optional<xml::Node> class_node =
-                context.has_value() ? context.value().find_one_child(xml::SAML.AuthnContextClassRef)
-                                    : std::nullopt;
-            std::string class_ref =
-                class_node.has_value() ? std::string(trim(class_node.value().expect_text())) : "";
+            std::string class_ref;
+            if (context.has_value()) {
+                std::optional<xml::Node> class_node =
+                    context.value().find_one_child(xml::SAML.AuthnContextClassRef);
+                if (class_node.has_value()) {
+                    class_ref = std::string(trim(class_node.value().expect_text()));
+                }
+            }
             bool satisfied = false;
             if (!class_ref.empty()) {
                 if (minimum) {
-                    std::optional<int> rank = loa_rank(class_ref);
+                    std::optional<int64_t> rank = loa_rank(class_ref);
                     satisfied = rank.has_value() && rank.value() >= wanted.value();
                 } else {
                     for (const std::string &item : required->class_refs) {
@@ -1054,8 +1124,6 @@ void check_required_authn_context(const VerifiedMessage &message, const Requirem
         throw authn_context_condition(rule, "the response has no authentication statement");
     }
 }
-
-} // namespace
 
 void check_authn_context(Profile profile, const VerifiedMessage &message,
                          const Requirement &requirement) {
@@ -1090,10 +1158,10 @@ void check_authn_context(Profile profile, const VerifiedMessage &message,
         for (xml::Node assertion : top_assertions(message)) {
             for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
                 std::optional<xml::Node> context = statement.find_one_child(xml::SAML.AuthnContext);
-                std::optional<xml::Node> class_node =
-                    context.has_value()
-                        ? context.value().find_one_child(xml::SAML.AuthnContextClassRef)
-                        : std::nullopt;
+                std::optional<xml::Node> class_node;
+                if (context.has_value()) {
+                    class_node = context.value().find_one_child(xml::SAML.AuthnContextClassRef);
+                }
                 if (!class_node.has_value() ||
                     !loa_rank(trim(class_node.value().expect_text())).has_value()) {
                     throw condition_error(
@@ -1111,13 +1179,7 @@ void check_authn_context(Profile profile, const VerifiedMessage &message,
 
 static const std::optional<std::vector<std::string>> *
 required_attributes_of(const Requirement &requirement) {
-    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
-        return &solicited->required_attributes;
-    }
-    if (const Unsolicited *unsolicited = std::get_if<Unsolicited>(&requirement)) {
-        return &unsolicited->required_attributes;
-    }
-    return nullptr;
+    return std::visit([](const auto &form) { return &form.required_attributes; }, requirement);
 }
 
 static std::string required_attribute_rule(Profile profile) {

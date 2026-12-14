@@ -30,7 +30,7 @@
 
 #include "../algorithms.hpp"
 #include "../items.hpp"
-#include "../profiles.hpp"
+#include "../profiles/profiles.hpp"
 #include "../words.hpp"
 #include "reflect.hpp"
 

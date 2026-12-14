@@ -15,7 +15,7 @@
 #include "base64.hpp"
 #include "limits.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "redirect.hpp"
 #include "refusal.hpp"
 #include "text.hpp"
@@ -28,17 +28,17 @@ KeysManager key_manager_of(const Certificate &certificate) {
     }
     // The key of the certificate, from its DER bytes. The manager owns the key after
     // xmlSecCryptoAppDefaultKeysMngrAdoptKey.
-    xmlSecKey *key =
+    XmlSecKey key(
         xmlSecCryptoAppKeyLoadMemory(reinterpret_cast<const xmlSecByte *>(certificate.der.data()),
                                      static_cast<xmlSecSize>(certificate.der.size()),
-                                     xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr);
+                                     xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr));
     if (key == nullptr) {
         throw internal_error("certificate", "xmlsec cannot read a certificate of the metadata");
     }
-    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key) < 0) {
-        xmlSecKeyDestroy(key);
+    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key.get()) < 0) {
         throw internal_error("certificate", "xmlsec cannot use a certificate of the metadata");
     }
+    (void)key.release();
     return manager;
 }
 
@@ -95,16 +95,19 @@ static std::optional<int64_t> digest_bytes(DigestMethod digest) {
     return std::nullopt;
 }
 
+// The presence of an Attribute with the name "Algorithm".
+enum class AlgorithmAttribute : std::uint8_t { REQUIRED, OPTIONAL };
+
 // True if the element has at most one Attribute, named "Algorithm", with the value
-// `algorithm`. An absent Attribute is permitted only for `optional_algorithm`.
+// `algorithm`. An absent Attribute is permitted only for OPTIONAL.
 static bool algorithm_attribute_permitted(xml::Node element, std::string_view algorithm,
-                                          bool optional_algorithm) {
+                                          AlgorithmAttribute presence) {
     std::vector<ElementAttribute> attributes = element.attributes();
     if (attributes.size() > 1) {
         return false;
     }
     if (attributes.empty()) {
-        return optional_algorithm;
+        return presence == AlgorithmAttribute::OPTIONAL;
     }
     return !attributes[0].namespace_uri.has_value() && attributes[0].name == "Algorithm" &&
            attributes[0].value == algorithm;
@@ -116,7 +119,8 @@ static bool algorithm_attribute_permitted(xml::Node element, std::string_view al
 static bool mask_generation_permitted(xml::Node mask_generation, DigestMethod digest) {
     if (mask_generation.count() > 1 ||
         !algorithm_attribute_permitted(mask_generation,
-                                       "http://www.w3.org/2007/05/xmldsig-more#MGF1", true)) {
+                                       "http://www.w3.org/2007/05/xmldsig-more#MGF1",
+                                       AlgorithmAttribute::OPTIONAL)) {
         return false;
     }
     if (mask_generation.count() == 0) {
@@ -124,7 +128,8 @@ static bool mask_generation_permitted(xml::Node mask_generation, DigestMethod di
     }
     std::optional<xml::Node> digest_method = mask_generation.find_one_child(xml::DSIG.DigestMethod);
     return digest_method.has_value() && digest_method.value().count() == 0 &&
-           algorithm_attribute_permitted(digest_method.value(), digest_method_uri(digest), false);
+           algorithm_attribute_permitted(digest_method.value(), digest_method_uri(digest),
+                                         AlgorithmAttribute::REQUIRED);
 }
 
 // True if the content of ds:SignatureMethod is permitted. A method that is not RSA-PSS has
@@ -159,7 +164,8 @@ static bool signature_method_content_permitted(xml::Node signature_method, Signa
         if (child.name() == xml::DSIG.DigestMethod) {
             digests = digests + 1;
             if (digests > 1 || child.count() > 0 ||
-                !algorithm_attribute_permitted(child, digest_method_uri(digest), false)) {
+                !algorithm_attribute_permitted(child, digest_method_uri(digest),
+                                               AlgorithmAttribute::REQUIRED)) {
                 return false;
             }
         } else if (child.name() == xml::PSS.MaskGenerationFunction) {
@@ -195,11 +201,40 @@ struct ExaminedSignature {
 
 using SignatureExamination = std::variant<InvalidSignature, ExaminedSignature>;
 
+// The invalid examination result, or nullptr if the examination is valid.
+static const InvalidSignature *invalid_examination(const SignatureExamination &examination) {
+    return std::get_if<InvalidSignature>(&examination);
+}
+
+// The examined signature of a valid examination, or nullptr if it is invalid.
+static const ExaminedSignature *examined_signature(const SignatureExamination &examination) {
+    return std::get_if<ExaminedSignature>(&examination);
+}
+
+const InvalidSignature *invalid_signature(const SignatureResult &result) {
+    return std::get_if<InvalidSignature>(&result);
+}
+
+const ValidSignature *valid_signature(const SignatureResult &result) {
+    return std::get_if<ValidSignature>(&result);
+}
+
+bool is_valid_signature(const SignatureResult &result) {
+    return std::holds_alternative<ValidSignature>(result);
+}
+
+ElementPosition position_of(xml::Node element, xml::Node root) {
+    if (element == root) {
+        return ElementPosition::ROOT;
+    }
+    return ElementPosition::CHILD;
+}
+
 // Examines a signature before xmlsec gets it, with the rules of SPECIFICATION.md, section
 // 6.4.1. `id` is the ID of the signed element. An InvalidSignature is a rule that refuses
 // the signature; an ExaminedSignature has passed every rule before xmlsec.
 static SignatureExamination examine_signature(xml::Node signature, const std::string &id,
-                                              bool is_root, profiles::Profile profile) {
+                                              ElementPosition position, profiles::Profile profile) {
     // Exactly one ds:SignedInfo. Beside it only ds:SignatureValue and ds:KeyInfo: no
     // ds:Object, which can carry a manifest or data that no reader expects.
     std::optional<xml::Node> found_signed_info = signature.find_one_child(xml::DSIG.SignedInfo);
@@ -251,7 +286,7 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
     // can make xmlsec work for more than a minute.
     std::string uri = reference.attr("URI").transform(copy_text).value_or("");
     if (uri.empty()) {
-        if (!is_root) {
+        if (position != ElementPosition::ROOT) {
             return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
         }
     } else if (id.empty() || uri != "#" + id) {
@@ -398,7 +433,7 @@ static std::string canonical_signed_info(xml::Node signed_info) {
                                     pointers.data(), with_comments, output.get());
     if (status >= 0) {
         xmlOutputBufferFlush(output.get());
-        const unsigned char *content = xmlOutputBufferGetContent(output.get());
+        const uint8_t *content = xmlOutputBufferGetContent(output.get());
         if (content != nullptr) {
             canonical = std::string(reinterpret_cast<const char *>(content),
                                     xmlOutputBufferGetSize(output.get()));
@@ -420,7 +455,7 @@ struct XmlsecVerdict {
 
 // Gives the signature to xmlsec with the key of one certificate.
 static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
-                                 const std::string &id, bool is_root) {
+                                 const std::string &id, ElementPosition position) {
     DSigContext context(xmlSecDSigCtxCreate(manager));
     if (context == nullptr) {
         throw internal_error("signature_context", "xmlsec cannot make a signature context");
@@ -464,7 +499,7 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
                 uri = reinterpret_cast<const char *>(reference->uri);
             }
             if (uri.empty()) {
-                verdict.reference_correct = is_root;
+                verdict.reference_correct = position == ElementPosition::ROOT;
             } else {
                 verdict.reference_correct = uri == "#" + id;
             }
@@ -486,8 +521,12 @@ static void remove_key_info(xml::Node signature) {
     }
 }
 
-SignatureResult verify_signature(xml::Node element, xml::Node signature, bool is_root,
-                                 SigningCertificates &certificates, profiles::Profile profile) {
+SignatureResult verify_signature(const SignatureCheck &check) {
+    const xml::Node element = check.element;
+    const xml::Node signature = check.signature;
+    const ElementPosition position = check.position;
+    SigningCertificates &certificates = check.certificates;
+    const profiles::Profile profile = check.profile;
     // Remove it before each return: an element with a signature that is not valid is
     // removed, and the KeyInfo must not be freed while its IDs are in the document's ID
     // table (or seen by xmlsec).
@@ -496,7 +535,7 @@ SignatureResult verify_signature(xml::Node element, xml::Node signature, bool is
     if (id.empty()) {
         // A root can have a whole-document signature with an empty URI and no ID. Any
         // other element needs an ID for its reference.
-        if (!is_root) {
+        if (position != ElementPosition::ROOT) {
             return InvalidSignature{.reason = SignatureReason::NO_ID};
         }
     } else {
@@ -517,11 +556,12 @@ SignatureResult verify_signature(xml::Node element, xml::Node signature, bool is
             return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
         }
     }
-    SignatureExamination examination = examine_signature(signature, id, is_root, profile);
-    if (const InvalidSignature *invalid = std::get_if<InvalidSignature>(&examination)) {
+    SignatureExamination examination = examine_signature(signature, id, position, profile);
+    const InvalidSignature *invalid = invalid_examination(examination);
+    if (invalid != nullptr) {
         return *invalid;
     }
-    const ExaminedSignature &examined = std::get<ExaminedSignature>(examination);
+    const ExaminedSignature &examined = *examined_signature(examination);
 
     // Find the certificate whose key made the signature value. The value is for the
     // canonical form of ds:SignedInfo, which is small, so this is one fast public key
@@ -541,7 +581,7 @@ SignatureResult verify_signature(xml::Node element, xml::Node signature, bool is
                                    entry.certificate)) {
             continue;
         }
-        XmlsecVerdict verdict = verify_with(entry.manager.get(), signature, id, is_root);
+        XmlsecVerdict verdict = verify_with(entry.manager.get(), signature, id, position);
         if (!verdict.valid) {
             // The signature value is of this key, and the digest is not that of the
             // element: the element was changed.

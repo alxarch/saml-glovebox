@@ -20,7 +20,7 @@
 #include "keys.hpp"
 #include "limits.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 
 // One decryption key with its keys manager.
@@ -634,12 +634,19 @@ static bool reference_permitted(xml::Node reference, const std::set<std::string>
     return ids.count(id) > 0;
 }
 
+// The shape of an encrypted element: the number of keys and the key transport properties.
+struct EncryptedShape {
+    int64_t encrypted_keys = 0;
+    bool key_agreement = false;
+    bool eidas_transport = false;
+    bool eidas_rsa_oaep = false;
+};
+
 // Examines an encrypted element before xmlsec gets it. Returns true if the element has the
 // shape that SAML uses: one xenc:EncryptedData, with encrypted keys that are in the same
-// element. Sets `encrypted_keys` to the number of encrypted keys.
-static bool encrypted_permitted(xml::Node element, xml::Node data, int64_t &encrypted_keys,
-                                bool &key_agreement, bool &eidas_transport, bool &eidas_rsa_oaep,
-                                profiles::Profile profile) {
+// element. Fills `shape` with the number of encrypted keys and the transport properties.
+static bool encrypted_permitted(xml::Node element, xml::Node data, profiles::Profile profile,
+                                EncryptedShape &shape) {
     // The children of the element: one xenc:EncryptedData, and encrypted keys.
     for (xml::Node child : element.children()) {
         if (child != data && child.name() != xml::XENC.EncryptedKey) {
@@ -651,17 +658,17 @@ static bool encrypted_permitted(xml::Node element, xml::Node data, int64_t &encr
     if (!examine_tree(element, parts, profile)) {
         return false;
     }
-    encrypted_keys = parts.encrypted_keys;
-    key_agreement = parts.key_agreement;
-    eidas_transport = parts.eidas_transport;
-    eidas_rsa_oaep = parts.eidas_rsa_oaep;
+    shape.encrypted_keys = parts.encrypted_keys;
+    shape.key_agreement = parts.key_agreement;
+    shape.eidas_transport = parts.eidas_transport;
+    shape.eidas_rsa_oaep = parts.eidas_rsa_oaep;
     // Data with no encrypted key is not for this process.
-    if (parts.encrypted_keys == 0) {
+    if (shape.encrypted_keys == 0) {
         return false;
     }
     // An eIDAS key transport or key agreement follows the eIDAS content encryption
     // rules: AES-GCM with 128 or 256 bits.
-    if (eidas_transport && !eidas_content_permitted(data, parts.key_wraps)) {
+    if (shape.eidas_transport && !eidas_content_permitted(data, parts.key_wraps)) {
         return false;
     }
 
@@ -796,22 +803,22 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
         for (xml::Node child : children) {
             xml::remove_node(child.raw);
         }
-        xmlNode *key_name = xmlNewDocNode(recipient.value().raw->doc, nullptr, BAD_CAST "KeyName",
-                                          BAD_CAST name.c_str());
-        if (key_name == nullptr) {
+        XmlNodeOwner key_name_owner(xmlNewDocNode(recipient.value().raw->doc, nullptr,
+                                                  BAD_CAST "KeyName", BAD_CAST name.c_str()));
+        if (key_name_owner == nullptr) {
             throw internal_error("decryption", "no memory for the recipient key name");
         }
+        xmlNode *key_name = key_name_owner.get();
         xmlNs *namespace_uri = xmlSearchNsByHref(recipient.value().raw->doc, recipient.value().raw,
                                                  BAD_CAST xml::NS_DSIG);
         if (namespace_uri == nullptr) {
             namespace_uri = xmlNewNs(key_name, BAD_CAST xml::NS_DSIG, nullptr);
         }
         if (namespace_uri == nullptr) {
-            xmlFreeNode(key_name);
             throw internal_error("decryption", "no memory for the recipient key name");
         }
         xmlSetNs(key_name, namespace_uri);
-        xmlAddChild(recipient.value().raw, key_name);
+        xmlAddChild(recipient.value().raw, key_name_owner.release());
     }
 }
 
@@ -873,12 +880,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     xml::Node data = found_data.value();
 
     // The element is examined one time, before xmlsec gets it.
-    int64_t encrypted_keys = 0;
-    bool key_agreement = false;
-    bool eidas_transport = false;
-    bool eidas_rsa_oaep = false;
-    if (!encrypted_permitted(element, data, encrypted_keys, key_agreement, eidas_transport,
-                             eidas_rsa_oaep, profile)) {
+    EncryptedShape shape;
+    if (!encrypted_permitted(element, data, profile, shape)) {
         return false;
     }
 
@@ -895,7 +898,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     xml::DetachedNodes content;
     for (size_t tried = 0; tried < count && content == nullptr; tried++) {
         size_t index = (keys.last_used + tried) % count;
-        if (eidas_rsa_oaep && keys.keys[index].bits < MIN_EIDAS_RSA_BITS) {
+        if (shape.eidas_rsa_oaep && keys.keys[index].bits < MIN_EIDAS_RSA_BITS) {
             // The eIDAS xmlenc11#rsa-oaep transport needs a 3072-bit RSA key. A smaller key
             // is not tried, and it does not use a private key operation.
             continue;
@@ -903,13 +906,13 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
 
         // xmlsec can try the key with each encrypted key of the element: each one is a
         // private key operation, which takes much more time than other work.
-        key_operations = key_operations + encrypted_keys;
+        key_operations = key_operations + shape.encrypted_keys;
         if (key_operations > MAX_KEY_OPERATIONS) {
             throw limit_error("key_operations",
                               "the message needs too many private key operations");
         }
 
-        if (key_agreement) {
+        if (shape.key_agreement) {
             name_recipient_keys(encrypted_key_nodes, keys.keys[index].name);
         }
         EncContext context(xmlSecEncCtxCreate(keys.keys[index].manager.get()));
@@ -918,7 +921,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         }
         context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
         context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
-        if (key_agreement) {
+        if (shape.key_agreement) {
             // The agreement is inside the xenc:EncryptedKey inside the key info of the
             // data. Only the key data of that structure is enabled.
             context->keyInfoReadCtx.maxEncryptedKeyLevel = 2;

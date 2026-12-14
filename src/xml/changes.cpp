@@ -7,6 +7,8 @@
 #include "names.hpp"
 #include "xml.hpp"
 
+#include "../handles.hpp"
+
 namespace xml {
 
 xmlNode *ensure_extensions(xmlDoc *document) {
@@ -75,17 +77,16 @@ void prepare_descriptor(xmlDoc *document, const std::string &valid_until) {
 
 // A new element in the mdrpi namespace, with a declaration of the prefix "mdrpi" on it.
 static xmlNode *new_mdrpi_element(xmlDoc *document, const char *local_name) {
-    xmlNode *element = xmlNewDocNode(document, nullptr, BAD_CAST local_name, nullptr);
-    if (element == nullptr) {
+    XmlNodeOwner element_owner(xmlNewDocNode(document, nullptr, BAD_CAST local_name, nullptr));
+    if (element_owner == nullptr) {
         throw internal_error("mdrpi", "libxml2 cannot make an element");
     }
-    xmlNs *ns = xmlNewNs(element, BAD_CAST NS_MDRPI, BAD_CAST "mdrpi");
+    xmlNs *ns = xmlNewNs(element_owner.get(), BAD_CAST NS_MDRPI, BAD_CAST "mdrpi");
     if (ns == nullptr) {
-        xmlFreeNode(element);
         throw internal_error("mdrpi", "libxml2 cannot declare a namespace");
     }
-    xmlSetNs(element, ns);
-    return element;
+    xmlSetNs(element_owner.get(), ns);
+    return element_owner.release();
 }
 
 // Sets the attributes of an mdrpi:PublicationInfo or mdrpi:Publication element. MDRPI,
@@ -135,16 +136,16 @@ std::optional<PublicationValues> add_publication(xmlDoc *document, const Publica
     if (publications.empty()) {
         return removed;
     }
-    xmlNode *path = new_mdrpi_element(document, "PublicationPath");
+    XmlNodeOwner path_owner(new_mdrpi_element(document, "PublicationPath"));
+    xmlNode *path = path_owner.get();
     for (const PublicationValues &values : publications) {
         xmlNode *publication = xmlNewChild(path, path->ns, BAD_CAST "Publication", nullptr);
         if (publication == nullptr) {
-            xmlFreeNode(path);
             throw internal_error("mdrpi", "libxml2 cannot make an element");
         }
         set_publication_attributes(publication, values);
     }
-    xmlAddChild(extensions, path);
+    xmlAddChild(extensions, path_owner.release());
     return removed;
 }
 
@@ -187,7 +188,7 @@ void replace_logos(xmlDoc *document,
         // the URL as text: it does not read "&" as the start of an entity.
         xmlNodeSetContent(logo.raw, nullptr);
         xmlNodeAddContentLen(logo.raw, BAD_CAST url.value().data(),
-                             static_cast<int>(url.value().size()));
+                             static_cast<int32_t>(url.value().size()));
     }
 }
 

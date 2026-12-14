@@ -3,18 +3,16 @@
 // case to every switch.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "algorithms.hpp"
+#include "../algorithms.hpp"
+#include "../types.hpp"
+#include "../words.hpp"
+#include "../xml/xml.hpp"
 #include "profiles.hpp"
-#include "types.hpp"
-#include "words.hpp"
-
-namespace xml {
-struct Node;
-} // namespace xml
 
 struct Settings;
 
@@ -54,10 +52,18 @@ void check_start(const Settings &settings, const RoleDescriptor &entity);
 // applies them for each profile of conforms_to. Throws StartError.
 void check_local_entity(Profile profile, const RoleDescriptor &entity);
 
+// The metadata file of one peer: its profile, root, role descriptor, entity ID and path.
+struct PeerMetadataInput {
+    Profile profile;
+    xml::Node root;
+    const RoleDescriptor &role;
+    const std::string &entity;
+    const std::string &path;
+};
+
 // Rules of one metadata file of a peer. `root` is the md:EntityDescriptor. Throws
 // metadata_error.
-void check_peer_metadata(Profile profile, xml::Node root, const RoleDescriptor &role,
-                         const std::string &entity, const std::string &path);
+void check_peer_metadata(const PeerMetadataInput &input);
 
 // Rules of an incoming verified message. Throws condition_error.
 void check_response(Profile profile, const VerifiedMessage &message,
@@ -80,6 +86,15 @@ void check_authn_request_create(const AuthnRequestCreateParams &params, Profile 
                                 Binding destination_binding);
 void check_response_create(const ResponseCreateParams &params, Profile profile);
 // `request` is true for logout_request.create and false for logout_response.create.
-void check_logout_create(Profile profile, Binding binding, bool request);
+// The kind of logout message that a create method makes.
+enum class LogoutMessageKind : std::uint8_t {
+    REQUEST,
+    RESPONSE,
+};
+
+inline constexpr LogoutMessageKind LOGOUT_REQUEST = LogoutMessageKind::REQUEST;
+inline constexpr LogoutMessageKind LOGOUT_RESPONSE = LogoutMessageKind::RESPONSE;
+
+void check_logout_create(Profile profile, Binding binding, LogoutMessageKind kind);
 
 } // namespace profiles

@@ -13,7 +13,7 @@
 #include "../json/descriptor.hpp"
 #include "../json/testing.hpp"
 #include "../limits.hpp"
-#include "../profiles.hpp"
+#include "../profiles/profiles.hpp"
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/xml.hpp"

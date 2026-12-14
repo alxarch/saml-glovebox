@@ -686,10 +686,10 @@ static void check_extension_4(const ExtensionElement4 &element, const std::strin
 // conforms_to: one of the four lists of profiles.
 static void check_conforms_to(const std::vector<profiles::Profile> &conforms_to) {
     std::vector<std::vector<profiles::Profile>> permitted = {
-        {profiles::Profile::WEB_SSO},
-        {profiles::Profile::SAML2INT},
-        {profiles::Profile::EIDAS},
-        {profiles::Profile::SAML2INT, profiles::Profile::EIDAS},
+        {profiles::WEB_SSO},
+        {profiles::SAML2INT},
+        {profiles::EIDAS},
+        {profiles::SAML2INT, profiles::EIDAS},
     };
     for (const std::vector<profiles::Profile> &candidate : permitted) {
         if (candidate == conforms_to) {
@@ -715,7 +715,7 @@ static void check_entity_id(const EntityId &entity_id) {
 // Throws if the descriptor has the member eidas and conforms_to does not name eidas.
 static void expect_eidas_named(const std::vector<profiles::Profile> &conforms_to) {
     for (profiles::Profile profile : conforms_to) {
-        if (profile == profiles::Profile::EIDAS) {
+        if (profile == profiles::EIDAS) {
             return;
         }
     }

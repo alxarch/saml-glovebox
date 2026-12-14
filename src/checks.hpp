@@ -10,9 +10,6 @@
 #include "verify.hpp"
 #include "xml/xml.hpp"
 
-// The top-level status code of a response. Throws a Refusal if the response has no status.
-std::string status_code(xml::Node root);
-
 // One assertion of a Response that passed the checks, and its bearer subject confirmation
 // that passed them.
 struct CheckedAssertion {

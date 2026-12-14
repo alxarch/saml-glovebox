@@ -62,22 +62,27 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
                         "the root of the feed is not md:EntitiesDescriptor or md:EntityDescriptor");
     }
     bool require_valid_until = true;
-    if (std::holds_alternative<SignatureTrust>(source.trust)) {
-        const SignatureTrust &trust = std::get<SignatureTrust>(source.trust);
-        require_valid_until = trust.require_valid_until;
+    const SignatureTrust *pinned = signature_trust(source.trust);
+    if (pinned != nullptr) {
+        require_valid_until = pinned->require_valid_until;
         xml::register_ids(feed.document.get());
         std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
         if (!signature.has_value()) {
             throw signature_error("missing", "the root of the feed has no one signature");
         }
-        SigningCertificates certificates = prepare_certificates(trust.certificates);
-        SignatureResult result = verify_signature(root, signature.value(), true, certificates);
-        if (std::holds_alternative<InvalidSignature>(result)) {
+        SigningCertificates certificates = prepare_certificates(pinned->certificates);
+        SignatureResult result = verify_signature({
+            .element = root,
+            .signature = signature.value(),
+            .position = ElementPosition::ROOT,
+            .certificates = certificates,
+        });
+        if (!is_valid_signature(result)) {
             throw signature_error(
                 "invalid", "the signature of the feed is not valid with a pinned certificate");
         }
     } else {
-        require_valid_until = std::get<ConfiguredTrust>(source.trust).require_valid_until;
+        require_valid_until = configured_trust(source.trust)->require_valid_until;
     }
     std::optional<std::string> text = root.attr("validUntil").transform(trim).transform(copy_text);
     std::optional<Time> valid_until;

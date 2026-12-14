@@ -32,8 +32,8 @@
 #include "keys.hpp"
 #include "limits.hpp"
 #include "log.hpp"
-#include "profile_rules.hpp"
-#include "profiles.hpp"
+#include "profiles/profile_rules.hpp"
+#include "profiles/profiles.hpp"
 #include "refusal.hpp"
 #include "times.hpp"
 #include "xml/xml.hpp"
@@ -250,12 +250,22 @@ static void write_atomic(const std::string &out, const std::string &bytes, Exist
 
 // ---- The descriptor and the key ----
 
+// The inline certificate of a descriptor certificate, or nullptr for a certificate file.
+static const CertificateInline *inline_certificate(const DescriptorCertificate &certificate) {
+    return std::get_if<CertificateInline>(&certificate);
+}
+
+// The certificate file of a descriptor certificate, or nullptr for an inline certificate.
+static const CertificateFile *file_certificate(const DescriptorCertificate &certificate) {
+    return std::get_if<CertificateFile>(&certificate);
+}
+
 // The certificates of the keys of a resolved descriptor, in the order of `keys`, with the
 // uses of each key.
 static std::vector<Certificate> descriptor_certificates(const SamlDescriptor &resolved) {
     std::vector<Certificate> certificates;
     for (const DescriptorKey &key : keys_of(resolved.form)) {
-        const CertificateInline *source = std::get_if<CertificateInline>(&key_certificate(key));
+        const CertificateInline *source = inline_certificate(key_certificate(key));
         if (source == nullptr) {
             throw std::logic_error("a certificate of the resolved descriptor is not inline");
         }
@@ -278,7 +288,7 @@ static std::vector<std::string> certificate_paths(const std::string &path,
                                                   const SamlDescriptor &descriptor) {
     std::vector<std::string> paths;
     for (const DescriptorKey &key : keys_of(descriptor.form)) {
-        const CertificateFile *file = std::get_if<CertificateFile>(&key_certificate(key));
+        const CertificateFile *file = file_certificate(key_certificate(key));
         if (file == nullptr) {
             continue;
         }
@@ -343,7 +353,7 @@ static SignatureMethod metadata_signature_method(const PrivateKey &key,
         return SignatureMethod::ECDSA_SHA256;
     }
     for (profiles::Profile profile : conforms_to_of(descriptor.form)) {
-        if (profile == profiles::Profile::EIDAS) {
+        if (profile == profiles::EIDAS) {
             return SignatureMethod::RSA_PSS_SHA256;
         }
     }

@@ -62,18 +62,11 @@ Refusal unsupported(const std::string &detail, const std::string &message) {
     return Refusal{CODE_UNSUPPORTED, "unsupported", detail, message};
 }
 
-Refusal metadata_error(const std::string &cause, const std::string &message,
-                       const std::string &entity, const std::string &path) {
-    Refusal refusal = Refusal{CODE_METADATA, "metadata", cause, message};
-    refusal.data = MetadataErrorData{.cause = cause, .entity = entity, .path = path};
-    return refusal;
-}
-
-Refusal metadata_error(const std::string &cause, const std::string &rule,
-                       const std::string &message, const std::string &entity,
-                       const std::string &path) {
-    Refusal refusal = metadata_error(cause, message, entity, path);
-    refusal.rule = rule;
+Refusal metadata_error(const MetadataErrorInput &input) {
+    Refusal refusal = Refusal{CODE_METADATA, "metadata", input.cause, input.message};
+    refusal.data =
+        MetadataErrorData{.cause = input.cause, .entity = input.entity, .path = input.path};
+    refusal.rule = input.rule;
     return refusal;
 }
 

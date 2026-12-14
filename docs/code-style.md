@@ -16,7 +16,7 @@ rule. Plain code is more important than short code.
 | `optional.has_value() && optional.value() < x` for an order comparison. Do not write `optional < x`: an absent optional is less than each value | |
 | `std::string`, `std::vector<T>`, `std::map<K, V>` | `string`, slices and lists, maps and dicts |
 | `std::string_view` for text that a different object has: an attribute value of the document, a parameter that is only read | A Go `string`, a Rust `&str` |
-| `enum class` for a list of fixed words (`Role::SP`, `Binding::POST`) in `src/words.hpp`, and for a list of permitted algorithms (`SignatureMethod::RSA_SHA256`) in `src/algorithms.hpp`. A word that is not in the list does not compile. An `enum class` has no methods: free functions with their own names convert it (`role_text(role)`, `signature_method_uri(method)`, `signature_method_from_uri(text)`). No two functions have the same name. A function that selects by the value uses a `switch` with a `case` for each word and no `default`: the compiler stops if a word has no `case` | A Go `const` block with its own type, a Python `Enum`, a Rust `enum` |
+| `enum class` for a list of fixed words (`Role::SP`, `Binding::POST`) in `src/words.hpp`, and for a list of permitted algorithms (`SignatureMethod::RSA_SHA256`) in `src/algorithms.hpp`. A word that is not in the list does not compile. An `enum class` has no methods: free functions with their own names convert it (`role_text(role)`, `signature_method_uri(method)`, `signature_method_from_uri(text)`). Two conversion functions do not have the same name. A function that selects by the value uses a `switch` with a `case` for each word and no `default`: the compiler stops if a word has no `case` | A Go `const` block with its own type, a Python `Enum`, a Rust `enum` |
 | `for (const Item &item : items)` and `for (size_t i = 0; i < n; i++)` | `for item in items`, `for i := 0; i < n; i++` |
 | One exception type for a refusal, caught in one place (the request loop) | Python exceptions |
 | `if` and early `return` | |
@@ -51,24 +51,27 @@ This rule is for all the code: the reading of XML, the parameters, the results.
 
 ## Do not use
 
-- Classes with inheritance, virtual functions, and operator overloading. The one form of an
-  operator is `bool operator==(const T &other) const = default;`: the compiler writes it,
-  and it compares the fields one by one.
+- Classes with inheritance, virtual functions, and operator overloading. The allowed
+  operator forms are the defaulted comparisons `bool operator==(const T &other) const =
+  default;` and `auto operator<=>(const T &other) const = default;`, and the forms of
+  "Allowed forms".
 - Templates of this project. The templates of the standard library (`std::vector<T>`) are
   permitted.
 - Macros, but for the version number that the build gives.
-- `auto`, but where the type is on the same line.
-- Lambdas, `std::ranges` pipelines, `std::function`, and iterators written by hand.
+- `auto`, but where the type is on the same line, and the forms of "Allowed forms".
+- Lambdas, `std::ranges` pipelines, `std::function`, and iterators written by hand, but
+  for the forms of "Allowed forms".
 - Pointer arithmetic, `new` and `delete`, C arrays, C strings as variables.
-- The conditional operator `a ? b : c` in a `return` or in an argument.
+- The conditional operator `a ? b : c` in a `return` or in an argument, and a nested or
+  chained conditional operator. "Allowed forms" tells where one conditional operator is
+  permitted.
 - More than one statement on a line, and an assignment in a condition.
 - Namespaces, but as the section "Namespaces" tells: one for each directory, as a package
   of Go.
 
-Two named exceptions to this list, and no other:
+The exceptions to this list are the tag function of a union (see "Unions"), the forms of
+"Allowed forms", and the type below:
 
-- **The tag function of a union** (see "Unions") has `std::visit`, a lambda and `auto`, in
-  its one statement.
 - **`Items<Item, Min, Max>`** (`src/items.hpp`) is a list with a minimum and a maximum
   number of items: `std::vector<Item> items`, the constants `min_items` and `max_items`, and
   `operator==`. It is the only template of the project outside `src/json`. A list of the
@@ -116,7 +119,73 @@ The descriptor (`src/descriptor_model.hpp`) has this form:
   The compiler stops if a form has no `case`, or if two forms have the same tag. The label
   `SigningKey::use`, not `KeyUse::SIGNING`, puts the name of the form on the line of the
   `case` and on the line of `std::get`. A union of this form is never read with
-  `std::get_if` or `std::holds_alternative`.
+  `std::get_if` or `std::holds_alternative`. An untagged variant can use them inside a
+  named helper ("Allowed forms").
+
+## Allowed forms
+
+The forms below break a general ban, but they keep one detail inside a named helper or on
+one line. The reviewer reads the name of the action and not the C++ syntax.
+
+### Lambdas and `std::visit`
+
+- A lambda is permitted as a local helper in one function, or as the visitor in a named
+  helper that uses `std::visit` (`alphanumeric` in `src/profiles/profile_rules.cpp`,
+  `use_of` in `src/descriptor_model.hpp`).
+- A local lambda in the SAML code has one action, at most five lines, and no other lambda
+  inside it. It does not outlive the call that uses it.
+- A parser callback in `src/json/` is a lambda in its parser function. The limits of the
+  parser function set its length.
+- `std::visit` with a generic lambda is permitted when each form has the same member:
+  `std::visit([](const auto &form) { return &form.authn_context; }, requirement)`.
+- When the forms have different shapes, use a named visitor struct with one `operator()`
+  for each form (`AttributeValueElement` in `src/create.cpp`).
+
+### Variants, ranges and callbacks
+
+- A named helper hides `std::get_if` and `std::holds_alternative`. Do not use them at a
+  call site in business logic. A union with a tag function keeps the rule of "Unions".
+- A single standard range algorithm, for example `std::ranges::contains`, is permitted in
+  the place of a loop. Do not use range pipelines or lazy views.
+- `std::function` is permitted for a callback parameter at an API boundary when a
+  template or an interface is a worse choice. `xml::replace_logos` is the example.
+
+### `auto`
+
+Use `auto` when the initializer makes the type clear: a lambda, a structured binding, an
+iterator, or the result of a standard call. Write the type for domain values, numbers,
+text and return types. `auto` is permitted for the variable of a lambda and for a
+structured binding.
+
+```cpp
+const auto &[entity_id, peer] : selection.peers
+auto peer = selection.peers.find(entity_id);
+auto alphanumeric = [](char character) { ... };
+```
+
+### The conditional operator
+
+A single `a ? b : c` is permitted in an initializer or an assignment. The condition and
+both results fit on one line. No result has another conditional operator. It selects one
+value, for example a rule ID. Use `if` and `else` for a chain of optional values, for more
+than one condition, and in a `return` or an argument.
+
+### Overloads
+
+Enum conversion functions have different names (`role_text`, `role_from_text`). Another
+function can overload one name when the overloads do the same operation with more context,
+for example `signature_error(detail, message)` and `signature_error(detail, rule, message)`.
+A `bool` parameter does not select a behaviour (see "Struct values").
+
+### Operators and unusual C++
+
+A struct can use `bool operator==(...) const = default;` and
+`auto operator<=>(...) const = default;`. Do not write another comparison operator.
+
+`src/handles.hpp`, `src/xml/children.hpp` and `src/xml/xml.hpp` have the operators that C++
+requires for a resource handle and a `for` loop. A named visitor struct has one `operator()`
+for each form. `src/json/` has the templates of reflect-cpp. These files and forms are the
+"unusual C++" of the project.
 
 ## Namespaces
 
@@ -130,6 +199,7 @@ short and clear with the name of the layer in front of them.
 | `xml` | `src/xml/` | The reading and the writing of XML: `xml::Node`, `xml::Name`, `xml::Element`, `xml::parse`, `xml::build_document`, and the name constants (`xml::SAML.Issuer`) |
 | `json` | `src/json/` | All JSON with reflect-cpp: a request line to a parameter struct, a result struct to a response line, the descriptor, the settings file and the log lines |
 | `rpc` | `src/rpc/` | JSON-RPC: the lines of stdin and stdout, the request loop, the methods by name |
+| `profiles` | `src/profiles/` | The interoperability profiles and their rules: `profiles::Profile`, `profiles::check_response`, `profiles::check_authn_context` |
 | (none) | `src/` | All the other code: the SAML shapes and logic, `Refusal`, the handles, the limits, the settings, the words |
 
 The rules:
@@ -162,6 +232,9 @@ The rules:
   directory with the names (`src/xml/forward.hpp` has `xml::Node`). It does not write
   `namespace xml { struct Node; }` itself: that is a declaration of the namespace out of
   its directory.
+- A file of `src/json/` can declare a specialization in `namespace rfl` for reflect-cpp.
+  That is the only namespace declaration in `src/` that is not the namespace of its
+  directory.
 - The Makefile has the list of the namespace directories (`NAMESPACES`). A new namespace
   is a new directory and one word in that list.
 
@@ -169,15 +242,30 @@ The rules:
 kind, and the chains on an attribute value use them in each file. `src/testing/` has the
 test methods with no namespace.
 
+## Dependencies
+
+The code has layers, and the `#include` lines show the direction. A file includes only the
+files that it uses, from the layers below it. Two modules do not include each other. A
+function that two modules use lives in the lower module.
+
+`handles` and `xml` are at the bottom. The types and the limits come next. The descriptor,
+the signature verification and the metadata come above them. The checks, the profiles and
+the methods come above those. `main`, `command`, `json` and `rpc` are the edge.
+
+A value that two layers use is one type below both of them. It is not a copy in each
+layer. A function takes the values that it uses, not a reference to the process state that
+lets it read all values.
+
 ## The C libraries
 
 libxml2, xmlsec and OpenSSL are C libraries: they give pointers that the caller must
 release. One file, `src/handles.hpp`, has a small type for each kind of pointer, which
 releases the pointer when the variable goes out of scope (as `defer` in Go, or `with` in
-Python). It is the one place with unusual C++. All other files use those types and never
-call a release function.
+Python). The helpers of `src/xml/` use those types for the tree of a document. All other
+files use the types and never call a release function.
 
-A call to a C library is on its own line, with a check of its result on the next line.
+A call to a C library is on its own line, with a check of its result on the next line. A
+callback that a C library calls has the parameter signature of the C library.
 
 ## Integer types
 
@@ -225,6 +313,10 @@ return encode_message({
 
 A function has no `bool` parameter that selects one of two behaviours: two functions, or the
 code of the two cases at the call, tell more than `true`.
+
+A parameter struct names one operation or one group of values that belong together. It does
+not carry the whole process state or unrelated settings. A function takes only the values
+that it reads or changes. A result with more than one value is a struct.
 
 ## XML elements
 

@@ -72,6 +72,33 @@ static xmlNs *namespace_for(xmlNode *element, const std::string &uri) {
     throw invalid_params("element", "an element has too many namespaces");
 }
 
+// The text child of a caller element, or nullptr for an element child.
+static const CallerText *caller_text(const CallerElementChild &child) {
+    return std::get_if<CallerText>(&child);
+}
+
+// The element child of a caller element, or nullptr for a text child.
+static const CallerElement *caller_element(const CallerElementChild &child) {
+    const std::shared_ptr<CallerElement> *value =
+        std::get_if<std::shared_ptr<CallerElement>>(&child);
+    if (value == nullptr) {
+        return nullptr;
+    }
+    return value->get();
+}
+
+// Adds each child of a caller element to `element`.
+static void add_caller_children(xmlNode *element, const std::vector<CallerElementChild> &children) {
+    for (const CallerElementChild &child : children) {
+        const CallerText *text = caller_text(child);
+        if (text != nullptr) {
+            add_text(element, text->text);
+            continue;
+        }
+        add_element(element, *caller_element(child));
+    }
+}
+
 // The function calls itself for each level: the depth of the JSON of a request has a limit.
 void add_element(xmlNode *parent, const CallerElement &value) {
     const std::string &name = value.name;
@@ -119,13 +146,7 @@ void add_element(xmlNode *parent, const CallerElement &value) {
         }
     }
 
-    for (const CallerElementChild &child : value.children) {
-        if (const CallerText *text = std::get_if<CallerText>(&child)) {
-            add_text(element, text->text);
-        } else {
-            add_element(element, *std::get<std::shared_ptr<CallerElement>>(child));
-        }
-    }
+    add_caller_children(element, value.children);
 }
 
 // The declaration of the namespace `uri` that is in scope for the element: on the element,
@@ -216,13 +237,7 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
     for (const Element &child : value.children) {
         build_element(document, element, child, scratch);
     }
-    for (const CallerElementChild &item : value.caller_content) {
-        if (const CallerText *text = std::get_if<CallerText>(&item)) {
-            add_text(element, text->text);
-        } else {
-            add_element(element, *std::get<std::shared_ptr<CallerElement>>(item));
-        }
-    }
+    add_caller_children(element, value.caller_content);
 }
 
 Doc build_document(const Element &root) {
