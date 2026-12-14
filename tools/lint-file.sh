@@ -15,8 +15,14 @@ file=$1
 
 # The options have quotes ('"0.0.0"'), so `eval` reads them as the shell of make does.
 check() {
+  analyzer_start=$(date +%s%N)
   eval "$CXX --analyze --analyzer-output text -Werror $ANALYZE_FLAGS \"\$file\" -o /dev/null"
+  analyzer_end=$(date +%s%N)
   eval "clang-tidy --quiet \"\$file\" -- $LINT_TIDY_FLAGS"
+  clang_tidy_end=$(date +%s%N)
+  analyzer_ms=$(((analyzer_end - analyzer_start) / 1000000))
+  clang_tidy_ms=$(((clang_tidy_end - analyzer_end) / 1000000))
+  echo "checked $file analyzer=${analyzer_ms}ms clang-tidy=${clang_tidy_ms}ms"
 }
 
 if [ -z "${LINT_CACHE:-}" ]; then
@@ -41,4 +47,3 @@ fi
 check
 mkdir -p "$LINT_CACHE"
 echo "$file" >"$LINT_CACHE/$record"
-echo "checked $file"
