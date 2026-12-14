@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 260" width="740" height="260" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">saml-glovebox</title>
+  <desc id="logo-desc">A sealed laboratory glovebox with a glass window, two round glove ports, and a hazardous XML document inside.</desc>
+
+  <style>
+    .ink { fill: #0E2A44; }
+    .accent { fill: #0FA3C2; }
+    .muted { fill: #5B7890; }
+    @media (prefers-color-scheme: dark) {
+      .ink { fill: #E8F5FB; }
+      .accent { fill: #38C6E4; }
+      .muted { fill: #9DC0D6; }
+    }
+  </style>
+
+  <defs>
+    <linearGradient id="bodyGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1D4B6D"/>
+      <stop offset="0.45" stop-color="#123350"/>
+      <stop offset="1" stop-color="#081B2C"/>
+    </linearGradient>
+    <linearGradient id="lidGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3E7FA6"/>
+      <stop offset="0.5" stop-color="#23567A"/>
+      <stop offset="1" stop-color="#143B57"/>
+    </linearGradient>
+    <linearGradient id="glassGrad" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#1B7A96"/>
+      <stop offset="0.5" stop-color="#0F526E"/>
+      <stop offset="1" stop-color="#0A3049"/>
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5AA8CF"/>
+      <stop offset="0.5" stop-color="#256286"/>
+      <stop offset="1" stop-color="#0E3550"/>
+    </linearGradient>
+    <linearGradient id="paperGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF4D6"/>
+      <stop offset="1" stop-color="#FADC98"/>
+    </linearGradient>
+    <linearGradient id="gloveGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F8FDFF"/>
+      <stop offset="1" stop-color="#C7E3F0"/>
+    </linearGradient>
+    <radialGradient id="hazardGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FCD34D" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#FCD34D" stop-opacity="0"/>
+    </radialGradient>
+
+    <clipPath id="windowClip">
+      <rect x="48" y="90" width="144" height="82" rx="13"/>
+    </clipPath>
+
+    <filter id="softShadow" x="-30%" y="-30%" width="160%" height="180%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+
+    <!-- Reusable glove, pointing up, wrist at origin -->
+    <g id="glove">
+      <!-- thumb -->
+      <rect x="8" y="-33" width="7" height="17" rx="3.5" transform="rotate(38 11.5 -24)" fill="url(#gloveGrad)" stroke="#0B2B42" stroke-width="2"/>
+      <!-- fingers -->
+      <rect x="-10" y="-47" width="6" height="16" rx="3" fill="url(#gloveGrad)" stroke="#0B2B42" stroke-width="2"/>
+      <rect x="-3.5" y="-51" width="6" height="20" rx="3" fill="url(#gloveGrad)" stroke="#0B2B42" stroke-width="2"/>
+      <rect x="3" y="-49" width="6" height="18" rx="3" fill="url(#gloveGrad)" stroke="#0B2B42" stroke-width="2"/>
+      <rect x="9" y="-44" width="5.5" height="14" rx="2.75" fill="url(#gloveGrad)" stroke="#0B2B42" stroke-width="2"/>
+      <!-- palm and wrist -->
+      <path d="M-11 -36 C-12 -30 -12 -24 -9 -19 L-8 -2 L8 -2 L9 -19 C12 -24 12 -31 10 -36 C8 -40 4 -40 0 -39 C-4 -40 -9 -40 -11 -36 Z"
+            fill="url(#gloveGrad)" stroke="#0B2B42" stroke-width="2" stroke-linejoin="round"/>
+      <!-- palm crease -->
+      <path d="M-4 -32 C-1 -29 3 -29 6 -32" fill="none" stroke="#8FBED4" stroke-width="1.6" stroke-linecap="round"/>
+    </g>
+  </defs>
+
+  <!-- ============ MARK ============ -->
+  <g>
+    <!-- ground shadow -->
+    <ellipse cx="120" cy="221" rx="88" ry="11" fill="#0B2540" opacity="0.22" filter="url(#softShadow)"/>
+
+    <!-- feet -->
+    <rect x="55" y="198" width="32" height="14" rx="5" fill="#0C2438" stroke="#071827" stroke-width="2.5"/>
+    <rect x="153" y="198" width="32" height="14" rx="5" fill="#0C2438" stroke="#071827" stroke-width="2.5"/>
+
+    <!-- chamber body -->
+    <rect x="30" y="52" width="180" height="152" rx="22" fill="url(#bodyGrad)" stroke="#071827" stroke-width="3.5"/>
+    <!-- top lid band -->
+    <path d="M52 54 H188 A20 20 0 0 1 208 74 V80 H32 V74 A20 20 0 0 1 52 54 Z"
+          fill="url(#lidGrad)" stroke="#071827" stroke-width="3"/>
+    <path d="M44 67 H196" stroke="#6FB6DC" stroke-width="1.5" opacity="0.45"/>
+    <!-- status indicator -->
+    <circle cx="120" cy="68" r="4.6" fill="#0B2B42"/>
+    <circle cx="120" cy="68" r="2.6" fill="#FBBF24"/>
+    <circle cx="119.2" cy="67.2" r="0.9" fill="#FFF3C4"/>
+    <!-- lid bolts -->
+    <circle cx="47" cy="68" r="3.6" fill="#0B2B42" stroke="#6FB6DC" stroke-width="1.4"/>
+    <circle cx="193" cy="68" r="3.6" fill="#0B2B42" stroke="#6FB6DC" stroke-width="1.4"/>
+    <!-- body side bolts -->
+    <circle cx="42" cy="190" r="2.6" fill="#3C7EA3"/>
+    <circle cx="198" cy="190" r="2.6" fill="#3C7EA3"/>
+
+    <!-- window bezel -->
+    <rect x="43" y="85" width="154" height="92" rx="17" fill="#081C2D" stroke="#3B87AC" stroke-width="2.5"/>
+    <!-- glass -->
+    <rect x="48" y="90" width="144" height="82" rx="13" fill="url(#glassGrad)" stroke="#06121F" stroke-width="3"/>
+
+    <g clip-path="url(#windowClip)">
+      <!-- warm hazard glow -->
+      <ellipse cx="120" cy="120" rx="64" ry="46" fill="url(#hazardGlow)"/>
+
+      <!-- XML document -->
+      <g transform="rotate(-3 120 120)">
+        <!-- paper shadow -->
+        <path d="M97 99 H139 L152 112 V146 Q152 151 147 151 H97 Q92 151 92 146 V104 Q92 99 97 99 Z"
+              fill="#03131F" opacity="0.4" transform="translate(3 4)" filter="url(#glow)"/>
+        <!-- paper -->
+        <path d="M96 94 H135 L148 107 V143 Q148 148 143 148 H96 Q91 148 91 143 V99 Q91 94 96 94 Z"
+              fill="url(#paperGrad)" stroke="#B45309" stroke-width="2"/>
+        <!-- folded corner -->
+        <path d="M135 94 L148 107 H140 Q135 107 135 102 Z" fill="#F0B44C" stroke="#B45309" stroke-width="2" stroke-linejoin="round"/>
+        <!-- XML brackets -->
+        <g fill="none" stroke="#0B2540" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M107 109 L99 118 L107 127"/>
+          <path d="M133 109 L141 118 L133 127"/>
+          <path d="M123 107 L113 130"/>
+        </g>
+        <!-- document lines -->
+        <path d="M102 136 H134" stroke="#B45309" stroke-width="2" opacity="0.5" stroke-linecap="round"/>
+        <path d="M102 141 H124" stroke="#B45309" stroke-width="2" opacity="0.5" stroke-linecap="round"/>
+      </g>
+
+      <!-- glass reflections -->
+      <path d="M58 90 L94 90 L58 172 L48 172 L48 128 Z" fill="#FFFFFF" opacity="0.10"/>
+      <path d="M112 90 L126 90 L90 172 L76 172 Z" fill="#FFFFFF" opacity="0.07"/>
+      <path d="M57 100 C57 95 61 94 66 94 H96" fill="none" stroke="#CFF4FF" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+    </g>
+
+    <!-- gloves (inside the glass) -->
+    <use href="#glove" transform="translate(68 166) rotate(20) scale(1.06)"/>
+    <use href="#glove" transform="translate(172 166) scale(-1.06 1.06) rotate(20)"/>
+
+    <!-- glove ports mounted on the window -->
+    <g>
+      <circle cx="68" cy="166" r="20" fill="url(#ringGrad)" stroke="#071827" stroke-width="3"/>
+      <circle cx="68" cy="166" r="14" fill="#071824" stroke="#0D3A55" stroke-width="2"/>
+      <path d="M53 158 A16 16 0 0 1 65 150" fill="none" stroke="#9BD8F5" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
+
+      <circle cx="172" cy="166" r="20" fill="url(#ringGrad)" stroke="#071827" stroke-width="3"/>
+      <circle cx="172" cy="166" r="14" fill="#071824" stroke="#0D3A55" stroke-width="2"/>
+      <path d="M157 158 A16 16 0 0 1 169 150" fill="none" stroke="#9BD8F5" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
+    </g>
+
+    <!-- rim highlight -->
+    <path d="M50 56 H92" stroke="#8FD0F0" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+  </g>
+
+  <!-- ============ WORDMARK ============ -->
+  <g font-family="'Avenir Next', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+    <text x="242" y="146" font-size="66" font-weight="700" letter-spacing="-1.8">
+      <tspan class="ink">saml</tspan><tspan class="accent">-</tspan><tspan class="ink">glovebox</tspan>
+    </text>
+    <text x="298.6" y="184" font-family="'Avenir Next', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+          font-size="16" font-weight="600" letter-spacing="4.6" class="muted">SEALED XML · SAML · CRYPTO</text>
+  </g>
+</svg>
