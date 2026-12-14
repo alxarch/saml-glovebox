@@ -11,11 +11,11 @@ import pytest
 
 from saml_glovebox import client as saml_glovebox_client
 from saml_glovebox.client import (
+    ConditionFailed,
     GloveboxClient,
     GloveboxError,
     GloveboxRefusal,
     GloveboxUnavailable,
-    ConditionFailed,
     InternalError,
     InvalidRequest,
     IssuerRefused,

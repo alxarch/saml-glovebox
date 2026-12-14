@@ -448,8 +448,8 @@ static ListedOptions read_listed_options(const CommandDefinition &definition,
     }
     for (const OptionDefinition &option : definition.options) {
         if (option.count == OptionCount::REQUIRED && !result.contains(option.name)) {
-            throw StartError{option.name + " is necessary (saml-glovebox " + words_text(definition) +
-                             ")"};
+            throw StartError{option.name + " is necessary (saml-glovebox " +
+                             words_text(definition) + ")"};
         }
     }
     return result;

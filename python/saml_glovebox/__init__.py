@@ -5,11 +5,11 @@ each method of saml-glovebox, and `models` has the parameters and the results as
 """
 
 from .client import (
+    ConditionFailed,
     GloveboxClient,
     GloveboxError,
     GloveboxRefusal,
     GloveboxUnavailable,
-    ConditionFailed,
     InternalError,
     InvalidRequest,
     IssuerRefused,

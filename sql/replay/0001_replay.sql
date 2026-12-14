@@ -1,7 +1,7 @@
 -- saml-glovebox replay lock: schema version 1.
 --
 -- This file is canonical and immutable. The executable embeds these exact bytes and
--- `saml-glovebox --print-migrations` writes them. A change is a new file and a new
+-- `saml-glovebox sql migrations` writes them. A change is a new file and a new
 -- schema_version, not an edit of this one.
 --
 -- Install as the owner of the schema, then grant the runtime role:

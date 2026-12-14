@@ -241,7 +241,10 @@ class ProcessTransport:
                 "saml-glovebox stopped by the caller in %s: no reply in %s s",
                 method,
                 timeout,
-                extra={"saml_glovebox_pid": process.pid, "saml_glovebox_method": method},
+                extra={
+                    "saml_glovebox_pid": process.pid,
+                    "saml_glovebox_method": method,
+                },
             )
             raise NoReply("no reply in the time limit") from None
         self._log_stderr(err, process.pid)

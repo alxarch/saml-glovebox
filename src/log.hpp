@@ -37,6 +37,6 @@ struct LogField {
     std::optional<int64_t> number;
 };
 
-// A log line of `saml-glovebox publish`. `level` is "info", "warning" or "error". A field is never a
-// key or the content of a feed.
+// A log line of `saml-glovebox publish`. `level` is "info", "warning" or "error". A field is never
+// a key or the content of a feed.
 void log_event(const char *level, const char *event, const std::vector<LogField> &fields);

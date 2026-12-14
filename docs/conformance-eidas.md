@@ -53,7 +53,7 @@ local metadata is a separate offline command, not a profile rule; it is implemen
 This deployment is an eIDAS **Connector/SP only**. Two deliberate reductions apply:
 
 - **KA-Nonce / ECDH-ES.** eIDAS Cryptographic Requirements v1.4.1 section 3.2.2.2 says the
-  receiver MUST support the optional `KA-Nonce`. Glovebox refuses a `KA-Nonce` instead of
+  receiver MUST support the optional `KA-Nonce`. `saml-glovebox` refuses a `KA-Nonce` instead of
   deriving a key the sender did not derive. A peer that sends ECDH-ES with a nonce is
   therefore refused. The supported eIDAS key transport is **RSA-OAEP with RSA 3072**.
   The Swedish and Greek SAML nodes use RSA key transport; this reduction does not affect

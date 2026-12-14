@@ -1,4 +1,9 @@
-# saml-glovebox
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo-dark.svg">
+    <img src="logo.svg" alt="saml-glovebox" width="560">
+  </picture>
+</h1>
 
 **Contains all SAML, XML and cryptography risk in one statically linked, memory-safe,
 no-network executable.**

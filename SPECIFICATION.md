@@ -559,7 +559,7 @@ a local `sp`: `WantAssertionsSigned="true"` gives `assertions`, and if not, the 
   not contain it; `removed` has it with the reason `not_signed` (section 6.9).
 - Incoming POST responses: the default `either` accepts a signed response whose assertion
   has no signature of its own. This is a named `web_sso` relaxation of Web SSO 4.1.4.5,
-  kept for interoperability with identity providers that sign only the response. Glovebox's
+  kept for interoperability with identity providers that sign only the response. `saml-glovebox`'s
   own output always signs each assertion, because `response.signing=response` is not
   permitted. A strict profile (`saml2int`, `eidas`) can require the assertion signature.
 - The owner's rule: an assertion with no signature in a signed response is acceptable under

@@ -27,6 +27,6 @@ std::string_view settings_schema_bytes();
 // sql migrations` (migrations.cpp). They stay for the life of the process.
 std::string_view replay_v1_sql_bytes();
 
-// The bytes of publish-request.schema.json, exactly as the file has them, for `saml-glovebox publish
-// schema`. They stay for the life of the process.
+// The bytes of publish-request.schema.json, exactly as the file has them, for `saml-glovebox
+// publish schema`. They stay for the life of the process.
 std::string_view publish_request_schema_bytes();

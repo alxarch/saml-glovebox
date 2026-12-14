@@ -23,7 +23,7 @@ respects", the table says so explicitly.
 | **OK, strict** | Enforced more strictly than the base profile requires. |
 | **RELAX** | Enforced by default, but a setting named in SPECIFICATION.md section 6.6 can turn the check off. |
 | **GAP** | The base-profile rule is not enforced, or an API can emit a message that violates it. |
-| **DELEGATED** | The rule is actor behaviour outside XML validation (session management, IdP policy, replay reservation). Glovebox returns the data the caller needs, but the process itself does not enforce the rule. |
+| **DELEGATED** | The rule is actor behaviour outside XML validation (session management, IdP policy, replay reservation). `saml-glovebox` returns the data the caller needs, but the process itself does not enforce the rule. |
 | **N/A** | The rule concerns a binding, actor, or optional feature that this version does not implement. |
 
 Setting names in this document are the names in the implementation and in
@@ -191,7 +191,7 @@ is additional, not from the profile.
 | 4.1.4.3: bearer data MUST NOT contain `NotBefore` | Any `NotBefore` on the bearer confirmation data fails the check | `src/checks.cpp::check_subject_confirmation` | `test_response.CheckTest.test_subject_confirmation` | OK |
 | 4.1.4.3: `InResponseTo` in bearer data equals the original `AuthnRequest` ID; unsolicited MUST NOT have it | Solicited mode requires equality; unsolicited mode requires absence; a mismatch or an unexpected value fails `subject_confirmation` | `src/checks.cpp::check_subject_confirmation`, `check_in_response_to` | `test_response.CheckTest.test_in_response_to_of_the_subject_confirmation`, `test_response.CheckTest.test_in_response_to`, `test_response.CheckTest.test_response_with_no_request` | OK |
 | 4.1.4.3: verify that assertions relied upon are valid in other respects | Conditions times, audience, subject confirmation, assertion ID/version/issue time and issuer are checked | `src/checks.cpp::check_response`, `check_identity`, `check_conditions` | `test_response.CheckTest.test_audience`, `test_response.CheckTest.test_times_of_the_conditions_with_the_clock_skew`, `test_response.CheckTest.test_version_of_an_assertion` | OK |
-| 4.1.4.3: an assertion that is not valid or whose confirmation cannot be met SHOULD be discarded | Glovebox refuses the entire message instead of discarding the assertion | `src/checks.cpp::check_response`; `src/verify.cpp::verify_tree` | `test_response.CheckTest.test_subject_confirmation`, `test_response.ContentTest.test_assertion_with_no_signature_is_not_returned` | OK, strict |
+| 4.1.4.3: an assertion that is not valid or whose confirmation cannot be met SHOULD be discarded | `saml-glovebox` refuses the entire message instead of discarding the assertion | `src/checks.cpp::check_response`; `src/verify.cpp::verify_tree` | `test_response.CheckTest.test_subject_confirmation`, `test_response.ContentTest.test_assertion_with_no_signature_is_not_returned` | OK, strict |
 | 4.1.4.3: a `SessionNotOnOrAfter` in an `AuthnStatement` ends the security context at that time | A past `SessionNotOnOrAfter` refuses the response; the accepted value is returned for the caller's session logic | `src/checks.cpp::check_response` | `test_response.CheckTest.test_authn_statement` | OK, strict |
 | 4.1.4.2: at least one assertion MUST contain an `AuthnStatement` | Default requires at least one `AuthnStatement` across the top assertions | `src/checks.cpp::check_response` | `test_response.CheckTest.test_authn_statement` | OK (RELAX) |
 | 4.1.4.2: at least one assertion with an `AuthnStatement` has a bearer subject confirmation; saml-glovebox requires every top assertion to have one | Every top assertion must have a bearer confirmation that passes; an assertion without one is refused | `src/checks.cpp::check_response`, `check_subject_confirmation` | `test_response.CheckTest.test_subject_confirmation` | OK, strict |
@@ -340,7 +340,7 @@ option, can accept or emit a message that does not satisfy the base profile.
    `response.verify` defaults to `SignaturePolicy::EITHER`. A response whose root is signed
    and whose assertion is not is accepted, as a named `web_sso` relaxation for identity
    providers that sign only the response. The profile says the enclosed assertions MUST be
-   signed when HTTP-POST is used. Glovebox no longer emits this shape: `response.signing=response`
+   signed when HTTP-POST is used. `saml-glovebox` no longer emits this shape: `response.signing=response`
    is refused at start.
    Evidence: `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`;
    `src/create.cpp::response_create`; `src/settings.cpp`.
@@ -349,7 +349,7 @@ option, can accept or emit a message that does not satisfy the base profile.
 
 2. **Replay detection is not performed (4.1.4.5).**
    The profile makes the SP responsible for keeping used bearer assertions for their
-   validity window. Glovebox explicitly has no database and no state; it reports one `replay`
+   validity window. `saml-glovebox` explicitly has no database and no state; it reports one `replay`
    entry for each accepted assertion (a SHA-256 key and the earliest expiry including the
    clock skew) and a `replay_contract` for the gate's fixed PostgreSQL function.
    SPECIFICATION.md section 6.6 makes the reservation, the transaction and the fail-closed

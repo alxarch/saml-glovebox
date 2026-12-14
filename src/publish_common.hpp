@@ -1,5 +1,5 @@
-// The code that `saml-glovebox feed verify` and `saml-glovebox publish` share: the command line, the
-// request, times, files and locks. SPECIFICATION.md, section 13.5.
+// The code that `saml-glovebox feed verify` and `saml-glovebox publish` share: the command line,
+// the request, times, files and locks. SPECIFICATION.md, section 13.5.
 #pragma once
 
 #include <map>

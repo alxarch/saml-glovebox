@@ -1,4 +1,5 @@
-// `saml-glovebox publish`: stage B of the publication. SPECIFICATION.md, sections 13.5.6 to 13.5.10.
+// `saml-glovebox publish`: stage B of the publication. SPECIFICATION.md, sections 13.5.6
+// to 13.5.10.
 //
 //     saml-glovebox publish --request FILE --downloads DIR --verified DIR --key FILE
 //                    --certificate FILE --out DIR [--channel NAME ...]
@@ -919,8 +920,8 @@ ExitStatus run_publish(const Publish &command) {
 
     std::map<std::string, ChannelOutcome> outcomes;
     {
-        // Each process of `saml-glovebox publish` holds the shared lock of the store while it works,
-        // so that no process removes a signed file that a different one is about to link.
+        // Each process of `saml-glovebox publish` holds the shared lock of the store while it
+        // works, so that no process removes a signed file that a different one is about to link.
         FileDescriptor store_lock = lock_shared(join(run.out, ".store.lock"));
         for (const Channel *channel : channels) {
             outcomes[channel->name] = publish_channel(*channel, run);
