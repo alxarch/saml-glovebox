@@ -104,8 +104,8 @@ RUN printf '%s\n' '#!/bin/sh' 'set -eu' \
     && chmod +x /usr/local/bin/fetch
 # OpenSSL without assembly code: the toolchain has no OpenSSL. The executable uses only
 # libcrypto.
-ARG OPENSSL_VERSION=3.6.5
-ARG OPENSSL_SHA256=a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98
+ARG OPENSSL_VERSION=4.1.1
+ARG OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
 RUN fetch openssl \
       "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz" \
       "${OPENSSL_SHA256}" \
