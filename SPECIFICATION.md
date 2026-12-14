@@ -2739,7 +2739,7 @@ The workflows are in `.github/workflows/`.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `test`, `test` | A pull request, and a push to `main` | The Docker build to the `test` stage, on amd64 and on arm64 |
-| `test`, `lint` | The same | The `lint` stage: 15.4. Four parts at the same time, each with a quarter of the files |
+| `test`, `lint` | The same | The `lint` stage: 15.4 |
 | `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `test`, `schema` | The same | `docs/check-schema.py` |
 | `test`, `python` | The same | The tests of the Python SDK (`python/`), with the executable of the job `test` |

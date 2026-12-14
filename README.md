@@ -204,19 +204,17 @@ Fil-C compiler (`fil++ --analyze`), `clang-tidy` 22 with the checks of `.clang-t
 `cppcheck`. They read `src/` with the headers of the libraries and compile nothing that
 runs. A finding stops the build.
 
-A file that passed the analyzer and `clang-tidy` is not checked again while nothing that
-they read has changed: the source, each header and `#embed` file that it includes, the
-options and the versions of the tools (`tools/lint-file.sh`). `--build-arg LINT_CACHE=`
-checks all the files. `--build-arg LINT_PART=1 --build-arg LINT_PARTS=4` checks a quarter of
-the files. These records and the compiler cache (ccache) are caches of BuildKit, and the CI
-jobs save them for the next run. BuildKit deletes such caches first when the disk has little
-free space, and a build then compiles and checks all the files again.
+A file that passed the analyzer and `clang-tidy` is not checked again while nothing that they
+read has changed: the source, each header and `#embed` file that it includes, the options and
+the versions of the tools (`tools/lint-file.sh`). `--build-arg LINT_CACHE=` checks all the
+files. These records and the compiler cache (ccache) are caches of BuildKit, and the CI jobs
+save them for the next run. BuildKit deletes such caches first when the disk has little free
+space, and a build then compiles and checks all the files again.
 
 In a development container (the `lint` stage with the sources), `make -j"$(nproc)"
 --output-sync lint-changed` does the same checks, but the analyzer and `clang-tidy` check
 only the files that changed after their last pass, or that read a header that changed. A
-change of one `.cpp` file takes seconds, not minutes. CI runs `make lint`, in four parts at
-the same time.
+change of one `.cpp` file takes seconds, not minutes. CI runs `make lint`.
 
 Coverage is not measured: the Fil-C distribution has no profile runtime library, so an
 instrumented executable does not link (SPECIFICATION.md, section 15.5).
@@ -246,7 +244,7 @@ Run the script again when the version of a library or of Fil-C changes.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `test`, `test` | A pull request, and a push to `main` | The `test` stage, on amd64 and on arm64 |
-| `test`, `lint` | The same | The `lint` stage, in four parts at the same time |
+| `test`, `lint` | The same | The `lint` stage |
 | `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | The same | `docs/check-schema.py` |
 | `test`, `python` | The same | The tests of the Python SDK, with the executable of the job `test` |

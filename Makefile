@@ -128,11 +128,7 @@ CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
 # LINT_CACHE is a directory with a record of each file that passed the analyzer and clang-tidy
 # (tools/lint-file.sh). It is empty by default: all files are checked. A record that no run
 # used for 30 days is removed.
-# LINT_PART=N LINT_PARTS=M checks each M-th file, from file N: the CI runs the M parts at the
-# same time. Part 1 also runs clang-format and cppcheck, for all the files.
 LINT_CACHE ?=
-LINT_PART ?= 1
-LINT_PARTS ?= 1
 lint: export CXX := $(CXX)
 lint: export CLANG_TIDY := $(CLANG_TIDY)
 lint: export LINT_CACHE := $(LINT_CACHE)
@@ -140,12 +136,9 @@ lint: export ANALYZE_FLAGS := $(ANALYZE_FLAGS)
 lint: export LINT_ANALYZER_CONFIG := $(ANALYZER_CONFIG)
 lint: export LINT_TIDY_FLAGS = $(TIDY_FLAGS)
 lint:
-ifeq ($(LINT_PART),1)
 	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
 	$(CPPCHECK) src
-endif
-	printf '%s\n' $(ALL_SOURCES) | awk 'NR % $(LINT_PARTS) == $(LINT_PART) % $(LINT_PARTS)' \
-	  | xargs -P $(JOBS) -n 1 tools/lint-file.sh
+	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -n 1 tools/lint-file.sh
 	if [ -n "$(LINT_CACHE)" ]; then find "$(LINT_CACHE)" -type f -mtime +30 -delete; fi
 
 # The checks of `lint` for the development loop. The analyzer and clang-tidy check only the
