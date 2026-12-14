@@ -37,8 +37,13 @@ static void verify_fixed_vector() {
     if (!signature.has_value()) {
         throw StartError{"the self-test vector has no signature"};
     }
-    SignatureResult result = verify_signature(root, signature.value(), true, prepared);
-    if (std::holds_alternative<InvalidSignature>(result)) {
+    SignatureResult result = verify_signature({
+        .element = root,
+        .signature = signature.value(),
+        .position = ElementPosition::ROOT,
+        .certificates = prepared,
+    });
+    if (!is_valid_signature(result)) {
         throw StartError{"the self-test signature is not valid"};
     }
 }
@@ -63,7 +68,7 @@ static void verify_own_signature() {
     xml::Doc document = xml::build_document(response);
     sign_element(document.get(), "_selftest");
     std::string text = serialize(document.get());
-    check_own_message(text, true);
+    check_own_message(text, RootSignature::REQUIRED);
 }
 
 void run_self_test() {

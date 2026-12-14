@@ -207,7 +207,7 @@ DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts
     xmlNode *first = nullptr;
     xmlResetLastError();
     xmlParserErrors result =
-        xmlParseInNodeContext(parent, text.data(), static_cast<int>(text.size()),
+        xmlParseInNodeContext(parent, text.data(), static_cast<int32_t>(text.size()),
                               xmlSecParserGetDefaultOptions(), &first);
     DetachedNodes content(first);
     if (result != XML_ERR_OK) {

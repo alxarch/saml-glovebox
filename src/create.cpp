@@ -8,7 +8,7 @@
 #include "limits.hpp"
 #include "metadata.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
 #include "times.hpp"
@@ -68,9 +68,12 @@ static Endpoint peer_endpoint(const PeerMetadata &metadata, EndpointKind kind,
             }
         }
     }
-    throw metadata_error("no_endpoint",
-                         "the metadata of the entity has no endpoint for the binding", entity_id,
-                         metadata.path);
+    throw metadata_error({
+        .cause = "no_endpoint",
+        .message = "the metadata of the entity has no endpoint for the binding",
+        .entity = entity_id,
+        .path = metadata.path,
+    });
 }
 
 // ---- Elements that more than one message has ----
@@ -157,19 +160,26 @@ static EncodedMessage encode_message(const MessageToEncode &message) {
         .form_field = message.form_field,
     };
 
+    RootSignature root_signature = RootSignature::ALLOW_ABSENT;
+    QuerySignature query_signature = QuerySignature::NONE;
+    if (message.sign) {
+        root_signature = RootSignature::REQUIRED;
+        query_signature = QuerySignature::SIGNED;
+    }
     if (message.binding == Binding::POST) {
         // The signature of this binding is in the XML.
         if (message.sign) {
             sign_element(message.document, message.id);
         }
         std::string xml = serialize(message.document);
-        check_own_message(xml, message.sign);
+        check_own_message(xml, root_signature);
         result.encoded = encode_post(xml);
     } else {
         // The signature of this binding is for the query string. The XML has none.
         std::string xml = serialize(message.document);
-        check_own_message(xml, false);
-        result.query = encode_redirect(xml, message.form_field, message.relay_state, message.sign);
+        check_own_message(xml, RootSignature::ALLOW_ABSENT);
+        result.query =
+            encode_redirect(xml, message.form_field, message.relay_state, query_signature);
     }
     return result;
 }
@@ -283,16 +293,21 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
     profiles::check_authn_request_create(params, peer_profile, destination.binding);
     bool sign = state.entity.authn_requests_signed || metadata.role.want_authn_requests_signed;
     std::string consumer = local_consumer_service(options.assertion_consumer_service_index);
-    const bool eidas = peer_profile == profiles::Profile::EIDAS;
+    const bool eidas = peer_profile == profiles::EIDAS;
 
-    std::optional<std::string> protocol_binding =
-        eidas ? std::nullopt : std::optional<std::string>(binding_uri(Binding::POST));
-    std::optional<std::string> consumer_url =
-        eidas ? std::nullopt : std::optional<std::string>(consumer);
-    std::optional<std::string> force_authn =
-        eidas ? std::optional<std::string>("true") : options.force_authn.transform(bool_text);
-    std::optional<std::string> is_passive =
-        eidas ? std::optional<std::string>("false") : options.is_passive.transform(bool_text);
+    std::optional<std::string> protocol_binding;
+    std::optional<std::string> consumer_url;
+    std::optional<std::string> force_authn;
+    std::optional<std::string> is_passive;
+    if (eidas) {
+        force_authn = "true";
+        is_passive = "false";
+    } else {
+        protocol_binding = std::string(binding_uri(Binding::POST));
+        consumer_url = consumer;
+        force_authn = options.force_authn.transform(bool_text);
+        is_passive = options.is_passive.transform(bool_text);
+    }
 
     std::string id = new_id();
     std::string issue_instant = utc_text(0);
@@ -626,9 +641,12 @@ static std::string peer_consumer_service(const PeerMetadata &metadata,
         }
     }
     if (location.empty()) {
-        throw metadata_error("no_endpoint",
-                             "the destination is not an assertion consumer service of the entity",
-                             sp, metadata.path);
+        throw metadata_error({
+            .cause = "no_endpoint",
+            .message = "the destination is not an assertion consumer service of the entity",
+            .entity = sp,
+            .path = metadata.path,
+        });
     }
     return location;
 }
@@ -712,11 +730,13 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
         // assertion unencrypted: the operator selected the transport explicitly.
         if (has_encryption_certificate ||
             state.settings.response_encryption == EncryptAssertions::REQUIRED) {
-            throw metadata_error(
-                "no_certificate",
-                "the metadata of the entity has no encryption certificate for the configured key "
-                "transport",
-                params.sp, metadata.path);
+            throw metadata_error({
+                .cause = "no_certificate",
+                .message = "the metadata of the entity has no encryption certificate for the "
+                           "configured key transport",
+                .entity = params.sp,
+                .path = metadata.path,
+            });
         }
         encrypt = false;
     }
@@ -758,10 +778,15 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
     }
     if (encrypt) {
         // The signatures of the assertions cannot be examined after the encryption.
-        check_own_message(serialize(document.get()), false);
+        check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT);
         for (xml::Node assertion : xml::root_of(document.get()).children(xml::SAML.Assertion)) {
-            encrypt_element(assertion.raw, "EncryptedAssertion", encryption_certificate,
-                            state.settings.response_encryption_algorithm, transport);
+            encrypt_element({
+                .element = assertion.raw,
+                .wrapper_name = "EncryptedAssertion",
+                .certificate = encryption_certificate,
+                .data_algorithm = state.settings.response_encryption_algorithm,
+                .key_transport = transport,
+            });
         }
     }
 
@@ -791,12 +816,14 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
             "a logout request of a session participant needs at least one SessionIndex");
     }
     if (params.binding.has_value()) {
-        profiles::check_logout_create(profile, params.binding.value(), true);
+        profiles::check_logout_create(profile, params.binding.value(),
+                                  profiles::LOGOUT_REQUEST);
     }
     PeerMetadata metadata = load_peer_metadata(params.peer);
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
-    profiles::check_logout_create(profile, service.binding, true);
+    profiles::check_logout_create(profile, service.binding,
+                                  profiles::LOGOUT_REQUEST);
     std::string destination = service.location;
 
     std::string id = new_id();
@@ -836,12 +863,14 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
     const ProcessState &state = process_state();
     const profiles::Profile peer_profile = profiles::for_peer(state.settings.profile, params.peer);
     if (params.binding.has_value()) {
-        profiles::check_logout_create(peer_profile, params.binding.value(), false);
+        profiles::check_logout_create(peer_profile, params.binding.value(),
+                                  profiles::LOGOUT_RESPONSE);
     }
     PeerMetadata metadata = load_peer_metadata(params.peer);
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
-    profiles::check_logout_create(peer_profile, service.binding, false);
+    profiles::check_logout_create(peer_profile, service.binding,
+                                  profiles::LOGOUT_RESPONSE);
     // The endpoint can have a different location for responses.
     std::string destination = service.response_location.value_or(service.location);
 

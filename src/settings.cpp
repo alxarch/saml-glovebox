@@ -6,7 +6,7 @@
 #include "embedded.hpp"
 #include "files.hpp"
 #include "limits.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "json/settings_file.hpp"
 
@@ -455,16 +455,17 @@ static void read_settings_file(const std::string &path, GivenValues &given,
 }
 
 // Refuses a profile that this version does not enforce. A profile is never a silent no-op.
+static void check_profile_implemented(profiles::Profile profile, const std::string &source) {
+    if (!profiles::is_implemented(profile)) {
+        throw StartError{"the profile " + std::string(profiles::name(profile)) +
+                         " is not implemented in this version: " + source};
+    }
+}
+
 static void check_profile_selection(const profiles::Selection &selection) {
-    auto check = [](profiles::Profile profile, const std::string &source) {
-        if (!profiles::is_implemented(profile)) {
-            throw StartError{"the profile " + std::string(profiles::name(profile)) +
-                             " is not implemented in this version: " + source};
-        }
-    };
-    check(selection.default_profile, "profile.default");
+    check_profile_implemented(selection.default_profile, "profile.default");
     for (const auto &[entity_id, profile] : selection.peers) {
-        check(profile, "profile.peers." + entity_id);
+        check_profile_implemented(profile, "profile.peers." + entity_id);
     }
 }
 

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "../profiles.hpp"
+#include "../profiles/profiles.hpp"
 
 namespace json {
 

@@ -130,10 +130,12 @@ one line. The reviewer reads the name of the action and not the C++ syntax.
 ### Lambdas and `std::visit`
 
 - A lambda is permitted as a local helper in one function, or as the visitor in a named
-  helper that uses `std::visit` (`alphanumeric` in `src/profile_rules.cpp`, `add_rules`
-  in `src/methods.cpp`, `use_of` in `src/descriptor_model.hpp`).
-- A local lambda has one action, at most five lines, and no other lambda inside it. It
-  does not outlive the call that uses it.
+  helper that uses `std::visit` (`alphanumeric` in `src/profiles/profile_rules.cpp`,
+  `use_of` in `src/descriptor_model.hpp`).
+- A local lambda in the SAML code has one action, at most five lines, and no other lambda
+  inside it. It does not outlive the call that uses it.
+- A parser callback in `src/json/` is a lambda in its parser function. The limits of the
+  parser function set its length.
 - `std::visit` with a generic lambda is permitted when each form has the same member:
   `std::visit([](const auto &form) { return &form.authn_context; }, requirement)`.
 - When the forms have different shapes, use a named visitor struct with one `operator()`
@@ -197,6 +199,7 @@ short and clear with the name of the layer in front of them.
 | `xml` | `src/xml/` | The reading and the writing of XML: `xml::Node`, `xml::Name`, `xml::Element`, `xml::parse`, `xml::build_document`, and the name constants (`xml::SAML.Issuer`) |
 | `json` | `src/json/` | All JSON with reflect-cpp: a request line to a parameter struct, a result struct to a response line, the descriptor, the settings file and the log lines |
 | `rpc` | `src/rpc/` | JSON-RPC: the lines of stdin and stdout, the request loop, the methods by name |
+| `profiles` | `src/profiles/` | The interoperability profiles and their rules: `profiles::Profile`, `profiles::check_response`, `profiles::check_authn_context` |
 | (none) | `src/` | All the other code: the SAML shapes and logic, `Refusal`, the handles, the limits, the settings, the words |
 
 The rules:
@@ -229,6 +232,9 @@ The rules:
   directory with the names (`src/xml/forward.hpp` has `xml::Node`). It does not write
   `namespace xml { struct Node; }` itself: that is a declaration of the namespace out of
   its directory.
+- A file of `src/json/` can declare a specialization in `namespace rfl` for reflect-cpp.
+  That is the only namespace declaration in `src/` that is not the namespace of its
+  directory.
 - The Makefile has the list of the namespace directories (`NAMESPACES`). A new namespace
   is a new directory and one word in that list.
 
@@ -241,10 +247,10 @@ test methods with no namespace.
 libxml2, xmlsec and OpenSSL are C libraries: they give pointers that the caller must
 release. One file, `src/handles.hpp`, has a small type for each kind of pointer, which
 releases the pointer when the variable goes out of scope (as `defer` in Go, or `with` in
-Python). It is the one place with unusual C++. All other files use those types and never
-call a release function.
+Python). All other files use those types and never call a release function.
 
-A call to a C library is on its own line, with a check of its result on the next line.
+A call to a C library is on its own line, with a check of its result on the next line. A
+callback that a C library calls has the parameter signature of the C library.
 
 ## Integer types
 

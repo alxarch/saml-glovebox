@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "limits.hpp"
-#include "profiles.hpp"
+#include "profiles/profiles.hpp"
 #include "words.hpp"
 
 enum class SettingType {

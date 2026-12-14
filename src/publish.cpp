@@ -218,14 +218,27 @@ static Time earliest(Time time, std::optional<Time> limit) {
     return time;
 }
 
+// The input of the descriptor selection of one channel.
+struct SelectionInput {
+    const Channel &channel;
+    const std::vector<SourceBody> &bodies;
+    const std::vector<std::vector<VerifiedEntity>> &entities;
+    const PublishRequest &request;
+    const Publisher &publisher;
+    Time now;
+};
+
 // The selection of section 13.5.6: for each entity, the descriptor of the source with the
 // highest priority, then the lowest descriptor hash, then the first source of the channel. A
 // source whose omit list names the entity gives no descriptor for it.
 static std::map<std::string, Selected>
-select_descriptors(const Channel &channel, const std::vector<SourceBody> &bodies,
-                   const std::vector<std::vector<VerifiedEntity>> &entities,
-                   const PublishRequest &request, const Publisher &publisher, Time now,
-                   std::map<std::string, int64_t> &skipped) {
+select_descriptors(const SelectionInput &input, std::map<std::string, int64_t> &skipped) {
+    const Channel &channel = input.channel;
+    const std::vector<SourceBody> &bodies = input.bodies;
+    const std::vector<std::vector<VerifiedEntity>> &entities = input.entities;
+    const PublishRequest &request = input.request;
+    const Publisher &publisher = input.publisher;
+    const Time now = input.now;
     std::map<std::string, Selected> best;
     for (size_t index = 0; index < channel.sources.size(); index++) {
         const ChannelSource &channel_source = channel.sources[index];
@@ -395,6 +408,15 @@ static std::string entity_file(const Selected &selected, const std::string &plac
     return path;
 }
 
+// The new URL of a logo with the assets base URL, or nothing if the logo has no path.
+static std::optional<std::string> logo_url(const std::string &base_url, const std::string &text) {
+    std::optional<std::string> path_text = logo_path_text(text);
+    if (!path_text.has_value()) {
+        return std::nullopt;
+    }
+    return base_url + logo_path(path_text.value());
+}
+
 // The signed file of a selected descriptor: one that can be used again, or a new one. The
 // lock of its place makes one process sign it while the others wait and then use it.
 // Throws a Refusal if the new signed file is refused: the caller skips the descriptor.
@@ -432,14 +454,9 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     // path.
     if (selected.logos_key.has_value() && context.assets_base_url.has_value()) {
         const std::string &base_url = context.assets_base_url.value();
-        xml::replace_logos(document.get(),
-                           [&base_url](const std::string &text) -> std::optional<std::string> {
-                               std::optional<std::string> path_text = logo_path_text(text);
-                               if (!path_text.has_value()) {
-                                   return std::nullopt;
-                               }
-                               return base_url + logo_path(path_text.value());
-                           });
+        xml::replace_logos(
+            document.get(),
+            [&base_url](const std::string &text) { return logo_url(base_url, text); });
     }
     SignedFile result = {.signed_now = true};
     if (publisher.inputs.mdrpi_publisher.has_value()) {
@@ -514,12 +531,26 @@ static bool same_logos(const std::optional<ManifestLogos> &logos,
     return logos.transform(logos_base_url) == base_url;
 }
 
+// The input of the current-manifest check of one channel.
+struct ChannelCurrentInput {
+    const Channel &channel;
+    const Manifest &manifest;
+    const std::vector<SourceBody> &bodies;
+    const PublishRequest &request;
+    const Publisher &publisher;
+    Time now;
+};
+
 // True if the channel needs no work in this run (section 13.5.9): each source uses the body
 // of the current manifest, no limit of a body comes before the renewal time, the manifest
 // has enough validity, and the signing inputs and the base URL of the logos are the same.
-static bool channel_is_current(const Channel &channel, const Manifest &manifest,
-                               const std::vector<SourceBody> &bodies, const PublishRequest &request,
-                               const Publisher &publisher, Time now) {
+static bool channel_is_current(const ChannelCurrentInput &input) {
+    const Channel &channel = input.channel;
+    const Manifest &manifest = input.manifest;
+    const std::vector<SourceBody> &bodies = input.bodies;
+    const PublishRequest &request = input.request;
+    const Publisher &publisher = input.publisher;
+    const Time now = input.now;
     Time renew_at = now + request.settings.republish_before;
     if (manifest.valid_until <= renew_at || !(manifest.signing_inputs == publisher.inputs) ||
         manifest.sources.size() != channel.sources.size() ||
@@ -560,11 +591,22 @@ static bool has_entity_files(const std::string &channel_directory) {
     return xml_files == json_files;
 }
 
+// The files of one manifest that write_manifest writes.
+struct ManifestWrite {
+    const std::string &channel_directory;
+    const Manifest &manifest;
+    const std::vector<ManifestEntity> &entities;
+    const std::map<std::string, std::string> &files;
+    const std::vector<LogoLine> &logos;
+};
+
 // Writes the manifest directory and makes it current (section 13.5.9).
-static void write_manifest(const std::string &channel_directory, const Manifest &manifest,
-                           const std::vector<ManifestEntity> &entities,
-                           const std::map<std::string, std::string> &files,
-                           const std::vector<LogoLine> &logos) {
+static void write_manifest(const ManifestWrite &input) {
+    const std::string &channel_directory = input.channel_directory;
+    const Manifest &manifest = input.manifest;
+    const std::vector<ManifestEntity> &entities = input.entities;
+    const std::map<std::string, std::string> &files = input.files;
+    const std::vector<LogoLine> &logos = input.logos;
     std::string manifests = join(channel_directory, "manifests");
     make_directory(manifests);
     std::string temporary = join(manifests, "." + manifest.manifest_id + ".tmp");
@@ -691,7 +733,14 @@ static ChannelOutcome publish_channel(const Channel &channel, const Run &run) {
     std::optional<Manifest> current = current_manifest(channel_directory);
     bool current_has_entity_files = current.has_value() && has_entity_files(channel_directory);
     if (current_has_entity_files &&
-        channel_is_current(channel, current.value(), bodies, request, publisher, run.now)) {
+        channel_is_current({
+            .channel = channel,
+            .manifest = current.value(),
+            .bodies = bodies,
+            .request = request,
+            .publisher = publisher,
+            .now = run.now,
+        })) {
         return ChannelOutcome::CURRENT;
     }
 
@@ -721,8 +770,16 @@ static ChannelOutcome publish_channel(const Channel &channel, const Run &run) {
     }
 
     std::map<std::string, int64_t> skipped;
-    std::map<std::string, Selected> selected =
-        select_descriptors(channel, bodies, entities, request, publisher, run.now, skipped);
+    std::map<std::string, Selected> selected = select_descriptors(
+        {
+            .channel = channel,
+            .bodies = bodies,
+            .entities = entities,
+            .request = request,
+            .publisher = publisher,
+            .now = run.now,
+        },
+        skipped);
     if (channel.assets_base_url.has_value()) {
         assign_logos_keys(selected, channel.assets_base_url.value());
     }
@@ -833,8 +890,13 @@ static ChannelOutcome publish_channel(const Channel &channel, const Run &run) {
         same_logos(current.value().logos, channel.assets_base_url)) {
         return ChannelOutcome::CURRENT;
     }
-    write_manifest(channel_directory, manifest, lines, files,
-                   std::vector<LogoLine>(logo_lines.begin(), logo_lines.end()));
+    write_manifest({
+        .channel_directory = channel_directory,
+        .manifest = manifest,
+        .entities = lines,
+        .files = files,
+        .logos = std::vector<LogoLine>(logo_lines.begin(), logo_lines.end()),
+    });
     clean_manifests(channel_directory, request.settings.keep_manifests, manifest.manifest_id);
     log_event("info", "channel_published",
               {{.name = "channel", .text = channel.name},

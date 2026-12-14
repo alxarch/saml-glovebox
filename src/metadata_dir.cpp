@@ -1,5 +1,6 @@
 #include "metadata_dir.hpp"
 
+#include <array>
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
@@ -11,11 +12,11 @@
 
 // The absolute path of a directory that exists, with no symbolic link in it.
 static std::string absolute_path(const std::string &path) {
-    char resolved[PATH_MAX];
-    if (realpath(path.c_str(), resolved) == nullptr) {
+    std::array<char, PATH_MAX> resolved = {};
+    if (realpath(path.c_str(), resolved.data()) == nullptr) {
         throw StartError{"the metadata directory does not exist: " + path};
     }
-    return resolved;
+    return std::string(resolved.data());
 }
 
 // Makes one directory of the default path if it does not exist, and checks that it is safe.

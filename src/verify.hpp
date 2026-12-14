@@ -9,7 +9,7 @@
 
 #include "handles.hpp"
 #include "metadata.hpp"
-#include "profiles.hpp"
+#include "profiles/profiles.hpp"
 #include "redirect.hpp"
 #include "types.hpp"
 #include "words.hpp"
@@ -23,7 +23,7 @@ struct VerifiedMessage {
     std::string root_name;
     std::string issuer;
     // The profile of the issuer, selected from the settings by the issuer entity ID.
-    profiles::Profile profile = profiles::Profile::WEB_SSO;
+    profiles::Profile profile = profiles::WEB_SSO;
     PeerMetadata metadata;
     std::vector<VerifiedSignature> signatures;
     std::vector<RemovedElement> removed;

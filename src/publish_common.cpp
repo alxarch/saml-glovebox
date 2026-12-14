@@ -1,5 +1,6 @@
 #include "publish_common.hpp"
 
+#include <cstdint>
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
@@ -23,6 +24,16 @@
 #include "text.hpp"
 #include "times.hpp"
 #include "json/publish.hpp"
+
+// The pinned-certificate trust of a feed source, or nullptr for the configured mode.
+const SignatureTrust *signature_trust(const Trust &trust) {
+    return std::get_if<SignatureTrust>(&trust);
+}
+
+// The configured trust of a feed source, or nullptr for the pinned-certificate mode.
+const ConfiguredTrust *configured_trust(const Trust &trust) {
+    return std::get_if<ConfiguredTrust>(&trust);
+}
 
 static const size_t MAX_REQUEST_FILE_BYTES = size_t{16} * 1024 * 1024;
 
@@ -59,8 +70,8 @@ static bool is_logo_url(std::string_view text) {
         return false;
     }
     for (char character : text) {
-        if (static_cast<unsigned char>(character) <= 0x20 ||
-            static_cast<unsigned char>(character) == 0x7f) {
+        if (static_cast<uint8_t>(character) <= 0x20 ||
+            static_cast<uint8_t>(character) == 0x7f) {
             return false;
         }
     }
@@ -155,17 +166,17 @@ std::optional<TrustMode> trust_mode_from_text(std::string_view text) {
 
 TrustRecord trust_record(const FeedSource &source) {
     TrustRecord record = {.max_validity_seconds = source.max_validity.count()};
-    if (std::holds_alternative<SignatureTrust>(source.trust)) {
-        const SignatureTrust &trust = std::get<SignatureTrust>(source.trust);
+    const SignatureTrust *pinned = signature_trust(source.trust);
+    if (pinned != nullptr) {
         record.mode = TrustMode::SIGNATURE;
-        record.require_valid_until = trust.require_valid_until;
-        for (const Certificate &certificate : trust.certificates) {
+        record.require_valid_until = pinned->require_valid_until;
+        for (const Certificate &certificate : pinned->certificates) {
             record.certificate_sha256.push_back(certificate.sha256);
         }
         std::sort(record.certificate_sha256.begin(), record.certificate_sha256.end());
     } else {
         record.mode = TrustMode::CONFIGURED;
-        record.require_valid_until = std::get<ConfiguredTrust>(source.trust).require_valid_until;
+        record.require_valid_until = configured_trust(source.trust)->require_valid_until;
     }
     return record;
 }
@@ -179,10 +190,11 @@ static void check_request(const PublishRequest &request) {
         if (!urls.insert(source.url).second) {
             throw StartError{"the request has the source two times: " + source.url};
         }
-        if (!std::holds_alternative<SignatureTrust>(source.trust)) {
+        const SignatureTrust *pinned = signature_trust(source.trust);
+        if (pinned == nullptr) {
             continue;
         }
-        for (const Certificate &certificate : std::get<SignatureTrust>(source.trust).certificates) {
+        for (const Certificate &certificate : pinned->certificates) {
             if (!certificate_has_rsa_key(certificate, MIN_RSA_BITS) &&
                 !certificate_suits_ecdh(certificate)) {
                 throw StartError{"a certificate of a source has a key that is not permitted: " +

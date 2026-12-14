@@ -1,5 +1,6 @@
 #include "keys.hpp"
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <string_view>
@@ -184,13 +185,13 @@ bool certificate_suits_ecdh(const Certificate &certificate) {
         EVP_PKEY_get_bits(key.get()) < MIN_EC_BITS) {
         return false;
     }
-    char group[64] = {};
+    std::array<char, 64> group = {};
     size_t length = 0;
-    if (EVP_PKEY_get_group_name(key.get(), group, sizeof(group), &length) != 1) {
+    if (EVP_PKEY_get_group_name(key.get(), group.data(), group.size(), &length) != 1) {
         return false;
     }
     for (const char *name : {"prime256v1", "secp256r1", "secp384r1", "secp521r1"}) {
-        if (std::string_view(group) == name) {
+        if (std::string_view(group.data()) == name) {
             return true;
         }
     }

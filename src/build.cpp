@@ -1,5 +1,6 @@
 #include "build.hpp"
 
+#include <array>
 #include <cstdint>
 #include <ctime>
 
@@ -26,8 +27,8 @@
 #include "xml/xml.hpp"
 
 std::string new_id() {
-    uint8_t bytes[20];
-    if (RAND_bytes(bytes, sizeof(bytes)) != 1) {
+    std::array<uint8_t, 20> bytes = {};
+    if (RAND_bytes(bytes.data(), static_cast<int32_t>(bytes.size())) != 1) {
         throw internal_error("random", "OpenSSL cannot make random bytes");
     }
     static const char digits[] = "0123456789abcdef";
@@ -171,17 +172,18 @@ void sign_element(xmlDoc *document, const std::string &id) {
     // The type of a typed attribute value has the prefix "xs" (create.cpp). Only a value
     // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
     // has it.
-    xmlNode *signature = signature_template(document, {
-                                                          .method = signing_signature_method(),
-                                                          .uri = "#" + id,
-                                                          .inclusive_prefixes = "xs",
-                                                      });
+    XmlNodeOwner signature_owner(signature_template(document, {
+                                                                .method = signing_signature_method(),
+                                                                .uri = "#" + id,
+                                                                .inclusive_prefixes = "xs",
+                                                            }));
+    xmlNode *signature = signature_owner.get();
     // SAML: the signature is after the issuer.
     std::optional<xml::Node> issuer = xml::Node(element).find_one_child(xml::SAML.Issuer);
     if (!issuer.has_value() || xmlAddNextSibling(issuer.value().raw, signature) == nullptr) {
-        xmlFreeNode(signature);
         throw internal_error("sign", "the element to sign has no issuer");
     }
+    signature_owner.release();
 
     sign_template(signature, signing_key(), signing_certificate());
 }
@@ -195,11 +197,12 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
     // The type of a typed attribute value of the descriptor has the prefix "xs". Only a value
     // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
     // has it.
-    xmlNode *signature = signature_template(document, {
-                                                          .method = method,
-                                                          .uri = "",
-                                                          .inclusive_prefixes = "xs",
-                                                      });
+    XmlNodeOwner signature_owner(signature_template(document, {
+                                                                .method = method,
+                                                                .uri = "",
+                                                                .inclusive_prefixes = "xs",
+                                                            }));
+    xmlNode *signature = signature_owner.get();
     // The signature is the first child of the root.
     xmlNode *first = xmlFirstElementChild(root);
     xmlNode *added = nullptr;
@@ -209,9 +212,9 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
         added = xmlAddPrevSibling(first, signature);
     }
     if (added == nullptr) {
-        xmlFreeNode(signature);
         throw internal_error("sign", "the signature cannot be put in the document");
     }
+    signature_owner.release();
     sign_template(signature, key, certificate);
 }
 
@@ -234,7 +237,7 @@ std::string serialize(xmlDoc *document) {
     return std::string(reinterpret_cast<const char *>(text), static_cast<size_t>(size));
 }
 
-void check_own_message(const std::string &xml, bool root_signed) {
+void check_own_message(const std::string &xml, RootSignature root_signature) {
     try {
         xml::Doc document = xml::parse(xml, MAX_MESSAGE_BYTES);
         xml::register_ids(document.get());
@@ -253,10 +256,13 @@ void check_own_message(const std::string &xml, bool root_signed) {
             if (!signature.has_value()) {
                 continue;
             }
-            SignatureResult result =
-                verify_signature(element, signature.value(), element == root, certificates);
-            if (element.count(xml::DSIG.Signature) != 1 ||
-                std::holds_alternative<InvalidSignature>(result)) {
+            SignatureResult result = verify_signature({
+                .element = element,
+                .signature = signature.value(),
+                .position = position_of(element, root),
+                .certificates = certificates,
+            });
+            if (element.count(xml::DSIG.Signature) != 1 || !is_valid_signature(result)) {
                 throw internal_error("own_signature",
                                      "the process cannot verify its own signature");
             }
@@ -264,7 +270,7 @@ void check_own_message(const std::string &xml, bool root_signed) {
                 root_verified = true;
             }
         }
-        if (root_signed && !root_verified) {
+        if (root_signature == RootSignature::REQUIRED && !root_verified) {
             throw internal_error("own_signature", "the message has no signature");
         }
     } catch (const Refusal &refusal) {
@@ -389,12 +395,12 @@ static std::string sign_text(const std::string &text, SignatureMethod method) {
 }
 
 std::string encode_redirect(const std::string &xml, const std::string &field,
-                            const std::string &relay_state, bool sign) {
+                            const std::string &relay_state, QuerySignature signature) {
     std::string query = field + "=" + percent_encode(encode_post(deflate_raw(xml)));
     if (!relay_state.empty()) {
         query += "&RelayState=" + percent_encode(relay_state);
     }
-    if (!sign) {
+    if (signature == QuerySignature::NONE) {
         return query;
     }
     SignatureMethod method = signing_signature_method();
@@ -463,22 +469,22 @@ static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey 
 
 // Adds ds:KeyValue/dsig11:ECKeyValue with the named curve and public point of `key`.
 static void add_ec_key_value(xmlNode *parent, EVP_PKEY *key) {
-    char group[64] = {};
+    std::array<char, 64> group = {};
     size_t group_size = 0;
-    if (EVP_PKEY_get_group_name(key, group, sizeof(group), &group_size) != 1) {
+    if (EVP_PKEY_get_group_name(key, group.data(), group.size(), &group_size) != 1) {
         throw internal_error("encrypt", "OpenSSL cannot read the curve of the ephemeral key");
     }
-    const char *uri = ec_curve_uri(group);
+    const char *uri = ec_curve_uri(group.data());
     if (uri == nullptr) {
         throw internal_error("encrypt",
                              "the curve of the ephemeral key is not in the eIDAS profile");
     }
     // The provider gives the uncompressed point, as ECKeyValue wants: 0x04 and the two
     // coordinates.
-    unsigned char point[256] = {};
+    std::array<uint8_t, 256> point = {};
     size_t length = 0;
-    if (EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, point, sizeof(point),
-                                        &length) != 1) {
+    if (EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, point.data(),
+                                        point.size(), &length) != 1) {
         throw internal_error("encrypt", "OpenSSL cannot read the ephemeral public key");
     }
     int32_t bits = EVP_PKEY_get_bits(key);
@@ -490,7 +496,7 @@ static void add_ec_key_value(xmlNode *parent, EVP_PKEY *key) {
         throw internal_error("encrypt", "OpenSSL gave an ephemeral public key that is not an "
                                         "uncompressed point of its curve");
     }
-    std::string bytes(reinterpret_cast<char *>(point), length);
+    std::string bytes(reinterpret_cast<const char *>(point.data()), length);
     xmlNode *key_value = xmlSecAddChild(parent, BAD_CAST "KeyValue", xmlSecDSigNs);
     xmlNode *ec = xmlSecAddChild(key_value, BAD_CAST "ECKeyValue", xmlSecDSig11Ns);
     xmlNode *curve = xmlSecAddChild(ec, BAD_CAST "NamedCurve", xmlSecDSig11Ns);
@@ -591,8 +597,12 @@ static void declare_namespaces_in_scope(xmlNode *element) {
     xmlFree(static_cast<void *>(in_scope));
 }
 
-void encrypt_element(xmlNode *element, const char *wrapper_name, const Certificate &certificate,
-                     DataEncryption data_algorithm, KeyTransportAlgorithm key_transport) {
+void encrypt_element(const EncryptElement &input) {
+    xmlNode *element = input.element;
+    const char *wrapper_name = input.wrapper_name;
+    const Certificate &certificate = input.certificate;
+    const DataEncryption data_algorithm = input.data_algorithm;
+    const KeyTransportAlgorithm key_transport = input.key_transport;
     // The algorithm of the data, and the size of its key in bits. The compiler stops if
     // an algorithm has no `case` here.
     xmlSecTransformId data_transform = xmlSecTransformIdUnknown;

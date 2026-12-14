@@ -630,10 +630,10 @@ static void check_eidas(const SamlDescriptor &descriptor, std::vector<Descriptor
 
 std::vector<DescriptorProblem> descriptor_profile_problems(const SamlDescriptor &descriptor) {
     std::vector<DescriptorProblem> found;
-    if (names_profile(descriptor, profiles::Profile::SAML2INT)) {
+    if (names_profile(descriptor, profiles::SAML2INT)) {
         check_saml2int(descriptor, found);
     }
-    if (names_profile(descriptor, profiles::Profile::EIDAS)) {
+    if (names_profile(descriptor, profiles::EIDAS)) {
         check_eidas(descriptor, found);
     }
     return found;

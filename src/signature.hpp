@@ -10,7 +10,7 @@
 #include "algorithms.hpp"
 #include "descriptor.hpp"
 #include "handles.hpp"
-#include "profiles.hpp"
+#include "profiles/profiles.hpp"
 #include "xml/xml.hpp"
 
 // One certificate of the issuer with the xmlsec keys manager that has its public key.
@@ -52,9 +52,36 @@ struct ValidSignature {
 // value is not a fake valid signature.
 using SignatureResult = std::variant<InvalidSignature, ValidSignature>;
 
+// The invalid signature in `result`, or nullptr if `result` is valid.
+const InvalidSignature *invalid_signature(const SignatureResult &result);
+
+// The valid signature in `result`, or nullptr if `result` is invalid.
+const ValidSignature *valid_signature(const SignatureResult &result);
+
+// True if `result` is a valid signature.
+bool is_valid_signature(const SignatureResult &result);
+
+// The position of the signed element in the message.
+enum class ElementPosition {
+    ROOT,
+    CHILD,
+};
+
+// The position of `element`: ROOT if `element` is the root of the message.
+ElementPosition position_of(xml::Node element, xml::Node root);
+
+// One signature to verify with its element, position, certificates and profile.
+struct SignatureCheck {
+    xml::Node element;
+    xml::Node signature;
+    ElementPosition position;
+    SigningCertificates &certificates;
+    profiles::Profile profile = profiles::WEB_SSO;
+};
+
 // Verifies the signature `signature`, a ds:Signature child of `element`, with each
-// certificate. `is_root` is true if `element` is the root of the message: only the root can
-// have a reference with an empty URI.
+// certificate. `position` is ROOT if `element` is the root of the message: only the root
+// can have a reference with an empty URI.
 //
 // The function examines the signature before xmlsec gets it, because xmlsec does the work
 // that a signature tells it to do before it gives a result. A signature that does not obey
@@ -62,6 +89,4 @@ using SignatureResult = std::variant<InvalidSignature, ValidSignature>;
 //
 // The function first finds the certificate whose key made the signature value, and gives the
 // signature to xmlsec one time, with that certificate.
-SignatureResult verify_signature(xml::Node element, xml::Node signature, bool is_root,
-                                 SigningCertificates &certificates,
-                                 profiles::Profile profile = profiles::Profile::WEB_SSO);
+SignatureResult verify_signature(const SignatureCheck &check);

@@ -1,5 +1,6 @@
 #include "metadata.hpp"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -8,7 +9,7 @@
 #include "files.hpp"
 #include "limits.hpp"
 #include "process.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
 #include "times.hpp"
@@ -25,15 +26,15 @@ static bool read_metadata_file(const std::string &path, std::string &bytes, bool
     if (file == nullptr) {
         return false;
     }
-    char buffer[65536];
+    std::array<char, 65536> buffer = {};
     for (;;) {
-        size_t count = std::fread(buffer, 1, sizeof(buffer), file);
-        bytes.append(buffer, count);
+        size_t count = std::fread(buffer.data(), 1, buffer.size(), file);
+        bytes.append(buffer.data(), count);
         if (bytes.size() > MAX_METADATA_BYTES) {
             too_large = true;
             break;
         }
-        if (count < sizeof(buffer)) {
+        if (count < buffer.size()) {
             break;
         }
     }
@@ -60,8 +61,13 @@ static bool metadata_signature_valid(xmlDoc *document) {
         return false;
     }
     SigningCertificates certificates = prepare_certificates(state.metadata_trust);
-    SignatureResult result = verify_signature(root, signature.value(), true, certificates);
-    return std::holds_alternative<ValidSignature>(result);
+    SignatureResult result = verify_signature({
+        .element = root,
+        .signature = signature.value(),
+        .position = ElementPosition::ROOT,
+        .certificates = certificates,
+    });
+    return is_valid_signature(result);
 }
 
 Role peer_role() {
@@ -90,8 +96,12 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     bool too_large = false;
     if (stat(metadata.path.c_str(), &status) != 0 || !S_ISREG(status.st_mode) ||
         !read_metadata_file(metadata.path, bytes, too_large)) {
-        throw metadata_error("missing", "the metadata directory has no file for the entity",
-                             entity_id, metadata.path);
+        throw metadata_error({
+            .cause = "missing",
+            .message = "the metadata directory has no file for the entity",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
 
     int64_t now = now_seconds();
@@ -101,12 +111,20 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     }
     int64_t max_age = state.settings.metadata_max_age_seconds;
     if (max_age > 0 && metadata.age_seconds > max_age) {
-        throw metadata_error("stale", "the metadata file of the entity is too old", entity_id,
-                             metadata.path);
+        throw metadata_error({
+            .cause = "stale",
+            .message = "the metadata file of the entity is too old",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
     if (too_large) {
-        throw metadata_error("invalid", "the metadata file of the entity is too large", entity_id,
-                             metadata.path);
+        throw metadata_error({
+            .cause = "invalid",
+            .message = "the metadata file of the entity is too large",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
 
     RoleDescriptor role;
@@ -123,45 +141,78 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
         // role and the message selects the entity. Thus a message can cause `no_role`, and
         // the caller must not remove the file for it.
         if (refusal.detail == "no_role") {
-            throw metadata_error("no_role", refusal.message, entity_id, metadata.path);
+            throw metadata_error({
+                .cause = "no_role",
+                .message = refusal.message,
+                .entity = entity_id,
+                .path = metadata.path,
+            });
         }
         // The message of the XML rule tells the operator what is wrong with the file.
-        throw metadata_error("invalid", refusal.message, entity_id, metadata.path);
+        throw metadata_error({
+            .cause = "invalid",
+            .message = refusal.message,
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
 
     // The profile of the peer, from the settings by the entity ID. It adds the document,
     // key and role rules of the profile.
-    profiles::check_peer_metadata(profiles::for_peer(state.settings.profile, entity_id),
-                                  xml::root_of(result.document.get()), role, entity_id,
-                                  metadata.path);
+    profiles::check_peer_metadata({
+        .profile = profiles::for_peer(state.settings.profile, entity_id),
+        .root = xml::root_of(result.document.get()),
+        .role = role,
+        .entity = entity_id,
+        .path = metadata.path,
+    });
 
     if (!signature_valid) {
-        throw metadata_error("signature",
-                             "the metadata file has no valid signature of a trust certificate",
-                             entity_id, metadata.path);
+        throw metadata_error({
+            .cause = "signature",
+            .message = "the metadata file has no valid signature of a trust certificate",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
     // A source that gives the document of a different entity cannot put it in the place of
     // this one: the entity ID of the file must be the entity that was asked for.
     if (role.entity_id != entity_id) {
-        throw metadata_error("invalid", "the metadata file is for a different entity", entity_id,
-                             metadata.path);
+        throw metadata_error({
+            .cause = "invalid",
+            .message = "the metadata file is for a different entity",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
 
     // With the setting, validUntil is the hard limit of a file whose age the caller extends
     // when its source is down: a file with none cannot be used.
     if (metadata.valid_until.empty() && state.settings.metadata_require_valid_until) {
-        throw metadata_error("invalid", "the metadata file has no validUntil", entity_id,
-                             metadata.path);
+        throw metadata_error({
+            .cause = "invalid",
+            .message = "the metadata file has no validUntil",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
     if (!metadata.valid_until.empty()) {
         std::optional<int64_t> valid_until = parse_utc_time(metadata.valid_until);
         if (!valid_until.has_value()) {
-            throw metadata_error("invalid", "the validUntil of the metadata is not a time in UTC",
-                                 entity_id, metadata.path);
+            throw metadata_error({
+                .cause = "invalid",
+                .message = "the validUntil of the metadata is not a time in UTC",
+                .entity = entity_id,
+                .path = metadata.path,
+            });
         }
         if (valid_until.value() < now) {
-            throw metadata_error("expired", "the metadata of the entity is not valid at this time",
-                                 entity_id, metadata.path);
+            throw metadata_error({
+                .cause = "expired",
+                .message = "the metadata of the entity is not valid at this time",
+                .entity = entity_id,
+                .path = metadata.path,
+            });
         }
     }
 
@@ -216,8 +267,13 @@ void check_metadata_document(const std::string &bytes, const std::string &entity
         throw signature_error("missing", "the document has no signature of its root");
     }
     SigningCertificates certificates = prepare_certificates(trust);
-    SignatureResult result = verify_signature(root, signature.value(), true, certificates);
-    if (std::holds_alternative<InvalidSignature>(result)) {
+    SignatureResult result = verify_signature({
+        .element = root,
+        .signature = signature.value(),
+        .position = ElementPosition::ROOT,
+        .certificates = certificates,
+    });
+    if (!is_valid_signature(result)) {
         throw signature_error("invalid", "the signature of the root is not valid");
     }
 }

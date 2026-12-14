@@ -1,5 +1,6 @@
 #include "files.hpp"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -13,15 +14,15 @@ std::string read_file(const std::string &path, size_t max_bytes, const std::stri
         throw StartError{what + " cannot be read: " + path};
     }
     std::string bytes;
-    char buffer[65536];
+    std::array<char, 65536> buffer = {};
     for (;;) {
-        size_t count = std::fread(buffer, 1, sizeof(buffer), file);
-        bytes.append(buffer, count);
+        size_t count = std::fread(buffer.data(), 1, buffer.size(), file);
+        bytes.append(buffer.data(), count);
         if (bytes.size() > max_bytes) {
             std::fclose(file);
             throw StartError{what + " is too large: " + path};
         }
-        if (count < sizeof(buffer)) {
+        if (count < buffer.size()) {
             break;
         }
     }
@@ -35,9 +36,9 @@ std::string read_file(const std::string &path, size_t max_bytes, const std::stri
 
 // The digest of `bytes` with the algorithm `type`, as lowercase hexadecimal digits.
 static std::string digest_hex(const std::string &bytes, const EVP_MD *type) {
-    uint8_t digest[EVP_MAX_MD_SIZE];
+    std::array<uint8_t, EVP_MAX_MD_SIZE> digest = {};
     uint32_t size = 0;
-    if (EVP_Digest(bytes.data(), bytes.size(), digest, &size, type, nullptr) != 1) {
+    if (EVP_Digest(bytes.data(), bytes.size(), digest.data(), &size, type, nullptr) != 1) {
         throw StartError{"OpenSSL cannot make a digest"};
     }
     static const char digits[] = "0123456789abcdef";

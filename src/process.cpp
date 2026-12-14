@@ -11,7 +11,7 @@
 #include "files.hpp"
 #include "limits.hpp"
 #include "metadata_dir.hpp"
-#include "profile_rules.hpp"
+#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "xml/xml.hpp"
 
@@ -49,7 +49,7 @@ static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
         named.push_back(profile);
     }
     for (profiles::Profile profile : named) {
-        if (profile == profiles::Profile::WEB_SSO) {
+        if (profile == profiles::WEB_SSO) {
             continue;
         }
         bool listed = false;

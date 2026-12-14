@@ -1,5 +1,6 @@
 #include "transport.hpp"
 
+#include <array>
 #include <cerrno>
 
 #include <unistd.h>
@@ -13,11 +14,11 @@ static const size_t READ_BUFFER_BYTES = 65536;
 // Reads more bytes from stdin to the end of reader.pending. Sets reader.ended at the end
 // of stdin and reader.error for a read error.
 static void read_more(LineReader &reader) {
-    char buffer[READ_BUFFER_BYTES];
+    std::array<char, READ_BUFFER_BYTES> buffer = {};
     for (;;) {
-        ssize_t count = read(STDIN_FILENO, buffer, sizeof(buffer));
+        ssize_t count = read(STDIN_FILENO, buffer.data(), buffer.size());
         if (count > 0) {
-            reader.pending.append(buffer, static_cast<size_t>(count));
+            reader.pending.append(buffer.data(), static_cast<size_t>(count));
             return;
         }
         if (count < 0 && errno == EINTR) {

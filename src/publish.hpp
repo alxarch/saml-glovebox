@@ -74,6 +74,12 @@ struct ConfiguredTrust {
 };
 using Trust = std::variant<SignatureTrust, ConfiguredTrust>;
 
+// The pinned-certificate trust of a feed source, or nullptr for the configured mode.
+const SignatureTrust *signature_trust(const Trust &trust);
+
+// The configured trust of a feed source, or nullptr for the pinned-certificate mode.
+const ConfiguredTrust *configured_trust(const Trust &trust);
+
 // The two words of `trust.mode`.
 enum class TrustMode : uint8_t { SIGNATURE, CONFIGURED };
 const char *trust_mode_text(TrustMode mode);

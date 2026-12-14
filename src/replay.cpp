@@ -43,10 +43,13 @@ static int64_t required_seconds(const std::optional<std::string> &text, const ch
     return seconds.value();
 }
 
-ReplayEntry make_replay_entry(const std::string &issuer, const std::string &assertion_id,
-                              const std::optional<std::string> &conditions_not_on_or_after,
-                              const std::optional<std::string> &confirmation_not_on_or_after,
-                              int64_t clock_skew_seconds) {
+ReplayEntry make_replay_entry(const ReplayEntryInput &input) {
+    const std::string &issuer = input.issuer;
+    const std::string &assertion_id = input.assertion_id;
+    const std::optional<std::string> &conditions_not_on_or_after = input.conditions_not_on_or_after;
+    const std::optional<std::string> &confirmation_not_on_or_after =
+        input.confirmation_not_on_or_after;
+    const int64_t clock_skew_seconds = input.clock_skew_seconds;
     // The subject confirmation check requires NotOnOrAfter. A missing value here is a
     // defect, not a message fault: fail closed instead of reporting a longer lifetime.
     int64_t earliest =

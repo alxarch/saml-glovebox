@@ -79,26 +79,46 @@ int64_t signing_key_bits();
 // The document as XML text in UTF-8.
 std::string serialize(xmlDoc *document);
 
+// The rule for the signature of the root of a message that the process made.
+enum class RootSignature {
+    ALLOW_ABSENT,
+    REQUIRED,
+};
+
 // Checks a message that the process made with the rules for an incoming message: the XML
 // rules, and the signature rules for the signature of the root and of each child of the
-// root, with the signing certificate of the local entity. With `root_signed`, the root must
-// have a signature. Throws an internal error if the process would refuse its own message.
-// A redirect message has no signature in its XML; its query signature is not examined.
-void check_own_message(const std::string &xml, bool root_signed);
+// root, with the signing certificate of the local entity. With REQUIRED, the root must have
+// a signature. Throws an internal error if the process would refuse its own message. A
+// redirect message has no signature in its XML; its query signature is not examined.
+void check_own_message(const std::string &xml, RootSignature root_signature);
 
-// Encrypts the element `element` for the certificate of a peer: the element is put in a new
-// SAML element with the name `wrapper_name` (for example "EncryptedAssertion") and is
-// replaced there by xenc:EncryptedData, with a new random key that is encrypted for the
-// public key of the certificate with `key_transport`. `data_algorithm` is the algorithm that
-// encrypts the element.
-void encrypt_element(xmlNode *element, const char *wrapper_name, const Certificate &certificate,
-                     DataEncryption data_algorithm, KeyTransportAlgorithm key_transport);
+// One element to encrypt for a certificate of a peer.
+struct EncryptElement {
+    xmlNode *element;
+    const char *wrapper_name;
+    const Certificate &certificate;
+    DataEncryption data_algorithm;
+    KeyTransportAlgorithm key_transport;
+};
+
+// Encrypts the element for the certificate of a peer: the element is put in a new SAML
+// element with the name `wrapper_name` (for example "EncryptedAssertion") and is replaced
+// there by xenc:EncryptedData, with a new random key that is encrypted for the public key
+// of the certificate with `key_transport`. `data_algorithm` is the algorithm that encrypts
+// the element.
+void encrypt_element(const EncryptElement &input);
 
 // The value of the form field of the HTTP-POST binding: the XML as base64 text.
 std::string encode_post(const std::string &xml);
 
+// The signature of a query string.
+enum class QuerySignature {
+    NONE,
+    SIGNED,
+};
+
 // The query string of the HTTP-Redirect binding: the deflated message as `field`
-// ("SAMLRequest" or "SAMLResponse"), `relay_state` if it is not "", and, if `sign` is true,
+// ("SAMLRequest" or "SAMLResponse"), `relay_state` if it is not "", and, with SIGNED,
 // SigAlg and Signature with the signing key of the local entity.
 std::string encode_redirect(const std::string &xml, const std::string &field,
-                            const std::string &relay_state, bool sign);
+                            const std::string &relay_state, QuerySignature signature);

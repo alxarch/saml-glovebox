@@ -1,5 +1,6 @@
 #include "redirect.hpp"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -70,16 +71,16 @@ static std::string inflate_message(const std::string &deflated) {
     stream.avail_in = static_cast<uInt>(deflated.size());
 
     std::string inflated;
-    char buffer[65536];
+    std::array<char, 65536> buffer = {};
     int32_t status = Z_OK;
     while (status == Z_OK) {
-        stream.next_out = reinterpret_cast<Bytef *>(buffer);
-        stream.avail_out = sizeof(buffer);
+        stream.next_out = reinterpret_cast<Bytef *>(buffer.data());
+        stream.avail_out = static_cast<uInt>(buffer.size());
         status = inflate(&stream, Z_NO_FLUSH);
         if (status != Z_OK && status != Z_STREAM_END) {
             break;
         }
-        inflated.append(buffer, sizeof(buffer) - stream.avail_out);
+        inflated.append(buffer.data(), buffer.size() - stream.avail_out);
         if (inflated.size() > MAX_MESSAGE_BYTES) {
             inflateEnd(&stream);
             throw limit_error("message_too_large", "the message is too large after inflation");

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <libxml/tree.h>
 
-#include "profiles.hpp"
+#include "profiles/profiles.hpp"
 #include "xml/xml.hpp"
 
 // True if the element is one that SAML encrypts: EncryptedAssertion, EncryptedID,
@@ -24,4 +24,4 @@ bool is_encrypted_element(xml::Node element);
 //
 // Throws a Refusal if the message has more than MAX_KEY_OPERATIONS private key operations.
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
-                     profiles::Profile profile = profiles::Profile::WEB_SSO);
+                     profiles::Profile profile = profiles::WEB_SSO);
