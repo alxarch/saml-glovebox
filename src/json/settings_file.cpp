@@ -1,68 +1,47 @@
-// The settings file with reflect-cpp. The file is read as generic JSON values, and the
-// table of the settings (setting_definitions()) gives the fields and their types: the
-// options, --help and the file have the one table. settings.schema.json states the same
-// fields; a test compares the schema and the table.
+// The settings file with yyjson. The file is read as JSON values, and the table of the
+// settings (setting_definitions()) gives the fields and their types: the options, --help
+// and the file have the one table. settings.schema.json states the same fields; a test
+// compares the schema and the table.
 #include "settings_file.hpp"
 
 #include <cstdint>
-#include <variant>
 
 #include "../limits.hpp"
 #include "../refusal.hpp"
 #include "../settings.hpp"
-#include "reflect.hpp"
+#include "yy.hpp"
 
 namespace json {
 
-// The text of a value, or nothing if it is not a JSON string.
-static std::optional<std::string> text_of(const rfl::Generic &value) {
-    const std::string *text = std::get_if<std::string>(&value.variant());
-    if (text == nullptr) {
-        return std::nullopt;
-    }
-    return *text;
-}
-
-// The members of a value, or nothing if it is not a JSON object.
-static std::optional<rfl::Generic::Object> object_of(const rfl::Generic &value) {
-    const rfl::Generic::Object *object = std::get_if<rfl::Generic::Object>(&value.variant());
-    if (object == nullptr) {
-        return std::nullopt;
-    }
-    return *object;
-}
-
 // The values of one setting of the file as text.
 static std::vector<std::string> setting_values(const SettingDefinition &definition,
-                                               const rfl::Generic &value) {
+                                               yyjson_val *value) {
     std::string source = "the field " + definition.path + " of the settings file";
     if (definition.type == SettingType::PROFILE) {
         throw StartError{source + " is read by the profile reader"};
     }
     if (definition.type == SettingType::INTEGER) {
-        const int64_t *number = std::get_if<int64_t>(&value.variant());
-        if (number == nullptr || *number < 0) {
+        std::optional<int64_t> number = integer_of(value);
+        if (!number.has_value() || number.value() < 0) {
             throw StartError{source + " must be a whole number"};
         }
-        return {std::to_string(*number)};
+        return {std::to_string(number.value())};
     }
     if (definition.type == SettingType::BOOLEAN) {
-        const bool *flag = std::get_if<bool>(&value.variant());
-        if (flag == nullptr) {
+        if (!yyjson_is_bool(value)) {
             throw StartError{source + " must be true or false"};
         }
-        if (*flag) {
+        if (yyjson_get_bool(value)) {
             return {"true"};
         }
         return {"false"};
     }
     if (definition.type == SettingType::PATH_LIST) {
-        const rfl::Generic::Array *items = std::get_if<rfl::Generic::Array>(&value.variant());
-        if (items == nullptr) {
+        if (!yyjson_is_arr(value)) {
             throw StartError{source + " must be a list of text"};
         }
         std::vector<std::string> values;
-        for (const rfl::Generic &item : *items) {
+        for (yyjson_val *item : items_of(value)) {
             std::optional<std::string> text = text_of(item);
             if (!text.has_value()) {
                 throw StartError{source + " must be a list of text"};
@@ -80,17 +59,16 @@ static std::vector<std::string> setting_values(const SettingDefinition &definiti
 
 // The one profile object of the form {"name": "web_sso"}. A tagged union with one member,
 // so that a later profile setting cannot silently take the wrong branch.
-static profiles::Profile profile_name_of_object(const rfl::Generic &value,
-                                                const std::string &source) {
-    std::optional<rfl::Generic::Object> object = object_of(value);
-    if (!object.has_value()) {
+static profiles::Profile profile_name_of_object(yyjson_val *value, const std::string &source) {
+    if (!yyjson_is_obj(value)) {
         throw StartError{source + " must be an object with a name"};
     }
-    if (object.value().empty()) {
+    std::vector<std::pair<std::string, yyjson_val *>> members = members_of(value);
+    if (members.empty()) {
         throw StartError{source + " must have a name"};
     }
-    const std::pair<std::string, rfl::Generic> &member = *object.value().begin();
-    if (member.first != "name" || object.value().size() != 1) {
+    const std::pair<std::string, yyjson_val *> &member = members[0];
+    if (member.first != "name" || members.size() != 1) {
         throw StartError{source + " must have only a name"};
     }
     std::optional<std::string> name = text_of(member.second);
@@ -107,16 +85,14 @@ static profiles::Profile profile_name_of_object(const rfl::Generic &value,
 // The profile setting: {"default": {"name": "..."}, "peers": {"entity ID": {"name": "..."}}}.
 // Both members are optional; an empty object is web_sso for all peers. Exact entity IDs
 // only, with no duplicate IDs.
-static profiles::Selection read_profile_object(const rfl::Generic &value,
-                                               const std::string &source) {
-    std::optional<rfl::Generic::Object> object = object_of(value);
-    if (!object.has_value()) {
+static profiles::Selection read_profile_object(yyjson_val *value, const std::string &source) {
+    if (!yyjson_is_obj(value)) {
         throw StartError{source + " must be an object"};
     }
     profiles::Selection selection;
     bool has_default = false;
     bool has_peers = false;
-    for (const std::pair<std::string, rfl::Generic> &member : object.value()) {
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
         if (member.first == "default") {
             if (has_default) {
                 throw StartError{source + " has the field default two times"};
@@ -127,11 +103,10 @@ static profiles::Selection read_profile_object(const rfl::Generic &value,
             if (has_peers) {
                 throw StartError{source + " has the field peers two times"};
             }
-            std::optional<rfl::Generic::Object> peers = object_of(member.second);
-            if (!peers.has_value()) {
+            if (!yyjson_is_obj(member.second)) {
                 throw StartError{source + ".peers must be an object"};
             }
-            for (const std::pair<std::string, rfl::Generic> &peer : peers.value()) {
+            for (const std::pair<std::string, yyjson_val *> &peer : members_of(member.second)) {
                 const std::string &entity_id = peer.first;
                 if (entity_id.empty() || entity_id.size() > MAX_ENTITY_ID_BYTES) {
                     throw StartError{source + ".peers has an empty or too long entity ID"};
@@ -150,13 +125,12 @@ static profiles::Selection read_profile_object(const rfl::Generic &value,
     return selection;
 }
 
-// Reads one object of the settings file. `prefix` is the path of the object with a dot at
-// its end, or "" for the root. The function calls itself for an object in the object: the
-// table has two levels, and a deeper object is an unknown field. The profile setting is a
-// nested object of its own and is read by read_profile_object.
-static void read_file_object(const rfl::Generic::Object &object, const std::string &prefix,
-                             SettingsFile &file) {
-    for (const std::pair<std::string, rfl::Generic> &member : object) {
+// Reads one object of the settings file, in the order of its text. `prefix` is the path of the
+// object with a dot at its end, or "" for the root. The function calls itself for an object in the
+// object: the table has two levels, and a deeper object is an unknown field. The profile setting is
+// a nested object of its own and is read by read_profile_object.
+static void read_file_object(yyjson_val *object, const std::string &prefix, SettingsFile &file) {
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(object)) {
         std::string path = prefix + member.first;
 
         if (prefix.empty() && path == "profile") {
@@ -179,9 +153,8 @@ static void read_file_object(const rfl::Generic::Object &object, const std::stri
                 is_group = true;
             }
         }
-        std::optional<rfl::Generic::Object> group = object_of(member.second);
-        if (is_group && group.has_value()) {
-            read_file_object(group.value(), path + ".", file);
+        if (is_group && yyjson_is_obj(member.second)) {
+            read_file_object(member.second, path + ".", file);
         } else if (!is_setting) {
             throw StartError{"the settings file has a field that is not known: " + path};
         }
@@ -189,16 +162,16 @@ static void read_file_object(const rfl::Generic::Object &object, const std::stri
 }
 
 SettingsFile read_settings_file(std::string_view bytes, const std::string &path) {
-    rfl::Result<rfl::Generic> document = rfl::json::read<rfl::Generic>(bytes);
-    if (!document) {
+    Doc document = read_document(bytes);
+    if (document == nullptr) {
         throw StartError{"the settings file is not JSON: " + path};
     }
-    std::optional<rfl::Generic::Object> root = object_of(document.value());
-    if (!root.has_value()) {
+    yyjson_val *root = yyjson_doc_get_root(document.get());
+    if (!yyjson_is_obj(root)) {
         throw StartError{"the settings file must be a JSON object: " + path};
     }
     SettingsFile file;
-    read_file_object(root.value(), "", file);
+    read_file_object(root, "", file);
     return file;
 }
 
