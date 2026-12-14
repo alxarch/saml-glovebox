@@ -552,8 +552,7 @@ static void remove_key_names(xmlNode *key_info) {
         xmlNode *next = child->next;
         if (child->type == XML_ELEMENT_NODE && xmlStrEqual(child->name, BAD_CAST "KeyName") == 1 &&
             child->ns != nullptr && xmlStrEqual(child->ns->href, xmlSecDSigNs) == 1) {
-            xmlUnlinkNode(child);
-            xmlFreeNode(child);
+            xml::remove_node(child);
         }
         child = next;
     }

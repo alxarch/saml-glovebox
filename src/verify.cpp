@@ -71,9 +71,7 @@ static void add_removed(Walk &walk, xml::Node element, SignatureReason reason) {
 // Removes an element from the document and adds its record to `removed`.
 static void remove_element(Walk &walk, xml::Node element, SignatureReason reason) {
     add_removed(walk, element, reason);
-    xml::remove_ids_in(element.raw);
-    xmlUnlinkNode(element.raw);
-    xmlFreeNode(element.raw);
+    xml::remove_node(element.raw);
 }
 
 // Verifies an element and the elements in it, in document order. `assertions_around` is the

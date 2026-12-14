@@ -479,9 +479,7 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
 static void remove_key_info(xml::Node signature) {
     for (xml::Node child : signature.children()) {
         if (child.name() == xml::DSIG.KeyInfo) {
-            xml::remove_ids_in(child.raw);
-            xmlUnlinkNode(child.raw);
-            xmlFreeNode(child.raw);
+            xml::remove_node(child.raw);
         }
     }
 }

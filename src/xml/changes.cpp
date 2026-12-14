@@ -41,12 +41,6 @@ xmlNode *ensure_extensions(xmlDoc *document) {
     return extensions;
 }
 
-// Removes `node` from its document and frees it.
-static void remove_node(xmlNode *node) {
-    xmlUnlinkNode(node);
-    xmlFreeNode(node);
-}
-
 // Removes each comment and processing instruction in the list that starts at `first`, and
 // in the elements of the list.
 static void remove_comments(xmlNode *first) {

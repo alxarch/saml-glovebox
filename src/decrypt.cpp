@@ -732,9 +732,7 @@ static void remove_encrypted_key_key_info(const std::vector<xml::Node> &keys) {
                 }
             }
             for (xml::Node child : removed) {
-                xml::remove_ids_in(child.raw);
-                xmlUnlinkNode(child.raw);
-                xmlFreeNode(child.raw);
+                xml::remove_node(child.raw);
             }
             xml::Node agreement = key_info.value().find_child(xml::XENC.AgreementMethod).value();
             // The originator key must come from its ds:KeyValue, not from a name that the
@@ -747,9 +745,7 @@ static void remove_encrypted_key_key_info(const std::vector<xml::Node> &keys) {
                     names.push_back(name);
                 }
                 for (xml::Node name : names) {
-                    xml::remove_ids_in(name.raw);
-                    xmlUnlinkNode(name.raw);
-                    xmlFreeNode(name.raw);
+                    xml::remove_node(name.raw);
                 }
             }
             // The recipient key comes only from the local keys manager.
@@ -761,17 +757,13 @@ static void remove_encrypted_key_key_info(const std::vector<xml::Node> &keys) {
                     children.push_back(child);
                 }
                 for (xml::Node child : children) {
-                    xml::remove_ids_in(child.raw);
-                    xmlUnlinkNode(child.raw);
-                    xmlFreeNode(child.raw);
+                    xml::remove_node(child.raw);
                 }
             }
             continue;
         }
         while (std::optional<xml::Node> key_info = key.find_child(xml::DSIG.KeyInfo)) {
-            xml::remove_ids_in(key_info.value().raw);
-            xmlUnlinkNode(key_info.value().raw);
-            xmlFreeNode(key_info.value().raw);
+            xml::remove_node(key_info.value().raw);
         }
     }
 }
@@ -799,9 +791,7 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
             children.push_back(child);
         }
         for (xml::Node child : children) {
-            xml::remove_ids_in(child.raw);
-            xmlUnlinkNode(child.raw);
-            xmlFreeNode(child.raw);
+            xml::remove_node(child.raw);
         }
         xmlNode *key_name = xmlNewDocNode(recipient.value().raw->doc, nullptr, BAD_CAST "KeyName",
                                           BAD_CAST name.c_str());
@@ -836,8 +826,7 @@ static void move_keys_into_key_info(xml::Node element, xml::Node data) {
         return;
     }
     for (xml::Node retrieval : key_info.value().children(xml::DSIG.RetrievalMethod)) {
-        xmlUnlinkNode(retrieval.raw);
-        xmlFreeNode(retrieval.raw);
+        xml::remove_node(retrieval.raw);
     }
     for (xml::Node key : element.children(xml::XENC.EncryptedKey)) {
         xmlUnlinkNode(key.raw);
