@@ -1,8 +1,7 @@
 # Feasibility of C++ with Fil-C
 
 A throwaway Docker build made these measurements on 2026-12-01. The build used the
-toolchain stage of `projects/xmlsec1-filc/Dockerfile` (Fil-C 0.687) on aarch64, in a Lima
-virtual machine. The build files are not in the repository: step 2 of the implementation
+standalone Fil-C 0.687 toolchain on aarch64, in a virtual machine. The build files are not in the repository: step 2 of the implementation
 makes the real build from them.
 
 ## What the probe does
@@ -47,8 +46,8 @@ size without them is not measured.
 - zlib is not in the probe. The specification uses it for the HTTP-Redirect binding. Step 2
   of the implementation must show that it builds.
 - The measurements are for aarch64. The amd64 build is not measured.
-- The size of the executable is larger than the `xmlsec1` executable of
-  `projects/xmlsec1-filc` (38 MB). The causes are libssl, libcurl and the C++ library.
+- The size of the executable is larger than the `xmlsec1` command
+  compiled with Fil-C (38 MB). The causes are libssl, libcurl and the C++ library.
 
 ## Measurements of the earlier work that stay valid
 

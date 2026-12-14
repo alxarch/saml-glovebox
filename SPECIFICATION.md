@@ -26,9 +26,6 @@ process:
   only signed data. The result of `authn_request.decode` has a signed or an unsigned shape,
   and only the signed shape has an identity field.
 
-`projects/xmlsec1-filc` stays the `xmlsec1` command compiled with Fil-C. This project does
-not use it and does not change it.
-
 ## 2. Terms
 
 | Term | Meaning |
@@ -210,7 +207,7 @@ of a request is the time limit.
 A process can do one request and stop, or do many requests. The process stops at the end
 of stdin, after the response of the last line.
 
-- The caller in this repository (satosa-serve) starts one process for each request: it
+- The simplest caller starts one process for each request: it
   writes one line, closes stdin, and reads the response. The start takes about 10 ms and
   25 MB, plus the time to read the keys. Thus no state of one message is in the process for
   the next message, and a hostile message stops only its own process.
@@ -1045,8 +1042,8 @@ fills the directory.
   each process, and no process must start again.
 - The process does not read a metadata aggregate (`EntitiesDescriptor`): an aggregate of a
   federation is tens of megabytes, which is against each limit here. The source of the
-  caller must give one document for one entity, as an MDQ service does
-  (`projects/mdstore` is one).
+  caller must give one document for one entity, as an MDQ service
+  does.
 
 ### 9.3 Missing and old files: the caller reconciles
 
@@ -1109,9 +1106,8 @@ source.
 - `metadata.trust: signed` (the default when `metadata.trust_certificate` is set): a file
   that the source did not sign is refused, and write access to the directory is not
   sufficient to add a peer.
-- `metadata.trust: source` (necessary when the source does not sign, as `projects/mdstore`
-  does): the certificates of a peer are trusted because the caller wrote the file, and the
-  caller is trusted. The caller is responsible for the source: an HTTPS connection that it
+- `metadata.trust: source` (necessary when the source does not sign): the certificates
+  of a peer are trusted because the caller wrote the file, and the caller is trusted. The caller is responsible for the source: an HTTPS connection that it
   verifies, or a service in the same cluster. The process defends against metadata that is
   wrong in form (the XML rules, the entity ID check), and not against metadata that a false
   source gives. Thus the metadata source is in the trusted computing base in this mode.
@@ -1914,34 +1910,32 @@ request loop. It starts the crypto libraries, checks, signs and stops.
 ### 13.5 Publication of a signed metadata directory
 
 `src/publish.cpp`, `src/xml/stream.cpp`, `src/xml/changes.cpp` and `src/json/publish.cpp`
-implement this section; `test/test_publish.py` has its tests, and the host side is
-`mdx publish` (`projects/mdx`, package `publish`).
-[docs/publish-plan.md](docs/publish-plan.md) has the reasons, the alternatives and the
-measurements; this section has the rules.
+implement this section; `test/test_publish.py` has its tests. The *host* is the program
+that gets the feeds, writes the request and starts the two commands. It is not in this
+repository.
 
 #### 13.5.1 The decision: the host gets the feeds, saml-glovebox verifies and signs
 
-The metadata of peers today comes from `projects/mdstore`, which does not verify the
-signatures of the federation feeds and does not sign what it serves. Thus the process runs
-with `metadata.trust: source`, and the MDQ service is in the trusted computing base
-(section 9.5).
+An MDQ service that does not verify the signatures of the federation feeds, or does not
+sign what it serves, makes the process run with `metadata.trust: source`. Then the MDQ
+service is in the trusted computing base (section 9.5).
 
 `saml-glovebox publish` makes a directory of signed descriptors from the feeds:
 
 1. It verifies each feed with xmlsec and the certificates that the operator pins for it.
 2. It selects one descriptor for each entity of each channel, with the priorities and the
-   omit lists of the mdstore configuration.
+   omit lists of the request.
 3. It signs each selected descriptor with the publisher key.
 4. It writes a new manifest for each channel and makes it current with one rename.
 
-The host pushes each channel as a release to an OCI registry, and `mdx serve` serves it
-with the MDQ paths of `mdstore serve`. The process then runs with `metadata.trust: signed`
+The host pushes each channel as a release to an OCI registry, and a server
+serves it with MDQ paths. The process then runs with `metadata.trust: signed`
 and the publisher certificate: a writer of the metadata directory, or a false MDQ server,
 cannot add a peer, and the `validUntil` of each descriptor is a limit that no host can
 extend.
 
 The rule of the split is the rule of the SATOSA modules: the host does the network, saml-glovebox
-does the XML and the cryptography. The host (`mdx publish`, in Go) downloads
+does the XML and the cryptography. The host downloads
 the feeds to a directory and writes the request; `saml-glovebox publish` reads files only. It has
 no network code and no HTTP library. A second executable with curl in it was rejected: it
 puts an HTTP and TLS stack in the process that has the publisher key, and it needs a second
@@ -2098,8 +2092,8 @@ a channel a function of its name (13.5.9).
 and `--out` are in the trusted computing base, as the Secret of the publisher key is: the
 chain of hashes finds a changed or broken file, but not a file that an attacker wrote with
 its hashes. The deployment keeps them in that base: the emptyDir of the publisher pod, and
-the registry storage and its write credential, from which the publisher restores them
-(`docs/mdq-oci-plan.md`, section 6.6); no server mounts them. Both stages run in the
+the registry storage and its write credential, from which the publisher restores them;
+no server mounts them. Both stages run in the
 publisher pod.
 
 A signature of stage A over `verified.json`, with a key of its own that stage B verifies, is
@@ -2175,12 +2169,11 @@ on the newest body first, and on the next older body when a body is refused.
 
 **Omit.** An entity is not in a channel if the `omit` list of each source of the channel
 that gives the entity names it. The host puts the omit list of the channel into the `omit`
-list of each of its sources, as mdstore does.
+list of each of its sources.
 
 **Selection.** For each channel and entity: the descriptor of the source with the highest
 `priority`; with equal priorities, the lowest SHA-256 of the descriptor after step 2 of
-13.5.7; then the first source in the order of the channel. This is the order of
-`manifest_best_item` of mdstore.
+13.5.7; then the first source in the order of the channel.
 
 The *descriptor hash* is the SHA-256 of the serialised copy after steps 1 and 2 of 13.5.7,
 before the other changes. It identifies the content that a federation published, and it
@@ -2342,7 +2335,7 @@ mdrpi:PublicationInfo or null, logos key or null]`. About 150 bytes for each ent
 for `settings.mdrpi`.
 
 **`entities/<sha1>.json`** has the facts of the descriptor of the entity for discovery
-and display (`docs/mdx-server-plan.md`), so that a server of a release reads no XML. The
+and display, so that a server of a release reads no XML. The
 command makes it from the signed file of the place, under the lock of the place, when the
 place has no `entity-2.json`: the file has the facts of the XML that the release serves. The
 facts do not depend on the signature, on `validUntil` or on `mdrpi:PublicationInfo`, so one
@@ -2439,9 +2432,9 @@ An example, for an identity provider with no other member:
 A manifest whose `entities/` does not have as many JSON files as XML files is not current
 (a run with no work, above): the next run writes a new manifest.
 
-`mdx serve` serves the entities of the release of each channel for
-`GET /channel/<channel>/entities/%7Bsha1%7D<hex>`, the path of `mdstore serve`, and for the
-URL-encoded entity ID in the path.
+A server of the releases can serve the entities of each channel for
+`GET /channel/<channel>/entities/%7Bsha1%7D<hex>`, and for the URL-encoded entity ID in the
+path.
 
 #### 13.5.10 Failures
 
@@ -2524,7 +2517,7 @@ Measured with eduGAIN (95 MB, 10790 descriptors) under Fil-C:
 #### 13.5.13 Not in the first version
 
 - The fetcher, the TOML files and the deployment (CronJob, server, volume, alerts). They
-  are in the host (`mdx publish`, `projects/mdx`) and in the configuration.
+  are in the host and in its configuration.
 - An aggregate output (`md:EntitiesDescriptor`).
 - A key in an HSM or an agent, as in 13.4.10.
 - A search or a list endpoint. `manifest.json` lists the entities of a channel.
@@ -2536,9 +2529,8 @@ entity, or the image itself as a base64 data URL (727 logos of eduGAIN on 2026-1
 sample of 200 logo URLs of eduGAIN (2026-12-06) gave an error or no answer for 39 of them,
 and a page would need a Content-Security-Policy that permits images of about 3800 hosts.
 Thus the published descriptor names each logo by a **fixed URL on the server of the
-release**, and a separate job of the host (`mdx images`, `docs/mdx-server-plan.md`, section
-4.3) gets the image later. Publication never waits for a logo, a logo never makes a new
-signature, and a logo that the host does not have yet is a placeholder. saml-glovebox fetches no
+release**, and a separate job of the host gets the image later.
+Publication never waits for a logo, a logo never makes a new signature, and a logo that the host does not have yet is a placeholder. saml-glovebox fetches no
 image and decodes no image, also no base64.
 
 **The text of a logo** is the text of an `mdui:Logo` of `mdui:UIInfo` in `md:Extensions`
@@ -2586,10 +2578,10 @@ answers `<path>` (for example
   logo, gets a new manifest.
 - **`logos.jsonl`** of a manifest has a line `[path, text]` for each logo with a path of the
   descriptors of the manifest, in the byte order of the paths, each path one time: the
-  images manifest of `mdx images`. A data URL is in it with its data.
+  images manifest of the job that gets the images. A data URL is in it with its data.
 - The entity file (13.5.9) is made from the signed file: its `logos` have the fixed URLs.
 - The line of the entity in the `entities.jsonl` of a manifest has the logos key, so that
-  the host can link a restored signed file into its place (`mdx publish`, state).
+  the host can link a restored signed file into its place.
 
 A channel with no `assets_base_url` has no change 7, no logos key and an empty
 `logos.jsonl`.
@@ -2686,7 +2678,7 @@ test fails the build. The stage has no network.
 | Time limit | Test-only methods (`test.spin`, `test.repeat`) that are only in a second executable, `saml-glovebox-test`, which the image does not have: a request that does not end stops the process with status 70 near the limit |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133 or 70, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
-| PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; CI runs it in the `test:saml-glovebox:postgres` matrix |
+| PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; CI runs it in the job `postgres` |
 
 ### 15.3 Traceability, mutation and the self-test
 
@@ -2695,9 +2687,9 @@ answer to "which rule has no test?"; a normal-build coverage report is not, beca
 does not speak for the Fil-C artifact.
 
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
-`fuzz:saml-glovebox` CI job runs it with many more rounds on a schedule or by hand.
-`test:saml-glovebox:arm64` runs the protocol and start/self-test modules under QEMU on the arm64
-executable. `saml-glovebox jsonrpc self-test` is the known-answer check of the Fil-C build.
+`fuzz` CI job runs it with many more rounds on a schedule or by hand.
+The job `test` runs all the tests on amd64 and on arm64, each on a machine of that
+architecture. `saml-glovebox jsonrpc self-test` is the known-answer check of the Fil-C build.
 
 ### 15.4 Checks on the sources, with no second build
 
@@ -2707,21 +2699,22 @@ executable. `saml-glovebox jsonrpc self-test` is the known-answer check of the F
 | Format | `clang-format --dry-run -Werror` |
 | Static analysis | The static analyzer of the Fil-C compiler (`fil++ --analyze`), `clang-tidy` with the checks of `.clang-tidy` and the include directories of the Fil-C compiler, and `cppcheck`, on the sources with the headers of the libraries. They read the code and compile nothing that runs |
 | Schema | `docs/check-schema.py` |
-| Python of the tests | The linters that the repository has (the commit hooks) |
+| Python of the tests | `black` and `isort`, by hand |
 
 `make lint` runs the checks, in the `lint` stage of the Dockerfile.
 
 ### 15.5 CI jobs
 
-| Job | When | What |
+The workflows are in `.github/workflows/`.
+
+| Workflow, job | When | What |
 | --- | --- | --- |
-| `test:saml-glovebox` | Merge request that changes `projects/saml-glovebox` | The Docker build to the `test` stage, amd64 |
-| `check:saml-glovebox` | The same | The `lint` stage: 15.4 |
-| `test:saml-glovebox:arm64` | The same | The arm64 smoke stage under QEMU: protocol, start and self-test |
-| `test:saml-glovebox:postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
-| `fuzz:saml-glovebox` | A schedule, or by hand | The test stage with 100000 request mutations and 20000 message mutations |
-| `check:saml-glovebox:schema` | Merge request that changes `openrpc.json` | `docs/check-schema.py` |
-| `release:binaries:saml-glovebox` | A protected `saml-glovebox-v*` tag | The executable for amd64 (tested) and arm64 (cross-compiled, not run), as for `xmlsec1-filc` |
+| `test`, `test` | A pull request, and a push to `main` | The Docker build to the `test` stage, on amd64 and on arm64 |
+| `test`, `lint` | The same | The `lint` stage: 15.4 |
+| `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
+| `test`, `schema` | The same | `docs/check-schema.py` |
+| `fuzz` | Each week, or by hand | The test stage with 100000 request mutations and 20000 message mutations |
+| `release` | A `v*` tag | The executable for amd64 and arm64, each with its tests, and a SHA-256 file |
 
 ### 15.6 Decision: checks that need a second build
 
@@ -2735,10 +2728,10 @@ three more checks. For this project:
 | UndefinedBehaviorSanitizer | Integer overflow and wrong shifts in our code, which Fil-C does not report. Fil-C cannot link it | Do not add as a build. Use `-ftrapv`-like checks only if a review finds arithmetic on hostile values; the code uses checked helper functions for such arithmetic |
 | LeakSanitizer | Memory that is not released. With Fil-C the collector releases it, so a leak is not a defect in production | Do not add |
 | Coverage with a minimum (80 % of lines) | The try: `-fprofile-instr-generate` and `--coverage` compile with Fil-C 0.687, and the link fails, because the Fil-C distribution has no profile runtime library (`libclang_rt.profile.a`). A normal-build coverage report measures the test inputs, not the Fil-C artifact. | Not added. `docs/traceability.md` maps each rule to its tests instead; this answers the question that coverage would answer, without pretending a different compiler speaks for this one. |
-| libFuzzer (coverage-guided) | Finds source-level inputs that the black-box mutation does not, because it sees which code an input reaches. It needs the sanitizer runtime and a second build of all libraries; it does not run the Fil-C artifact. | Not added now. `fuzz:saml-glovebox` runs the black-box mutation against the actual Fil-C executable. A libFuzzer build remains a possible source-level check, not evidence for the production binary. |
+| libFuzzer (coverage-guided) | Finds source-level inputs that the black-box mutation does not, because it sees which code an input reaches. It needs the sanitizer runtime and a second build of all libraries; it does not run the Fil-C artifact. | Not added now. The job `fuzz` runs the black-box mutation against the actual Fil-C executable. A libFuzzer build remains a possible source-level check, not evidence for the production binary. |
 
 The owner accepts this baseline for the artifact: the exclusions above are deliberate, and
-the arm64 evidence is the protocol/start smoke stage, not a full test run under QEMU.
+the arm64 executable has the same tests as the amd64 executable.
 
 ## 16. Not in this project
 
@@ -2767,7 +2760,7 @@ request has all the steps.
 | Step | Content |
 | --- | --- |
 | 1 | This specification and `openrpc.json`. Review of the interface |
-| 2 | The build: Dockerfile with the Fil-C toolchain, the libraries with checksums (and zlib), an executable with `--version`, the `test` stage, `test:saml-glovebox` |
+| 2 | The build: Dockerfile with the Fil-C toolchain, the libraries with checksums (and zlib), an executable with `--version`, the `test` stage, the CI job `test` |
 | 3 | The request loop: lines, limits, JSON-RPC errors, the watchdog, the log, `rpc.discover`. Protocol tests, time limit tests and the mutation test for requests |
 | 4 | The start: the descriptor, the pairing of keys and certificates, the settings as options and as a file, with the schema of the file, `--check`, `process.info` |
 | 5 | The verification of a `Response`, first part: decoding, the XML rules, the signature rules and the policy, the issuer rules, with the certificates from the metadata directory and the `metadata` error with `path`. The method `response.verify` is not in the executable until step 7, because a result with no SAML checks must not be given to a caller: a test method gives what the verification found. Rule tests, worst messages, wrapping tests |
@@ -2777,10 +2770,10 @@ request has all the steps.
 | 9 | The rest of the metadata rules: the maximum age, `validUntil`, endpoints and flags, the optional metadata signature |
 | 10 | `authn_request.create` and the signature of outgoing messages |
 | 11 | `response.create` with encryption, the logout methods |
-| 12 | `check:saml-glovebox`, the traceability and self-test, the arm64 smoke, the fuzz job, the release job |
+| 12 | The CI job `lint`, the traceability and self-test, the arm64 tests, the fuzz job, the release job |
 | 13 | The offline `metadata sign` command of section 13.4: the descriptor of section 13.1, the signature method of the key and `conforms_to`, the atomic output and the tests |
 | 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.info`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
-| 15 (done) | `saml-glovebox feed verify` and `saml-glovebox publish` of section 13.5: the request and its embedded schema, the two passes with the limits of the read callback, the verified directories, the locks for parallel runs, the selection, the changes, the signature and its reuse, the output directory, `manifest.json`, the tests, and the fetcher and the CLI of the host in `projects/mdx` (`mdx publish`) |
+| 15 (done) | `saml-glovebox feed verify` and `saml-glovebox publish` of section 13.5: the request and its embedded schema, the two passes with the limits of the read callback, the verified directories, the locks for parallel runs, the selection, the changes, the signature and its reuse, the output directory, `manifest.json`, and the tests |
 | Later | Redis replay (section 6.6), a Lua script and CLI with the same entries and a different contract |
 | Later | Integration in pysaml2 and SATOSA (section 16) |
 

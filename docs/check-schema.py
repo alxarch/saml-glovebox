@@ -12,7 +12,7 @@
 
 Run it with the jsonschema package:
 
-    uv run --with jsonschema projects/saml-glovebox/docs/check-schema.py
+    uv run --with jsonschema docs/check-schema.py
 """
 
 import json

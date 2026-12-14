@@ -1,11 +1,11 @@
 """Integration tests of the PostgreSQL replay DDL and function.
 
 These tests need a running PostgreSQL server 16 or later. The sealed `test` stage does
-not run them. CI runs them against PostgreSQL 16, 17 and 18 with
-`test:saml-glovebox:postgres`; locally, use the Dockerfile target `test-postgres` with a
+not run them. The CI job
+`postgres` runs them against PostgreSQL 16, 17 and 18; locally, use the Dockerfile target `test-postgres` with a
 `postgres` container, for example:
 
-    docker build --target test-postgres -t saml-glovebox-test-postgres projects/saml-glovebox
+    docker build --target test-postgres -t saml-glovebox-test-postgres .
     docker run --rm --network saml-glovebox-pg-net \
       -e SAML_GLOVEBOX_POSTGRES_URL=postgresql://saml_glovebox:saml_glovebox@saml-glovebox-pg:5432/saml_glovebox \
       saml-glovebox-test-postgres

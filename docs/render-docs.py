@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes one HTML page that shows openrpc.json for a person to read.
 
-    python3 projects/saml-glovebox/docs/render-docs.py OUTPUT.html
+    python3 docs/render-docs.py OUTPUT.html
 
 The page has the document in it and needs no server. It has no <html>, <head> or <body>
 tag: the place that shows it adds them. To see it in a browser as a file, the browser adds

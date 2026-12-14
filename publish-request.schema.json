@@ -199,7 +199,7 @@
           "maxLength": 4096
         },
         "priority": {
-          "description": "The highest priority wins, as in mdstore. The default of the TOML file is 0.",
+          "description": "The highest priority wins. The default of the TOML file is 0.",
           "type": "number",
           "minimum": -1000000000.0,
           "maximum": 1000000000.0

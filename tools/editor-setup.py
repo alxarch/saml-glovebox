@@ -14,7 +14,7 @@ An editor with clangd, or the Microsoft C/C++ extension with the setting
 "compileCommands", reads `compile_commands.json`. Run the script again when the version of
 a library or of Fil-C changes. It needs `docker` and `tar`.
 
-    python3 projects/saml-glovebox/tools/editor-setup.py
+    python3 tools/editor-setup.py
 """
 
 import json

@@ -16,8 +16,8 @@ State: each method of [openrpc.json](openrpc.json) is in the executable. A local
 the role `sp` has `authn_request.create` and `response.verify`. A local entity with the role
 `idp` has `authn_request.decode` and `response.create`.
 Each role has the four logout methods, `metadata.describe`, `rpc.discover` and
-`process.info`. No program uses the executable yet: a SATOSA backend and a SATOSA frontend
-that call it are the next step.
+`process.info`. The programs that call the executable, for example a SATOSA backend and a
+SATOSA frontend, are not in this repository.
 
 ```sh
 saml-glovebox help
@@ -49,7 +49,7 @@ the same settings as JSON ([settings.schema.json](settings.schema.json)).
 The metadata trust decision is explicit. `--metadata-trust signed` with one or more
 `--metadata-trust-certificate` files checks every peer document against those
 certificates. `--metadata-trust source` trusts the caller's source and is for a source that
-does not sign, such as `mdstore`. With certificates and no setting the mode is `signed`;
+does not sign. With certificates and no setting the mode is `signed`;
 with neither the process refuses to start. `process.info` gives the effective
 `metadata_trust` and the certificate count, and the start log line has the same fields.
 
@@ -70,8 +70,8 @@ with neither the process refuses to start. `process.info` gives the effective
 it. The first command checks the document, and the second makes a page to read:
 
 ```sh
-uv run --with jsonschema projects/saml-glovebox/docs/check-schema.py
-python3 projects/saml-glovebox/docs/render-docs.py /tmp/saml-glovebox-interface.html
+uv run --with jsonschema docs/check-schema.py
+python3 docs/render-docs.py /tmp/saml-glovebox-interface.html
 ```
 
 ## Sources
@@ -90,31 +90,18 @@ a reviewer who writes Go, Python or JavaScript can read: plain structs, `std::op
 chains, an `enum class` for each list of fixed words and permitted algorithms, and a
 namespace for each directory with its prefix at each use.
 
-## Python package
-
-`python/` has the SATOSA frontend and backend that call saml-glovebox, and the JSON-RPC client,
-the process transport and the metadata directory that they use. The package is `saml-glovebox`
-in `python/saml_glovebox/`. It is a separate distribution. The client, the transport and the models
-need no SATOSA; the SATOSA modules need the extra `satosa`. `satosa-serve` installs it with a
-path dependency as `saml-glovebox[satosa]` and keeps only the SATOSA modules that are not specific
-to saml-glovebox. Run its tests from `python/`:
-
-```sh
-uv run --group dev pytest
-```
-
 ## Build
 
 ```sh
-docker build projects/saml-glovebox
-docker build --output type=local,dest=dist projects/saml-glovebox
-docker build --target untested --platform linux/arm64 --output type=local,dest=dist projects/saml-glovebox
+docker build .
+docker build --output type=local,dest=dist .
+docker build --target untested --platform linux/arm64 --output type=local,dest=dist .
 ```
 
 The image is a scratch image with only `/usr/bin/saml-glovebox`: one static executable
 (approximately 40 MB, aarch64) that needs no other file. It starts in less than 10 ms and
-uses 26 MB of memory at start. The build uses the standalone Fil-C toolchain, as
-`projects/xmlsec1-filc` does. It compiles OpenSSL, libxml2, zlib, yyjson and xmlsec (as a
+uses 26 MB of memory at start. The build uses the standalone Fil-C toolchain. It
+compiles OpenSSL, libxml2, zlib, yyjson and xmlsec (as a
 library, without the `xmlsec1` command) with Fil-C, checks the SHA-256 of each source
 archive, and compiles `src/` with the Fil-C C++ compiler. A compiler warning in `src/`
 stops the build.
@@ -164,7 +151,7 @@ The replay DDL and function are tested outside the sealed stage, against a real
 PostgreSQL 16, 17 or 18 server:
 
 ```sh
-docker build --target test-postgres -t saml-glovebox-test-postgres projects/saml-glovebox
+docker build --target test-postgres -t saml-glovebox-test-postgres .
 docker network create saml-glovebox-pg-net
 docker run -d --name saml-glovebox-pg --network saml-glovebox-pg-net \
   -e POSTGRES_USER=saml_glovebox -e POSTGRES_PASSWORD=saml_glovebox -e POSTGRES_DB=saml_glovebox \
@@ -174,7 +161,7 @@ docker run --rm --network saml-glovebox-pg-net \
   saml-glovebox-test-postgres
 ```
 
-The CI job `test:saml-glovebox:postgres` runs the same test against PostgreSQL 16, 17 and 18.
+The CI job `postgres` runs the same test against PostgreSQL 16, 17 and 18.
 
 The tests sign and encrypt their messages with the `xmlsec1` command of Debian, which is a
 different build than the libraries of the executable. A second executable, `saml-glovebox-test`,
@@ -198,7 +185,7 @@ key for the certificate of a peer. Remove it with the first release that has the
 ## Checks of the sources
 
 ```sh
-docker build --target lint projects/saml-glovebox
+docker build --target lint .
 ```
 
 The `lint` stage runs `make lint`: the format (`clang-format`), the static analyzer of the
@@ -220,7 +207,7 @@ The headers of the libraries and of Fil-C are only in the build image. To give t
 editor:
 
 ```sh
-python3 projects/saml-glovebox/tools/editor-setup.py
+python3 tools/editor-setup.py
 ```
 
 The script builds the Dockerfile target `headers` into `.headers/` and writes
@@ -229,20 +216,25 @@ editor with clangd finds `compile_commands.json` by itself. For the Microsoft C/
 extension of VS Code, add this line to the configuration in `.vscode/c_cpp_properties.json`:
 
 ```json
-"compileCommands": "${workspaceFolder}/projects/saml-glovebox/compile_commands.json"
+"compileCommands": "${workspaceFolder}/compile_commands.json"
 ```
 
 Run the script again when the version of a library or of Fil-C changes.
 
 ## CI and releases
 
-| Job | When | What |
+| Workflow, job | When | What |
 | --- | --- | --- |
-| `test:saml-glovebox` | A merge request that changes this directory | The `test` stage, on amd64 |
-| `check:saml-glovebox` | The same | The `lint` stage |
-| `check:saml-glovebox:schema` | A merge request that changes `openrpc.json` | `docs/check-schema.py` |
-| `release:binaries:saml-glovebox` | A protected `saml-glovebox-v*` tag on the default branch | The executable for Linux amd64 (with the tests) and arm64 (compiled on amd64, not run), with SHA-256 files, as a generic package and a GitLab release |
+| `test`, `test` | A pull request, and a push to `main` | The `test` stage, on amd64 and on arm64 |
+| `test`, `lint` | The same | The `lint` stage |
+| `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |
+| `test`, `schema` | The same | `docs/check-schema.py` |
+| `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
+| `release` | A `v*` tag | The tested executables for Linux amd64 and arm64 and `SHA256SUMS`, as a GitHub release |
 
-`cog bump` makes the tag: `cog.toml` has the package `saml-glovebox`. The tag pattern
-`saml-glovebox-v*` must be a protected tag in the settings of the GitLab project, or the
-release job does not start.
+A release is a tag `vX.Y.Z` on `main`. `saml-glovebox version` gives the version without the `v`:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```

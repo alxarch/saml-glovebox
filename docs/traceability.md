@@ -73,8 +73,8 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Status and no assertion after a non-success status | `test_response.py`; `test_create.py` |
 | Replay key and expiry in each accepted assertion; the contract of the gate function | `test_replay.py`, `ReplayResultTest`; `test_response.py`, `ContentTest.test_result_has_the_replay_key_and_expiry` |
 | The embedded DDL, its SHA-256, `saml-glovebox sql migrations`, `saml-glovebox sql schema-version`, and the SQL validation text | `test_replay.py`, `MigrationsTest` |
-| The DDL and function on a real PostgreSQL 16, 17 and 18: atomicity, `P0001`, `22023`/`54000`, exact expiry, namespace isolation, privileges, and concurrent separate processes | `test/postgres/test_replay_postgres.py`, `MigrationsTest`/`ReplayPostgresTest`; CI `test:saml-glovebox:postgres` |
-| The gate executes the fixed function in the login transaction and fails closed when the database is unavailable; that connection/transaction integration is an acceptance gate of the gate | `docs/satosa-integration-plan.md`, section 2.1; `docs/assumptions-of-use.md` |
+| The DDL and function on a real PostgreSQL 16, 17 and 18: atomicity, `P0001`, `22023`/`54000`, exact expiry, namespace isolation, privileges, and concurrent separate processes | `test/postgres/test_replay_postgres.py`, `MigrationsTest`/`ReplayPostgresTest`; CI job `postgres` |
+| The gate executes the fixed function in the login transaction and fails closed when the database is unavailable; that connection/transaction integration is an acceptance gate of the gate | `docs/assumptions-of-use.md` |
 | Message age, issue time, conditions, clock skew | `test_response.py`; `test_requests.py`; `test_advisories.py`, `ConditionTest` |
 | Audience, subject confirmation, bearer method, recipient | `test_response.py`; `test_advisories.py`, `ConditionTest` |
 | Authentication statement and session end | `test_response.py` |
@@ -139,6 +139,6 @@ Each limit has a test at the limit and one over it; the default rows are in
 | Debian `xmlsec1` signing/encryption | Independence: a different build must verify and decrypt what the process makes, and the reverse |
 | `test_worst.py` | Worst message of each shape, time and resident memory |
 
-The mutation run is longer in the `fuzz:saml-glovebox` CI job. The `test:saml-glovebox:arm64` job runs
-the protocol/start smoke tests on the arm64 artifact. Neither is a compiler-coverage
+The mutation run is longer in the CI job `fuzz`. The CI job `test` runs the tests on the
+amd64 artifact and on the arm64 artifact. Neither is a compiler-coverage
 claim: both run the Fil-C executable.

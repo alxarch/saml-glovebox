@@ -10,8 +10,8 @@
 #   COPY --from=saml-glovebox / /
 #
 # Build, or write the executable to dist/usr/bin/saml-glovebox:
-#   docker build projects/saml-glovebox
-#   docker build --output type=local,dest=dist projects/saml-glovebox
+#   docker build .
+#   docker build --output type=local,dest=dist .
 #
 # Fil-C supports Linux on x86_64 and aarch64; --platform selects the target. The test
 # stage runs the executable, so the final stage for the other architecture needs
@@ -257,7 +257,7 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
 
 # The checks of the sources: `make lint`. They read the code with the headers of the
 # libraries and compile nothing that runs. The build does not need this stage: the CI job
-# check:saml-glovebox builds it.
+# `lint` builds it.
 FROM libraries AS lint
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends clang-format clang-tidy cppcheck \

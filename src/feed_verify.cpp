@@ -101,7 +101,7 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
     return valid_until;
 }
 
-// True if the root of `document` has a SAML role descriptor that mdstore keeps.
+// True if the root of `document` has a SAML role descriptor: IDPSSODescriptor or SPSSODescriptor.
 static bool has_sso_role(xmlDoc *document) {
     xml::Node root = xml::root_of(document);
     return root.find_child(xml::MD.IDPSSODescriptor).has_value() ||

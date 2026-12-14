@@ -1,13 +1,13 @@
 # Conformance baseline: SAML V2.0 Web Browser SSO and Single Logout
 
-Status of `projects/saml-glovebox` against the two profiles it implements:
+Status of saml-glovebox against the two profiles it implements:
 
 - **SSO profile:** SAML V2.0 Web Browser SSO, `saml-profiles-2.0-os` section 4.1
   (including 4.1.3.3, 4.1.3.5, 4.1.4.1–4.1.4.3, 4.1.4.5, 4.1.5, 4.1.6).
 - **SLO profile:** SAML V2.0 Single Logout, `saml-profiles-2.0-os` section 4.4
   (4.4.3.1, 4.4.3.4, 4.4.3.5, 4.4.4.1, 4.4.4.2, 4.4.5).
 
-The baseline is the code in `projects/saml-glovebox/src` and the tests in `projects/saml-glovebox/test`
+The baseline is the code in `src/` and the tests in `test/`
 at the time of this review. It is a **step-0 table**: it records what the implementation
 does, where, and which test proves it. It does not propose changes.
 
@@ -402,7 +402,7 @@ saml-glovebox alone does not satisfy them. They are outside the process boundary
 ## 14. Rules that have no test
 
 A rule listed here is implemented or partially implemented, but no test in
-`projects/saml-glovebox/test` exercises the rule (or exercises only the positive side). This is
+`test/` exercises the rule (or exercises only the positive side). This is
 the answer to "which rule has no test?" for the profile surface. A rule that is a **GAP**
 above is listed again only if its absence of a test is independent of the gap.
 
