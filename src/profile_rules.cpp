@@ -972,17 +972,12 @@ void check_logout_create(Profile profile, Binding binding, bool request) {
 namespace {
 
 const AuthnContextRequirement *authn_context_of(const Requirement &requirement) {
-    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
-        if (solicited->authn_context.has_value()) {
-            return &solicited->authn_context.value();
-        }
+    const std::optional<AuthnContextRequirement> *value =
+        std::visit([](const auto &form) { return &form.authn_context; }, requirement);
+    if (!value->has_value()) {
+        return nullptr;
     }
-    if (const Unsolicited *unsolicited = std::get_if<Unsolicited>(&requirement)) {
-        if (unsolicited->authn_context.has_value()) {
-            return &unsolicited->authn_context.value();
-        }
-    }
-    return nullptr;
+    return &value->value();
 }
 
 Refusal authn_context_condition(const std::string &rule, const std::string &message) {
@@ -1111,13 +1106,7 @@ void check_authn_context(Profile profile, const VerifiedMessage &message,
 
 static const std::optional<std::vector<std::string>> *
 required_attributes_of(const Requirement &requirement) {
-    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
-        return &solicited->required_attributes;
-    }
-    if (const Unsolicited *unsolicited = std::get_if<Unsolicited>(&requirement)) {
-        return &unsolicited->required_attributes;
-    }
-    return nullptr;
+    return std::visit([](const auto &form) { return &form.required_attributes; }, requirement);
 }
 
 static std::string required_attribute_rule(Profile profile) {
