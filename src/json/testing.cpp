@@ -1,149 +1,244 @@
-// The JSON of the test methods with reflect-cpp (testing.hpp). The structs of
-// test_types.hpp have the names of the JSON, but for `signed`, a keyword of the tests.
+// The JSON of the test methods (testing.hpp). The members have the names of the structs
+// of test_types.hpp, but for `signed`, a keyword of the tests.
 #include "testing.hpp"
 
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "params_reflect.hpp"
-#include "response.hpp"
+#include "params.hpp"
+#include "yy.hpp"
 
 namespace json {
 
 // ---- The parameters ----
 
-struct TestSpinParamsJson {
-    ParamInteger<0, 60000> milliseconds;
-};
-
-struct TestRepeatParamsJson {
-    std::string text;
-    ParamInteger<0, 100000000> count;
-};
-
-struct TestVerifySignaturesParamsJson {
-    std::string saml_response;
-    std::optional<std::string> expected_issuer;
-    std::optional<std::string> policy;
-};
-
-struct TestDescriptorParamsJson {
-    std::string text;
-};
-
-struct TestDescriptorXmlParamsJson {
-    std::string text;
-    std::string directory;
-    std::optional<ParamText<1, 64>> valid_until;
-};
-
-struct TestDescriptorReadParamsJson {
-    std::string xml;
-    std::optional<std::vector<ParamText<1, 64>>> conforms_to;
-};
-
 TestSpinParams decode_test_spin_params(const std::string &line) {
-    TestSpinParamsJson params = read_params<TestSpinParamsJson>(line);
-    return TestSpinParams{.milliseconds = params.milliseconds.number};
+    Params params = read_params(line);
+    TestSpinParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("milliseconds")) {
+            result.milliseconds = expect_integer(members.value, members.name, 0, 60000);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("milliseconds");
+    return result;
 }
 
 TestRepeatParams decode_test_repeat_params(const std::string &line) {
-    TestRepeatParamsJson params = read_params<TestRepeatParamsJson>(line);
-    return TestRepeatParams{.text = params.text, .count = params.count.number};
+    Params params = read_params(line);
+    TestRepeatParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("text")) {
+            result.text = expect_any_text(members.value, members.name);
+        } else if (members.take("count")) {
+            result.count = expect_integer(members.value, members.name, 0, 100000000);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("text");
+    members.expect("count");
+    return result;
 }
 
 TestVerifySignaturesParams decode_test_verify_signatures_params(const std::string &line) {
-    TestVerifySignaturesParamsJson params = read_params<TestVerifySignaturesParamsJson>(line);
-    return TestVerifySignaturesParams{
-        .saml_response = params.saml_response,
-        .expected_issuer = params.expected_issuer,
-        .policy = params.policy,
-    };
+    Params params = read_params(line);
+    TestVerifySignaturesParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("saml_response")) {
+            result.saml_response = expect_any_text(members.value, members.name);
+        } else if (members.take("expected_issuer")) {
+            result.expected_issuer = expect_any_text(members.value, members.name);
+        } else if (members.take("policy")) {
+            result.policy = expect_any_text(members.value, members.name);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("saml_response");
+    return result;
 }
 
 TestDescriptorParams decode_test_descriptor_params(const std::string &line) {
-    return TestDescriptorParams{.text = read_params<TestDescriptorParamsJson>(line).text};
+    Params params = read_params(line);
+    TestDescriptorParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("text")) {
+            result.text = expect_any_text(members.value, members.name);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("text");
+    return result;
 }
 
 TestDescriptorXmlParams decode_test_descriptor_xml_params(const std::string &line) {
-    TestDescriptorXmlParamsJson params = read_params<TestDescriptorXmlParamsJson>(line);
-    return TestDescriptorXmlParams{
-        .text = params.text,
-        .directory = params.directory,
-        .valid_until = text_of(params.valid_until),
-    };
+    Params params = read_params(line);
+    TestDescriptorXmlParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("text")) {
+            result.text = expect_any_text(members.value, members.name);
+        } else if (members.take("directory")) {
+            result.directory = expect_any_text(members.value, members.name);
+        } else if (members.take("valid_until")) {
+            result.valid_until = expect_text(members.value, members.name, 64);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("text");
+    members.expect("directory");
+    return result;
 }
 
 TestDescriptorReadParams decode_test_descriptor_read_params(const std::string &line) {
-    TestDescriptorReadParamsJson params = read_params<TestDescriptorReadParamsJson>(line);
-    return TestDescriptorReadParams{.xml = params.xml, .conforms_to = texts_of(params.conforms_to)};
+    Params params = read_params(line);
+    TestDescriptorReadParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("xml")) {
+            result.xml = expect_any_text(members.value, members.name);
+        } else if (members.take("conforms_to")) {
+            result.conforms_to = expect_texts(members.value, members.name, 64);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("xml");
+    return result;
 }
 
 // ---- The results ----
 
-struct TestAssertionJson {
-    std::string id;
-    rfl::Rename<"signed", bool> is_signed;
-    bool encrypted = false;
-    std::string text;
-};
-
-struct TestVerifiedSignaturesJson {
-    std::string issuer;
-    bool root_signed = false;
-    int64_t not_decrypted = 0;
-    int64_t decrypted = 0;
-    std::string metadata_path;
-    size_t certificates_ignored = 0;
-    std::vector<TestSignature> signatures;
-    std::vector<TestRemoved> removed;
-    std::vector<TestAssertionJson> assertions;
-};
-
 std::string encode_test_flag(const std::string &id, bool flag) {
-    return write_result_response(id, flag);
+    MutDoc doc = new_document();
+    return result_response(doc.get(), id, yyjson_mut_bool(doc.get(), flag));
 }
 
 std::string encode_test_text(const std::string &id, const std::string &text) {
-    return write_result_response(id, text);
+    MutDoc doc = new_document();
+    return result_response(doc.get(), id, text_value(doc.get(), text));
+}
+
+static yyjson_mut_val *signatures_value(yyjson_mut_doc *doc,
+                                        const std::vector<TestSignature> &signatures) {
+    yyjson_mut_val *array = yyjson_mut_arr(doc);
+    for (const TestSignature &signature : signatures) {
+        yyjson_mut_val *object = yyjson_mut_arr_add_obj(doc, array);
+        put_text(doc, object, "element", signature.element);
+        put_text(doc, object, "id", signature.id);
+        put_text(doc, object, "algorithm", signature.algorithm);
+        put_text(doc, object, "digest", signature.digest);
+        put_text(doc, object, "certificate_sha256", signature.certificate_sha256);
+    }
+    return array;
+}
+
+static yyjson_mut_val *removed_value(yyjson_mut_doc *doc, const std::vector<TestRemoved> &removed) {
+    yyjson_mut_val *array = yyjson_mut_arr(doc);
+    for (const TestRemoved &element : removed) {
+        yyjson_mut_val *object = yyjson_mut_arr_add_obj(doc, array);
+        put_text(doc, object, "name", element.name);
+        put_text(doc, object, "id", element.id);
+        put_text(doc, object, "reason", element.reason);
+    }
+    return array;
+}
+
+static yyjson_mut_val *assertions_value(yyjson_mut_doc *doc,
+                                        const std::vector<TestAssertion> &assertions) {
+    yyjson_mut_val *array = yyjson_mut_arr(doc);
+    for (const TestAssertion &assertion : assertions) {
+        yyjson_mut_val *object = yyjson_mut_arr_add_obj(doc, array);
+        put_text(doc, object, "id", assertion.id);
+        put_bool(doc, object, "signed", assertion.is_signed);
+        put_bool(doc, object, "encrypted", assertion.encrypted);
+        put_text(doc, object, "text", assertion.text);
+    }
+    return array;
+}
+
+static yyjson_mut_val *problems_value(yyjson_mut_doc *doc,
+                                      const std::vector<TestProblem> &problems) {
+    yyjson_mut_val *array = yyjson_mut_arr(doc);
+    for (const TestProblem &problem : problems) {
+        yyjson_mut_val *object = yyjson_mut_arr_add_obj(doc, array);
+        put_text(doc, object, "code", problem.code);
+        put_text(doc, object, "pointer", problem.pointer);
+        put_text(doc, object, "message", problem.message);
+    }
+    return array;
+}
+
+static yyjson_mut_val *issuance_value(yyjson_mut_doc *doc, const TestIssuance &issuance) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_optional_text(doc, object, "valid_until", issuance.valid_until);
+    put_optional_text(doc, object, "cache_duration", issuance.cache_duration);
+    put_optional_text(doc, object, "id", issuance.id);
+    put_bool(doc, object, "signed_root", issuance.signed_root);
+    return object;
 }
 
 std::string encode_test_verified_signatures(const std::string &id,
                                             const TestVerifiedSignatures &result) {
-    TestVerifiedSignaturesJson value = {
-        .issuer = result.issuer,
-        .root_signed = result.root_signed,
-        .not_decrypted = result.not_decrypted,
-        .decrypted = result.decrypted,
-        .metadata_path = result.metadata_path,
-        .certificates_ignored = result.certificates_ignored,
-        .signatures = result.signatures,
-        .removed = result.removed,
-    };
-    for (const TestAssertion &assertion : result.assertions) {
-        value.assertions.push_back(TestAssertionJson{
-            .id = assertion.id,
-            .is_signed = assertion.is_signed,
-            .encrypted = assertion.encrypted,
-            .text = assertion.text,
-        });
-    }
-    return write_result_response(id, value);
+    MutDoc owner = new_document();
+    yyjson_mut_doc *doc = owner.get();
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "issuer", result.issuer);
+    put_bool(doc, object, "root_signed", result.root_signed);
+    put_integer(doc, object, "not_decrypted", result.not_decrypted);
+    put_integer(doc, object, "decrypted", result.decrypted);
+    put_text(doc, object, "metadata_path", result.metadata_path);
+    yyjson_mut_obj_add_uint(doc, object, "certificates_ignored", result.certificates_ignored);
+    put_value(doc, object, "signatures", signatures_value(doc, result.signatures));
+    put_value(doc, object, "removed", removed_value(doc, result.removed));
+    put_value(doc, object, "assertions", assertions_value(doc, result.assertions));
+    return result_response(doc, id, object);
 }
 
 std::string encode_test_descriptor(const std::string &id, const TestDescriptorResult &result) {
-    return write_result_response(id, result);
+    MutDoc owner = new_document();
+    yyjson_mut_doc *doc = owner.get();
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_value(doc, object, "problems", problems_value(doc, result.problems));
+    put_optional_text(doc, object, "json", result.json);
+    return result_response(doc, id, object);
 }
 
 std::string encode_test_descriptor_xml(const std::string &id,
                                        const TestDescriptorXmlResult &result) {
-    return write_result_response(id, result);
+    MutDoc owner = new_document();
+    yyjson_mut_doc *doc = owner.get();
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_optional_text(doc, object, "xml", result.xml);
+    if (result.problems.has_value()) {
+        put_value(doc, object, "problems", problems_value(doc, result.problems.value()));
+    }
+    return result_response(doc, id, object);
 }
 
 std::string encode_test_descriptor_read(const std::string &id,
                                         const TestDescriptorReadResult &result) {
-    return write_result_response(id, result);
+    MutDoc owner = new_document();
+    yyjson_mut_doc *doc = owner.get();
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_optional_text(doc, object, "json", result.json);
+    if (result.issuance.has_value()) {
+        put_value(doc, object, "issuance", issuance_value(doc, result.issuance.value()));
+    }
+    if (result.problems.has_value()) {
+        put_value(doc, object, "problems", problems_value(doc, result.problems.value()));
+    }
+    return result_response(doc, id, object);
 }
 
 } // namespace json
