@@ -707,7 +707,7 @@ std::string help_text(std::optional<CommandName> command) {
         }
     }
 
-    std::string text = "saml-glovebox: the glovebox for SAML XML\n\n";
+    std::string text = "saml-glovebox: contains all SAML, XML and cryptography risk in one executable\n\n";
     std::string prefix = "usage: ";
     for (const CommandDefinition &definition : shown) {
         text += prefix + "saml-glovebox " + usage_text(definition) + "\n";

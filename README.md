@@ -1,43 +1,25 @@
 # saml-glovebox
 
-**The glovebox for SAML XML.** All SAML XML work, and all risk in it, stays inside one
-process. The caller reads and writes JSON only. It does not parse XML and it does not
-write XML.
+**Contains all SAML, XML and cryptography risk in one statically linked, memory-safe,
+no-network executable.**
 
-## The glovebox idea
+SAML needs an XML parser, canonicalization, XML Signature and XML Encryption, and all of
+them work on input that anyone can send. `saml-glovebox` contains that work, and the private
+keys it needs, in a process of its own. The application exchanges JSON-RPC with it over stdin
+and stdout, and needs no XML or SAML library.
 
-Most SAML code puts an XML parser, canonicalization, XML Signature and XML Encryption in
-the same process as the application. A defect in one of these parts puts the application
-at risk. `saml-glovebox` moves all of that work into one process behind a small boundary.
+- **Statically linked.** One file for Linux on x86_64 or arm64, with xmlsec, libxml2 and
+  OpenSSL in it.
+- **Memory-safe.** All the C and C++ code, also the libraries, is compiled with
+  [Fil-C](https://fil-c.org/). A memory error stops the process.
+- **No network.** The process opens no socket. It reads the metadata of other entities from a
+  directory that the application fills.
+- **Strict output.** A verified response contains only data that a signature covers. The
+  rest is left out or refused.
 
-The glovebox has three steps for each message:
-
-1. **The caller sends the message as it is.** The value of `SAMLResponse`, or the query
-   text of a redirect message, goes to the process as JSON text.
-2. **The process does all XML work.** It parses the message, verifies the signature,
-   decrypts the data and runs each check of the protocol. It also builds, signs and
-   encrypts new messages.
-3. **Only verified data comes out.** The process returns JSON, or a refusal. A
-   `response.verify` result contains only data that a signature covers. An unsigned
-   request has no identity field.
-
-The build compiles the C++ code and the libraries libxmlsec1, libxml2, OpenSSL, zlib and
-yyjson with [Fil-C](https://fil-c.org/), a memory-safe implementation of C and C++. A
-memory error stops the process. It cannot change the process into a tool of the attacker.
-
-The executable is one static file behind a JSON-RPC interface on stdin and stdout. The
-process opens no socket, uses no network and writes no file, except its default metadata
-directory. It reads the metadata of other entities from a directory that the caller fills.
-
-Each message has one time limit. A process that goes over the limit stops. The caller is
-trusted. The message is not.
-
-State: each method of [openrpc.json](openrpc.json) is in the executable. A local entity with
-the role `sp` has `authn_request.create` and `response.verify`. A local entity with the role
-`idp` has `authn_request.decode` and `response.create`.
-Each role has the four logout methods, `metadata.describe`, `rpc.discover` and
-`process.info`. The programs that call the executable, for example a SAML proxy backend and
-frontend, are not in this repository.
+It supports login and logout, for service providers and identity providers.
+[openrpc.json](openrpc.json) describes each method, and [python/](python/README.md) has a
+typed Python client.
 
 ```sh
 saml-glovebox help
