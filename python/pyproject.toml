@@ -1,7 +1,7 @@
 [project]
 name = "saml-glovebox"
 version = "0.1.0"
-description = "Python SDK of saml-glovebox, the SAML to JSON Adapter: the client of its JSON-RPC interface"
+description = "Python SDK of saml-glovebox, the glovebox for SAML XML: the client of its JSON-RPC interface"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

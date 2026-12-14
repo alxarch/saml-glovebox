@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# saml-glovebox (SAML to JSON Adapter) compiled with Fil-C, the memory-safe implementation of C
+# saml-glovebox (the glovebox for SAML XML) compiled with Fil-C, the memory-safe implementation of C
 # and C++, as one static executable that needs no other file.
 #
 # The final stage is a scratch image with only /usr/bin/saml-glovebox. To install it into

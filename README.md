@@ -1,16 +1,36 @@
 # saml-glovebox
 
-**SAML to JSON Adapter.** An glovebox for SAML XML: all XML work, and all risk in it, stays
-inside this one process.
+**The glovebox for SAML XML.** All SAML XML work, and all risk in it, stays inside one
+process. The caller reads and writes JSON only. It does not parse XML and it does not
+write XML.
 
-One static executable that does all the XML work of SAML behind a JSON-RPC interface on
-stdin and stdout. The program that calls it reads and writes JSON only. It does not parse
-XML and it does not write XML.
+## The glovebox idea
 
-The executable is C++ compiled with [Fil-C](https://fil-c.org/), a memory-safe
-implementation of C and C++. It uses libxmlsec1, libxml2, OpenSSL, zlib and yyjson as
-static libraries, also compiled with Fil-C. It uses no network: it reads the metadata of
-other entities from a directory that the caller fills.
+Most SAML code puts an XML parser, canonicalization, XML Signature and XML Encryption in
+the same process as the application. A defect in one of these parts puts the application
+at risk. `saml-glovebox` moves all of that work into one process behind a small boundary.
+
+The glovebox has three steps for each message:
+
+1. **The caller sends the message as it is.** The value of `SAMLResponse`, or the query
+   text of a redirect message, goes to the process as JSON text.
+2. **The process does all XML work.** It parses the message, verifies the signature,
+   decrypts the data and runs each check of the protocol. It also builds, signs and
+   encrypts new messages.
+3. **Only verified data comes out.** The process returns JSON, or a refusal. A
+   `response.verify` result contains only data that a signature covers. An unsigned
+   request has no identity field.
+
+The build compiles the C++ code and the libraries libxmlsec1, libxml2, OpenSSL, zlib and
+yyjson with [Fil-C](https://fil-c.org/), a memory-safe implementation of C and C++. A
+memory error stops the process. It cannot change the process into a tool of the attacker.
+
+The executable is one static file behind a JSON-RPC interface on stdin and stdout. The
+process opens no socket, uses no network and writes no file, except its default metadata
+directory. It reads the metadata of other entities from a directory that the caller fills.
+
+Each message has one time limit. A process that goes over the limit stops. The caller is
+trusted. The message is not.
 
 State: each method of [openrpc.json](openrpc.json) is in the executable. A local entity with
 the role `sp` has `authn_request.create` and `response.verify`. A local entity with the role
