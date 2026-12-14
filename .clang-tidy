@@ -1,6 +1,9 @@
 # Static analysis of src/. `make lint` runs clang-tidy with this file.
 # The checks that are off, with the cause:
 #   bugprone-easily-swappable-parameters  many functions have two text parameters
+#   bugprone-unchecked-optional-access    flow-sensitive analysis: 74% of the clang-tidy time of
+#                                         src/decrypt.cpp and 40% of src/content_metadata.cpp.
+#                                         LLVM issue 69369 reports long runs for this check.
 #   cert-dcl37-c, cert-dcl51-cpp          the same check as bugprone-reserved-identifier
 #   cert-err33-c                          the result of fclose, fprintf, strftime is not used
 #   cert-err58-cpp                        constant lists of text are made at the start
@@ -21,6 +24,7 @@ Checks: >
   misc-*,
   performance-*,
   -bugprone-easily-swappable-parameters,
+  -bugprone-unchecked-optional-access,
   -cert-dcl37-c,
   -cert-dcl51-cpp,
   -cert-err33-c,

@@ -386,7 +386,9 @@ for (Node confirmation : subject.children(SAML.SubjectConfirmation)) { ... }
 ```
 
 `xml::MISSING` is in the code only where an absent element is correct: a search for it
-finds each such place. clang-tidy refuses a `.value()` that no `has_value()` comes before.
+finds each such place. The code writes `has_value()` before `value()`. A review checks this
+order: the flow-sensitive clang-tidy check `bugprone-unchecked-optional-access` is off for
+its cost.
 
 The method names tell what a method does:
 
