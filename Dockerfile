@@ -272,8 +272,12 @@ COPY sql /project/sql
 # The cache of BuildKit (id saml-glovebox-lint) has a record of each file that passed, so a
 # build checks only the files that changed. `--build-arg LINT_CACHE=` checks all the files.
 ARG LINT_CACHE=/var/cache/lint
+# The part of the files that this build checks (Makefile, `lint`). The default is all of them.
+ARG LINT_PART=1
+ARG LINT_PARTS=1
 RUN --network=none --mount=type=cache,id=saml-glovebox-lint,target=/var/cache/lint,sharing=locked \
-    make lint LINT_CACHE="${LINT_CACHE}" TIDY_TARGET="--target=$(cat /etc/filc-triple)" \
+    make lint LINT_CACHE="${LINT_CACHE}" LINT_PART="${LINT_PART}" LINT_PARTS="${LINT_PARTS}" \
+      TIDY_TARGET="--target=$(cat /etc/filc-triple)" \
     && touch /lint-passed
 
 # The two caches of BuildKit (ccache and lint) as files, for a machine that is new for each

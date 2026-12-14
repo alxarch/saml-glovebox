@@ -150,22 +150,44 @@ jobs:
 
   # The checks of the sources (the `lint` stage of the Dockerfile): the format, the static
   # analyzer of the Fil-C compiler, clang-tidy and cppcheck. They compile nothing that runs.
+  # Each of the parts checks its share of the files. The number of parts is in `matrix`, in
+  # LINT_PARTS and in the steps that restore the records.
   lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      # The compiler cache (ccache) and the records of `make lint` of an earlier run. A run
-      # reads the caches of its own branch and of main. No garbage collection: BuildKit must
-      # not delete the caches before the job saves them.
+      # The records of `make lint` of an earlier run. A run reads the caches of its own branch
+      # and of main. A new file moves other files to another part, so each part reads the
+      # records of all the parts: they are small, and the steps add files to one directory.
+      # No garbage collection: BuildKit must not delete the caches before the job saves them.
       - uses: docker/setup-buildx-action@v4
         with:
           buildkitd-flags: --oci-worker-gc=false
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
-          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: lint-
+          key: lint-1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-1-
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-2-
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-3-
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-4-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-4-
       - run: mkdir -p .build-cache
       - uses: docker/build-push-action@v7
         with:
@@ -179,6 +201,9 @@ jobs:
           context: .
           target: lint
           provenance: false
+          build-args: |
+            LINT_PART=${{ matrix.part }}
+            LINT_PARTS=4
           cache-from: type=gha,scope=amd64
       # Also after a failure: the next run then checks or compiles only the rest.
       - uses: docker/build-push-action@v7
@@ -195,7 +220,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           path: .build-cache
-          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
+          key: lint-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The references, the descriptions and the examples of the JSON documents.
   schema:
