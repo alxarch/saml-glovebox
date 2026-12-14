@@ -1,3 +1,8 @@
+The change of the xmlsec commit a288006e, which is not in a release. Without it, xmlsec
+1.3.13 does not find the public key of the peer when it writes an xenc:EncryptedKey, so
+response.create cannot encrypt an assertion. Delete this file with the first xmlsec release
+that has the commit (tools/update-library.py does it).
+
 --- a/src/keyinfo.c
 +++ b/src/keyinfo.c
 @@ -410,6 +410,14 @@
