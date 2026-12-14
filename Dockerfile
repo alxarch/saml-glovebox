@@ -260,10 +260,23 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
 # The checks of the sources: `make lint`. They read the code with the headers of the
 # libraries and compile nothing that runs. The build does not need this stage: the CI job
 # `lint` builds it.
-FROM libraries AS lint
+#
+# The stage has the compiler and only the headers of the libraries, not their sources and
+# objects (500 MB): a machine that has the layers of this stage in a cache does not get the
+# layers of `libraries`. The tools are installed first, so a new version of a library keeps
+# that layer.
+#
+# clang-tidy-22, and not the clang-tidy of Debian (19): from version 22 it does not run its
+# checks on the declarations of the system headers. clang-format stays the one of Debian: a
+# new version can change the format.
+FROM toolchain AS lint
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends clang-format clang-tidy cppcheck \
+    && apt-get install --yes --no-install-recommends clang-format clang-tidy-22 cppcheck \
     && rm -rf /var/lib/apt/lists/*
+ENV CXX=/usr/local/bin/fil++ PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
+COPY --from=libraries /static/include /static/include
+COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
+COPY --from=libraries /src/reflect-cpp/include /src/reflect-cpp/include
 WORKDIR /project
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy /project/
 COPY tools/lint-file.sh /project/tools/
@@ -277,6 +290,7 @@ ARG LINT_PART=1
 ARG LINT_PARTS=1
 RUN --network=none --mount=type=cache,id=saml-glovebox-lint,target=/var/cache/lint,sharing=locked \
     make lint LINT_CACHE="${LINT_CACHE}" LINT_PART="${LINT_PART}" LINT_PARTS="${LINT_PARTS}" \
+      CLANG_TIDY=clang-tidy-22 \
       TIDY_TARGET="--target=$(cat /etc/filc-triple)" \
     && touch /lint-passed
 

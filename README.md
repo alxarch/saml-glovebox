@@ -200,7 +200,7 @@ docker build --target lint .
 ```
 
 The `lint` stage runs `make lint`: the format (`clang-format`), the static analyzer of the
-Fil-C compiler (`fil++ --analyze`), `clang-tidy` with the checks of `.clang-tidy`, and
+Fil-C compiler (`fil++ --analyze`), `clang-tidy` 22 with the checks of `.clang-tidy`, and
 `cppcheck`. They read `src/` with the headers of the libraries and compile nothing that
 runs. A finding stops the build.
 
