@@ -74,7 +74,7 @@ The exceptions to this list are the tag function of a union (see "Unions"), the 
 
 - **`Items<Item, Min, Max>`** (`src/items.hpp`) is a list with a minimum and a maximum
   number of items: `std::vector<Item> items`, the constants `min_items` and `max_items`, and
-  `operator==`. It is the only template of the project outside `src/json`. A list of the
+  `operator==`. It is the only template of the project. A list of the
   descriptor whose definition has minItems or maxItems has this type. The limits are part of
   the type, so the JSON layer refuses an array with a different number of items when it
   reads it. Each list is one alias in the model (`using DescriptorKeys = Items<DescriptorKey,
@@ -134,8 +134,9 @@ one line. The reviewer reads the name of the action and not the C++ syntax.
   `use_of` in `src/descriptor_model.hpp`).
 - A local lambda in the SAML code has one action, at most five lines, and no other lambda
   inside it. It does not outlive the call that uses it.
-- A parser callback in `src/json/` is a lambda in its parser function. The limits of the
-  parser function set its length.
+- The reader of a member of a file in `src/json/publish.cpp` and
+  `src/json/publish_request.cpp` is a lambda in the list of the members of its read function
+  (`FileMember` in `src/json/file_values.hpp`). It reads the value of one member.
 - `std::visit` with a generic lambda is permitted when each form has the same member:
   `std::visit([](const auto &form) { return &form.authn_context; }, requirement)`.
 - When the forms have different shapes, use a named visitor struct with one `operator()`
@@ -149,6 +150,8 @@ one line. The reviewer reads the name of the action and not the C++ syntax.
   the place of a loop. Do not use range pipelines or lazy views.
 - `std::function` is permitted for a callback parameter at an API boundary when a
   template or an interface is a worse choice. `xml::replace_logos` is the example.
+  `FileValueReader` in `src/json/file_values.hpp` is the type of the reader of a member of
+  a file.
 
 ### `auto`
 
@@ -184,7 +187,7 @@ A struct can use `bool operator==(...) const = default;` and
 
 `src/handles.hpp`, `src/xml/children.hpp` and `src/xml/xml.hpp` have the operators that C++
 requires for a resource handle and a `for` loop. A named visitor struct has one `operator()`
-for each form. `src/json/` has the templates of reflect-cpp. These files and forms are the
+for each form. These files and forms are the
 "unusual C++" of the project.
 
 ## Namespaces
@@ -197,7 +200,7 @@ short and clear with the name of the layer in front of them.
 | Namespace | Directory | What it has |
 | --- | --- | --- |
 | `xml` | `src/xml/` | The reading and the writing of XML: `xml::Node`, `xml::Name`, `xml::Element`, `xml::parse`, `xml::build_document`, and the name constants (`xml::SAML.Issuer`) |
-| `json` | `src/json/` | All JSON with reflect-cpp: a request line to a parameter struct, a result struct to a response line, the descriptor, the settings file and the log lines |
+| `json` | `src/json/` | All JSON, with yyjson: a request line to a parameter struct, a result struct to a response line, the descriptor, the settings file and the log lines |
 | `rpc` | `src/rpc/` | JSON-RPC: the lines of stdin and stdout, the request loop, the methods by name |
 | `profiles` | `src/profiles/` | The interoperability profiles and their rules: `profiles::Profile`, `profiles::check_response`, `profiles::check_authn_context` |
 | (none) | `src/` | All the other code: the SAML shapes and logic, `Refusal`, the handles, the limits, the settings, the words |
@@ -232,9 +235,6 @@ The rules:
   directory with the names (`src/xml/forward.hpp` has `xml::Node`). It does not write
   `namespace xml { struct Node; }` itself: that is a declaration of the namespace out of
   its directory.
-- A file of `src/json/` can declare a specialization in `namespace rfl` for reflect-cpp.
-  That is the only namespace declaration in `src/` that is not the namespace of its
-  directory.
 - The Makefile has the list of the namespace directories (`NAMESPACES`). A new namespace
   is a new directory and one word in that list.
 
@@ -468,25 +468,27 @@ descriptor, so it is in `src/metadata_description.hpp`, and only the files that 
 compile again when the descriptor changes. They are the same data that `openrpc.json` describes, so a method
 reads as a function of a Go or Python program that uses typed data.
 
-All JSON of the process goes through reflect-cpp, with yyjson as its reader and writer. No
-file of the project calls yyjson. Only the files of `src/json/` have JSON types: the other
-files give and get plain structs and the JSON text of a line.
+All JSON of the process is plain code on yyjson, a C library. The names of yyjson
+(`yyjson_...`) and the header `<yyjson.h>` are only in the files of `src/json/`: no file of
+a different directory has them. The other files give and get plain structs and JSON text.
 
-| File | What it does | Has JSON types |
+| File | What it does | Names yyjson |
 | --- | --- | --- |
 | `rpc/rpc.cpp` | Reads a request line and writes a response line, with the functions of `json/request.hpp` | No |
 | `rpc/dispatch.cpp` | For each method: decode the parameters, call the method, encode the result | No |
-| `json/reflect.hpp` | The reader, the writer and the processors of reflect-cpp, `StructPart`, `ReadPart`, the members of an object and the items of an array for the checks that a struct cannot state, and the parser of `std::optional` (a null is never "no value"). It includes no header of the project | Yes |
-| `json/request.cpp`, `json/response.hpp` | The envelope of JSON-RPC 2.0: the checks of a request line, the ID, the response with a result, the error response and `rpc.discover` | Yes |
-| `json/params_reflect.hpp`, `json/decode_shapes.cpp`, `json/decode_verify.cpp`, `json/decode_create.cpp`, `json/decode_response.cpp` | The JSON of a request to a parameter struct: the mirror struct of each method, the value types of its limits, the parsers of the shapes that a struct cannot state, and the refusal for an error of reflect-cpp | Yes |
-| `json/shapes_reflect.hpp` | The parsers of an element and a value of an attribute, which a request and a result both have | Yes |
-| `json/results_reflect.hpp`, `json/encode_shapes.cpp`, `json/encode_messages.cpp`, `json/encode_info.cpp` | A result struct to the JSON of a response: a mirror struct (suffix `Out`) for each shape | Yes |
-| `json/encode_metadata.cpp` | The result of `metadata.describe`: the projection of the descriptor, written by the parts of the descriptor | Yes |
-| `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the error of reflect-cpp with a place | Yes |
-| `json/descriptor_reflect.hpp`, `json/descriptor_parts.hpp`, `json/descriptor_roots.hpp`, `json/descriptor_texts.hpp` and `.cpp`, `json/descriptor_endpoints.hpp` and `.cpp`, `json/descriptor_ui.hpp` and `.cpp`, `json/descriptor_keys.hpp` and `.cpp`, `json/descriptor_extensions.hpp` and `.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | How reflect-cpp reads and writes the structs of `descriptor_model.hpp`: the words of the enums, the tag of each union, the two JSON names that C++ cannot write, and one header and one file for each group of parts of the model. `descriptor_reflect.hpp` includes all groups and the root objects | Yes |
+| `json/yy.hpp`, `json/yy.cpp` | The one wrapper over yyjson: the handles of a document (`Doc`, `MutDoc`), the functions that read a value (`member_of`, `members_of`, `items_of`, `text_of`, `integer_of`), the `put_` functions that add a member to an object, the response line with a result (`result_response`), and the version of yyjson (`json/library.hpp`) | Yes |
+| `json/request.cpp` | The envelope of JSON-RPC 2.0: the checks of a request line, the ID, the error response and `rpc.discover` | Yes |
+| `json/params.hpp`, `json/params.cpp`, `json/decode_shapes.cpp`, `json/decode_verify.cpp`, `json/decode_create.cpp`, `json/decode_response.cpp` | The JSON of a request to a parameter struct: the members of an object (`Members`), the `expect_` functions for a value and its limits, the refusals, and one read function for each object | Yes |
+| `json/results.hpp`, `json/encode_shapes.cpp`, `json/encode_messages.cpp`, `json/encode_info.cpp` | A result struct to the JSON of a response: one function for each shape, which makes its JSON value | Yes |
+| `json/encode_metadata.cpp` | The result of `metadata.describe`: the projection of the descriptor, written by the write functions of the descriptor | Yes |
+| `json/encode_entity.cpp` | The JSON file of a published entity, written by the write functions of the descriptor | Yes |
+| `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the JSON pointer of a problem | Yes |
+| `json/descriptor_parts.hpp`, `json/descriptor_values.cpp`, `json/descriptor_texts.cpp`, `json/descriptor_endpoints.cpp`, `json/descriptor_keys.cpp`, `json/descriptor_ui.cpp`, `json/descriptor_extensions.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | The read function and the write function of each struct of `descriptor_model.hpp`: one header that declares all of them, one file for the values that each group uses, one file for each group of the model, and one file for the members of each role | Yes |
 | `json/descriptor_checks.cpp` | The rules of `descriptor.schema.json` that the type of one value cannot state: two equal items, `conforms_to`, one key that can sign, an object with no member, the rules with `not` and the names of the extension attributes. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
-| `json/settings_file.cpp` | The settings file as generic JSON values, with the fields of the table of the settings | Yes |
+| `json/settings_file.cpp` | The settings file as JSON values, with the fields of the table of the settings | Yes |
 | `json/log_lines.cpp` | The JSON text of a log line | Yes |
+| `json/migrations.cpp` | The JSON text of `saml-glovebox sql migrations --format json` | Yes |
+| `json/file_values.hpp`, `json/file_values.cpp`, `json/publish.cpp`, `json/publish_request.cpp` | The JSON files of `saml-glovebox feed verify` and `saml-glovebox publish`: the values of a file and their problems, and one read function and one write function for each object | Yes |
 | `json/testing.cpp` | The JSON of the test methods of `src/testing/` | Yes |
 | `json/levels.cpp` | The levels of a JSON text, counted on its bytes | No |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
@@ -500,34 +502,70 @@ files give and get plain structs and the JSON text of a line.
 
 `settings.cpp` (the settings), `log.cpp` (the log lines) and `testing/test_methods.cpp`
 (the test methods) give and get plain structs; their JSON is in `src/json/`. The
-descriptor of the local entity has its structs in `descriptor_model.hpp`, a header with no
-JSON type; only the files `json/descriptor*.cpp` and `json/encode_metadata.cpp` include the
-mapping of the descriptor.
+descriptor of the local entity has its structs in `descriptor_model.hpp`, a header that
+does not name yyjson.
 
-**One mapping header for each document.** The parameters (`params_reflect.hpp`), the
-results (`results_reflect.hpp`) and the descriptor (`descriptor_reflect.hpp`) each have their
-own mapping header, and all three include `reflect.hpp`. The mapping of the descriptor is
-one header for each group of parts (`descriptor_texts.hpp`, `descriptor_keys.hpp`, ...), and
-`descriptor_reflect.hpp` includes all of them. A file that uses the parts of one group
-includes the header of that group and not `descriptor_reflect.hpp`: a change of the mapping
-of a different group does not compile it again. A group header includes the group headers
-of the types of its members. No file of the parameters, of the
-results, of the settings or of the log includes `descriptor_reflect.hpp` or
-`descriptor_model.hpp`, but `json/encode_metadata.cpp`, whose result holds a descriptor: a
-change of a struct of the descriptor compiles none of them again, and a change of a type of
-the interface compiles no file of the descriptor again.
+**Public headers and internal headers.** A file of a different directory includes only the
+public headers of `src/json/`: `decode.hpp`, `encode.hpp`, `descriptor.hpp`,
+`descriptor_checks.hpp`, `entity_file.hpp`, `levels.hpp`, `library.hpp`, `log_lines.hpp`,
+`migrations.hpp`, `publish.hpp`, `request.hpp`, `settings_file.hpp` and `testing.hpp`.
+Their functions take and give structs and text, and no public header names yyjson. Five
+headers are internal: `yy.hpp`, `params.hpp`, `results.hpp`, `descriptor_parts.hpp` and
+`file_values.hpp`. They name yyjson, and only the files of `src/json/` include them.
+
+**One wrapper.** `yy.hpp` is the one header that includes `<yyjson.h>`, and the other
+internal headers include `yy.hpp`. A file of `src/json/` can call a function of yyjson
+(`yyjson_is_obj`, `yyjson_mut_obj`), but the handle of a document, the read of a member and
+the `put_` functions come from `yy.hpp`. A document that is read (`Doc`) cannot be changed.
+A document that the program builds (`MutDoc`) owns each value that is made with it.
+
+**The name of a member is a text constant.** The `put_` functions take the name of the
+member as a `const char *`, and yyjson does not copy it: the document uses the pointer
+when it is written. Give a text constant (`put_text(doc, object, "id", message.id)`), and
+not the `c_str()` of a `std::string`. yyjson copies the text of a value.
+
+**Null is not "no value".** A `put_optional_` function adds nothing for no value. A
+parameter that is null is `wrong_type`, but where the shape permits null (a value of an
+attribute), and a descriptor has no null. The files of `saml-glovebox feed verify` and
+`saml-glovebox publish` are the exception: they have null for "no value", so such a member
+is always there (`json/publish.cpp`).
+
+**One internal header for each document.** The parameters (`params.hpp`), the results
+(`results.hpp`), the descriptor (`descriptor_parts.hpp`) and the files of
+`saml-glovebox publish` (`file_values.hpp`) each have their own internal header. No file of
+the parameters, of the results, of the settings, of the log or of `saml-glovebox publish`
+includes `descriptor_parts.hpp` or `descriptor_model.hpp`, but `json/encode_metadata.cpp`
+and `json/encode_entity.cpp`, whose JSON holds a descriptor: a change of a struct of the
+descriptor compiles none of them again, and a change of a type of the interface compiles no
+file of the descriptor again.
 
 **The refusal of a parameter.** The refusal of each problem of a parameter is
-`invalid_params` with a detail word: `params_refusal` gets it from the error text of
-reflect-cpp. A member that the object does not have is `unknown_parameter`, a necessary
-member that is not there is `missing_parameter`, and a value of a different type is
-`wrong_type`. A value type and a parser of `src/json/` give the error text `<detail>:
-<message>`, with the detail first. A rule on more than one value is in the conversion to
-the struct of `types.hpp`, which throws the refusal itself. A request with two problems is
-refused for the first one in the order of its JSON text.
+`invalid_params` with a detail word. A member that the object does not have, or has two
+times, is `unknown_parameter`, a necessary member that is not there is `missing_parameter`,
+a value of a different type is `wrong_type`, and a text or a number out of its limits is
+`out_of_range`. The first problem is the refusal, so the order of the checks is part of the
+interface (`json/params.hpp`): the value must be an object, then each member is read in the
+order of the JSON text, and after the last member each necessary member must be there, in
+the order of the `expect()` calls. The read function of each object has one loop of this
+form:
+
+```cpp
+Members members = expect_members(value, name);
+while (members.next()) {
+    if (members.take("format")) {
+        result.format = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+    } else {
+        throw unknown_parameter();
+    }
+}
+members.expect("value");
+```
+
+A rule on more than one value is examined after the read of all the parameters, and the
+read function throws the refusal itself.
 
 **Defaults are set at the edge.** The JSON-RPC layer is the edge of the process. It decides
-what a missing member means: the conversions of `json/decode*.cpp` set the default of each
+what a missing member means: the read functions of `json/decode*.cpp` set the default of each
 parameter that `openrpc.json` gives, and `json/encode*.cpp` writes the default of a result
 member that the message does not have. A method gets a value, not an `std::optional` with a default that it
 must know. For example, `response.create` gets a `Status`, and with no `status` in the
@@ -538,64 +576,57 @@ a new random value is the exception: the method sets it, and the comment of the 
 that can be absent from the message too, for example an XML attribute that is not written.
 
 To add a member to a result: add it to the struct in `types.hpp`, set it in `content.cpp`,
-add it to the mirror struct and its conversion in `json/encode*.cpp`, and describe it in
-`openrpc.json`. The tests examine each result against the schema of `openrpc.json`.
+write it with a `put_` function in `json/encode*.cpp` at its place in the order of
+`openrpc.json`, and describe it in `openrpc.json`. The tests examine each result against
+the schema of `openrpc.json`.
 
-## The JSON of the descriptor: reflect-cpp
+## The JSON of the descriptor
 
-The structs of `src/descriptor_model.hpp` are the source of truth of the descriptor, and
-reflect-cpp reads and writes them. A developer declares a struct, and the library does the
-JSON. That work is the members and their names, the required members, the closed object,
-the word of an enum and the tag of a union. The model has no type of reflect-cpp:
-the group headers of `json/descriptor_reflect.hpp` state the three things that C++ cannot.
+The structs of `src/descriptor_model.hpp` are the source of truth of the descriptor. The
+model does not name yyjson. Each struct of the model has one read function and one write
+function, and `json/descriptor_parts.hpp` declares all of them (`read_ui_info` and
+`ui_info_value` for `UiInfo`). A read function takes a JSON value and gives the struct. A
+write function gives the JSON value of a struct.
 
-- **The word of each tag.** A form of a union has its tag as a `static constexpr` constant
-  of an enum. The library needs the word as a type, so the header of the group of the union
-  gives the word of each form (a specialization of `rfl::internal::make_tag`).
-- **A JSON name that C++ cannot write.** `namespace` is a keyword, so a mirror struct in
-  `json/descriptor_texts.hpp` or `json/descriptor_extensions.hpp` gives that member its
-  JSON name. A `static_assert` on the number of fields stops the build when a field is added
-  to the struct or removed from it.
-- **The templates of this layer.** This layer is the one place with templates of the
-  project, but for `Items` (see "Do not use"): `StructPart` and `ReadPart`
-  (`json/reflect.hpp`), `WordParser`, `UnionPart`, `TextPart`, `NumberPart` and
-  `ListPart` (`json/descriptor_parts.hpp`), `MirrorPart` (`json/descriptor_extensions.hpp`),
-  `ParamText`, `ParamInteger`, `ParamWord`, `ParamList`, `ParamsLine` and `read_params` (`json/params_reflect.hpp`),
-  `ResultResponseJson` and `write_result_response` (`json/response.hpp`), `LogLineJson`
-  (`json/log_lines.cpp`), and the
-  specializations of `rfl::parsing::Parser`. They are the only way to tell the library how to read a type that
-  it does not know. The headers of reflect-cpp are system headers (`-isystem`). A warning
-  in them does not stop the build.
+The functions state by hand what `descriptor.schema.json` states: the members and their
+names, the required members, the closed object, the word of an enum, the tag of a union,
+and the form of each value. A developer who changes a struct of the model changes its two
+functions and the schema too. The executable does not load the schema; a test compares the
+executable and the schema for each example.
 
-**The parts.** reflect-cpp makes the read of a struct `always_inline`, so with no more
-work the read of the root object is one function with the code of all structs. Each struct
-and each union that is a member of a different struct is therefore a part: a full
-specialization of `rfl::parsing::Parser` whose read and write are not inline. The `.cpp`
-file of its group has the explicit instance (`template struct StructPart<UiInfo>;`), and
-the header of the group declares it `extern template`. Each file compiles the members
-of its own structs and calls the functions of the other parts. A new struct of the model
-that is a member of a different struct gets one specialization and one explicit instance. All
-reads and writes use the one set of processors `ReflectProcessors`: a different set makes
-a second copy of each part.
+- **The first problem.** A read function throws `FormProblem` for the first value that does
+  not have its form. In an object the first problem is the first one in the order of the
+  text: a member that the object cannot have, or a member whose value does not have its
+  form. A necessary member that is not there comes after these, in the order of the schema.
+  A list is examined item by item, and its number of items after that.
+- **The context.** Each read function takes `context`, the text in front of the message of a
+  problem. It names each member from the root object to the value. `json/descriptor.cpp`
+  makes the JSON pointer of a problem from these names, so the texts of the messages are
+  fixed.
+- **A union.** A union is a JSON object with a tag member. `read_union_tag` gives the word
+  of the tag, and the read function of the union selects the read of the form by that word.
+  The write function writes the tag and the members of the form.
+- **A JSON name that C++ cannot write.** The JSON has the member `namespace`. The model
+  calls it `namespace_uri`, because `namespace` is a keyword of C++
+  (`json/descriptor_texts.cpp`, `json/descriptor_extensions.cpp`).
+- **A member with no value** is not written, and a list with no item is not written
+  (`put_list`).
 
 **The values with a form.** A definition of the schema with a pattern, a length or a range is
 a struct of the model with one field (`EntityId { std::string text; }`), and a list with
 minItems or maxItems is an `Items` with its limits (`Items<DescriptorKey, 1, 8>`). These
-types have no check and no type of reflect-cpp. One partial specialization of
-`rfl::parsing::Parser` gives each `Items` its `ListPart`, and the `.cpp` file of its group
-has the explicit instance (`template struct ListPart<DescriptorKeys>;`). Their
-part (`TextPart`, `NumberPart`, `ListPart`) refuses a JSON value that does not agree, when
-reflect-cpp reads it, and writes each value as it is. The error message has the first 32
-bytes of a refused text at most.
+types have no check. The read function of each one (`read_entity_id`, `read_lang`,
+`read_keys`) refuses a JSON value that does not agree, and the write function writes each
+value as it is. The read function of a list gives the limits of its type to
+`expect_item_count`. The message of a problem has the first 32 bytes of a refused text at
+most.
 
 Each single-field rule of the schema (pattern, minLength and maxLength, minimum and maximum,
-minItems and maxItems) is a value type or an `Items`. The patterns are ctre patterns in
-`json/descriptor_parts.hpp`, with ASCII classes only: ctre reads the bytes of UTF-8. A
-pattern has no lookahead over the full text and no class that the next part of the pattern
-also agrees with in front of a group: in such a form ctre goes one level deeper for each
-byte, and a long text overflows the stack. A test of the pattern against the pattern of the
-schema on short and long texts comes before the change. The rules on more than one value,
-the rules with `not` and the byte rules stay in `json/descriptor_checks.cpp`.
+minItems and maxItems) is in the read function of its value. A pattern of the schema is a
+function of `src/descriptor_forms.hpp` (`is_uri`, `is_lang`), a loop on the bytes of the
+text and not a regular expression. The schema counts the characters of a text and not its
+bytes (`text_characters`). The rules on more than one value, the rules with `not` and the
+byte rules stay in `json/descriptor_checks.cpp`.
 
 ## Checks
 
