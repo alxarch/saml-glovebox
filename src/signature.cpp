@@ -38,7 +38,7 @@ KeysManager key_manager_of(const Certificate &certificate) {
     if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key.get()) < 0) {
         throw internal_error("certificate", "xmlsec cannot use a certificate of the metadata");
     }
-    key.release();
+    (void)key.release();
     return manager;
 }
 

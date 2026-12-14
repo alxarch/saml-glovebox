@@ -184,7 +184,7 @@ void sign_element(xmlDoc *document, const std::string &id) {
     if (!issuer.has_value() || xmlAddNextSibling(issuer.value().raw, signature) == nullptr) {
         throw internal_error("sign", "the element to sign has no issuer");
     }
-    signature_owner.release();
+    (void)signature_owner.release();
 
     sign_template(signature, signing_key(), signing_certificate());
 }
@@ -215,7 +215,7 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
     if (added == nullptr) {
         throw internal_error("sign", "the signature cannot be put in the document");
     }
-    signature_owner.release();
+    (void)signature_owner.release();
     sign_template(signature, key, certificate);
 }
 
@@ -455,7 +455,7 @@ static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey 
         xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), recipient.get()) < 0) {
         throw internal_error("encrypt", "xmlsec cannot use the encryption certificate");
     }
-    recipient.release();
+    (void)recipient.release();
 
     XmlSecKey originator = xmlsec_key(ephemeral);
     if (originator == nullptr || xmlSecKeySetName(originator.get(), BAD_CAST "_originator") < 0 ||

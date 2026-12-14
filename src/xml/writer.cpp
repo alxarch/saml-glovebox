@@ -78,8 +78,13 @@ static const CallerText *caller_text(const CallerElementChild &child) {
 }
 
 // The element child of a caller element, or nullptr for a text child.
-static const std::shared_ptr<CallerElement> *caller_element(const CallerElementChild &child) {
-    return std::get_if<std::shared_ptr<CallerElement>>(&child);
+static const CallerElement *caller_element(const CallerElementChild &child) {
+    const std::shared_ptr<CallerElement> *value =
+        std::get_if<std::shared_ptr<CallerElement>>(&child);
+    if (value == nullptr) {
+        return nullptr;
+    }
+    return value->get();
 }
 
 // Adds each child of a caller element to `element`.
