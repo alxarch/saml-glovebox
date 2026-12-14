@@ -135,7 +135,7 @@ void start_process(const Settings &settings) {
 
     state.keys = load_private_keys(state.settings.keys);
     state.retired_keys = load_private_keys(state.settings.retired_keys);
-    pair_keys(state.entity, state.keys, state.retired_keys);
+    state.signing = pair_keys(state.entity, state.keys, state.retired_keys);
     profiles::check_start(state.settings, state.entity);
     if (state.settings.signature_rsa_padding == RsaPadding::PSS &&
         !signing_key_suits_pss(state.entity)) {

@@ -12,12 +12,15 @@
 // At the end of the block, or when an exception leaves it, BIO_free runs.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include <libxml/tree.h>
 #include <libxml/xmlIO.h>
 #include <openssl/bio.h>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/x509.h>
 
@@ -97,8 +100,18 @@ struct ReleaseXmlSecKey {
         xmlSecKeyDestroy(key);
     }
 };
-// A key of xmlsec: a private key with its certificate, to make a signature.
+// A key of xmlsec: a private key, with its certificate to make a signature.
 using XmlSecKey = std::unique_ptr<xmlSecKey, ReleaseXmlSecKey>;
+
+#include <xmlsec/keysdata.h>
+
+struct ReleaseXmlSecKeyData {
+    void operator()(xmlSecKeyData *data) const {
+        xmlSecKeyDataDestroy(data);
+    }
+};
+// The value of a key of xmlsec, before a key has it.
+using XmlSecKeyData = std::unique_ptr<xmlSecKeyData, ReleaseXmlSecKeyData>;
 
 struct ReleaseXmlNode {
     void operator()(xmlNode *node) const {
@@ -166,5 +179,20 @@ struct FileDescriptor {
         if (value >= 0) {
             close(value);
         }
+    }
+};
+
+// Bytes that must not stay in the memory after their use: the text of a private key file. The
+// size does not change, so no copy of the bytes is left behind, and the bytes are set to 0 at
+// the end of the scope. It cannot be copied and cannot be moved.
+struct SecretBuffer {
+    std::vector<uint8_t> bytes;
+
+    explicit SecretBuffer(size_t size) : bytes(size) {
+    }
+    SecretBuffer(const SecretBuffer &) = delete;
+    SecretBuffer &operator=(const SecretBuffer &) = delete;
+    ~SecretBuffer() {
+        OPENSSL_cleanse(bytes.data(), bytes.size());
     }
 };

@@ -14,6 +14,7 @@
 #include "algorithms.hpp"
 #include "descriptor.hpp"
 #include "handles.hpp"
+#include "keys.hpp"
 #include "types.hpp"
 #include "xml/writer.hpp"
 
@@ -43,26 +44,22 @@ struct SignatureTemplate {
 // cannot make it.
 xmlNode *signature_template(xmlDoc *document, const SignatureTemplate &shape);
 
-// A private key (PEM) and its certificate (DER), for one signature.
-struct SigningMaterial {
-    std::string key_pem;
-    std::string certificate_der;
-};
-
 // Puts the values in `signature`, an element of signature_template that is in its place in
-// the document, with this key. Throws an internal error if xmlsec cannot sign.
-void sign_template(xmlNode *signature, const SigningMaterial &material);
+// the document, with `key` and its certificate. Throws an internal error if xmlsec cannot
+// sign.
+void sign_template(xmlNode *signature, const PrivateKey &key, const Certificate &certificate);
 
 // Signs the element of the document that has the ID `id`: an enveloped signature with
 // exclusive canonicalization, one reference to the element, and the signing certificate of
 // the local entity in ds:KeyInfo. The signature element is put after the saml:Issuer child.
 void sign_element(xmlDoc *document, const std::string &id);
 
-// Signs the root of the document with `method` and the key of `material`: an enveloped
+// Signs the root of the document with `method` and `key`: an enveloped
 // signature with exclusive canonicalization, one reference with an empty URI (the whole
-// document), the PrefixList `xs`, and the certificate of `material` in ds:KeyInfo. The
+// document), the PrefixList `xs`, and `certificate` in ds:KeyInfo. The
 // signature is the first child of the root. SPECIFICATION.md, sections 13.1.6 and 13.4.
-void sign_root_with_key(xmlDoc *document, SignatureMethod method, const SigningMaterial &material);
+void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateKey &key,
+                        const Certificate &certificate);
 
 // Signs the root of the document as sign_root_with_key does, with the signing key of the
 // local entity and the algorithm of signing_signature_method.
@@ -74,7 +71,7 @@ SignatureMethod signing_signature_method();
 
 // The certificate of the signing key of the local entity: the first signing certificate of
 // the descriptor that has a key.
-Certificate signing_certificate();
+const Certificate &signing_certificate();
 
 // The size in bits of the signing key of the local entity.
 int64_t signing_key_bits();

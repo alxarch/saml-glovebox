@@ -48,7 +48,7 @@ Doc parse_own(const std::string &bytes, size_t max_bytes);
 // adds the `<` and `=` bytes of the text to `counts`. Throws a Refusal ("limit") if the sum
 // is more than 2 times the element limit or the attribute limit. Decrypted data goes
 // through this function before it is put in the document.
-void count_markup(const std::string &text, Counts &counts);
+void count_markup(std::string_view text, Counts &counts);
 
 // Parses decrypted data as content of `parent`, with the namespace declarations of `parent`
 // and of the elements around it. The document does not change: the result is not in the
@@ -56,7 +56,7 @@ void count_markup(const std::string &text, Counts &counts);
 // the elements around the new nodes, and the counts of the new data are added to `counts`.
 // An ID of the new elements must not be in the document. Throws a Refusal if a rule is
 // broken.
-DetachedNodes parse_added_content(xmlNode *parent, const std::string &text, Counts &counts);
+DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts &counts);
 
 // Puts `content` in the place of `replaced`, releases `replaced`, and registers the IDs of
 // the new elements. `content` is the result of parse_added_content for the parent of

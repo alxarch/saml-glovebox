@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <libxml/xmlerror.h>
@@ -16,6 +17,7 @@
 #include "algorithms.hpp"
 #include "base64.hpp"
 #include "handles.hpp"
+#include "keys.hpp"
 #include "limits.hpp"
 #include "process.hpp"
 #include "profile_rules.hpp"
@@ -35,7 +37,10 @@ struct DecryptionKey {
 struct DecryptionKeys {
     // One keys manager of xmlsec for each key. Each one has one private key.
     std::vector<DecryptionKey> keys;
-    // The index of the key that decrypted the last element. It is tried first for the next.
+    // The index of the key that decrypted the last element. It is tried first for the next. It
+    // is the one state that a request leaves for the next request. It changes the order of
+    // the work only: the result and the errors do not name the key, but the time, and with many
+    // keys MAX_KEY_OPERATIONS, can depend on it. A process for each request has no such state.
     size_t last_used = 0;
 };
 
@@ -45,20 +50,18 @@ static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
         throw internal_error("keys_manager", "xmlsec cannot make a keys manager");
     }
-    xmlSecKey *loaded = xmlSecCryptoAppKeyLoadMemory(
-        reinterpret_cast<const xmlSecByte *>(key.pem.data()),
-        static_cast<xmlSecSize>(key.pem.size()), xmlSecKeyDataFormatPem, nullptr, nullptr, nullptr);
+    XmlSecKey loaded = xmlsec_key(key.pkey);
     if (loaded == nullptr) {
-        throw internal_error("key", "xmlsec cannot read a private key");
-    }
-    if (xmlSecKeySetName(loaded, BAD_CAST name.c_str()) < 0) {
-        xmlSecKeyDestroy(loaded);
-        throw internal_error("key", "xmlsec cannot name a private key");
-    }
-    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), loaded) < 0) {
-        xmlSecKeyDestroy(loaded);
         throw internal_error("key", "xmlsec cannot use a private key");
     }
+    if (xmlSecKeySetName(loaded.get(), BAD_CAST name.c_str()) < 0) {
+        throw internal_error("key", "xmlsec cannot name a private key");
+    }
+    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), loaded.get()) < 0) {
+        throw internal_error("key", "xmlsec cannot use a private key");
+    }
+    // The manager owns the key after this line.
+    (void)loaded.release();
     return manager;
 }
 
@@ -946,10 +949,12 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
             xmlStrEqual(context->type, xmlSecTypeEncContent) != 1) {
             continue;
         }
-        std::string plain;
+        // A view of the buffer: a copy would stay in the memory. The context clears the buffer
+        // when it is released, also for a key that is not the correct one.
+        std::string_view plain = "";
         if (xmlSecBufferGetData(buffer) != nullptr) {
-            plain = std::string(reinterpret_cast<const char *>(xmlSecBufferGetData(buffer)),
-                                xmlSecBufferGetSize(buffer));
+            plain = std::string_view(reinterpret_cast<const char *>(xmlSecBufferGetData(buffer)),
+                                     xmlSecBufferGetSize(buffer));
         }
 
         // Each cause of a failed decryption has the same answer: the element stays

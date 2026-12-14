@@ -16,6 +16,7 @@
 #include "libraries.hpp"
 #include "limits.hpp"
 #include "log.hpp"
+#include "memory_protection.hpp"
 #include "metadata_command.hpp"
 #include "migrations.hpp"
 #include "process.hpp"
@@ -141,7 +142,8 @@ static std::string migrations_output(MigrationsFormat format) {
 }
 
 // Does the work of the command line. Returns the exit status. Each command starts only the
-// parts that it uses: the help, the schemas and the SQL start no library.
+// parts that it uses: the help, the schemas and the SQL start no library. A command that reads
+// a private key calls protect_memory first.
 static int32_t run(const std::vector<std::string> &arguments) {
     Command command = parse_command(arguments);
     switch (name_of(command)) {
@@ -153,25 +155,30 @@ static int32_t run(const std::vector<std::string> &arguments) {
         start_libraries();
         return print(version_text());
     case JsonrpcServe::name:
+        protect_memory();
         start_libraries();
         start_process(std::get<JsonrpcServe>(command).settings);
         return serve();
     case JsonrpcCheck::name:
+        protect_memory();
         start_libraries();
         start_process(std::get<JsonrpcCheck>(command).settings);
         return print("saml-glovebox: the settings, the descriptor and the keys are correct\n");
     case JsonrpcSelfTest::name:
+        protect_memory();
         start_libraries();
         start_process(std::get<JsonrpcSelfTest>(command).settings);
         run_self_test();
         return print("saml-glovebox: the self-test passed\n");
     case MetadataSign::name:
+        protect_memory();
         start_libraries();
         return run_metadata_sign(std::get<MetadataSign>(command));
     case FeedVerify::name:
         start_libraries();
         return exit_code(run_feed_verify(std::get<FeedVerify>(command)));
     case Publish::name:
+        protect_memory();
         start_libraries();
         return exit_code(run_publish(std::get<Publish>(command)));
     case PrintMigrations::name:

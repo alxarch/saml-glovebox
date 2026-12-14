@@ -75,7 +75,7 @@ static void check_bytes(const std::string &bytes) {
     }
 }
 
-void count_markup(const std::string &text, Counts &counts) {
+void count_markup(std::string_view text, Counts &counts) {
     for (char character : text) {
         if (character == '<') {
             counts.tags = counts.tags + 1;
@@ -194,7 +194,7 @@ Doc parse_own(const std::string &bytes, size_t max_bytes) {
 
 static void collect_ids(xmlNode *element, std::vector<xmlAttr *> &ids);
 
-DetachedNodes parse_added_content(xmlNode *parent, const std::string &text, Counts &counts) {
+DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts &counts) {
     if (text.find('\0') != std::string::npos) {
         throw malformed("encoding", "the encoding of the data is not permitted");
     }
