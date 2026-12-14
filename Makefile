@@ -85,8 +85,8 @@ ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"
 COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
   | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')
 # The clang-tidy program. From version 22 it does not run its checks on the declarations of
-# the system headers (the libraries, -isystem): a file that includes reflect-cpp takes about
-# 4 seconds, and not 20. The `lint` stage of the Dockerfile gives clang-tidy-22.
+# the system headers (the libraries, -isystem). The `lint` stage of the Dockerfile gives
+# clang-tidy-22.
 CLANG_TIDY ?= clang-tidy
 # The compiler options of clang-tidy.
 TIDY_FLAGS = $(TIDY_TARGET) -nostdinc -nostdinc++ $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)

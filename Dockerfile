@@ -268,7 +268,6 @@ RUN apt-get update \
 ENV CXX=/usr/local/bin/fil++ PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
 COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
-COPY --from=libraries /src/reflect-cpp/include /src/reflect-cpp/include
 WORKDIR /project
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy /project/
 COPY tools/lint-file.sh /project/tools/
