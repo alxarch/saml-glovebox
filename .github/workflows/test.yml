@@ -204,7 +204,14 @@ jobs:
           build-args: |
             LINT_PART=${{ matrix.part }}
             LINT_PARTS=4
-          cache-from: type=gha,scope=amd64
+          # `amd64` has the layers of the libraries, from the job `test`. `lint` has the
+          # layers of this stage, with the tools and the headers: with them, the job does
+          # not install the tools and does not get the layers of the libraries. Part 1
+          # writes it; the parts differ only in the last step.
+          cache-from: |
+            type=gha,scope=lint
+            type=gha,scope=amd64
+          cache-to: ${{ matrix.part == 1 && 'type=gha,scope=lint,mode=min' || '' }}
       # Also after a failure: the next run then checks or compiles only the rest.
       - uses: docker/build-push-action@v7
         if: ${{ !cancelled() }}
