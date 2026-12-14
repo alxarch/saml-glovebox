@@ -204,16 +204,16 @@ RUN fetch reflect-cpp \
 #   are not yet an OASIS/W3C SAML profile.
 ARG XMLSEC1_VERSION=1.3.13
 ARG XMLSEC1_SHA256=7e500061eed734c55d74c786998e7562e55b1aaa72a2dff8ce3130b4c5b832d5
-# patches/xmlsec1-1.3.13-encryptedkey-key-search.patch is the change of the xmlsec commit
-# a288006e, which is not in a release. Without it, xmlsec 1.3.13 does not find the public
-# key of the peer when it writes an xenc:EncryptedKey, so response.create cannot encrypt an
-# assertion. Remove the patch with the first xmlsec release that has the commit.
+# patches/xmlsec1-*.patch are changes of xmlsec that are not in a release. The start of each
+# file states its reason. A patch that does not apply stops the build.
 COPY patches /patches
 RUN fetch xmlsec1 \
       "https://github.com/lsh123/xmlsec/releases/download/${XMLSEC1_VERSION}/xmlsec1-${XMLSEC1_VERSION}.tar.gz" \
       "${XMLSEC1_SHA256}" \
     && cd /src/xmlsec1 \
-    && patch --strip=1 --forward --batch </patches/xmlsec1-1.3.13-encryptedkey-key-search.patch \
+    && for patch in /patches/xmlsec1-*.patch; do \
+      if [ -e "${patch}" ]; then patch --strip=1 --forward --batch <"${patch}" || exit 1; fi; \
+    done \
     && ./configure \
       --host="$(cat /etc/filc-triple)" \
       --prefix=/static \

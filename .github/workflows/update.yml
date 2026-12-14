@@ -1,0 +1,68 @@
+name: update
+
+# Opens a pull request for each new release of OpenSSL, libxml2 and xmlsec, and starts its
+# tests. A person reads and merges it. Then the workflow `tag` makes the release.
+#
+# The setting "Allow GitHub Actions to create and approve pull requests" of the repository
+# (Settings, Actions, General) must be on.
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update
+
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [openssl, libxml2, xmlsec1]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LIBRARY: ${{ matrix.library }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Update the Dockerfile
+        id: update
+        run: |
+          version="$(tools/update-library.py "$LIBRARY" --summary "$RUNNER_TEMP/summary.md")"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      # One branch and one pull request for each version. A pull request that a person closed
+      # is not opened again, and a branch that a person changed is not written again.
+      - name: Open the pull request
+        if: steps.update.outputs.version != ''
+        env:
+          VERSION: ${{ steps.update.outputs.version }}
+        run: |
+          branch="update/$LIBRARY-$VERSION"
+          title="build: update $LIBRARY to $VERSION"
+          if [ "$(gh pr list --state all --head "$branch" --json number --jq length)" != 0 ]; then
+            echo "$branch has a pull request"
+            exit 0
+          fi
+          if ! git ls-remote --exit-code origin "refs/heads/$branch"; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch --create "$branch"
+            git add Dockerfile patches
+            git commit --message "$title"
+            git push origin "$branch"
+          fi
+          gh pr create --base main --head "$branch" --title "$title" \
+            --body-file "$RUNNER_TEMP/summary.md"
+          # GitHub starts no workflow for a push or a pull request of GITHUB_TOKEN, but it
+          # does for workflow_dispatch. The checks are on the same commit.
+          gh workflow run test.yml --ref "$branch"
