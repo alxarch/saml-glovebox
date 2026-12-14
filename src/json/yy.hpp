@@ -83,8 +83,7 @@ yyjson_mut_val *texts_value(yyjson_mut_doc *doc, const std::vector<std::string> 
 // adds nothing for no value: no JSON of the process has null for "no value".
 void put_value(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                yyjson_mut_val *value);
-void put_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
-              std::string_view text);
+void put_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name, std::string_view text);
 void put_integer(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name, int64_t number);
 void put_bool(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name, bool flag);
 void put_texts(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
