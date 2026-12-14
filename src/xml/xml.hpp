@@ -79,6 +79,10 @@ void register_ids_in(xmlNode *element);
 // attribute in the ID table, and a freed attribute would leave a dangling entry.
 void remove_ids_in(xmlNode *element);
 
+// Removes `node` from its document and frees it. The function first removes the IDs in
+// `node` and in its child elements. Use this function for a node that is in a document.
+void remove_node(xmlNode *node);
+
 // ---- Node: one element, with methods ----
 
 struct NodeChildren;

@@ -265,8 +265,7 @@ void replace_with_content(xmlNode *replaced, DetachedNodes content) {
         xmlAddPrevSibling(replaced, node);
         node = next;
     }
-    xmlUnlinkNode(replaced);
-    xmlFreeNode(replaced);
+    remove_node(replaced);
     for (xmlNode *element : elements) {
         register_ids_in(element);
     }
@@ -354,6 +353,15 @@ void remove_ids_in(xmlNode *element) {
     for (xmlNode *child = element->children; child != nullptr; child = child->next) {
         remove_ids_in(child);
     }
+}
+
+void remove_node(xmlNode *node) {
+    if (node == nullptr) {
+        return;
+    }
+    remove_ids_in(node);
+    xmlUnlinkNode(node);
+    xmlFreeNode(node);
 }
 
 // The first node from `node` on, in the list of its siblings, that is an element, or

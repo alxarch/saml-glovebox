@@ -16,6 +16,7 @@
 #include <memory>
 
 #include <libxml/tree.h>
+#include <libxml/xmlIO.h>
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/x509.h>
@@ -27,6 +28,14 @@ struct ReleaseXmlText {
 };
 // Text that libxml2 made, for example the value of an attribute.
 using XmlText = std::unique_ptr<xmlChar, ReleaseXmlText>;
+
+struct ReleaseXmlOutputBuffer {
+    void operator()(xmlOutputBuffer *buffer) const {
+        xmlOutputBufferClose(buffer);
+    }
+};
+// A buffer of libxml2 for the output of a writer, for example canonicalization.
+using XmlOutputBuffer = std::unique_ptr<xmlOutputBuffer, ReleaseXmlOutputBuffer>;
 
 struct ReleasePkey {
     void operator()(EVP_PKEY *key) const {

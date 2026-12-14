@@ -389,19 +389,21 @@ static std::string canonical_signed_info(xml::Node signed_info) {
     xmlDocSetRootElement(copy_document.get(), copy);
     xml::declare_namespaces_in_scope(signed_info, xml::Node(copy));
 
-    xmlOutputBuffer *output = xmlAllocOutputBuffer(nullptr);
+    XmlOutputBuffer output(xmlAllocOutputBuffer(nullptr));
     if (output == nullptr) {
         throw internal_error("canonicalization", "no memory for the canonical form");
     }
     std::string canonical;
     int32_t status = xmlC14NExecute(copy_document.get(), nullptr, nullptr, XML_C14N_EXCLUSIVE_1_0,
-                                    pointers.data(), with_comments, output);
+                                    pointers.data(), with_comments, output.get());
     if (status >= 0) {
-        xmlOutputBufferFlush(output);
-        canonical = std::string(reinterpret_cast<const char *>(xmlOutputBufferGetContent(output)),
-                                xmlOutputBufferGetSize(output));
+        xmlOutputBufferFlush(output.get());
+        const unsigned char *content = xmlOutputBufferGetContent(output.get());
+        if (content != nullptr) {
+            canonical = std::string(reinterpret_cast<const char *>(content),
+                                    xmlOutputBufferGetSize(output.get()));
+        }
     }
-    xmlOutputBufferClose(output);
     // If libxml2 cannot make the canonical form (a relative namespace URI, for example),
     // the text is empty, and no signature value is valid for it.
     return canonical;
@@ -479,9 +481,7 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
 static void remove_key_info(xml::Node signature) {
     for (xml::Node child : signature.children()) {
         if (child.name() == xml::DSIG.KeyInfo) {
-            xml::remove_ids_in(child.raw);
-            xmlUnlinkNode(child.raw);
-            xmlFreeNode(child.raw);
+            xml::remove_node(child.raw);
         }
     }
 }
