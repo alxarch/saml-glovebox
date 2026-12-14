@@ -34,7 +34,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      # The compiler cache (ccache) and the records of `make lint` of an earlier run. A run
+      # reads the caches of its own branch and of main. No garbage collection: BuildKit must
+      # not delete the caches before the job saves them.
       - uses: docker/setup-buildx-action@v4
+        with:
+          buildkitd-flags: --oci-worker-gc=false
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: compile-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: compile-${{ matrix.arch }}-
+      - run: mkdir -p .build-cache
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: cache-load
+          provenance: false
+          build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+          build-contexts: saved-cache=.build-cache
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -49,6 +67,22 @@ jobs:
           path: out/usr/bin/saml-glovebox
           if-no-files-found: error
           retention-days: 5
+      # Also after a failure: the next run then checks or compiles only the rest.
+      - uses: docker/build-push-action@v7
+        if: ${{ !cancelled() }}
+        with:
+          context: .
+          target: cache-save
+          provenance: false
+          build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+          outputs: type=local,dest=.build-cache-new
+      - run: rm -rf .build-cache && mv .build-cache-new .build-cache
+        if: ${{ !cancelled() }}
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: .build-cache
+          key: compile-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The PostgreSQL replay tests, with the executable of the job `test`.
   postgres:
@@ -119,13 +153,47 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      # The compiler cache (ccache) and the records of `make lint` of an earlier run. A run
+      # reads the caches of its own branch and of main. No garbage collection: BuildKit must
+      # not delete the caches before the job saves them.
       - uses: docker/setup-buildx-action@v4
+        with:
+          buildkitd-flags: --oci-worker-gc=false
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-
+      - run: mkdir -p .build-cache
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: cache-load
+          provenance: false
+          build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+          build-contexts: saved-cache=.build-cache
       - uses: docker/build-push-action@v7
         with:
           context: .
           target: lint
           provenance: false
           cache-from: type=gha,scope=amd64
+      # Also after a failure: the next run then checks or compiles only the rest.
+      - uses: docker/build-push-action@v7
+        if: ${{ !cancelled() }}
+        with:
+          context: .
+          target: cache-save
+          provenance: false
+          build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+          outputs: type=local,dest=.build-cache-new
+      - run: rm -rf .build-cache && mv .build-cache-new .build-cache
+        if: ${{ !cancelled() }}
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: .build-cache
+          key: lint-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The references, the descriptions and the examples of the JSON documents.
   schema:

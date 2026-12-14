@@ -251,8 +251,10 @@ COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-r
 COPY src /project/src
 COPY sql /project/sql
 RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
-    CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERTYPE=clang \
-    make -C /project -j"$(nproc)" VERSION="${VERSION}" COMPILER_LAUNCHER=ccache \
+    export CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERTYPE=clang CCACHE_MAXSIZE=500M \
+    && ccache --zero-stats \
+    && make -C /project -j"$(nproc)" VERSION="${VERSION}" COMPILER_LAUNCHER=ccache \
+    && ccache --show-stats \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
 
 # The checks of the sources: `make lint`. They read the code with the headers of the
@@ -264,9 +266,38 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /project
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy /project/
+COPY tools/lint-file.sh /project/tools/
 COPY src /project/src
 COPY sql /project/sql
-RUN --network=none make lint TIDY_TARGET="--target=$(cat /etc/filc-triple)" && touch /lint-passed
+# The cache of BuildKit (id saml-glovebox-lint) has a record of each file that passed, so a
+# build checks only the files that changed. `--build-arg LINT_CACHE=` checks all the files.
+ARG LINT_CACHE=/var/cache/lint
+RUN --network=none --mount=type=cache,id=saml-glovebox-lint,target=/var/cache/lint,sharing=locked \
+    make lint LINT_CACHE="${LINT_CACHE}" TIDY_TARGET="--target=$(cat /etc/filc-triple)" \
+    && touch /lint-passed
+
+# The two caches of BuildKit (ccache and lint) as files, for a machine that is new for each
+# build, as a machine of GitHub Actions is. BuildKit exports its layers, and not these caches.
+# `cache-load` fills the caches from the directory that the build context `saved-cache` names,
+# and `cache-save` gives the directory for the next build:
+#   docker build --target cache-load --build-arg CACHE_RUN=N --build-context saved-cache=DIR .
+#   docker build --target cache-save --build-arg CACHE_RUN=N --output type=local,dest=DIR .
+# N is a new value for each run, so that BuildKit runs the step again. Do not use --no-cache
+# for that: it gives the step new and empty caches.
+FROM scratch AS saved-cache
+FROM ${DEBIAN_IMAGE} AS cache-load
+ARG CACHE_RUN
+RUN --mount=type=cache,id=saml-glovebox-ccache,target=/cache/ccache,sharing=locked \
+    --mount=type=cache,id=saml-glovebox-lint,target=/cache/lint,sharing=locked \
+    --mount=type=bind,from=saved-cache,target=/saved \
+    cp -R --preserve=timestamps /saved/. /cache/ && echo "cache run ${CACHE_RUN}"
+FROM ${DEBIAN_IMAGE} AS cache-files
+ARG CACHE_RUN
+RUN --mount=type=cache,id=saml-glovebox-ccache,target=/cache/ccache,sharing=locked \
+    --mount=type=cache,id=saml-glovebox-lint,target=/cache/lint,sharing=locked \
+    cp -R --preserve=timestamps /cache /saved && echo "cache run ${CACHE_RUN}"
+FROM scratch AS cache-save
+COPY --from=cache-files /saved /
 
 # The headers that the compiler reads, for the editor of a developer: tools/editor-setup.py
 # writes them to .headers/ and makes compile_commands.json. flags.txt has the compiler

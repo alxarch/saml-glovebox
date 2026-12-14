@@ -1,8 +1,11 @@
 build
+.build-cache
+.build-cache-new
 dist
 docs
 *.md
-tools
+tools/*
+!tools/lint-file.sh
 .headers
 **/__pycache__
 **/.pytest_cache

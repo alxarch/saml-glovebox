@@ -1,0 +1,44 @@
+#!/bin/sh
+# Runs the static analyzer of the Fil-C compiler and clang-tidy on one source file:
+#
+#     CXX=... ANALYZE_FLAGS=... LINT_TIDY_FLAGS=... tools/lint-file.sh src/keys.cpp
+#
+# `make lint` runs it for each file. With LINT_CACHE=DIR, a file that passed is not checked
+# again while nothing that the two tools read has changed. The name of the record in DIR is a
+# SHA-256 of all of it: the bytes of the source file and of each header and #embed file that it
+# includes (also those of the libraries and of the compiler), the options, .clang-tidy, this
+# script, and the versions of the two tools. The times of the files are not in it, so the
+# record is correct in a new checkout. Only a pass is recorded: a file with a problem is
+# checked each time.
+set -eu
+file=$1
+
+# The options have quotes ('"0.0.0"'), so `eval` reads them as the shell of make does.
+check() {
+  eval "$CXX --analyze --analyzer-output text -Werror $ANALYZE_FLAGS \"\$file\" -o /dev/null"
+  eval "clang-tidy --quiet \"\$file\" -- $LINT_TIDY_FLAGS"
+}
+
+if [ -z "${LINT_CACHE:-}" ]; then
+  check
+  exit 0
+fi
+
+# -M writes a make rule, "file.o: file.cpp header.hpp ...", with a "\" at the end of a line.
+# A file that is not found stops the script: the record would not be complete.
+rule=$(eval "$CXX $ANALYZE_FLAGS -M \"\$file\"")
+inputs=$(printf '%s\n' "$rule" | sed -e '1s/^[^:]*://' -e 's/\\$//' | tr -s ' ' '\n' | sed '/^$/d')
+digests=$(printf '%s\n' "$inputs" | sort -u | xargs sha256sum .clang-tidy "$0")
+versions=$("$CXX" --version; clang-tidy --version)
+record=$(printf '%s\n' "$file" "$digests" "$versions" "$ANALYZE_FLAGS" "$LINT_TIDY_FLAGS" \
+  | sha256sum | cut -d ' ' -f 1)
+
+if [ -e "$LINT_CACHE/$record" ]; then
+  # The time of the record tells when it was used: `make lint` removes the old ones.
+  touch "$LINT_CACHE/$record"
+  exit 0
+fi
+check
+mkdir -p "$LINT_CACHE"
+echo "$file" >"$LINT_CACHE/$record"
+echo "checked $file"
