@@ -1,0 +1,115 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run of the old push.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+  DOCKER_BUILD_SUMMARY: "false"
+
+jobs:
+  # Builds the executable with Fil-C and runs its tests (the `test` stage of the
+  # Dockerfile), on a machine of each architecture. The test stage runs each time; the
+  # libraries come from the cache.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          no-cache-filters: test
+          provenance: false
+          outputs: type=local,dest=out
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+      - uses: actions/upload-artifact@v7
+        with:
+          name: saml-glovebox-${{ matrix.arch }}
+          path: out/usr/bin/saml-glovebox
+          if-no-files-found: error
+          retention-days: 5
+
+  # The PostgreSQL replay tests, with the executable of the job `test`.
+  postgres:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["16", "17", "18"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:${{ matrix.version }}
+        env:
+          POSTGRES_USER: saml_glovebox
+          POSTGRES_PASSWORD: saml_glovebox
+          POSTGRES_DB: saml_glovebox
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username saml_glovebox"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: saml-glovebox-amd64
+          path: bin
+      - name: Test
+        env:
+          SAML_GLOVEBOX: ${{ github.workspace }}/bin/saml-glovebox
+          SAML_GLOVEBOX_POSTGRES_URL: postgresql://saml_glovebox:saml_glovebox@localhost:5432/saml_glovebox
+        run: |
+          chmod +x bin/saml-glovebox
+          python3 -I test/postgres/test_replay_postgres.py
+
+  # The checks of the sources (the `lint` stage of the Dockerfile): the format, the static
+  # analyzer of the Fil-C compiler, clang-tidy and cppcheck. They compile nothing that runs.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: lint
+          provenance: false
+          cache-from: type=gha,scope=amd64
+
+  # The references, the descriptions and the examples of the JSON documents.
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema==4.25.1
+          "$RUNNER_TEMP/venv/bin/python" docs/check-schema.py
