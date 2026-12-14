@@ -15,6 +15,9 @@
 #include "words.hpp"
 #include "xml/xml.hpp"
 
+// The top-level status code of a response. Throws a Refusal if the response has no status.
+std::string status_code(xml::Node root);
+
 // A message after verification. Each element that is still in the document has a verified
 // signature of its own, or has no signature of its own.
 struct VerifiedMessage {

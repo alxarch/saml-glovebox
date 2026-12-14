@@ -28,17 +28,17 @@ KeysManager key_manager_of(const Certificate &certificate) {
     }
     // The key of the certificate, from its DER bytes. The manager owns the key after
     // xmlSecCryptoAppDefaultKeysMngrAdoptKey.
-    xmlSecKey *key =
+    XmlSecKey key(
         xmlSecCryptoAppKeyLoadMemory(reinterpret_cast<const xmlSecByte *>(certificate.der.data()),
                                      static_cast<xmlSecSize>(certificate.der.size()),
-                                     xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr);
+                                     xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr));
     if (key == nullptr) {
         throw internal_error("certificate", "xmlsec cannot read a certificate of the metadata");
     }
-    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key) < 0) {
-        xmlSecKeyDestroy(key);
+    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key.get()) < 0) {
         throw internal_error("certificate", "xmlsec cannot use a certificate of the metadata");
     }
+    key.release();
     return manager;
 }
 

@@ -172,11 +172,12 @@ void sign_element(xmlDoc *document, const std::string &id) {
     // The type of a typed attribute value has the prefix "xs" (create.cpp). Only a value
     // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
     // has it.
-    XmlNodeOwner signature_owner(signature_template(document, {
-                                                                .method = signing_signature_method(),
-                                                                .uri = "#" + id,
-                                                                .inclusive_prefixes = "xs",
-                                                            }));
+    XmlNodeOwner signature_owner(
+        signature_template(document, {
+                                        .method = signing_signature_method(),
+                                        .uri = "#" + id,
+                                        .inclusive_prefixes = "xs",
+                                    }));
     xmlNode *signature = signature_owner.get();
     // SAML: the signature is after the issuer.
     std::optional<xml::Node> issuer = xml::Node(element).find_one_child(xml::SAML.Issuer);
@@ -344,29 +345,28 @@ static std::string percent_encode(const std::string &text) {
 // Signature has them.
 static std::string sign_text(const std::string &text, SignatureMethod method) {
     const Pkey &key = signing_key().pkey;
-    EVP_MD_CTX *context = EVP_MD_CTX_new();
+    DigestContext context(EVP_MD_CTX_new());
     if (context == nullptr) {
         throw internal_error("sign", "OpenSSL cannot make a signature context");
     }
     std::string signature;
     size_t size = 0;
-    bool done = EVP_DigestSignInit(context, nullptr, EVP_sha256(), nullptr, key.get()) == 1;
+    bool done = EVP_DigestSignInit(context.get(), nullptr, EVP_sha256(), nullptr, key.get()) == 1;
     if (done && signature_method_is_pss(method)) {
-        EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context);
+        EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context.get());
         done = padding != nullptr &&
                EVP_PKEY_CTX_set_rsa_padding(padding, RSA_PKCS1_PSS_PADDING) == 1 &&
                EVP_PKEY_CTX_set_rsa_pss_saltlen(padding, RSA_PSS_SALTLEN_DIGEST) == 1 &&
                EVP_PKEY_CTX_set_rsa_mgf1_md(padding, EVP_sha256()) == 1;
     }
-    done = done && EVP_DigestSign(context, nullptr, &size,
+    done = done && EVP_DigestSign(context.get(), nullptr, &size,
                                   reinterpret_cast<const uint8_t *>(text.data()), text.size()) == 1;
     if (done) {
         signature.resize(size);
-        done = EVP_DigestSign(context, reinterpret_cast<uint8_t *>(signature.data()), &size,
+        done = EVP_DigestSign(context.get(), reinterpret_cast<uint8_t *>(signature.data()), &size,
                               reinterpret_cast<const uint8_t *>(text.data()), text.size()) == 1;
         signature.resize(size);
     }
-    EVP_MD_CTX_free(context);
     if (!done) {
         throw internal_error("sign", "OpenSSL cannot sign the query string");
     }
@@ -426,18 +426,18 @@ static const char *ec_curve_uri(std::string_view group) {
 
 // A new ephemeral key on the curve of `recipient`, for one ECDH-ES key agreement.
 static Pkey generate_ephemeral_key(EVP_PKEY *recipient) {
-    EVP_PKEY_CTX *context = EVP_PKEY_CTX_new_from_pkey(nullptr, recipient, nullptr);
+    PkeyContext context(EVP_PKEY_CTX_new_from_pkey(nullptr, recipient, nullptr));
     if (context == nullptr) {
         throw internal_error("encrypt", "OpenSSL cannot make a key agreement context");
     }
-    EVP_PKEY *ephemeral = nullptr;
-    bool done = EVP_PKEY_keygen_init(context) > 0 && EVP_PKEY_generate(context, &ephemeral) > 0;
-    EVP_PKEY_CTX_free(context);
+    EVP_PKEY *generated = nullptr;
+    bool done = EVP_PKEY_keygen_init(context.get()) > 0 &&
+                EVP_PKEY_generate(context.get(), &generated) > 0;
+    Pkey ephemeral(generated);
     if (!done) {
-        EVP_PKEY_free(ephemeral);
         throw internal_error("encrypt", "OpenSSL cannot make an ephemeral key");
     }
-    return Pkey(ephemeral);
+    return ephemeral;
 }
 
 // The keys manager of one ECDH-ES encryption: the public key of the service provider and
@@ -447,15 +447,15 @@ static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey 
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
         throw internal_error("encrypt", "xmlsec cannot make a keys manager");
     }
-    xmlSecKey *recipient =
+    XmlSecKey recipient(
         xmlSecCryptoAppKeyLoadMemory(reinterpret_cast<const xmlSecByte *>(certificate.der.data()),
                                      static_cast<xmlSecSize>(certificate.der.size()),
-                                     xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr);
-    if (recipient == nullptr || xmlSecKeySetName(recipient, BAD_CAST "_recipient") < 0 ||
-        xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), recipient) < 0) {
-        xmlSecKeyDestroy(recipient);
+                                     xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr));
+    if (recipient == nullptr || xmlSecKeySetName(recipient.get(), BAD_CAST "_recipient") < 0 ||
+        xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), recipient.get()) < 0) {
         throw internal_error("encrypt", "xmlsec cannot use the encryption certificate");
     }
+    recipient.release();
 
     XmlSecKey originator = xmlsec_key(ephemeral);
     if (originator == nullptr || xmlSecKeySetName(originator.get(), BAD_CAST "_originator") < 0 ||

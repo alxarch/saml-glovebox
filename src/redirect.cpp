@@ -296,22 +296,22 @@ bool signature_value_valid(SignatureMethod method, const std::string &signature_
         }
     }
 
-    EVP_MD_CTX *context = EVP_MD_CTX_new();
+    DigestContext context(EVP_MD_CTX_new());
     if (context == nullptr) {
         return false;
     }
-    bool valid = EVP_DigestVerifyInit(context, nullptr, digest, nullptr, key.get()) == 1;
+    bool valid = EVP_DigestVerifyInit(context.get(), nullptr, digest, nullptr, key.get()) == 1;
     if (valid && signature_method_is_pss(method)) {
-        EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context);
+        EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context.get());
         valid = padding != nullptr &&
                 EVP_PKEY_CTX_set_rsa_padding(padding, RSA_PKCS1_PSS_PADDING) == 1 &&
                 EVP_PKEY_CTX_set_rsa_pss_saltlen(padding, RSA_PSS_SALTLEN_DIGEST) == 1 &&
                 EVP_PKEY_CTX_set_rsa_mgf1_md(padding, digest) == 1;
     }
-    valid = valid && EVP_DigestVerify(context, reinterpret_cast<const uint8_t *>(signature.data()),
-                                      signature.size(),
-                                      reinterpret_cast<const uint8_t *>(signed_bytes.data()),
-                                      signed_bytes.size()) == 1;
-    EVP_MD_CTX_free(context);
+    valid = valid &&
+            EVP_DigestVerify(context.get(), reinterpret_cast<const uint8_t *>(signature.data()),
+                             signature.size(),
+                             reinterpret_cast<const uint8_t *>(signed_bytes.data()),
+                             signed_bytes.size()) == 1;
     return valid;
 }

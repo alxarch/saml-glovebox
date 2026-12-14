@@ -242,12 +242,27 @@ The rules:
 kind, and the chains on an attribute value use them in each file. `src/testing/` has the
 test methods with no namespace.
 
+## Dependencies
+
+The code has layers, and the `#include` lines show the direction. A file includes only the
+files that it uses, from the layers below it. Two modules do not include each other. A
+function that two modules use lives in the lower module.
+
+`handles` and `xml` are at the bottom. The types and the limits come next. The descriptor,
+the signature verification and the metadata come above them. The checks, the profiles and
+the methods come above those. `main`, `command`, `json` and `rpc` are the edge.
+
+A value that two layers use is one type below both of them. It is not a copy in each
+layer. A function takes the values that it uses, not a reference to the process state that
+lets it read all values.
+
 ## The C libraries
 
 libxml2, xmlsec and OpenSSL are C libraries: they give pointers that the caller must
 release. One file, `src/handles.hpp`, has a small type for each kind of pointer, which
 releases the pointer when the variable goes out of scope (as `defer` in Go, or `with` in
-Python). All other files use those types and never call a release function.
+Python). The helpers of `src/xml/` use those types for the tree of a document. All other
+files use the types and never call a release function.
 
 A call to a C library is on its own line, with a check of its result on the next line. A
 callback that a C library calls has the parameter signature of the C library.
@@ -298,6 +313,10 @@ return encode_message({
 
 A function has no `bool` parameter that selects one of two behaviours: two functions, or the
 code of the two cases at the call, tell more than `true`.
+
+A parameter struct names one operation or one group of values that belong together. It does
+not carry the whole process state or unrelated settings. A function takes only the values
+that it reads or changes. A result with more than one value is a struct.
 
 ## XML elements
 

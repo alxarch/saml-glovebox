@@ -12,18 +12,6 @@
 #include "times.hpp"
 #include "xml/xml.hpp"
 
-std::string status_code(xml::Node root) {
-    std::string_view value = root.expect_one_child(xml::SAMLP.Status, "status")
-                                 .expect_one_child(xml::SAMLP.StatusCode, "status")
-                                 .attr("Value")
-                                 .transform(trim)
-                                 .value_or("");
-    if (value.empty()) {
-        throw malformed("status", "the status code has no Value");
-    }
-    return std::string(value);
-}
-
 // True if `location` is the location of an endpoint of the local entity of the kind `kind`.
 static bool is_local_endpoint(std::string_view location, EndpointKind kind) {
     for (const Endpoint &endpoint : process_state().entity.endpoints) {

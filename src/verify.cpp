@@ -16,6 +16,18 @@
 
 static const char ENTITY_FORMAT[] = "urn:oasis:names:tc:SAML:2.0:nameid-format:entity";
 
+std::string status_code(xml::Node root) {
+    std::string_view value = root.expect_one_child(xml::SAMLP.Status, "status")
+                                 .expect_one_child(xml::SAMLP.StatusCode, "status")
+                                 .attr("Value")
+                                 .transform(trim)
+                                 .value_or("");
+    if (value.empty()) {
+        throw malformed("status", "the status code has no Value");
+    }
+    return std::string(value);
+}
+
 // The state of the walk through one message.
 struct Walk {
     VerifiedMessage &message;
