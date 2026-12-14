@@ -1,0 +1,916 @@
+"""`GloveboxClient` with a fake `RpcTransport` that gives prepared replies, and with saml-glovebox."""
+
+import json
+import logging
+import os
+import shutil
+import subprocess
+import time
+
+import pytest
+
+from saml_glovebox import client as saml_glovebox_client
+from saml_glovebox.client import (
+    GloveboxClient,
+    GloveboxError,
+    GloveboxRefusal,
+    GloveboxUnavailable,
+    ConditionFailed,
+    InternalError,
+    InvalidRequest,
+    IssuerRefused,
+    LimitExceeded,
+    MalformedMessage,
+    MetadataUnusable,
+    ReplayRefused,
+    ReplayUnavailable,
+    SignatureRefused,
+    UnexpectedResult,
+    Unsupported,
+)
+from saml_glovebox.models import (
+    Assertion,
+    AssertionInput,
+    Attribute,
+    AuthnRequestOptions,
+    DecodedAuthnRequest,
+    DescriptorIdpEidas,
+    DescriptorSpEidas,
+    EncodedRedirectMessage,
+    ExtensionName,
+    MetadataDescription,
+    NameId,
+    NameIdPolicy,
+    PostMessage,
+    ProcessInfo,
+    RedirectMessage,
+    SelfMetadata,
+    SolicitedRequirement,
+    Status,
+    UnsolicitedRequirement,
+    VerifiedLogoutRequest,
+    VerifiedLogoutResponse,
+    VerifiedResponse,
+)
+from saml_glovebox.transport import NoReply, ProcessTransport, RpcError
+
+METADATA = {
+    "path": "/m/5b1c.xml",
+    "valid_until": "2026-12-08T00:00:00Z",
+    "age_seconds": 420,
+}
+
+VERIFIED_RESPONSE = {
+    "assertions": [
+        {
+            "id": "_a1",
+            "issuer": "https://idp.example.edu/idp",
+            "issue_instant": "2026-12-01T10:00:00Z",
+            "covered_by": "own_signature",
+            "subject": {"name_id": {"value": "u7x2k"}},
+            "attributes": [
+                {
+                    "name": "urn:oid:1",
+                    "values": [
+                        "a",
+                        None,
+                        {"type": {"namespace": "urn:x", "name": "t"}, "text": "b"},
+                        {"name_id": {"value": "n"}},
+                        {
+                            "element": {
+                                "namespace": "urn:x",
+                                "name": "e",
+                                "children": ["c", {"namespace": "", "name": "f"}],
+                            }
+                        },
+                    ],
+                }
+            ],
+            "advice": {
+                "assertions": [
+                    {
+                        "id": "_a2",
+                        "issuer": "i",
+                        "issue_instant": "t",
+                        "covered_by": "enclosing_assertion",
+                    }
+                ]
+            },
+        }
+    ],
+    "replay": [],
+    "replay_contract": {
+        "authority": "gate",
+        "dialect": "postgres",
+        "contract_version": 1,
+        "schema_version": 1,
+        "function_version": 1,
+    },
+    "signatures": [],
+    "removed": [{"name": "Assertion", "id": "_a3", "reason": "not_signed"}],
+    "metadata": METADATA,
+    "not_decrypted": 0,
+}
+
+VERIFIED_REQUEST = {
+    "unsigned_request": {
+        "issuer": "https://sp.example.com/sp",
+        "id": "_q1",
+        "issue_instant": "2026-12-01T10:00:00Z",
+        "relay_state": "abc",
+        "name_id_policy": {"allow_create": True},
+    },
+    "response_endpoint": {"binding": "urn:b", "location": "https://sp.example.com/acs"},
+    "removed": [],
+    "metadata": METADATA,
+    "signatures": [],
+}
+
+VERIFIED_LOGOUT_REQUEST = {
+    "id": "_l1",
+    "issue_instant": "2026-12-01T10:00:00Z",
+    "issuer": "https://idp.example.edu/idp",
+    "name_id": {"value": "u"},
+    "session_indexes": ["_s1"],
+    "removed": [],
+    "metadata": METADATA,
+    "signatures": [],
+}
+
+VERIFIED_LOGOUT_RESPONSE = {
+    "id": "_l2",
+    "issue_instant": "2026-12-01T10:00:00Z",
+    "issuer": "https://idp.example.edu/idp",
+    "in_response_to": "_9c",
+    "status": {"code": "urn:oasis:names:tc:SAML:2.0:status:Success"},
+    "removed": [],
+    "metadata": METADATA,
+    "signatures": [],
+}
+
+ENCODED = {
+    "id": "_3f",
+    "issue_instant": "2026-12-01T10:00:00Z",
+    "binding": "redirect",
+    "destination": "https://idp.example.edu/sso",
+    "form_field": "SAMLRequest",
+    "query": "SAMLRequest=x",
+}
+
+PROCESS_INFO = {
+    "name": "saml-glovebox",
+    "version": "0.1.0",
+    "interface": "1",
+    "limits": {
+        "request_ms": 500,
+        "request_bytes": 1,
+        "response_bytes": 2,
+        "message_bytes": 3,
+        "elements": 4,
+        "attributes": 5,
+        "namespaces": 6,
+        "namespace_uri_bytes": 7,
+        "namespace_prefix_bytes": 8,
+        "inclusive_prefixes": 9,
+        "signatures": 10,
+        "nested_levels": 11,
+        "encrypted_in_child": 12,
+        "certificates": 13,
+        "other_limit": 14,
+    },
+    "entity": {
+        "entity_id": "https://proxy.example.org/sp",
+        "role": "sp",
+        "descriptor_sha256": "f" * 64,
+        "signing": [],
+        "decryption": [],
+        "endpoints": [],
+    },
+    "metadata_dir": "/m",
+    "metadata_max_age_seconds": 3600,
+    "metadata_trust": "signed",
+    "metadata_trust_certificates": 1,
+    "profile": {"default": "web_sso", "peers": {}, "rules": {"web_sso": []}},
+    "policy": {
+        "verification": {"signature": "descriptor"},
+        "response": {
+            "signing": "both",
+            "encryption": "if_supported",
+            "encryption_algorithm": "aes256-gcm",
+        },
+        "decryption": {"signed_only": False},
+        "checks": {
+            "allow_unsolicited": False,
+            "enforce_audience": True,
+            "enforce_destination_when_signed": True,
+            "enforce_authn_statement": True,
+            "clock_skew_seconds": 60,
+            "max_message_age_seconds": 300,
+        },
+    },
+    "replay": {
+        "mode": "report",
+        "authority": "gate",
+        "dialect": "postgres",
+        "contract_version": 1,
+        "schema_version": 1,
+        "function_version": 1,
+    },
+    "methods": ["process.info"],
+}
+
+DESCRIPTION = {
+    "entity_id": "https://sp.example.org/sp",
+    "role": "sp",
+    "metadata": METADATA,
+    "authn_requests_signed": False,
+    "want_assertions_signed": True,
+    "assertion_consumer_services": {
+        "default_index": 0,
+        "endpoints": [{"index": 0, "binding": "post", "location": "https://sp/acs"}],
+    },
+    "single_logout_services": [
+        {"binding": "redirect", "location": "https://sp/slo"},
+    ],
+    "name_id_formats": ["urn:f"],
+    "attribute_consuming_services": {
+        "default_index": 0,
+        "services": [
+            {
+                "index": 0,
+                "names": [{"lang": "en", "text": "SP"}],
+                "requested_attributes": [{"name": "urn:oid:1", "is_required": True}],
+            }
+        ],
+    },
+    "eidas": {"node_country": "DE", "sp_type": "public"},
+    "organization": {
+        "names": [{"lang": "en", "text": "O"}],
+        "display_names": [{"lang": "en", "text": "O"}],
+        "urls": [{"lang": "en", "url": "https://o/"}],
+    },
+    "contacts": [{"type": "technical", "email_addresses": ["mailto:a@b"]}],
+    "entity_attributes": [
+        {
+            "name": "http://macedir.org/entity-category",
+            "values": [{"type": "text", "text": "urn:c"}],
+        }
+    ],
+    "entity_extensions": [
+        {
+            "content": "elements",
+            "namespace": "urn:x",
+            "name": "Outer",
+            "attributes": {"{urn:x}a": "1"},
+            "elements": [
+                {"content": "text", "namespace": "urn:x", "name": "Inner", "text": "t"}
+            ],
+        }
+    ],
+}
+
+IDP_DESCRIPTION = {
+    "entity_id": "https://idp.example.org/idp",
+    "role": "idp",
+    "metadata": METADATA,
+    "want_authn_requests_signed": True,
+    "single_sign_on_services": [
+        {"binding": "redirect", "location": "https://idp/sso"},
+        {"binding": "post", "location": "https://idp/sso/post"},
+    ],
+    "eidas": {"node_country": "DE"},
+    "attributes": [{"name": "urn:oid:1"}],
+    "scopes": [
+        {"match": "literal", "value": "example.org"},
+        {"match": "regexp", "pattern": "^.*\\.example\\.org$"},
+    ],
+    "disco_hints": {"domain_hints": ["example.org"]},
+    "registration": {
+        "authority": "https://federation.example.org",
+        "policies": [{"lang": "en", "url": "https://federation.example.org/p"}],
+    },
+}
+
+
+class FakeTransport:
+    """Records the calls and gives the prepared replies in order.
+
+    A reply is a result, or an exception to raise.
+    """
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def call(self, method, params, timeout):
+        self.calls.append((method, params, timeout))
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+
+def client_with(*replies, timeout=4.0):
+    transport = FakeTransport(*replies)
+    return GloveboxClient(transport, timeout), transport
+
+
+class FakeReplayGuard:
+    """A guard that records the calls and raises its prepared error, if any."""
+
+    def __init__(self, error: BaseException | None = None) -> None:
+        self.error = error
+        self.calls = []
+
+    def lock(self, contract, entries):
+        self.calls.append((contract, entries))
+        if self.error is not None:
+            raise self.error
+
+
+# `require` and `message` for the calls whose values do not matter for the test.
+UNSOLICITED = UnsolicitedRequirement(
+    mode="unsolicited", recipient="https://sp.example.org/acs"
+)
+POST = PostMessage(binding="post", encoded="PHI=")
+
+CALLS = [
+    ("process_info", {}, "process.info", None, PROCESS_INFO, ProcessInfo),
+    ("rpc_discover", {}, "rpc.discover", None, {"openrpc": "1.3.2"}, dict),
+    (
+        "metadata_self",
+        {},
+        "metadata.self",
+        None,
+        {
+            "xml": "<md:EntityDescriptor/>",
+            "valid_until": "2026-12-07T10:00:00Z",
+            "sha256": "0" * 64,
+        },
+        SelfMetadata,
+    ),
+    (
+        "response_verify",
+        {
+            "message": PostMessage(binding="post", encoded="PHI="),
+            "require": SolicitedRequirement(
+                mode="solicited",
+                request_id="_q",
+                issuer="https://idp",
+                recipient="https://sp.example.org/acs",
+            ),
+        },
+        "response.verify",
+        {
+            "message": {"binding": "post", "encoded": "PHI="},
+            "require": {
+                "mode": "solicited",
+                "request_id": "_q",
+                "issuer": "https://idp",
+                "recipient": "https://sp.example.org/acs",
+            },
+        },
+        VERIFIED_RESPONSE,
+        VerifiedResponse,
+    ),
+    (
+        "response_verify",
+        {
+            "message": PostMessage(binding="post", encoded="PHI="),
+            "require": UnsolicitedRequirement(
+                mode="unsolicited", recipient="https://sp.example.org/acs"
+            ),
+        },
+        "response.verify",
+        {
+            "message": {"binding": "post", "encoded": "PHI="},
+            "require": {
+                "mode": "unsolicited",
+                "recipient": "https://sp.example.org/acs",
+            },
+        },
+        VERIFIED_RESPONSE,
+        VerifiedResponse,
+    ),
+    (
+        "authn_request_decode",
+        {"message": RedirectMessage(binding="redirect", query="SAMLRequest=x&a=b")},
+        "authn_request.decode",
+        {"message": {"binding": "redirect", "query": "SAMLRequest=x&a=b"}},
+        VERIFIED_REQUEST,
+        DecodedAuthnRequest,
+    ),
+    (
+        "authn_request_decode",
+        {"message": PostMessage(binding="post", encoded="PHE=")},
+        "authn_request.decode",
+        {"message": {"binding": "post", "encoded": "PHE="}},
+        VERIFIED_REQUEST,
+        DecodedAuthnRequest,
+    ),
+    (
+        "logout_request_verify",
+        {
+            "message": RedirectMessage(binding="redirect", query="SAMLRequest=x"),
+            "issuer": "https://idp",
+        },
+        "logout_request.verify",
+        {
+            "message": {"binding": "redirect", "query": "SAMLRequest=x"},
+            "issuer": "https://idp",
+        },
+        VERIFIED_LOGOUT_REQUEST,
+        VerifiedLogoutRequest,
+    ),
+    (
+        "logout_request_verify",
+        {
+            "message": PostMessage(binding="post", encoded="PHg="),
+            "issuer": "https://idp",
+        },
+        "logout_request.verify",
+        {"message": {"binding": "post", "encoded": "PHg="}, "issuer": "https://idp"},
+        VERIFIED_LOGOUT_REQUEST,
+        VerifiedLogoutRequest,
+    ),
+    (
+        "logout_response_verify",
+        {
+            "message": RedirectMessage(binding="redirect", query="SAMLResponse=x"),
+            "request_id": "_9c",
+            "issuer": "https://idp",
+        },
+        "logout_response.verify",
+        {
+            "message": {"binding": "redirect", "query": "SAMLResponse=x"},
+            "request_id": "_9c",
+            "issuer": "https://idp",
+        },
+        VERIFIED_LOGOUT_RESPONSE,
+        VerifiedLogoutResponse,
+    ),
+    (
+        "authn_request_create",
+        {
+            "idp": "https://idp",
+            "binding": "redirect",
+            "relay_state": "abc",
+            "options": AuthnRequestOptions(
+                force_authn=True, name_id_policy=NameIdPolicy(allow_create=True)
+            ),
+        },
+        "authn_request.create",
+        {
+            "idp": "https://idp",
+            "binding": "redirect",
+            "relay_state": "abc",
+            "options": {"force_authn": True, "name_id_policy": {"allow_create": True}},
+        },
+        ENCODED,
+        EncodedRedirectMessage,
+    ),
+    (
+        "authn_request_create",
+        {"idp": "https://idp"},
+        "authn_request.create",
+        {"idp": "https://idp"},
+        ENCODED,
+        EncodedRedirectMessage,
+    ),
+    (
+        "response_create",
+        {
+            "sp": "https://sp",
+            "destination": "https://sp/acs",
+            "in_response_to": "_q1",
+            "assertions": [
+                AssertionInput.model_validate(
+                    {
+                        "subject": {"name_id": {"value": "u"}},
+                        "attributes": [{"name": "a", "values": ["x", None]}],
+                    }
+                )
+            ],
+        },
+        "response.create",
+        {
+            "sp": "https://sp",
+            "destination": "https://sp/acs",
+            "in_response_to": "_q1",
+            "assertions": [
+                {
+                    "subject": {"name_id": {"value": "u"}},
+                    "attributes": [{"name": "a", "values": ["x", None]}],
+                }
+            ],
+        },
+        ENCODED,
+        EncodedRedirectMessage,
+    ),
+    (
+        "response_create",
+        {
+            "sp": "https://sp",
+            "status": Status(code="urn:oasis:names:tc:SAML:2.0:status:Responder"),
+        },
+        "response.create",
+        {
+            "sp": "https://sp",
+            "status": {"code": "urn:oasis:names:tc:SAML:2.0:status:Responder"},
+        },
+        ENCODED,
+        EncodedRedirectMessage,
+    ),
+    (
+        "logout_request_create",
+        {
+            "peer": "https://idp",
+            "name_id": NameId(value="u", format="urn:f"),
+            "session_indexes": ("_s1",),
+        },
+        "logout_request.create",
+        {
+            "peer": "https://idp",
+            "name_id": {"value": "u", "format": "urn:f"},
+            "session_indexes": ["_s1"],
+        },
+        ENCODED,
+        EncodedRedirectMessage,
+    ),
+    (
+        "logout_response_create",
+        {"peer": "https://idp", "in_response_to": "_l1", "binding": "post"},
+        "logout_response.create",
+        {"peer": "https://idp", "in_response_to": "_l1", "binding": "post"},
+        ENCODED,
+        EncodedRedirectMessage,
+    ),
+    (
+        "metadata_describe",
+        {
+            "entity": "https://sp",
+            "extension_names": [ExtensionName(namespace="urn:ui", name="UIInfo")],
+        },
+        "metadata.describe",
+        {
+            "entity": "https://sp",
+            "extension_names": [{"namespace": "urn:ui", "name": "UIInfo"}],
+        },
+        DESCRIPTION,
+        MetadataDescription,
+    ),
+    (
+        "metadata_describe",
+        {"entity": "https://idp", "role": "idp"},
+        "metadata.describe",
+        {"entity": "https://idp", "role": "idp"},
+        IDP_DESCRIPTION,
+        MetadataDescription,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("function", "arguments", "method", "params", "result", "model"), CALLS
+)
+def test_request_and_result(function, arguments, method, params, result, model):
+    client, transport = client_with(result)
+    value = getattr(client, function)(**arguments)
+    assert transport.calls == [(method, params, 4.0)]
+    assert isinstance(value, model)
+    if model is not dict:
+        assert value.model_dump(mode="json", exclude_none=True) == result
+
+
+def test_the_eidas_member_has_the_form_of_the_role():
+    client, _ = client_with(DESCRIPTION)
+    assert isinstance(
+        client.metadata_describe(entity="https://sp").eidas, DescriptorSpEidas
+    )
+    client, _ = client_with(IDP_DESCRIPTION)
+    eidas = client.metadata_describe(entity="https://idp").eidas
+    assert isinstance(eidas, DescriptorIdpEidas)
+    assert eidas.node_country == "DE"
+
+
+def test_parameters_are_keyword_only():
+    client, _ = client_with(VERIFIED_RESPONSE)
+    with pytest.raises(TypeError):
+        client.response_verify("PHI=")
+
+
+def test_result_types():
+    client, _ = client_with(VERIFIED_RESPONSE)
+    verified = client.response_verify(message=POST, require=UNSOLICITED)
+    (assertion,) = verified.assertions
+    assert isinstance(assertion, Assertion)
+    assert assertion.subject.name_id.value == "u7x2k"
+    (attribute,) = assertion.attributes
+    assert isinstance(attribute, Attribute)
+    assert attribute.values[0] == "a" and attribute.values[1] is None
+    assert attribute.values[3].name_id.value == "n"
+    assert attribute.values[4].element.children[0] == "c"
+    assert assertion.advice.assertions[0].covered_by == "enclosing_assertion"
+    assert verified.signed_response is None
+    assert verified.replay == []
+    assert verified.replay_contract.dialect == "postgres"
+    assert verified.metadata.age_seconds == 420
+
+
+REPLAY_ENTRY = {
+    "replay_key": "a" * 64,
+    "expires_at_ms": 1796119560000,
+}
+
+
+def verified_with_replay(entries):
+    return {**VERIFIED_RESPONSE, "replay": entries}
+
+
+def test_the_replay_guard_reserves_the_entries():
+    guard = FakeReplayGuard()
+    client = GloveboxClient(
+        FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0, guard
+    )
+    client.response_verify(message=POST, require=UNSOLICITED)
+    contract, entries = guard.calls[0]
+    assert contract.dialect == "postgres"
+    assert [entry.model_dump(mode="json") for entry in entries] == [REPLAY_ENTRY]
+
+
+def test_the_replay_guard_is_not_called_for_no_entries():
+    guard = FakeReplayGuard()
+    client = GloveboxClient(FakeTransport(VERIFIED_RESPONSE), 4.0, guard)
+    client.response_verify(message=POST, require=UNSOLICITED)
+    assert guard.calls == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ReplayRefused("an assertion was already used"),
+        ReplayUnavailable("the database is down"),
+    ],
+)
+def test_a_replay_error_refuses_the_login(error):
+    guard = FakeReplayGuard(error)
+    client = GloveboxClient(
+        FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0, guard
+    )
+    with pytest.raises(type(error)) as raised:
+        client.response_verify(message=POST, require=UNSOLICITED)
+    assert raised.value is error
+
+
+def test_extra_limits_are_kept():
+    client, _ = client_with(PROCESS_INFO)
+    assert client.process_info().limits.model_extra == {"other_limit": 14}
+
+
+@pytest.mark.parametrize(
+    ("code", "cls", "reason"),
+    [
+        (-32700, InvalidRequest, "parse_error"),
+        (-32600, InvalidRequest, "invalid_request"),
+        (-32601, InvalidRequest, "method_not_found"),
+        (-32602, InvalidRequest, "invalid_params"),
+        (-32603, InternalError, "internal_error"),
+        (-32001, LimitExceeded, "limit"),
+        (-32002, MalformedMessage, "malformed"),
+        (-32003, SignatureRefused, "signature"),
+        (-32004, MetadataUnusable, "metadata"),
+        (-32005, ConditionFailed, "condition"),
+        (-32006, IssuerRefused, "issuer"),
+        (-32007, Unsupported, "unsupported"),
+    ],
+)
+def test_error_classes(code, cls, reason):
+    data = {"reason": reason, "detail": "some_detail"}
+    client, _ = client_with(RpcError(code, "text", data))
+    with pytest.raises(cls) as error:
+        client.response_verify(message=POST, require=UNSOLICITED)
+    assert isinstance(error.value, GloveboxRefusal) and isinstance(
+        error.value, GloveboxError
+    )
+    assert (
+        error.value.code,
+        error.value.reason,
+        error.value.detail,
+        error.value.message,
+    ) == (
+        code,
+        reason,
+        "some_detail",
+        "text",
+    )
+    assert error.value.data == data
+
+
+def test_metadata_missing_has_the_path():
+    data = {
+        "reason": "metadata",
+        "detail": "no_file",
+        "cause": "missing",
+        "entity": "https://idp",
+        "path": "/m/ab.xml",
+    }
+    client, transport = client_with(RpcError(-32004, "no metadata", data))
+    with pytest.raises(MetadataUnusable) as error:
+        client.authn_request_create(idp="https://idp")
+    assert (error.value.cause, error.value.entity, error.value.path) == (
+        "missing",
+        "https://idp",
+        "/m/ab.xml",
+    )
+    assert len(transport.calls) == 1
+
+
+def test_condition_failed_has_the_check():
+    data = {"reason": "condition", "detail": "expired", "check": "time"}
+    client, _ = client_with(RpcError(-32005, "x", data))
+    with pytest.raises(ConditionFailed) as error:
+        client.response_verify(message=POST, require=UNSOLICITED)
+    assert error.value.check == "time"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [None, "text", {"detail": 3}, {"reason": "new_reason", "detail": "d", "new": 1}],
+)
+def test_unknown_error_shapes(data):
+    client, _ = client_with(RpcError(-32099, "new", data))
+    with pytest.raises(GloveboxRefusal) as error:
+        client.process_info()
+    assert type(error.value) is GloveboxRefusal
+    assert error.value.code == -32099
+    assert error.value.data == data
+
+
+def test_no_reply_is_not_sent_again():
+    client, transport = client_with(NoReply("timeout"), ENCODED, timeout=4.0)
+    with pytest.raises(GloveboxUnavailable) as error:
+        client.authn_request_create(idp="https://idp")
+    assert isinstance(error.value, GloveboxError)
+    assert isinstance(error.value.__cause__, NoReply)
+    assert transport.calls == [("authn_request.create", {"idp": "https://idp"}, 4.0)]
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        None,
+        [],
+        "x",
+        {"id": "_3f"},
+        {**ENCODED, "binding": "artifact"},
+        {**ENCODED, "new": 1},
+    ],
+)
+def test_unexpected_result(result):
+    client, _ = client_with(result)
+    with pytest.raises(UnexpectedResult):
+        client.authn_request_create(idp="https://idp")
+
+
+def test_rpc_discover_needs_an_object():
+    client, _ = client_with([])
+    with pytest.raises(UnexpectedResult):
+        client.rpc_discover()
+
+
+def test_invalid_parameters_are_refused_before_the_call():
+    client, transport = client_with()
+    with pytest.raises(ValueError):
+        client.authn_request_create(idp="https://idp", binding="artifact")
+    assert transport.calls == []
+
+
+# The tests with the real executable. They run only if SAML_GLOVEBOX names it.
+
+SAML_GLOVEBOX = os.environ.get("SAML_GLOVEBOX", "")
+needs_saml_glovebox = pytest.mark.skipif(
+    not (
+        os.path.isfile(SAML_GLOVEBOX)
+        and os.access(SAML_GLOVEBOX, os.X_OK)
+        and shutil.which("openssl")
+    ),
+    reason="SAML_GLOVEBOX does not name an executable file, or openssl is missing",
+)
+
+
+@pytest.fixture
+def real_client(tmp_path):
+    key = tmp_path / "sp.key"
+    certificate = tmp_path / "sp.crt"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-nodes",
+            "-days",
+            "30",
+            "-subj",
+            "/CN=sp",
+            "-newkey",
+            "rsa:2048",
+        ]
+        + ["-keyout", str(key), "-out", str(certificate)],
+        check=True,
+        capture_output=True,
+    )
+    descriptor = tmp_path / "sp.json"
+    descriptor.write_text(
+        json.dumps(
+            {
+                "document": "saml-glovebox-descriptor",
+                "version": 1,
+                "protocol": "saml",
+                "conforms_to": ["web_sso"],
+                "role": "sp",
+                "entity_id": "https://sp.example.org/sp",
+                "authn_requests_signed": True,
+                "want_assertions_signed": False,
+                "keys": [
+                    {
+                        "use": use,
+                        "certificate": {"source": "file", "path": str(certificate)},
+                    }
+                    for use in ("signing", "encryption")
+                ],
+                "assertion_consumer_services": {
+                    "default_index": 0,
+                    "endpoints": [
+                        {
+                            "index": 0,
+                            "binding": "post",
+                            "location": "https://sp.example.org/acs",
+                        }
+                    ],
+                },
+            }
+        )
+    )
+    metadata_dir = tmp_path / "metadata"
+    metadata_dir.mkdir()
+    command = [
+        SAML_GLOVEBOX,
+        "jsonrpc",
+        "serve",
+        "--descriptor",
+        str(descriptor),
+        "--key",
+        str(key),
+        "--metadata-dir",
+        str(metadata_dir),
+        "--metadata-trust",
+        "source",
+    ]
+    transport = ProcessTransport(
+        command,
+        slots_dir=str(tmp_path / "slots"),
+        slots=2,
+        logger="saml-glovebox.test.real",
+    )
+    yield GloveboxClient(transport, 5.0), transport, metadata_dir
+
+
+@needs_saml_glovebox
+def test_real_process_info(real_client, caplog):
+    client, transport, metadata_dir = real_client
+    caplog.set_level(logging.DEBUG, logger="saml-glovebox.test.real")
+    info = client.process_info()
+    assert info.name == "saml-glovebox"
+    assert info.entity.entity_id == "https://sp.example.org/sp"
+    assert info.entity.role == "sp"
+    assert "response.verify" in info.methods
+    assert info.metadata_dir == str(metadata_dir)
+    assert client.rpc_discover()["openrpc"]
+    # The stderr lines of the process are in the log when the call returns.
+    assert any(
+        getattr(record, "saml_glovebox_method", None) == "process.info"
+        for record in caplog.records
+    )
+
+
+@needs_saml_glovebox
+def test_real_refusals(real_client):
+    client, transport, metadata_dir = real_client
+    with pytest.raises(GloveboxRefusal) as error:
+        client.response_verify(
+            message=PostMessage(binding="post", encoded="bm90IHhtbA=="),
+            require=UNSOLICITED,
+        )
+    assert error.value.reason and error.value.detail
+    with pytest.raises(MetadataUnusable) as missing:
+        client.authn_request_create(idp="https://idp.example.org/idp")
+    assert missing.value.cause == "missing"
+    assert missing.value.entity == "https://idp.example.org/idp"
+    assert missing.value.path.startswith(str(metadata_dir))
+    with pytest.raises(MetadataUnusable):
+        client.metadata_describe(entity="https://idp.example.org/idp")
+    # A method that is not for the role of the process is a fault of the deployment.
+    with pytest.raises(InvalidRequest) as wrong_role:
+        client.authn_request_decode(message=PostMessage(binding="post", encoded="PHg+"))
+    assert (wrong_role.value.code, wrong_role.value.detail) == (-32601, "role")
+    # A refusal is a reply: each call had its own process, which stopped with status 0.

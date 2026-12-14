@@ -195,7 +195,8 @@ int main(int argc, char **argv) {
         return run(arguments);
     } catch (const StartError &error) {
         std::fprintf(stderr, "saml-glovebox: %s\n", error.message.c_str());
-        std::fputs("saml-glovebox: saml-glovebox help gives the commands and their options\n", stderr);
+        std::fputs("saml-glovebox: saml-glovebox help gives the commands and their options\n",
+                   stderr);
         return EXIT_START_ERROR;
     } catch (const Refusal &refusal) {
         std::fprintf(stderr, "saml-glovebox: %s\n", refusal.message.c_str());

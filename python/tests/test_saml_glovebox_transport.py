@@ -1,0 +1,293 @@
+"""`ProcessTransport` with a small program in the place of saml-glovebox (`saml_glovebox_standin.py`)."""
+
+import concurrent.futures
+import logging
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from saml_glovebox.transport import (
+    MAX_LOG_LINES,
+    NoReply,
+    NoSlot,
+    ProcessTransport,
+    RpcError,
+    acquire_slot,
+)
+
+STANDIN = str(Path(__file__).with_name("saml_glovebox_standin.py"))
+PROJECT = str(Path(__file__).parent.parent)
+
+
+def is_running(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class Standin:
+    """A transport that starts the stand-in, and the file of the pids that started."""
+
+    def __init__(self, tmp_path, slots=2, logger="saml-glovebox.test", command=None):
+        self.starts_file = tmp_path / "starts"
+        self.slots_dir = str(tmp_path / "slots")
+        env = {**os.environ, "STANDIN_STARTS": str(self.starts_file)}
+        self.transport = ProcessTransport(
+            command or [sys.executable, STANDIN],
+            slots_dir=self.slots_dir,
+            slots=slots,
+            logger=logger,
+            env=env,
+        )
+
+    def call(self, method, params=None, timeout=5):
+        return self.transport.call(method, params, timeout)
+
+    def starts(self):
+        if not self.starts_file.exists():
+            return []
+        return [int(line) for line in self.starts_file.read_text().split()]
+
+
+@pytest.fixture
+def standin(tmp_path):
+    return Standin(tmp_path)
+
+
+def test_the_constructor_makes_the_slots_directory_and_starts_nothing(standin):
+    assert os.path.isdir(standin.slots_dir)
+    assert standin.starts() == []
+
+
+def test_each_call_has_its_own_process(standin):
+    first = standin.call("pid")
+    second = standin.call("pid")
+    assert first != second
+    assert standin.starts() == [first, second]
+    # The process stops after its reply: its stdin is closed.
+    assert not is_running(first)
+    assert standin.call("echo", {"a": [1, "x"]}) == {"a": [1, "x"]}
+
+
+def test_result_null_is_a_result(standin):
+    assert standin.call("null") is None
+
+
+def test_error_reply(standin):
+    with pytest.raises(RpcError) as error:
+        standin.call("error", {"code": -32002, "data": {"reason": "malformed"}})
+    assert error.value.code == -32002
+    assert error.value.message == "refused"
+    assert error.value.data == {"reason": "malformed"}
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "wrong_id",
+        "numeric_id",
+        "bad_version",
+        "not_json",
+        "both",
+        "neither",
+        "error_null",
+        "twice",
+        "exit",
+    ],
+)
+def test_invalid_reply(standin, method):
+    with pytest.raises(NoReply):
+        standin.call(method)
+
+
+def test_timeout_kills_the_process(standin, caplog):
+    start = time.monotonic()
+    with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
+        with pytest.raises(NoReply, match="time limit"):
+            standin.call("sleep", {"seconds": 30}, 0.5)
+    assert time.monotonic() - start < 5
+    (pid,) = standin.starts()
+    assert not is_running(pid)
+    assert any(
+        "stopped by the caller in sleep" in r.getMessage() for r in caplog.records
+    )
+
+
+def test_partial_reply(standin):
+    with pytest.raises(NoReply):
+        standin.call("partial", None, 0.5)
+
+
+@pytest.mark.parametrize(
+    "status, level, text",
+    [
+        (70, logging.ERROR, "time limit"),
+        (133, logging.ERROR, "Fil-C safety stop"),
+        (1, logging.WARNING, "(status 1)"),
+    ],
+)
+def test_exit_status_is_logged(standin, caplog, status, level, text):
+    with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
+        with pytest.raises(NoReply):
+            standin.call("crash", {"status": status})
+    (record,) = [r for r in caplog.records if "saml-glovebox stopped" in r.getMessage()]
+    assert record.levelno == level
+    assert text in record.getMessage()
+    assert "in crash" in record.getMessage()
+    assert record.saml_glovebox_status == status
+
+
+def test_a_request_that_stops_the_process_is_not_sent_again(standin):
+    with pytest.raises(NoReply):
+        standin.call("crash", {"status": 133})
+    assert len(standin.starts()) == 1
+
+
+def test_a_program_in_front_of_saml_glovebox(tmp_path, caplog):
+    # A sandbox or supervisor in front of saml-glovebox: `sh` starts the program in its place,
+    # as `bwrap` and `systemd-run` do. The transport sees the reply and the exit status
+    # of the program behind it.
+    command = ["sh", "-c", 'exec "$@"', "sh", sys.executable, STANDIN]
+    standin = Standin(tmp_path, command=command)
+    assert isinstance(standin.call("pid"), int)
+    with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
+        with pytest.raises(NoReply):
+            standin.call("crash", {"status": 133})
+    (record,) = [r for r in caplog.records if "saml-glovebox stopped" in r.getMessage()]
+    assert record.saml_glovebox_status == 133
+
+
+def test_threads_get_their_own_replies(tmp_path):
+    # One thread for each slot: a call never waits for a slot, thus the result does not
+    # depend on the speed of the machine. Other tests examine the wait for a slot.
+    standin = Standin(tmp_path, slots=4)
+    with concurrent.futures.ThreadPoolExecutor(4) as executor:
+        results = list(
+            executor.map(lambda n: standin.call("echo", {"n": n}), range(40))
+        )
+    assert results == [{"n": n} for n in range(40)]
+
+
+def test_executable_that_does_not_start(tmp_path):
+    transport = ProcessTransport(
+        [str(tmp_path / "missing")], slots_dir=str(tmp_path / "s")
+    )
+    with pytest.raises(NoReply, match="does not start"):
+        transport.call("echo", None, 1)
+
+
+def test_stderr_lines_in_the_log(tmp_path, caplog):
+    standin = Standin(tmp_path, logger="saml-glovebox.test.log")
+    caplog.set_level(logging.DEBUG, logger="saml-glovebox.test.log")
+    lines = [
+        '{"level": "info", "event": "request", "method": "x", "code": 0}',
+        '{"level": "error", "event": "stop"}',
+        '{"level": "unknown", "event": "odd"}',
+        "plain text",
+    ]
+    pid = standin.call("pid", {"stderr": lines})
+    # The lines are in the log when the call returns.
+    records = [r for r in caplog.records if hasattr(r, "saml_glovebox_pid")]
+    assert [(r.levelno, r.getMessage()) for r in records] == [
+        (logging.INFO, "request"),
+        (logging.ERROR, "stop"),
+        (logging.WARNING, "odd"),
+        (logging.WARNING, "plain text"),
+    ]
+    assert records[0].saml_glovebox_method == "x"
+    assert records[0].saml_glovebox_code == 0
+    assert all(r.saml_glovebox_pid == pid for r in records)
+
+
+def test_a_lot_of_stderr_does_not_block(standin, caplog):
+    text = "x" * 1000
+    with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
+        result = standin.call("echo", {"stderr": [text] * 2000}, 10)
+    assert result == {"stderr": [text] * 2000}
+    logged = [r for r in caplog.records if hasattr(r, "saml_glovebox_pid")]
+    assert len(logged) == MAX_LOG_LINES
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
+def test_time_limit_that_is_not_a_positive_number(standin, timeout):
+    with pytest.raises(ValueError):
+        standin.call("echo", None, timeout)
+    assert standin.starts() == []
+
+
+def test_params_that_cannot_be_written_as_json(standin):
+    with pytest.raises((TypeError, ValueError)):
+        standin.call("echo", {"x": object()})
+    assert standin.starts() == []
+
+
+# ---- The slots ----
+
+
+def test_each_slot_is_held_once(tmp_path):
+    with acquire_slot(str(tmp_path), 2) as first:
+        with acquire_slot(str(tmp_path), 2) as second:
+            assert {first, second} == {0, 1}
+            start = time.monotonic()
+            with pytest.raises(NoSlot):
+                with acquire_slot(str(tmp_path), 2, retries=2, sleep_seconds=0.05):
+                    pass
+            assert time.monotonic() - start < 1
+    # The block released both slots.
+    with acquire_slot(str(tmp_path), 2, retries=0):
+        with acquire_slot(str(tmp_path), 2, retries=0):
+            pass
+
+
+def test_a_call_with_no_free_slot_is_not_started(tmp_path):
+    standin = Standin(tmp_path, slots=1)
+    with acquire_slot(standin.slots_dir, 1):
+        with pytest.raises(NoSlot):
+            standin.call("echo")
+    assert standin.starts() == []
+    assert standin.call("echo", {"n": 1}) == {"n": 1}
+
+
+def test_the_kernel_releases_the_slot_of_a_process_that_stops(tmp_path):
+    # A different process holds the slot, and is killed while it holds it.
+    code = (
+        "import fcntl, os, sys, time;"
+        "fd = os.open(os.path.join(sys.argv[1], '0'), os.O_RDONLY | os.O_CREAT, 0o600);"
+        "fcntl.flock(fd, fcntl.LOCK_EX); print('held', flush=True); time.sleep(60)"
+    )
+    holder = subprocess.Popen(
+        [sys.executable, "-c", code, str(tmp_path)], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        with pytest.raises(NoSlot):
+            with acquire_slot(str(tmp_path), 1, retries=0):
+                pass
+    finally:
+        holder.kill()
+        holder.wait()
+        holder.stdout.close()
+    with acquire_slot(str(tmp_path), 1, retries=0) as index:
+        assert index == 0
+
+
+def test_import_loads_no_xml_library():
+    code = (
+        "import sys, saml_glovebox.transport, saml_glovebox.client;"
+        "bad = [m for m in sys.modules if m.split('.')[0] in"
+        " ('saml2', 'xml', 'lxml', 'defusedxml', 'xmlschema')];"
+        "print(bad); sys.exit(1 if bad else 0)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PYTHONPATH": PROJECT},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

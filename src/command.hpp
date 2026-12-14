@@ -111,8 +111,8 @@ struct FeedVerify {
     std::chrono::sys_seconds now;
 };
 
-// saml-glovebox publish: stage B of the publication, the manifests of the channels (SPECIFICATION.md,
-// section 13.5).
+// saml-glovebox publish: stage B of the publication, the manifests of the channels
+// (SPECIFICATION.md, section 13.5).
 struct Publish {
     static constexpr CommandName name = CommandName::PUBLISH;
     std::string request;

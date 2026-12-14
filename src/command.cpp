@@ -448,7 +448,8 @@ static ListedOptions read_listed_options(const CommandDefinition &definition,
     }
     for (const OptionDefinition &option : definition.options) {
         if (option.count == OptionCount::REQUIRED && !result.contains(option.name)) {
-            throw StartError{option.name + " is necessary (saml-glovebox " + words_text(definition) + ")"};
+            throw StartError{option.name + " is necessary (saml-glovebox " +
+                             words_text(definition) + ")"};
         }
     }
     return result;
@@ -554,8 +555,8 @@ static SchemaName schema_name_from_text(const std::string &text) {
 static std::string read_argument(const CommandDefinition &definition,
                                  std::vector<std::string> &arguments) {
     if (arguments.empty() || arguments[0].starts_with("--")) {
-        throw StartError{"saml-glovebox " + words_text(definition) + " needs " + definition.argument +
-                         ": " + choices_text(definition.argument_choices)};
+        throw StartError{"saml-glovebox " + words_text(definition) + " needs " +
+                         definition.argument + ": " + choices_text(definition.argument_choices)};
     }
     std::string argument = arguments[0];
     if (!is_choice(definition.argument_choices, argument)) {

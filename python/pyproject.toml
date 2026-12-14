@@ -1,0 +1,31 @@
+[project]
+name = "saml-glovebox"
+version = "0.1.0"
+description = "Python SDK of saml-glovebox, the SAML to JSON Adapter: the client of its JSON-RPC interface"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.7,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.1",
+    "black>=25.1.0",
+    "isort>=6.0.1",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+# The package is the flat directory `saml_glovebox/` next to `tests/`.
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["saml_glovebox*"]
+
+[tool.isort]
+profile = "black"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

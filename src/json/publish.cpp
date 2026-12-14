@@ -1,4 +1,5 @@
-// The files of `saml-glovebox feed verify` and `saml-glovebox publish` with reflect-cpp (publish.hpp).
+// The files of `saml-glovebox feed verify` and `saml-glovebox publish` with reflect-cpp
+// (publish.hpp).
 //
 // Each file has a mirror struct: the names and the order of its members are the names and
 // the order of the JSON, and reflect-cpp refuses a member that the struct does not have, a

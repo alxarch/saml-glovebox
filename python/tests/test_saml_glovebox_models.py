@@ -1,0 +1,254 @@
+"""The types of `saml_glovebox.models` against the schemas of `openrpc.json`.
+
+The tests read the methods from the file, so that a new method of saml-glovebox needs its types.
+"""
+
+import json
+import types
+import typing
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel, RootModel
+
+from saml_glovebox.client import ERRORS, GloveboxClient
+from saml_glovebox.models import METHODS
+
+OPENRPC = Path(__file__).resolve().parents[2] / "openrpc.json"
+
+if not OPENRPC.exists():
+    pytest.skip(f"{OPENRPC} is not in this checkout", allow_module_level=True)
+
+DOCUMENT = json.loads(OPENRPC.read_text())
+METHOD_SCHEMAS = {method["name"]: method for method in DOCUMENT["methods"]}
+
+
+def resolve(schema):
+    """Follows `$ref`, and an `allOf` with one schema."""
+    while True:
+        if "$ref" in schema:
+            node = DOCUMENT
+            for part in schema["$ref"].removeprefix("#/").split("/"):
+                node = node[part]
+            schema = node
+        elif "allOf" in schema and "properties" not in schema:
+            # The first schema has the form; the others only add limits.
+            schema = schema["allOf"][0]
+        else:
+            return schema
+
+
+def role_properties(schema):
+    """The properties of an object schema, with the forms of its `then` and `else` too.
+
+    A property with a form in `then` and a different form in `else` is the `anyOf` of the
+    two forms.
+    """
+    properties = dict(schema.get("properties", {}))
+    for name in properties:
+        forms = [
+            branch["properties"][name]
+            for branch in (schema.get("then", {}), schema.get("else", {}))
+            if name in branch.get("properties", {})
+        ]
+        if forms:
+            properties[name] = {"anyOf": forms}
+    return properties
+
+
+def object_schemas(schema):
+    """The object schemas with properties in a schema: in its items and its alternatives too."""
+    schema = resolve(schema)
+    if schema.get("properties"):
+        yield schema
+    if "items" in schema:
+        yield from object_schemas(schema["items"])
+    for alternative in schema.get("oneOf", []) + schema.get("anyOf", []):
+        yield from object_schemas(alternative)
+    if isinstance(schema.get("additionalProperties"), dict):
+        yield from object_schemas(schema["additionalProperties"])
+
+
+def model_classes(annotation):
+    """The model classes in a type: in its lists, dicts and unions too."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return {annotation}
+    classes = set()
+    for argument in typing.get_args(annotation):
+        classes |= model_classes(argument)
+    return classes
+
+
+SIMPLE_TYPES = {"string": str, "integer": int, "boolean": bool}
+
+
+def without_none(annotation):
+    """The type in `Optional[...]`, or the type itself."""
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        arguments = [a for a in typing.get_args(annotation) if a is not types.NoneType]
+        if len(arguments) == 1:
+            return arguments[0]
+    return annotation
+
+
+def check_type(annotation, schema, path):
+    """Checks a field type against the `type` or the `enum` of its schema.
+
+    A union of several types (a `oneOf` of the schema) is not examined here. The members
+    of its object alternatives are examined by `check_model`.
+    """
+    schema = resolve(schema)
+    annotation = without_none(annotation)
+    origin = typing.get_origin(annotation)
+    if origin in (typing.Union, types.UnionType):
+        assert "oneOf" in schema or "anyOf" in schema, path
+        return
+    if origin is typing.Literal:
+        words = schema["enum"] if "enum" in schema else [schema.get("const")]
+        assert set(typing.get_args(annotation)) == set(words), path
+        return
+    assert "const" not in schema, f"{path}: a const needs a Literal"
+    assert "enum" not in schema, f"{path}: an enum needs a Literal"
+    kind = schema.get("type")
+    if kind in SIMPLE_TYPES:
+        assert annotation is SIMPLE_TYPES[kind], f"{path}: {annotation} is not {kind}"
+    elif kind == "array":
+        assert origin is list, f"{path}: {annotation} is not a list"
+        check_type(typing.get_args(annotation)[0], schema["items"], f"{path}[]")
+    elif kind == "object":
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            return
+        assert origin is dict, f"{path}: {annotation} is not a model or a dict"
+        values = schema.get("additionalProperties")
+        if isinstance(values, dict):
+            check_type(typing.get_args(annotation)[1], values, f"{path}{{}}")
+    else:
+        assert kind is None and ("oneOf" in schema or "anyOf" in schema), path
+
+
+def check_model(model, schema, path, seen):
+    """Checks that `model` has the members of the object `schema`, and its nested objects."""
+    if (model, id(schema)) in seen:
+        return
+    seen.add((model, id(schema)))
+    properties = role_properties(schema)
+    required = set(schema.get("required", []))
+    fields = model.model_fields
+    if schema.get("additionalProperties") is False:
+        assert set(fields) == set(properties), path
+        assert model.model_config.get("extra") == "forbid", path
+    else:
+        assert set(properties) <= set(fields), path
+        assert model.model_config.get("extra") != "forbid", path
+    for name in properties:
+        assert fields[name].is_required() == (name in required), f"{path}.{name}"
+        if not fields[name].is_required():
+            assert fields[name].default is None, f"{path}.{name}"
+        check_type(fields[name].annotation, properties[name], f"{path}.{name}")
+        classes = model_classes(fields[name].annotation)
+        for sub in object_schemas(properties[name]):
+            names = set(sub["properties"])
+            matching = [cls for cls in classes if set(cls.model_fields) == names]
+            if sub.get("additionalProperties") is not False:
+                matching = matching or [
+                    cls for cls in classes if names <= set(cls.model_fields)
+                ]
+            assert (
+                len(matching) == 1
+            ), f"{path}.{name}: no model for the members {sorted(names)}"
+            check_model(matching[0], sub, f"{path}.{name}", seen)
+
+
+def params_schema(method):
+    params = method.get("params", [])
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {param["name"]: param["schema"] for param in params},
+        "required": [param["name"] for param in params if param.get("required")],
+    }
+
+
+def test_each_method_has_types():
+    assert set(METHOD_SCHEMAS) <= set(METHODS)
+
+
+@pytest.mark.parametrize("name", sorted(set(METHOD_SCHEMAS) | {"rpc.discover"}))
+def test_each_method_has_a_client_function(name):
+    assert callable(getattr(GloveboxClient, name.replace(".", "_"), None)), name
+
+
+def test_metadata_describe_is_in_the_file():
+    if "metadata.describe" not in METHOD_SCHEMAS:
+        pytest.skip("openrpc.json does not have metadata.describe")
+
+
+@pytest.mark.parametrize("name", sorted(METHOD_SCHEMAS))
+def test_params_model(name):
+    params_model, _ = METHODS[name]
+    check_model(
+        params_model, params_schema(METHOD_SCHEMAS[name]), f"{name}.params", set()
+    )
+
+
+@pytest.mark.parametrize("name", sorted(METHOD_SCHEMAS))
+def test_result_model(name):
+    _, result_model = METHODS[name]
+    schema = resolve(METHOD_SCHEMAS[name]["result"]["schema"])
+    if isinstance(result_model, type) and issubclass(result_model, RootModel):
+        # A tagged union: one model of the root for each alternative of the schema.
+        classes = model_classes(result_model.model_fields["root"].annotation)
+        alternatives = list(object_schemas(schema))
+        assert len(alternatives) == len(classes) > 1, name
+        for alternative in alternatives:
+            names = set(alternative["properties"])
+            (match,) = [cls for cls in classes if set(cls.model_fields) == names]
+            check_model(match, alternative, f"{name}.result", set())
+        return
+    check_model(result_model, schema, f"{name}.result", set())
+
+
+EXAMPLES = [
+    pytest.param(name, example, id=f"{name}-{example.get('name', index)}")
+    for name, method in sorted(METHOD_SCHEMAS.items())
+    for index, example in enumerate(method.get("examples", []))
+]
+
+
+@pytest.mark.parametrize(("name", "example"), EXAMPLES)
+def test_example(name, example):
+    params_model, result_model = METHODS[name]
+    params = {param["name"]: param["value"] for param in example.get("params", [])}
+    assert (
+        params_model.model_validate(params).model_dump(mode="json", exclude_none=True)
+        == params
+    )
+    if "result" in example:
+        result = example["result"]["value"]
+        assert (
+            result_model.model_validate(result).model_dump(
+                mode="json", exclude_none=True
+            )
+            == result
+        )
+
+
+def test_each_method_has_an_example():
+    assert all(method.get("examples") for method in METHOD_SCHEMAS.values())
+
+
+def test_error_codes():
+    for name, error in DOCUMENT["components"]["errors"].items():
+        assert error["code"] in ERRORS, name
+        assert ERRORS[error["code"]][1] == name.lower()
+    reasons = resolve({"$ref": "#/components/schemas/ErrorData"})["properties"][
+        "reason"
+    ]["enum"]
+    assert sorted(reason for _, reason in ERRORS.values()) == sorted(reasons)
+
+
+def test_model_classes_helper():
+    assert model_classes(typing.Optional[list[typing.Union[str, BaseModel]]]) == {
+        BaseModel
+    }
+    assert model_classes(types.NoneType) == set()

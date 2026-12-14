@@ -245,7 +245,7 @@ class MigrationsTest(unittest.TestCase):
         with open(sql_path(), encoding="utf-8") as file:
             text = file.read()
         for needle in [
-            "CREATE SCHEMA IF NOT EXISTS saml-glovebox",
+            "CREATE SCHEMA IF NOT EXISTS saml_glovebox",
             "CREATE TABLE IF NOT EXISTS saml_glovebox.replay",
             "PRIMARY KEY (namespace, replay_key)",
             "CREATE TABLE IF NOT EXISTS saml_glovebox.schema_version",

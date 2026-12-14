@@ -1,7 +1,8 @@
-// The JSON of `saml-glovebox feed verify` and `saml-glovebox publish`: the request, the files of the host,
-// the verified directories and the manifests. SPECIFICATION.md, section 13.5. Each decode
-// function refuses an object with a member that it does not know, a duplicate member, a
-// missing member, or a member of a wrong type or range, with the Refusal "invalid_params".
+// The JSON of `saml-glovebox feed verify` and `saml-glovebox publish`: the request, the files
+// of the host, the verified directories and the manifests. SPECIFICATION.md, section 13.5.
+// Each decode function refuses an object with a member that it does not know, a duplicate
+// member, a missing member, or a member of a wrong type or range, with the Refusal
+// "invalid_params".
 // `path` is the path of the file: the message of the refusal names the file, the problem
 // and the place of the value in the file, for example "the file /x/request.json has a
 // value out of range at settings.keep_manifests". The JSON file of an entity is in

@@ -1,7 +1,7 @@
 # saml-glovebox
 
-**SAML to JSON Adapter.** The name is a relation of SATOSA: SATOSA goes from SAML to SAML,
-and saml-glovebox goes from SAML to JSON and back.
+**SAML to JSON Adapter.** An glovebox for SAML XML: all XML work, and all risk in it, stays
+inside this one process.
 
 One static executable that does all the XML work of SAML behind a JSON-RPC interface on
 stdin and stdout. The program that calls it reads and writes JSON only. It does not parse
@@ -16,8 +16,8 @@ State: each method of [openrpc.json](openrpc.json) is in the executable. A local
 the role `sp` has `authn_request.create` and `response.verify`. A local entity with the role
 `idp` has `authn_request.decode` and `response.create`.
 Each role has the four logout methods, `metadata.describe`, `rpc.discover` and
-`process.info`. The programs that call the executable, for example a SATOSA backend and a
-SATOSA frontend, are not in this repository.
+`process.info`. The programs that call the executable, for example a SAML proxy backend and
+frontend, are not in this repository.
 
 ```sh
 saml-glovebox help
@@ -89,6 +89,11 @@ python3 docs/render-docs.py /tmp/saml-glovebox-interface.html
 a reviewer who writes Go, Python or JavaScript can read: plain structs, `std::optional`
 chains, an `enum class` for each list of fixed words and permitted algorithms, and a
 namespace for each directory with its prefix at each use.
+
+## Python SDK
+
+[python/](python/README.md) has the Python package `saml_glovebox`: a typed client of the JSON-RPC
+interface, and the transport that starts the processes. It needs only pydantic.
 
 ## Build
 
@@ -229,6 +234,7 @@ Run the script again when the version of a library or of Fil-C changes.
 | `test`, `lint` | The same | The `lint` stage |
 | `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | The same | `docs/check-schema.py` |
+| `test`, `python` | The same | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
 | `release` | A `v*` tag | The tested executables for Linux amd64 and arm64 and `SHA256SUMS`, as a GitHub release |
 

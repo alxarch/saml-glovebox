@@ -2713,6 +2713,7 @@ The workflows are in `.github/workflows/`.
 | `test`, `lint` | The same | The `lint` stage: 15.4 |
 | `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `test`, `schema` | The same | `docs/check-schema.py` |
+| `test`, `python` | The same | The tests of the Python SDK (`python/`), with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The test stage with 100000 request mutations and 20000 message mutations |
 | `release` | A `v*` tag | The executable for amd64 and arm64, each with its tests, and a SHA-256 file |
 

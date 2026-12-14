@@ -1,0 +1,1068 @@
+"""The parameters and the results of the saml-glovebox methods as Python types.
+
+The schemas are in `openrpc.json`. A field has the name of its JSON member.
+An optional member is `None` when the JSON has no such member. A schema with
+`additionalProperties: false` is a model that refuses other members. Thus a result with a
+member that the model does not have, also from a newer saml-glovebox, raises an error and is not
+used. Text values such as times and entity IDs stay `str`, as saml-glovebox gives them.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal, Optional, Union
+
+from pydantic import BaseModel, ConfigDict, RootModel, model_validator
+
+# Fixed word lists of the interface.
+Role = Literal["idp", "sp"]
+Binding = Literal["post", "redirect"]
+FormField = Literal["SAMLRequest", "SAMLResponse"]
+CoveredBy = Literal["own_signature", "response_signature", "enclosing_assertion"]
+Comparison = Literal["exact", "minimum", "maximum", "better"]
+EndpointKind = Literal[
+    "assertion_consumer_service", "single_sign_on_service", "single_logout_service"
+]
+RemovedReason = Literal[
+    "not_verified",
+    "wrong_reference",
+    "no_id",
+    "two_signatures",
+    "not_permitted",
+    "not_signed",
+]
+
+
+class Closed(BaseModel):
+    """A JSON object with `additionalProperties: false`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+# The shared shapes (components/schemas).
+
+
+class ElementAttribute(Closed):
+    # "" for no namespace, as for an element.
+    namespace: str
+    name: str
+    value: str
+
+
+class Element(Closed):
+    """An XML element that saml-glovebox does not interpret: a name, attributes and children."""
+
+    namespace: str
+    name: str
+    attributes: Optional[list[ElementAttribute]] = None
+    children: Optional[list[Union[str, Element]]] = None
+
+
+class NameId(Closed):
+    value: str
+    format: Optional[str] = None
+    name_qualifier: Optional[str] = None
+    sp_name_qualifier: Optional[str] = None
+    sp_provided_id: Optional[str] = None
+
+
+class QualifiedName(Closed):
+    namespace: str
+    name: str
+
+
+class TypedValue(Closed):
+    """An attribute value with an `xsi:type`."""
+
+    type: QualifiedName
+    text: str
+
+
+class NameIdValue(Closed):
+    """An attribute value that is a name ID."""
+
+    name_id: NameId
+
+
+class ElementValue(Closed):
+    """An attribute value that is an XML element."""
+
+    element: Element
+
+
+# A text, `None` for `xsi:nil`, or one of the three objects.
+AttributeValue = Union[str, None, TypedValue, NameIdValue, ElementValue]
+
+
+class Attribute(Closed):
+    name: str
+    name_format: Optional[str] = None
+    friendly_name: Optional[str] = None
+    values: list[AttributeValue]
+
+
+class Status(Closed):
+    code: str
+    sub_codes: Optional[list[str]] = None
+    message: Optional[str] = None
+    detail: Optional[list[Element]] = None
+
+
+class SubjectConfirmation(Closed):
+    method: str
+    recipient: Optional[str] = None
+    not_on_or_after: Optional[str] = None
+    not_before: Optional[str] = None
+    in_response_to: Optional[str] = None
+    address: Optional[str] = None
+
+
+class ProxyRestriction(Closed):
+    count: Optional[int] = None
+    audiences: Optional[list[str]] = None
+
+
+class Conditions(Closed):
+    not_before: Optional[str] = None
+    not_on_or_after: Optional[str] = None
+    audiences: Optional[list[list[str]]] = None
+    one_time_use: Optional[bool] = None
+    proxy_restriction: Optional[ProxyRestriction] = None
+
+
+class AuthnContext(Closed):
+    class_ref: Optional[str] = None
+    decl_ref: Optional[str] = None
+    authenticating_authorities: Optional[list[str]] = None
+
+
+class SubjectLocality(Closed):
+    address: Optional[str] = None
+    dns_name: Optional[str] = None
+
+
+class AuthnStatement(Closed):
+    authn_instant: str
+    session_index: Optional[str] = None
+    session_not_on_or_after: Optional[str] = None
+    context: Optional[AuthnContext] = None
+    subject_locality: Optional[SubjectLocality] = None
+
+
+class Subject(Closed):
+    name_id: Optional[NameId] = None
+    # Only the bearer confirmation that passed the checks of saml-glovebox.
+    confirmation: Optional[SubjectConfirmation] = None
+
+
+class Advice(Closed):
+    assertion_id_refs: Optional[list[str]] = None
+    assertion_uri_refs: Optional[list[str]] = None
+    assertions: Optional[list[Assertion]] = None
+    elements: Optional[list[Element]] = None
+
+
+class Assertion(Closed):
+    id: str
+    issuer: str
+    issue_instant: str
+    covered_by: CoveredBy
+    encrypted: Optional[bool] = None
+    subject: Optional[Subject] = None
+    conditions: Optional[Conditions] = None
+    authn_statements: Optional[list[AuthnStatement]] = None
+    attributes: Optional[list[Attribute]] = None
+    advice: Optional[Advice] = None
+    dropped: Optional[list[str]] = None
+    not_decrypted: Optional[int] = None
+
+
+class NameIdPolicy(Closed):
+    format: Optional[str] = None
+    sp_name_qualifier: Optional[str] = None
+    allow_create: Optional[bool] = None
+
+
+class RequestedAuthnContext(Closed):
+    comparison: Optional[Comparison] = None
+    class_refs: Optional[list[str]] = None
+    decl_refs: Optional[list[str]] = None
+
+
+class IdpEntry(Closed):
+    provider_id: str
+    name: Optional[str] = None
+    loc: Optional[str] = None
+
+
+class Scoping(Closed):
+    proxy_count: Optional[int] = None
+    idp_list: Optional[list[IdpEntry]] = None
+    requester_ids: Optional[list[str]] = None
+
+
+class AuthnRequestFields(Closed):
+    issuer: str
+    id: str
+    issue_instant: str
+    destination: Optional[str] = None
+    extensions: Optional[list[Element]] = None
+    relay_state: Optional[str] = None
+    force_authn: Optional[bool] = None
+    is_passive: Optional[bool] = None
+    protocol_binding: Optional[str] = None
+    assertion_consumer_service_url: Optional[str] = None
+    assertion_consumer_service_index: Optional[int] = None
+    attribute_consuming_service_index: Optional[int] = None
+    provider_name: Optional[str] = None
+    name_id_policy: Optional[NameIdPolicy] = None
+    requested_authn_context: Optional[RequestedAuthnContext] = None
+    scoping: Optional[Scoping] = None
+    subject_name_id: Optional[NameId] = None
+
+
+class Endpoint(Closed):
+    kind: Optional[EndpointKind] = None
+    binding: str
+    location: str
+    response_location: Optional[str] = None
+    index: Optional[int] = None
+    is_default: Optional[bool] = None
+
+
+class VerifiedSignature(Closed):
+    element: str
+    id: Optional[str] = None
+    algorithm: str
+    digest: Optional[str] = None
+    certificate_sha256: str
+
+
+class RemovedElement(Closed):
+    name: str
+    id: Optional[str] = None
+    reason: RemovedReason
+
+
+class MetadataUse(Closed):
+    """The metadata file that the process used."""
+
+    path: str
+    valid_until: Optional[str] = None
+    age_seconds: int
+
+
+class EncodedPostMessage(Closed):
+    """A message that saml-glovebox made for HTTP-POST: a form to `destination`."""
+
+    id: str
+    issue_instant: str
+    binding: Literal["post"]
+    destination: str
+    form_field: FormField
+    encoded: str
+    assertion_ids: Optional[list[str]] = None
+    encrypted: Optional[bool] = None
+
+
+class EncodedRedirectMessage(Closed):
+    """A message that saml-glovebox made for HTTP-Redirect: `query` added to `destination`."""
+
+    id: str
+    issue_instant: str
+    binding: Literal["redirect"]
+    destination: str
+    form_field: FormField
+    query: str
+    assertion_ids: Optional[list[str]] = None
+    encrypted: Optional[bool] = None
+
+
+class EncodedMessage(RootModel[Union[EncodedPostMessage, EncodedRedirectMessage]]):
+    """The result of a create method. `binding` is the tag: `root` is the message of its
+    binding, with only its own member."""
+
+
+class SubjectConfirmationInput(Closed):
+    recipient: Optional[str] = None
+    lifetime_seconds: Optional[int] = None
+    address: Optional[str] = None
+
+
+class SubjectInput(Closed):
+    name_id: NameId
+    confirmation: Optional[SubjectConfirmationInput] = None
+
+
+class ConditionsInput(Closed):
+    lifetime_seconds: Optional[int] = None
+    not_before_skew_seconds: Optional[int] = None
+    audiences: Optional[list[list[str]]] = None
+    one_time_use: Optional[bool] = None
+    proxy_restriction: Optional[ProxyRestriction] = None
+
+
+class AuthnStatementInput(Closed):
+    authn_instant: str
+    session_index: Optional[str] = None
+    session_lifetime_seconds: Optional[int] = None
+    context: Optional[AuthnContext] = None
+    subject_locality: Optional[SubjectLocality] = None
+
+
+class AssertionInput(Closed):
+    """An assertion for `response.create`."""
+
+    subject: SubjectInput
+    conditions: Optional[ConditionsInput] = None
+    authn_statements: Optional[list[AuthnStatementInput]] = None
+    attributes: Optional[list[Attribute]] = None
+
+
+class KeyCertificate(Closed):
+    sha256: str
+    certificate: str
+    not_after: Optional[str] = None
+    has_key: Optional[bool] = None
+
+
+class ErrorData(BaseModel):
+    """The `data` of a saml-glovebox error.
+
+    It accepts other members and other words, so that an error of a newer saml-glovebox is still
+    reported.
+    """
+
+    reason: str
+    detail: str
+    cause: Optional[str] = None
+    check: Optional[str] = None
+    entity: Optional[str] = None
+    path: Optional[str] = None
+
+
+class EidasRequestedAttribute(Closed):
+    name: str
+    is_required: bool
+
+
+class EidasRequest(Closed):
+    sp_type: Optional[Literal["public", "private"]] = None
+    requested_attributes: list[EidasRequestedAttribute]
+
+
+class AuthnContextRequirement(Closed):
+    comparison: Optional[Literal["exact", "minimum"]] = None
+    class_refs: list[str]
+
+
+class AuthnRequestOptions(Closed):
+    """The options of `authn_request.create`."""
+
+    force_authn: Optional[bool] = None
+    is_passive: Optional[bool] = None
+    provider_name: Optional[str] = None
+    name_id_policy: Optional[NameIdPolicy] = None
+    requested_authn_context: Optional[RequestedAuthnContext] = None
+    scoping: Optional[Scoping] = None
+    subject_name_id: Optional[NameId] = None
+    attribute_consuming_service_index: Optional[int] = None
+    assertion_consumer_service_index: Optional[int] = None
+    extensions: Optional[list[Element]] = None
+    eidas: Optional[EidasRequest] = None
+
+
+class ResponseFields(Closed):
+    """The fields of the `Response` element."""
+
+    id: str
+    issuer: Optional[str] = None
+    issue_instant: str
+    destination: Optional[str] = None
+    in_response_to: Optional[str] = None
+    status: Status
+    extensions: Optional[list[Element]] = None
+
+
+class ReplayEntry(Closed):
+    """One accepted assertion that the gate reserves."""
+
+    replay_key: str
+    expires_at_ms: int
+
+
+class ReplayContract(Closed):
+    """How the gate reserves the replay entries."""
+
+    authority: Literal["gate"]
+    dialect: Literal["postgres", "redis"]
+    contract_version: Literal[1]
+    schema_version: Optional[int] = None
+    function_version: Optional[int] = None
+    script_version: Optional[int] = None
+    script_sha256: Optional[str] = None
+
+
+class VerifiedAssertion(Assertion):
+    """An assertion of `response.verify`: it always has `covered_by`."""
+
+
+class VerifiedResponse(Closed):
+    """The result of `response.verify`.
+
+    `signed_response` is present only if the root has a verified signature. The issuer is
+    in `signed_response` and in each assertion. `replay` has one entry for each accepted
+    assertion; the gate reserves the entries.
+    """
+
+    signed_response: Optional[ResponseFields] = None
+    assertions: list[VerifiedAssertion]
+    replay: list[ReplayEntry]
+    replay_contract: ReplayContract
+    signatures: list[VerifiedSignature]
+    removed: list[RemovedElement]
+    metadata: MetadataUse
+    not_decrypted: int
+
+
+class UnsignedAuthnRequest(Closed):
+    """The content of an `AuthnRequest` with no verified signature: anyone can write it."""
+
+    issuer: str
+    id: str
+    issue_instant: str
+    destination: Optional[str] = None
+    extensions: Optional[list[Element]] = None
+    relay_state: Optional[str] = None
+    force_authn: Optional[bool] = None
+    is_passive: Optional[bool] = None
+    protocol_binding: Optional[str] = None
+    assertion_consumer_service_url: Optional[str] = None
+    assertion_consumer_service_index: Optional[int] = None
+    attribute_consuming_service_index: Optional[int] = None
+    provider_name: Optional[str] = None
+    name_id_policy: Optional[NameIdPolicy] = None
+    requested_authn_context: Optional[RequestedAuthnContext] = None
+    scoping: Optional[Scoping] = None
+
+
+class DecodedAuthnRequest(Closed):
+    """The result of `authn_request.decode`.
+
+    The content is in `signed_request` only if the request has a verified signature, and
+    else in `unsigned_request`. `RequesterAsks` (requester_asks.py) is the one reader of
+    `unsigned_request`. `response_endpoint` is from the metadata of the issuer of the
+    request.
+    """
+
+    signed_request: Optional[AuthnRequestFields] = None
+    unsigned_request: Optional[UnsignedAuthnRequest] = None
+    response_endpoint: Endpoint
+    signatures: list[VerifiedSignature]
+    removed: list[RemovedElement]
+    metadata: MetadataUse
+
+
+class VerifiedLogoutRequest(Closed):
+    """The result of `logout_request.verify`.
+
+    Match the session to end by `issuer`, by each field of `name_id` and, if present, by
+    one of `session_indexes`: the value of a name ID alone is not sufficient.
+    """
+
+    id: str
+    issue_instant: str
+    issuer: str
+    destination: Optional[str] = None
+    extensions: Optional[list[Element]] = None
+    relay_state: Optional[str] = None
+    signatures: list[VerifiedSignature]
+    removed: list[RemovedElement]
+    metadata: MetadataUse
+    name_id: NameId
+    session_indexes: Optional[list[str]] = None
+    reason: Optional[str] = None
+    not_on_or_after: Optional[str] = None
+
+
+class VerifiedLogoutResponse(Closed):
+    """The result of `logout_response.verify`."""
+
+    id: str
+    issue_instant: str
+    issuer: str
+    destination: Optional[str] = None
+    extensions: Optional[list[Element]] = None
+    relay_state: Optional[str] = None
+    signatures: list[VerifiedSignature]
+    removed: list[RemovedElement]
+    metadata: MetadataUse
+    in_response_to: str
+    status: Status
+
+
+class LocalEntity(Closed):
+    entity_id: str
+    role: Role
+    descriptor_sha256: str
+    signing: list[KeyCertificate]
+    decryption: list[KeyCertificate]
+    retired_keys: Optional[int] = None
+    endpoints: list[Endpoint]
+
+
+class Limits(BaseModel):
+    """The limits in use. Other members are other limits, by the names of the settings."""
+
+    model_config = ConfigDict(extra="allow")
+
+    request_ms: int
+    request_bytes: int
+    response_bytes: int
+    message_bytes: int
+    elements: int
+    attributes: int
+    namespaces: int
+    namespace_uri_bytes: int
+    namespace_prefix_bytes: int
+    inclusive_prefixes: int
+    signatures: int
+    nested_levels: int
+    encrypted_in_child: int
+    certificates: int
+
+
+class VerificationPolicy(Closed):
+    signature: Literal["descriptor", "response", "assertions"]
+
+
+class ResponsePolicy(Closed):
+    signing: Literal["both", "assertions", "response"]
+    encryption: Literal["required", "if_supported", "never"]
+    encryption_algorithm: Literal[
+        "aes256-gcm", "aes128-gcm", "aes256-cbc", "aes128-cbc"
+    ]
+
+
+class DecryptionPolicy(Closed):
+    signed_only: bool
+
+
+class ChecksPolicy(Closed):
+    allow_unsolicited: bool
+    enforce_audience: bool
+    enforce_destination_when_signed: bool
+    enforce_authn_statement: bool
+    clock_skew_seconds: int
+    max_message_age_seconds: int
+
+
+class PolicyInfo(Closed):
+    verification: VerificationPolicy
+    response: ResponsePolicy
+    decryption: DecryptionPolicy
+    checks: ChecksPolicy
+
+
+class ProfileInfo(Closed):
+    default: Literal["web_sso", "saml2int", "eidas"]
+    peers: dict[str, Literal["web_sso", "saml2int", "eidas"]]
+    rules: dict[str, list[str]]
+
+
+class ProcessReplay(Closed):
+    """The replay interlock of the gate at start."""
+
+    mode: Literal["report"]
+    authority: Literal["gate"]
+    dialect: Literal["postgres", "redis"]
+    contract_version: Literal[1]
+    schema_version: Optional[int] = None
+    function_version: Optional[int] = None
+    script_version: Optional[int] = None
+    script_sha256: Optional[str] = None
+
+
+class ProcessInfo(Closed):
+    """The result of `process.info`."""
+
+    name: str
+    version: str
+    interface: str
+    libraries: Optional[dict[str, str]] = None
+    limits: Limits
+    entity: LocalEntity
+    metadata_dir: str
+    metadata_max_age_seconds: int
+    metadata_trust: Literal["signed", "source"]
+    metadata_trust_certificates: int
+    profile: ProfileInfo
+    policy: PolicyInfo
+    replay: ProcessReplay
+    methods: list[str]
+
+
+# metadata.self.
+
+
+class SelfMetadata(Closed):
+    """The result of `metadata.self`: the signed metadata of the local entity."""
+
+    xml: str
+    valid_until: str
+    sha256: str
+
+
+# metadata.describe.
+
+
+class ExtensionName(Closed):
+    """The name of an element that the caller wants from `md:Extensions`.
+
+    `namespace` is `""` for no namespace.
+    """
+
+    namespace: str
+    name: str
+
+
+# The types of the descriptor (`descriptor.schema.json`), with the names of the schemas
+# `Descriptor...` of `openrpc.json`. `metadata.describe` gives them.
+
+ContactType = Literal["technical", "support", "administrative", "billing", "other"]
+DigestMethod = Literal["sha1", "sha224", "sha256", "sha384", "sha512"]
+SigningMethodName = Literal[
+    "rsa-sha1",
+    "rsa-sha224",
+    "rsa-sha256",
+    "rsa-sha384",
+    "rsa-sha512",
+    "rsa-pss-sha256",
+    "rsa-pss-sha384",
+    "rsa-pss-sha512",
+    "ecdsa-sha1",
+    "ecdsa-sha224",
+    "ecdsa-sha256",
+    "ecdsa-sha384",
+    "ecdsa-sha512",
+]
+
+
+class DescriptorLocalizedText(Closed):
+    """A text with its language. `lang` is never empty."""
+
+    lang: str
+    text: str
+
+
+class DescriptorLocalizedUrl(Closed):
+    """A URL with its language."""
+
+    lang: str
+    url: str
+
+
+class DescriptorKeywords(Closed):
+    lang: str
+    words: list[str]
+
+
+class DescriptorLogo(Closed):
+    url: str
+    width_pixels: int
+    height_pixels: int
+    lang: Optional[str] = None
+
+
+class DescriptorUiInfo(Closed):
+    """`mdui:UIInfo` of a role."""
+
+    display_names: Optional[list[DescriptorLocalizedText]] = None
+    descriptions: Optional[list[DescriptorLocalizedText]] = None
+    keywords: Optional[list[DescriptorKeywords]] = None
+    information_urls: Optional[list[DescriptorLocalizedUrl]] = None
+    privacy_statement_urls: Optional[list[DescriptorLocalizedUrl]] = None
+    logos: Optional[list[DescriptorLogo]] = None
+
+
+class DescriptorAssertionConsumerService(Closed):
+    index: int
+    binding: Literal["post"]
+    location: str
+
+
+class DescriptorAssertionConsumerServices(Closed):
+    """The assertion consumer services, and the index of the default one."""
+
+    default_index: int
+    endpoints: list[DescriptorAssertionConsumerService]
+
+
+class DescriptorSingleSignOnService(Closed):
+    binding: Binding
+    location: str
+
+
+class DescriptorSingleLogoutService(Closed):
+    binding: Binding
+    location: str
+    response_location: Optional[str] = None
+
+
+class DescriptorXsiType(Closed):
+    """The `xsi:type` of a typed attribute value."""
+
+    namespace: Literal["http://www.w3.org/2001/XMLSchema"]
+    name: Literal["string", "anyURI"]
+
+
+class DescriptorTextValue(Closed):
+    """An attribute value with no `xsi:type`."""
+
+    type: Literal["text"]
+    text: str
+
+
+class DescriptorTypedTextValue(Closed):
+    """An attribute value with an `xsi:type`."""
+
+    type: Literal["typed_text"]
+    xsi_type: DescriptorXsiType
+    text: str
+
+
+# `type` is the tag.
+DescriptorAttributeValue = Union[DescriptorTextValue, DescriptorTypedTextValue]
+
+
+class DescriptorAttribute(Closed):
+    """A `saml:Attribute` of `mdattr:EntityAttributes`."""
+
+    name: str
+    name_format: Optional[str] = None
+    friendly_name: Optional[str] = None
+    values: list[DescriptorAttributeValue]
+
+
+class DescriptorAttributeDeclaration(Closed):
+    """A `saml:Attribute` of `md:IDPSSODescriptor`."""
+
+    name: str
+    name_format: Optional[str] = None
+    friendly_name: Optional[str] = None
+    values: Optional[list[DescriptorAttributeValue]] = None
+
+
+class DescriptorRequestedAttribute(Closed):
+    name: str
+    name_format: Optional[str] = None
+    friendly_name: Optional[str] = None
+    is_required: bool
+    values: Optional[list[DescriptorAttributeValue]] = None
+
+
+class DescriptorAttributeConsumingService(Closed):
+    index: int
+    names: list[DescriptorLocalizedText]
+    descriptions: Optional[list[DescriptorLocalizedText]] = None
+    requested_attributes: list[DescriptorRequestedAttribute]
+
+
+class DescriptorAttributeConsumingServices(Closed):
+    """The attribute consuming services, and the index of the default one."""
+
+    default_index: int
+    services: list[DescriptorAttributeConsumingService]
+
+
+class DescriptorDiscoveryResponse(Closed):
+    index: int
+    location: str
+
+
+class DescriptorDiscoveryResponses(Closed):
+    default_index: int
+    endpoints: list[DescriptorDiscoveryResponse]
+
+
+class DescriptorSpEidas(Closed):
+    node_country: Optional[str] = None
+    sp_type: Optional[Literal["public", "private"]] = None
+
+
+class DescriptorIdpEidas(Closed):
+    node_country: str
+
+
+class DescriptorLiteralScope(Closed):
+    match: Literal["literal"]
+    value: str
+
+
+class DescriptorRegexpScope(Closed):
+    """A scope that is a regular expression, as the metadata gives it."""
+
+    match: Literal["regexp"]
+    pattern: str
+
+
+# `match` is the tag.
+DescriptorScope = Union[DescriptorLiteralScope, DescriptorRegexpScope]
+
+
+class DescriptorDiscoHints(Closed):
+    ip_hints: Optional[list[str]] = None
+    domain_hints: Optional[list[str]] = None
+    geolocation_hints: Optional[list[str]] = None
+
+
+class DescriptorEmptyExtension(Closed):
+    """An extension element with no content.
+
+    `attributes` has the name of each attribute, as `{namespace}name` if the attribute
+    has a namespace.
+    """
+
+    content: Literal["empty"]
+    namespace: str
+    name: str
+    attributes: Optional[dict[str, str]] = None
+
+
+class DescriptorTextExtension(Closed):
+    """An extension element with text."""
+
+    content: Literal["text"]
+    namespace: str
+    name: str
+    attributes: Optional[dict[str, str]] = None
+    text: str
+
+
+class DescriptorElementsExtension(Closed):
+    """An extension element with child elements, 4 levels at most."""
+
+    content: Literal["elements"]
+    namespace: str
+    name: str
+    attributes: Optional[dict[str, str]] = None
+    elements: list[DescriptorExtensionElement]
+
+
+# `content` is the tag.
+DescriptorExtensionElement = Union[
+    DescriptorEmptyExtension, DescriptorTextExtension, DescriptorElementsExtension
+]
+
+
+class DescriptorOrganization(Closed):
+    names: list[DescriptorLocalizedText]
+    display_names: list[DescriptorLocalizedText]
+    urls: list[DescriptorLocalizedUrl]
+
+
+class DescriptorContact(Closed):
+    type: ContactType
+    company: Optional[str] = None
+    given_name: Optional[str] = None
+    sur_name: Optional[str] = None
+    email_addresses: Optional[list[str]] = None
+    telephone_numbers: Optional[list[str]] = None
+
+
+class DescriptorRegistration(Closed):
+    """`mdrpi:RegistrationInfo`."""
+
+    authority: str
+    instant: Optional[str] = None
+    policies: Optional[list[DescriptorLocalizedUrl]] = None
+
+
+class DescriptorSigningMethod(Closed):
+    method: SigningMethodName
+    min_key_bits: Optional[int] = None
+    max_key_bits: Optional[int] = None
+
+
+class DescriptorAlgorithmSupport(Closed):
+    digest_methods: Optional[list[DigestMethod]] = None
+    signing_methods: Optional[list[DescriptorSigningMethod]] = None
+
+
+class MetadataDescription(Closed):
+    """The result of `metadata.describe`: the metadata file of a peer for one role.
+
+    The members have the names and the forms of the descriptor. A member that the file
+    does not have, or that does not have its form, is `None`. The members for one role
+    only are `None` for the other role. `eidas` is `DescriptorSpEidas` for `sp` and
+    `DescriptorIdpEidas` for `idp`.
+    """
+
+    metadata: MetadataUse
+    role: Role
+    entity_id: str
+    authn_requests_signed: Optional[bool] = None
+    want_assertions_signed: Optional[bool] = None
+    want_authn_requests_signed: Optional[bool] = None
+    assertion_consumer_services: Optional[DescriptorAssertionConsumerServices] = None
+    single_sign_on_services: Optional[list[DescriptorSingleSignOnService]] = None
+    single_logout_services: Optional[list[DescriptorSingleLogoutService]] = None
+    name_id_formats: Optional[list[str]] = None
+    ui_info: Optional[DescriptorUiInfo] = None
+    attribute_consuming_services: Optional[DescriptorAttributeConsumingServices] = None
+    discovery_responses: Optional[DescriptorDiscoveryResponses] = None
+    eidas: Optional[Union[DescriptorSpEidas, DescriptorIdpEidas]] = None
+    attributes: Optional[list[DescriptorAttributeDeclaration]] = None
+    scopes: Optional[list[DescriptorScope]] = None
+    disco_hints: Optional[DescriptorDiscoHints] = None
+    role_extensions: Optional[list[DescriptorExtensionElement]] = None
+    organization: Optional[DescriptorOrganization] = None
+    contacts: Optional[list[DescriptorContact]] = None
+    registration: Optional[DescriptorRegistration] = None
+    entity_attributes: Optional[list[DescriptorAttribute]] = None
+    algorithm_support: Optional[DescriptorAlgorithmSupport] = None
+    entity_extensions: Optional[list[DescriptorExtensionElement]] = None
+
+    @model_validator(mode="after")
+    def _eidas_of_the_role(self) -> MetadataDescription:
+        expected = DescriptorSpEidas if self.role == "sp" else DescriptorIdpEidas
+        if self.eidas is not None and not isinstance(self.eidas, expected):
+            self.eidas = expected.model_validate(
+                self.eidas.model_dump(exclude_none=True)
+            )
+        return self
+
+
+# The parameters of each method.
+
+
+class NoParams(Closed):
+    pass
+
+
+class SolicitedRequirement(Closed):
+    """`require`: the message answers the request `request_id`, which went to `issuer`."""
+
+    mode: Literal["solicited"]
+    request_id: str
+    issuer: str
+    # The ACS location that received the response. It must be an ACS of the local descriptor.
+    recipient: str
+    # The `issue_instant` of the JSON result of `authn_request.create`. Each AuthnInstant
+    # of the response must be at or after it. Omit it when the request did not ask for
+    # `ForceAuthn` (saml2int SDP-IDP07).
+    force_authn_since: Optional[str] = None
+    authn_context: Optional[AuthnContextRequirement] = None
+    required_attributes: Optional[list[str]] = None
+
+
+class UnsolicitedRequirement(Closed):
+    """`require`: the message answers no request. `issuer` is the only peer that can send it."""
+
+    mode: Literal["unsolicited"]
+    issuer: Optional[str] = None
+    # The ACS location that received the response.
+    recipient: str
+    authn_context: Optional[AuthnContextRequirement] = None
+    required_attributes: Optional[list[str]] = None
+
+
+# `mode` is the tag, and it has no default: the caller names the mode at each call.
+Requirement = Union[SolicitedRequirement, UnsolicitedRequirement]
+
+
+class PostMessage(Closed):
+    """`message` that came with HTTP-POST: the value of the form field, as it came."""
+
+    binding: Literal["post"]
+    encoded: str
+
+
+class RedirectMessage(Closed):
+    """`message` that came with HTTP-Redirect: the raw query string, as it came."""
+
+    binding: Literal["redirect"]
+    query: str
+
+
+# `binding` is the tag. The message is the one parameter that an attacker writes.
+IncomingMessage = Union[PostMessage, RedirectMessage]
+
+
+class ResponseVerifyParams(Closed):
+    message: PostMessage
+    require: Requirement
+
+
+class AuthnRequestDecodeParams(Closed):
+    message: IncomingMessage
+
+
+class LogoutRequestVerifyParams(Closed):
+    message: IncomingMessage
+    issuer: str
+
+
+class LogoutResponseVerifyParams(Closed):
+    message: IncomingMessage
+    request_id: str
+    issuer: str
+
+
+class AuthnRequestCreateParams(Closed):
+    idp: str
+    binding: Optional[Binding] = None
+    relay_state: Optional[str] = None
+    options: Optional[AuthnRequestOptions] = None
+
+
+class ResponseCreateParams(Closed):
+    sp: str
+    destination: Optional[str] = None
+    in_response_to: Optional[str] = None
+    status: Optional[Status] = None
+    assertions: Optional[list[AssertionInput]] = None
+    extensions: Optional[list[Element]] = None
+
+
+class LogoutRequestCreateParams(Closed):
+    peer: str
+    name_id: NameId
+    session_indexes: Optional[list[str]] = None
+    reason: Optional[str] = None
+    binding: Optional[Binding] = None
+    relay_state: Optional[str] = None
+
+
+class LogoutResponseCreateParams(Closed):
+    peer: str
+    in_response_to: str
+    status: Optional[Status] = None
+    binding: Optional[Binding] = None
+    relay_state: Optional[str] = None
+
+
+class MetadataDescribeParams(Closed):
+    entity: str
+    role: Optional[Role] = None
+    extension_names: Optional[list[ExtensionName]] = None
+
+
+# Each method: the model of its parameters and the model of its result. The result of
+# `rpc.discover` is the OpenRPC document as a dict.
+METHODS: dict[str, tuple[type[BaseModel], Optional[type[BaseModel]]]] = {
+    "rpc.discover": (NoParams, None),
+    "process.info": (NoParams, ProcessInfo),
+    "response.verify": (ResponseVerifyParams, VerifiedResponse),
+    "authn_request.decode": (AuthnRequestDecodeParams, DecodedAuthnRequest),
+    "logout_request.verify": (LogoutRequestVerifyParams, VerifiedLogoutRequest),
+    "logout_response.verify": (LogoutResponseVerifyParams, VerifiedLogoutResponse),
+    "authn_request.create": (AuthnRequestCreateParams, EncodedMessage),
+    "response.create": (ResponseCreateParams, EncodedMessage),
+    "logout_request.create": (LogoutRequestCreateParams, EncodedMessage),
+    "logout_response.create": (LogoutResponseCreateParams, EncodedMessage),
+    "metadata.self": (NoParams, SelfMetadata),
+    "metadata.describe": (MetadataDescribeParams, MetadataDescription),
+}
+
+for _model in (Element, Advice, Assertion, DescriptorElementsExtension):
+    _model.model_rebuild()
