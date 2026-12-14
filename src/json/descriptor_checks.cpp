@@ -100,7 +100,7 @@ static void expect_unique_texts(const std::vector<std::string> &texts, const std
 // ---- The parts of the model ----
 
 // The JSON layer checks the form of `lang` and `text`, and the number of texts
-// (descriptor_reflect.hpp). The bytes of a text stay a rule of the process.
+// (descriptor_parts.hpp). The bytes of a text stay a rule of the process.
 static void check_localized_texts(const LocalizedTexts &values, const std::string &pointer) {
     for (size_t i = 0; i < values.items.size(); i++) {
         expect_xml_text(values.items[i].text.text, member_pointer(item_pointer(pointer, i), "text"),
@@ -108,12 +108,12 @@ static void check_localized_texts(const LocalizedTexts &values, const std::strin
     }
 }
 
-// The JSON layer checks the form of `lang` and `url` (descriptor_reflect.hpp).
+// The JSON layer checks the form of `lang` and `url` (descriptor_parts.hpp).
 static void check_localized_url(const LocalizedUrl &value, const std::string &pointer) {
     expect_xml_text(value.url.text, member_pointer(pointer, "url"), 2048);
 }
 
-// The JSON layer checks the number of URLs (descriptor_reflect.hpp).
+// The JSON layer checks the number of URLs (descriptor_parts.hpp).
 static void check_localized_urls(const LocalizedUrls &values, const std::string &pointer) {
     for (size_t i = 0; i < values.items.size(); i++) {
         check_localized_url(values.items[i], item_pointer(pointer, i));
@@ -127,7 +127,7 @@ static void check_organization(const Organization &value, const std::string &poi
 }
 
 // The JSON layer checks the form of each text and the number of items of each list
-// (descriptor_reflect.hpp). The bytes of the texts and two equal items stay checks here.
+// (descriptor_parts.hpp). The bytes of the texts and two equal items stay checks here.
 static void check_contact(const Contact &value, const std::string &pointer) {
     if (value.company.has_value()) {
         expect_xml_text(value.company.value().text, member_pointer(pointer, "company"), 2048);
@@ -161,7 +161,7 @@ static void check_contact(const Contact &value, const std::string &pointer) {
 }
 
 // The JSON layer checks the form of the text of each value and the number of values
-// (descriptor_reflect.hpp). The bytes of the texts stay checks here.
+// (descriptor_parts.hpp). The bytes of the texts stay checks here.
 static void check_attribute_value(const DescriptorAttributeValue &value,
                                   const std::string &pointer) {
     switch (type_of(value)) {
@@ -183,7 +183,7 @@ static void check_attribute_values(const AttributeValues &values, const std::str
 }
 
 // The members `name`, `name_format` and `friendly_name` of a saml:Attribute. The JSON
-// layer checks their forms (descriptor_reflect.hpp).
+// layer checks their forms (descriptor_parts.hpp).
 static void check_attribute_names(const Text &name, const std::optional<Uri> &format,
                                   const std::optional<Text> &friendly_name,
                                   const std::string &pointer) {
@@ -217,7 +217,7 @@ static void check_requested_attribute(const RequestedAttribute &value, const std
 }
 
 // The JSON layer checks the range of each index, the form of each URL and the number of
-// items of each list (descriptor_reflect.hpp). The bytes of the texts stay checks here.
+// items of each list (descriptor_parts.hpp). The bytes of the texts stay checks here.
 static void check_attribute_consuming_service(const AttributeConsumingService &value,
                                               const std::string &pointer) {
     check_localized_texts(value.names, member_pointer(pointer, "names"));
@@ -276,7 +276,7 @@ static void check_discovery_responses(const DiscoveryResponses &value, const std
 // ---- Keys ----
 
 // The JSON layer checks the form of the path and of the base64 text, and the number of
-// algorithms of each list (descriptor_reflect.hpp). The bytes of the path, two equal
+// algorithms of each list (descriptor_parts.hpp). The bytes of the path, two equal
 // algorithms and the key transports of ECDH-ES stay checks here.
 static void check_certificate(const DescriptorCertificate &value, const std::string &pointer) {
     switch (source_of(value)) {
@@ -347,7 +347,7 @@ static void check_key(const DescriptorKey &value, const std::string &pointer) {
 }
 
 // The keys of a role: one of them signs at least. The JSON layer checks that there are 1 to 8
-// (descriptor_reflect.hpp).
+// (descriptor_parts.hpp).
 static void check_keys(const std::vector<DescriptorKey> &keys, const std::string &pointer) {
     bool one_signs = false;
     for (size_t i = 0; i < keys.size(); i++) {
@@ -363,7 +363,7 @@ static void check_keys(const std::vector<DescriptorKey> &keys, const std::string
 // ---- The information for a user interface and for discovery ----
 
 // The JSON layer checks the form of each value and the number of items of each list
-// (descriptor_reflect.hpp). The bytes of the texts, two equal items and an empty object
+// (descriptor_parts.hpp). The bytes of the texts, two equal items and an empty object
 // stay checks here.
 static void check_keywords(const Keywords &value, const std::string &pointer) {
     std::string list_pointer = member_pointer(pointer, "words");
@@ -460,7 +460,7 @@ static void check_disco_hints(const DiscoHints &value, const std::string &pointe
 // ---- Scopes ----
 
 // The JSON layer checks the form of each scope and the number of scopes
-// (descriptor_reflect.hpp). The bytes of the texts and two equal scopes stay checks here.
+// (descriptor_parts.hpp). The bytes of the texts and two equal scopes stay checks here.
 static void check_scope(const Scope &value, const std::string &pointer) {
     switch (match_of(value)) {
     case LiteralScope::match:
@@ -487,7 +487,7 @@ static void check_scopes(const std::vector<Scope> &scopes, const std::string &po
 
 // ---- eIDAS, algorithms, registration ----
 
-// The JSON layer checks the form of node_country (descriptor_reflect.hpp). An empty object
+// The JSON layer checks the form of node_country (descriptor_parts.hpp). An empty object
 // (minProperties) stays a check here.
 static void check_sp_eidas(const SpEidas &value, const std::string &pointer) {
     if (!value.node_country.has_value() && !value.sp_type.has_value()) {
@@ -496,7 +496,7 @@ static void check_sp_eidas(const SpEidas &value, const std::string &pointer) {
 }
 
 // The JSON layer checks the number of items of each list and the range of each key size
-// (descriptor_reflect.hpp). Two equal digest methods and an empty object stay checks here.
+// (descriptor_parts.hpp). Two equal digest methods and an empty object stay checks here.
 static void check_algorithm_support(const AlgorithmSupport &value, const std::string &pointer) {
     size_t members = 0;
     if (value.digest_methods.has_value()) {
@@ -530,7 +530,7 @@ static void check_registration(const Registration &value, const std::string &poi
 
 // The members that each level has: the namespace, the name and the attributes. The JSON
 // layer checks the form of the namespace, of the name and of each value, and the number of
-// elements of each list (descriptor_reflect.hpp). These stay checks here: a reserved
+// elements of each list (descriptor_parts.hpp). These stay checks here: a reserved
 // namespace and a value with the form of a QName (`not` of the schema), the names of the
 // attributes (propertyNames), the number of attributes (minProperties and maxProperties),
 // and the bytes of each text.
@@ -701,7 +701,7 @@ static void check_conforms_to(const std::vector<profiles::Profile> &conforms_to)
 }
 
 // The entity ID. The JSON layer checks its form and its 1 to 1024 characters
-// (descriptor_reflect.hpp). descriptor-ID-01 is the code of an entity ID of more than 1024
+// (descriptor_parts.hpp). descriptor-ID-01 is the code of an entity ID of more than 1024
 // bytes that the schema accepts, because the schema counts characters.
 static void check_entity_id(const EntityId &entity_id) {
     if (entity_id.text.size() > MAX_ENTITY_ID_BYTES) {
