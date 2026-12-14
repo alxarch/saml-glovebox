@@ -112,12 +112,20 @@ CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
   --enable=warning,performance,portability --inline-suppr --suppress=missingIncludeSystem \
   --error-exitcode=1 --quiet -DSAML_GLOVEBOX_VERSION='"0.0.0"'
 
+# The analyzer and clang-tidy take minutes, and the other two take seconds: these run first.
+# LINT_CACHE is a directory with a record of each file that passed the analyzer and clang-tidy
+# (tools/lint-file.sh). It is empty by default: all files are checked. A record that no run
+# used for 30 days is removed.
+LINT_CACHE ?=
+lint: export CXX := $(CXX)
+lint: export LINT_CACHE := $(LINT_CACHE)
+lint: export ANALYZE_FLAGS := $(ANALYZE_FLAGS)
+lint: export LINT_TIDY_FLAGS = $(TIDY_FLAGS)
 lint:
 	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
-	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I {} \
-	  $(CXX) --analyze --analyzer-output text -Werror $(ANALYZE_FLAGS) {} -o /dev/null
-	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I {} clang-tidy --quiet {} -- $(TIDY_FLAGS)
 	$(CPPCHECK) src
+	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -n 1 tools/lint-file.sh
+	if [ -n "$(LINT_CACHE)" ]; then find "$(LINT_CACHE)" -type f -mtime +30 -delete; fi
 
 # The checks of `lint` for the development loop. The analyzer and clang-tidy check only the
 # .cpp files that changed after their last pass, or that read a header that changed:
