@@ -28,16 +28,19 @@ REFLECTCPP_INCLUDE ?= $(REFLECTCPP_DIR)/include
 REFLECTCPP_SOURCES ?= $(REFLECTCPP_DIR)/src/reflectcpp.cpp \
   $(REFLECTCPP_DIR)/src/reflectcpp_json.cpp
 REFLECTCPP_OBJECTS := $(patsubst %.cpp,build/%.o,$(notdir $(REFLECTCPP_SOURCES)))
-# The headers of reflect-cpp are system headers: a warning in them is not a warning in the
-# sources of this project, and -Werror does not stop the build.
+# The headers of the libraries are system headers: a warning in them is not a warning in the
+# sources of this project, and -Werror does not stop the build. The analyzer and clang-tidy
+# do not examine the library headers. pkg-config gives its include options with -I.
+PACKAGE_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PACKAGES))
+PACKAGE_SYSTEM_CFLAGS := $(patsubst -I%,-isystem %,$(PACKAGE_CFLAGS))
 # The sources of reflect-cpp are not the sources of this project: they get no -Werror.
 REFLECTCPP_CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections \
-  -isystem $(REFLECTCPP_INCLUDE) $(shell $(PKG_CONFIG) --cflags $(PACKAGES))
+  -isystem $(REFLECTCPP_INCLUDE) $(PACKAGE_SYSTEM_CFLAGS)
 
 # -ffunction-sections, -fdata-sections and --gc-sections remove the library code that the
 # executable does not use.
 CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
-  $(shell $(PKG_CONFIG) --cflags $(PACKAGES)) -isystem $(REFLECTCPP_INCLUDE)
+  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE)
 # -MMD -MP: the compiler writes build/X.d, the headers and the #embed files that build/X.o
 # reads. make reads these files, so a change of a header compiles only the files that read it.
 DEPENDENCY_FLAGS := -MMD -MP
@@ -102,7 +105,7 @@ ALL_SOURCES := $(SOURCES) $(sort $(wildcard src/testing/*.cpp))
 # The checks of each file run at the same time, one process for each CPU.
 JOBS ?= $(shell nproc)
 ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"' \
-  $(shell $(PKG_CONFIG) --cflags $(PACKAGES)) -isystem $(REFLECTCPP_INCLUDE)
+  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE)
 # The include directories that the compiler prints, each one as an -isystem option.
 COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
   | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')
