@@ -8,6 +8,9 @@
 #   misc-include-cleaner                  wants a direct include for each name
 #   misc-no-recursion                     the walk of an XML tree calls itself, with a depth limit
 #   misc-use-anonymous-namespace          the code style uses `static` functions
+#   performance-enum-size                 saves 3 bytes for a value. With a base type on the enum, cppcheck
+#                                         reports a missing return after the `switch` on the tag of a union
+#                                         (docs/code-style.md, "Unions")
 #   performance-inefficient-string-concatenation, performance-inefficient-vector-operation
 #                                         small texts and lists: the plain form is easier to read
 Checks: >
@@ -24,9 +27,18 @@ Checks: >
   -misc-include-cleaner,
   -misc-no-recursion,
   -misc-use-anonymous-namespace,
+  -performance-enum-size,
   -performance-inefficient-string-concatenation,
   -performance-inefficient-vector-operation
 WarningsAsErrors: "*"
+# The findings in the headers of this project are reported too. Without this, clang-tidy
+# reports only the findings in the .cpp files. `/src/` is also in the path of reflect-cpp
+# (/src/reflect-cpp), which is not code of this project.
+HeaderFilterRegex: "/src/"
+ExcludeHeaderFilterRegex: "/reflect-cpp/"
 CheckOptions:
   # `(void)` before a call tells that its result is not used.
   bugprone-unused-return-value.AllowCastToVoid: true
+  # The code style uses plain structs with public fields, also if they have methods. A type
+  # with public and private fields together is still a finding.
+  misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
