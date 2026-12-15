@@ -168,11 +168,12 @@ std::string replace_once(std::string text, const std::string &from, const std::s
 }
 
 std::string assertion(const std::string &assertion_id, const std::string &content = "",
-                      const std::string &text = "user@example.org") {
+                      const std::string &text = "user@example.org",
+                      const std::string &signature = "") {
     return "<saml:Assertion ID=\"" + assertion_id +
            "\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
            "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>" +
-           content +
+           signature + content +
            "<saml:AttributeStatement><saml:Attribute Name=\"mail\"><saml:AttributeValue>" + text +
            "</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>";
 }
@@ -525,6 +526,65 @@ void run_policy_signature_tests() {
         CHECK(bad_advice_assertions[0].all_text().find("advice@example.org") == std::string::npos);
     }
 }
+
+void run_namespace_and_id_signature_tests() {
+    const auto long_uri = [](int length) {
+        return "urn:" + std::string(static_cast<size_t>(length) - 4, 'u');
+    };
+    expect_verify_ok(encode_base64(response("", "<a xmlns:p=\"" + long_uri(2048) + "\"/>")));
+    expect_verify_refused(encode_base64(response("", "<a xmlns:p=\"" + long_uri(2049) + "\"/>")),
+                          CODE_LIMIT, "namespace_too_long");
+    expect_verify_ok(
+        encode_base64(response("", "<a xmlns:" + std::string(64, 'p') + "=\"urn:x\"/>")));
+    expect_verify_refused(
+        encode_base64(response("", "<a xmlns:" + std::string(65, 'p') + "=\"urn:x\"/>")),
+        CODE_LIMIT, "namespace_too_long");
+    expect_verify_refused(encode_base64(response("", "<a xmlns=\"" + long_uri(3000) + "\"/>")),
+                          CODE_LIMIT, "namespace_too_long");
+
+    expect_verify_refused(
+        encode_base64(response("", "<a xmlns:p=\"urn:x\" xmlns:q=\"urn:x\" p:b=\"1\" q:b=\"2\"/>")),
+        CODE_MALFORMED, "not_xml");
+
+    for (const char *fixture :
+         {SIGNED_RESPONSE_EVIL_PREFIX, SIGNED_RESPONSE_EVIL_DEFAULT, SIGNED_RESPONSE_EVIL_NO_NS}) {
+        VerifiedMessage result =
+            verify_post_message(encode_base64(fixture), response_expectation());
+        CHECK(top_assertions(result).empty());
+    }
+
+    const std::string wrong_namespace_signature = replace_once(
+        fake_signature("_a1"), "<ds:Signature>", "<ds:Signature xmlns:ds=\"urn:evil\">");
+    VerifiedMessage wrong_namespace =
+        verify_post_message(encode_base64(response("", assertion("_a1", "", "user@example.org",
+                                                                 wrong_namespace_signature))),
+                            response_expectation());
+    CHECK(top_assertions(wrong_namespace).empty());
+    CHECK(wrong_namespace.removed.size() == 1);
+    if (wrong_namespace.removed.size() == 1) {
+        CHECK(wrong_namespace.removed[0].name == "Assertion");
+        CHECK(wrong_namespace.removed[0].id == "_a1");
+        CHECK(wrong_namespace.removed[0].reason == SignatureReason::NOT_SIGNED);
+    }
+
+    expect_verify_ok(encode_base64(response("", "<a xmlns:p=\"urn:x\" p:ID=\"_r1\"/>")));
+
+    std::string default_namespace =
+        replace_all(replace_all(SIGNED_RESPONSE, "samlp:", ""), "saml:", "");
+    default_namespace =
+        replace_once(default_namespace, "xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\"",
+                     "xmlns=\"urn:oasis:names:tc:SAML:2.0:protocol\"");
+    expect_verify_refused(encode_base64(default_namespace), CODE_ISSUER, "no_issuer");
+
+    const std::string duplicate_id = replace_once(
+        SIGNED_ASSERTION, "</samlp:Response>", assertion("_a1", "", "evil") + "</samlp:Response>");
+    expect_verify_refused(encode_base64(duplicate_id), CODE_MALFORMED, "duplicate_id");
+
+    const std::string xml_id =
+        replace_once(SIGNED_ASSERTION, "<samlp:Status>",
+                     "<samlp:Extensions><e xml:id=\"_a1\"/></samlp:Extensions><samlp:Status>");
+    expect_verify_refused(encode_base64(xml_id), CODE_MALFORMED, "xml_id");
+}
 } // namespace
 
 void run_signature_tests() {
@@ -629,4 +689,5 @@ void run_signature_tests() {
     run_wrapping_signature_tests();
     run_issuer_signature_tests();
     run_policy_signature_tests();
+    run_namespace_and_id_signature_tests();
 }

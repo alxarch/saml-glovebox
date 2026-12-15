@@ -202,73 +202,6 @@ class VerifyTest(SignatureTestCase):
         )
 
 
-class NamespaceTest(SignatureTestCase):
-    """The rules for namespaces: SPECIFICATION.md, section 6.3."""
-
-    def test_length_of_a_namespace_declaration(self):
-        def with_uri(length):
-            return response(f'<a xmlns:p="{"urn:" + "u" * (length - 4)}"/>')
-
-        self.assertIn("result", verify(with_uri(2048)))
-        self.assert_refused(verify(with_uri(2049)), -32001, "namespace_too_long")
-        self.assertIn("result", verify(response(f'<a xmlns:{"p" * 64}="urn:x"/>')))
-        self.assert_refused(
-            verify(response(f'<a xmlns:{"p" * 65}="urn:x"/>')),
-            -32001,
-            "namespace_too_long",
-        )
-        # A default namespace has the same limit.
-        self.assert_refused(
-            verify(response(f'<a xmlns="{"urn:" + "u" * 3000}"/>')),
-            -32001,
-            "namespace_too_long",
-        )
-
-    def test_two_attributes_with_one_name_after_the_namespaces(self):
-        document = response('<a xmlns:p="urn:x" xmlns:q="urn:x" p:b="1" q:b="2"/>')
-        self.assert_refused(verify(document), -32002, "not_xml")
-
-    def test_elements_of_saml_in_a_different_namespace_are_not_saml(self):
-        # An assertion with the correct local name in a different namespace, by a prefix that
-        # is declared again and by a default namespace.
-        for evil in [
-            '<saml:Assertion xmlns:saml="urn:evil" ID="_e1"><saml:Issuer>x</saml:Issuer>evil</saml:Assertion>',
-            '<Assertion xmlns="urn:evil" ID="_e2">evil</Assertion>',
-            '<Assertion ID="_e3">evil</Assertion>',
-        ]:
-            result = self.result(self.signed_response(evil))
-            self.assertEqual(result["assertions"], [], evil)
-
-    def test_signature_in_a_different_namespace_is_not_a_signature(self):
-        # The element is not signed for the process: with the policy, an assertion with such a
-        # "signature" is an assertion with no signature.
-        fake = fake_signature("_a1").replace(
-            "<ds:Signature>", '<ds:Signature xmlns:ds="urn:evil">'
-        )
-        result = self.result(response(assertion(signature=fake)))
-        self.assertEqual(
-            result["removed"],
-            [{"name": "Assertion", "id": "_a1", "reason": "not_signed"}],
-        )
-
-    def test_id_attribute_with_a_namespace_is_not_an_id(self):
-        document = response('<a xmlns:p="urn:x" p:ID="_r1"/>')
-        self.assertIn("result", verify(document))
-
-    def test_default_namespace_for_saml_elements(self):
-        # The same response with no prefixes and the protocol namespace as the default
-        # namespace. `Issuer` and `Assertion` are then elements of the protocol namespace,
-        # which are not the SAML elements: the process must not read them by their local
-        # name, so the message has no issuer.
-        document = (
-            self.signed_response(assertion()).replace("samlp:", "").replace("saml:", "")
-        )
-        document = document.replace(
-            'xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"',
-            'xmlns="urn:oasis:names:tc:SAML:2.0:protocol"',
-        )
-        self.assertNotIn("<samlp:", document)
-        self.assert_refused(verify(document), -32006, "no_issuer")
 
 
 class LimitSettingTest(SignatureTestCase):
@@ -359,20 +292,6 @@ class LimitSettingTest(SignatureTestCase):
                 self.assertIsNone(process.request("process.info"))
 
 
-class IdTest(SignatureTestCase):
-    def test_two_elements_with_one_id(self):
-        document = self.signed_assertion().replace(
-            "</samlp:Response>", assertion("_a1", text="evil") + "</samlp:Response>"
-        )
-        self.assert_refused(verify(document), -32002, "duplicate_id")
-
-    def test_xml_id_is_refused(self):
-        # The parser registers xml:id as an ID by itself.
-        document = self.signed_assertion().replace(
-            "<samlp:Status>",
-            '<samlp:Extensions><e xml:id="_a1"/></samlp:Extensions><samlp:Status>',
-        )
-        self.assert_refused(verify(document), -32002, "xml_id")
 
 
 class SignatureRuleTest(SignatureTestCase):
