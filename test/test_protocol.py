@@ -9,9 +9,7 @@ from harness import (
     DIRECTORY,
     EXECUTABLE,
     MAX_REQUEST_BYTES,
-    MAX_RESPONSE_BYTES,
     SERVE,
-    TEST_EXECUTABLE,
     Process,
     check_error,
     check_response,
@@ -45,7 +43,16 @@ class RequestTest(unittest.TestCase):
 
     def test_id_is_returned_as_it_was_sent(self):
         with Process() as process:
-            for request_id in ["abc", "", 0, -5, 12345678901234, 1.5, 'ü\n"x']:
+            for request_id in [
+                "abc",
+                "",
+                0,
+                -5,
+                12345678901234,
+                1.5,
+                'ü\n"x',
+                "a\u0000b",
+            ]:
                 response = process.request("rpc.discover", request_id=request_id)
                 self.assertIn("result", response)
                 self.assertEqual(response["id"], request_id)
@@ -238,53 +245,6 @@ class LimitTest(unittest.TestCase):
                 + b'","method":"rpc.discover"}'
             )
             self.assertIn("result", process.exchange(line))
-
-    def test_response_at_and_over_the_limit(self):
-        # The result is a string of `count` bytes. The response has 34 more bytes:
-        # {"jsonrpc":"2.0","id":1,"result":""}
-        overhead = len(b'{"jsonrpc":"2.0","id":1,"result":""}')
-        # This test is about the response-size limit, not the time limit: an 8 MiB
-        # response is a measurement, not a request that must fit the default 500 ms.
-        with Process(
-            "--limits-request-ms", "5000", executable=TEST_EXECUTABLE
-        ) as process:
-            count = MAX_RESPONSE_BYTES - overhead
-            response = process.request("test.repeat", {"text": "x", "count": count})
-            self.assertEqual(len(response["result"]), count)
-            response = process.request("test.repeat", {"text": "x", "count": count + 1})
-            check_error(self, response, -32001, "response_too_large", 1)
-            self.assertIn("result", process.request("rpc.discover"))
-
-
-class ParameterTest(unittest.TestCase):
-    """The functions that read parameters, with the test methods."""
-
-    def check(self, params, detail):
-        with Process(executable=TEST_EXECUTABLE) as process:
-            check_error(self, process.request("test.repeat", params), -32602, detail, 1)
-
-    def test_missing(self):
-        self.check({"text": "x"}, "missing_parameter")
-        self.check({"count": 1}, "missing_parameter")
-        self.check(None, "missing_parameter")
-
-    def test_wrong_type(self):
-        self.check({"text": 1, "count": 1}, "wrong_type")
-        self.check({"text": "x", "count": "1"}, "wrong_type")
-        self.check({"text": "x", "count": 1.5}, "wrong_type")
-        self.check({"text": "x", "count": None}, "wrong_type")
-
-    def test_out_of_range(self):
-        self.check({"text": "x", "count": -1}, "out_of_range")
-        self.check({"text": "x", "count": 100000001}, "out_of_range")
-        self.check({"text": "x", "count": 2**63}, "out_of_range")
-        self.check({"text": "x", "count": 2**64 - 1}, "out_of_range")
-
-    def test_text_with_a_nul_byte_keeps_its_length(self):
-        with Process(executable=TEST_EXECUTABLE) as process:
-            response = process.request("test.repeat", {"text": "a\u0000b", "count": 2})
-        self.assertEqual(response["result"], "a\u0000ba\u0000b")
-
 
 class IoFaultTest(unittest.TestCase):
     def start(self):

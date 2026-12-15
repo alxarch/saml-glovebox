@@ -15,16 +15,6 @@
 #include "../xml/xml.hpp"
 #include <cstdint>
 
-// test.repeat: the result is `text`, `count` times, as one string. It makes a result of a
-// known size.
-static std::string test_repeat(const TestRepeatParams &params) {
-    std::string result;
-    for (int64_t i = 0; i < params.count; i++) {
-        result += params.text;
-    }
-    return result;
-}
-
 // test.verify_signatures: verifies a Response of the HTTP-POST binding and gives what the
 // verification found: the issuer, the signatures, the removed elements, and the assertions
 // that are still in the message. The method response.verify is not in the executable until
@@ -174,9 +164,6 @@ static TestDescriptorReadResult test_descriptor_read(const TestDescriptorReadPar
 
 std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
                                             const std::string &id) {
-    if (name == "test.repeat") {
-        return json::encode_test_text(id, test_repeat(json::decode_test_repeat_params(line)));
-    }
     if (name == "test.verify_signatures") {
         TestVerifySignaturesParams params = json::decode_test_verify_signatures_params(line);
         return json::encode_test_verified_signatures(id, test_verify_signatures(params));

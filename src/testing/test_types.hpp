@@ -8,11 +8,6 @@
 #include <string>
 #include <vector>
 
-struct TestRepeatParams {
-    std::string text;
-    int64_t count = 0;
-};
-
 struct TestVerifySignaturesParams {
     std::string saml_response;
     std::optional<std::string> expected_issuer;

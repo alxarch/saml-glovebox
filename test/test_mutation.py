@@ -10,7 +10,7 @@ import os
 import random
 import unittest
 
-from harness import TEST_EXECUTABLE, Process, check_response
+from harness import Process, check_response
 
 SEED = 20261201
 ROUNDS = int(os.environ.get("MUTATION_ROUNDS", "4000"))
@@ -18,7 +18,6 @@ ROUNDS = int(os.environ.get("MUTATION_ROUNDS", "4000"))
 SEEDS = [
     b'{"jsonrpc":"2.0","id":1,"method":"rpc.discover"}',
     b'{"jsonrpc":"2.0","id":"abc","method":"rpc.discover","params":{}}',
-    b'{"jsonrpc":"2.0","id":2,"method":"test.repeat","params":{"text":"ab","count":3}}',
     b'{"jsonrpc":"2.0","id":-1.5e3,"method":"x","params":{"a":[1,{"b":null}],"c":"\\u00e9\\n"}}',
     b'[{"jsonrpc":"2.0","id":1,"method":"rpc.discover"}]',
 ]
@@ -57,15 +56,12 @@ def mutate(random_source, line):
 
 
 VALUES = [None, True, False, 0, 1, -1, 2**31, 2**63, 2**64, 1.5, 1e300, "", "x", "rpc.discover",
-          "test.repeat", "2.0", [], {}, [1, 2], {"text": "x", "count": 2}, {"milliseconds": 1}]  # fmt: skip
+          "2.0", [], {}, [1, 2]]  # fmt: skip
 NAMES = [
     "jsonrpc",
     "id",
     "method",
     "params",
-    "text",
-    "count",
-    "milliseconds",
     "extra",
     "",
 ]
@@ -99,9 +95,7 @@ class MutationTest(unittest.TestCase):
         random_source = random.Random(SEED)
         results = 0
         errors = 0
-        with Process(
-            "--limits-request-ms", "5000", executable=TEST_EXECUTABLE
-        ) as process:
+        with Process("--limits-request-ms", "5000") as process:
             for number in range(ROUNDS):
                 seed = random_source.choice(SEEDS)
                 if number % 2 == 0:

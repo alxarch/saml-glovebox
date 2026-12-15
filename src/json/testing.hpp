@@ -8,14 +8,12 @@
 
 namespace json {
 
-TestRepeatParams decode_test_repeat_params(const std::string &line);
 TestVerifySignaturesParams decode_test_verify_signatures_params(const std::string &line);
 TestDescriptorParams decode_test_descriptor_params(const std::string &line);
 TestDescriptorXmlParams decode_test_descriptor_xml_params(const std::string &line);
 TestDescriptorReadParams decode_test_descriptor_read_params(const std::string &line);
 
 // The response line with a result that is true or false, or text.
-std::string encode_test_text(const std::string &id, const std::string &text);
 std::string encode_test_verified_signatures(const std::string &id,
                                             const TestVerifiedSignatures &result);
 std::string encode_test_descriptor(const std::string &id, const TestDescriptorResult &result);

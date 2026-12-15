@@ -13,11 +13,6 @@ namespace json {
 
 // ---- The parameters ----
 
-struct TestRepeatParamsJson {
-    std::string text;
-    ParamInteger<0, 100000000> count;
-};
-
 struct TestVerifySignaturesParamsJson {
     std::string saml_response;
     std::optional<std::string> expected_issuer;
@@ -38,11 +33,6 @@ struct TestDescriptorReadParamsJson {
     std::string xml;
     std::optional<std::vector<ParamText<1, 64>>> conforms_to;
 };
-
-TestRepeatParams decode_test_repeat_params(const std::string &line) {
-    TestRepeatParamsJson params = read_params<TestRepeatParamsJson>(line);
-    return TestRepeatParams{.text = params.text, .count = params.count.number};
-}
 
 TestVerifySignaturesParams decode_test_verify_signatures_params(const std::string &line) {
     TestVerifySignaturesParamsJson params = read_params<TestVerifySignaturesParamsJson>(line);
@@ -91,10 +81,6 @@ struct TestVerifiedSignaturesJson {
     std::vector<TestRemoved> removed;
     std::vector<TestAssertionJson> assertions;
 };
-
-std::string encode_test_text(const std::string &id, const std::string &text) {
-    return write_result_response(id, text);
-}
 
 std::string encode_test_verified_signatures(const std::string &id,
                                             const TestVerifiedSignatures &result) {
