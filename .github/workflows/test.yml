@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 # A new push to a pull request stops the run of the old push.
 concurrency:
@@ -22,10 +23,40 @@ env:
 # The jobs that build images use the runner's default buildx builder. Do not add
 # docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
 jobs:
+  # A pull request that changes only the Python SDK does not need the checks of the C++
+  # code: its executable is the one of main, from the cache. Every other event runs them.
+  changes:
+    runs-on: [self-hosted, apple-container]
+    timeout-minutes: 5
+    outputs:
+      cpp: ${{ steps.files.outputs.cpp }}
+    steps:
+      - name: Check the files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "cpp=true" >>"$GITHUB_OUTPUT"
+          else
+            if ! gh api --paginate \
+                "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" \
+                --jq '.[].filename' >"$RUNNER_TEMP/files"; then
+              # Without the list of files, run all the checks.
+              echo "cpp=true" >>"$GITHUB_OUTPUT"
+            elif grep -qv '^python/' "$RUNNER_TEMP/files"; then
+              echo "cpp=true" >>"$GITHUB_OUTPUT"
+            else
+              echo "cpp=false" >>"$GITHUB_OUTPUT"
+            fi
+          fi
+
   # Builds the executable with Fil-C and runs its tests (the `test` stage of the
-  # Dockerfile), once for each architecture. The test stage runs each time; the
-  # libraries come from the cache.
+  # Dockerfile), on a machine of each architecture. The test stage runs unless the pull
+  # request changes only the Python SDK; the libraries come from the cache. For that pull
+  # request, the job builds the executable without the tests, for the job `python`.
   test:
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +85,7 @@ jobs:
           build-contexts: saved-cache=.build-cache
       # The tests. The layers of all the stages that they need go to the cache.
       - uses: docker/build-push-action@v7
+        if: needs.changes.outputs.cpp == 'true'
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
@@ -94,9 +126,11 @@ jobs:
           path: .build-cache
           key: compile-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The PostgreSQL replay tests, with the executable of the job `test`.
+  # The PostgreSQL replay tests, with the executable of the job `test`. A pull request that
+  # changes only the Python SDK does not run them: the executable did not change.
   postgres:
-    needs: test
+    needs: [changes, test]
+    if: needs.changes.outputs.cpp == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -161,8 +195,11 @@ jobs:
   # The checks of the sources (the `lint` stage of the Dockerfile): the format, the static
   # analyzer of the Fil-C compiler, clang-tidy and cppcheck. They compile nothing that runs.
   # Each of the parts checks its share of the files. The number of parts is in `matrix`, in
-  # LINT_PARTS and in the steps that restore the records.
+  # LINT_PARTS and in the steps that restore the records. A pull request that changes only
+  # the Python SDK does not run them.
   lint:
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true'
     strategy:
       fail-fast: false
       matrix:
