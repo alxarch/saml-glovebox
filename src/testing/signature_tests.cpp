@@ -225,24 +225,30 @@ void expect_verify_refused_with(const std::string &encoded, const Expectation &e
     CHECK(refused);
 }
 
+std::string fixture_directory;
+
+Settings fixture_settings() {
+    Settings settings;
+    settings.descriptor = fixture_directory + "/descriptor.json";
+    settings.keys = {fixture_directory + "/key.pem"};
+    settings.metadata_dir = fixture_directory + "/metadata";
+    settings.metadata_trust = MetadataTrust::SOURCE;
+    return settings;
+}
+
 void run_process_signature_tests() {
     start_libraries();
-    const std::string directory = temporary_directory();
-    write_file(directory + "/descriptor.json", LOCAL_DESCRIPTOR);
-    write_file(directory + "/key.pem", LOCAL_KEY);
-    if (chmod((directory + "/key.pem").c_str(), 0600) != 0) {
+    fixture_directory = temporary_directory();
+    write_file(fixture_directory + "/descriptor.json", LOCAL_DESCRIPTOR);
+    write_file(fixture_directory + "/key.pem", LOCAL_KEY);
+    if (chmod((fixture_directory + "/key.pem").c_str(), 0600) != 0) {
         throw std::runtime_error("cannot set the key permissions");
     }
-    const std::string metadata_directory = directory + "/metadata";
+    const std::string metadata_directory = fixture_directory + "/metadata";
     if (mkdir(metadata_directory.c_str(), 0700) != 0) {
         throw std::runtime_error("cannot make the metadata directory");
     }
-    Settings settings;
-    settings.descriptor = directory + "/descriptor.json";
-    settings.keys = {directory + "/key.pem"};
-    settings.metadata_dir = metadata_directory;
-    settings.metadata_trust = MetadataTrust::SOURCE;
-    start_process(settings);
+    start_process(fixture_settings());
     write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
 
     const std::string encoded = encode_base64(SIGNED_RESPONSE);
@@ -585,6 +591,130 @@ void run_namespace_and_id_signature_tests() {
                      "<samlp:Extensions><e xml:id=\"_a1\"/></samlp:Extensions><samlp:Status>");
     expect_verify_refused(encode_base64(xml_id), CODE_MALFORMED, "xml_id");
 }
+
+void expect_invalid_setting(const std::string &option, const std::string &value) {
+    bool threw = false;
+    try {
+        (void)read_settings({option, value});
+    } catch (const StartError &) {
+        threw = true;
+    } catch (...) {
+        threw = true;
+        CHECK(false);
+    }
+    CHECK(threw);
+}
+
+void run_limit_setting_signature_tests() {
+    Settings base = fixture_settings();
+    start_process(base);
+
+    const auto long_uri = [](int length) {
+        return "urn:" + std::string(static_cast<size_t>(length) - 4, 'u');
+    };
+    const std::string namespace_document = response("", "<a xmlns:p=\"" + long_uri(96) + "\"/>");
+    expect_verify_ok(encode_base64(namespace_document));
+
+    Settings namespaces = base;
+    namespaces.limits.namespace_uri_bytes = 64;
+    start_process(namespaces);
+    expect_verify_refused(encode_base64(namespace_document), CODE_LIMIT, "namespace_too_long");
+
+    Settings large_namespaces = base;
+    large_namespaces.limits.namespace_uri_bytes = 8192;
+    start_process(large_namespaces);
+    expect_verify_ok(encode_base64(response("", "<a xmlns:p=\"" + long_uri(5000) + "\"/>")));
+
+    Settings prefixes_limit = base;
+    prefixes_limit.limits.namespace_prefix_bytes = 8;
+    start_process(prefixes_limit);
+    expect_verify_refused(encode_base64(response("", "<a xmlns:pppppppppp=\"urn:x\"/>")),
+                          CODE_LIMIT, "namespace_too_long");
+
+    std::string declarations;
+    for (int number = 0; number < 9; number++) {
+        declarations +=
+            " xmlns:n" + std::to_string(number) + "=\"urn:n" + std::to_string(number) + "\"";
+    }
+    Settings namespace_count = base;
+    namespace_count.limits.namespaces = 8;
+    start_process(namespace_count);
+    expect_verify_refused(encode_base64(response("", "<a" + declarations + "/>")), CODE_LIMIT,
+                          "too_many_namespaces");
+
+    start_process(base);
+    const std::string prefix_list = prefixes(2);
+    const std::string prefix_transforms = transform(ENVELOPED) + transform(EXCLUSIVE, prefix_list);
+    const std::string prefix_document =
+        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, prefix_transforms));
+    expect_verify_refused(encode_base64(prefix_document), CODE_SIGNATURE, "not_verified");
+    Settings prefix_limit = base;
+    prefix_limit.limits.inclusive_prefixes = 1;
+    start_process(prefix_limit);
+    expect_verify_refused(encode_base64(prefix_document), CODE_SIGNATURE, "not_permitted");
+
+    start_process(base);
+    std::string hundred_elements;
+    for (int number = 0; number < 100; number++) {
+        hundred_elements += "<a/>";
+    }
+    expect_verify_ok(encode_base64(response("", hundred_elements)));
+    Settings element_limit = base;
+    element_limit.limits.elements = 100;
+    start_process(element_limit);
+    expect_verify_refused(encode_base64(response("", hundred_elements)), CODE_LIMIT,
+                          "too_many_elements");
+
+    std::string hundred_attributes;
+    for (int number = 0; number < 100; number++) {
+        hundred_attributes += "<a b=\"1\"/>";
+    }
+    Settings attribute_limit = base;
+    attribute_limit.limits.attributes = 100;
+    start_process(attribute_limit);
+    expect_verify_refused(encode_base64(response("", hundred_attributes)), CODE_LIMIT,
+                          "too_many_attributes");
+
+    start_process(base);
+    std::string two_fake;
+    for (int number = 0; number < 2; number++) {
+        two_fake += "<Signed ID=\"_s" + std::to_string(number) + "\">" +
+                    fake_signature("_s" + std::to_string(number)) + "</Signed>";
+    }
+    const std::string two_fake_document =
+        response("", "<samlp:Extensions>" + two_fake + "</samlp:Extensions>");
+    expect_verify_ok(encode_base64(two_fake_document));
+    Settings signature_limit = base;
+    signature_limit.limits.signatures = 1;
+    start_process(signature_limit);
+    expect_verify_refused(encode_base64(two_fake_document), CODE_LIMIT, "too_many_signatures");
+
+    start_process(base);
+    VerifiedMessage nested =
+        verify_post_message(encode_base64(SIGNED_NESTED), response_expectation());
+    CHECK(nested.signatures.size() == 2);
+    Settings nested_limit = base;
+    nested_limit.limits.nested_levels = 1;
+    start_process(nested_limit);
+    expect_verify_refused(encode_base64(SIGNED_NESTED), CODE_LIMIT, "signed_depth");
+
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
+    start_process(base);
+    VerifiedMessage certificates =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    CHECK(certificates.metadata.certificates_ignored == 0);
+    Settings certificate_limit = base;
+    certificate_limit.limits.certificates = 1;
+    start_process(certificate_limit);
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
+
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    start_process(base);
+
+    expect_invalid_setting("--limits-namespace-uri-bytes", "63");
+    expect_invalid_setting("--limits-elements", "100001");
+    expect_invalid_setting("--limits-certificates", "0");
+}
 } // namespace
 
 void run_signature_tests() {
@@ -690,4 +820,5 @@ void run_signature_tests() {
     run_issuer_signature_tests();
     run_policy_signature_tests();
     run_namespace_and_id_signature_tests();
+    run_limit_setting_signature_tests();
 }
