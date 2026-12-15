@@ -715,6 +715,70 @@ void run_limit_setting_signature_tests() {
     expect_invalid_setting("--limits-elements", "100001");
     expect_invalid_setting("--limits-certificates", "0");
 }
+
+Settings signed_metadata_settings(const std::vector<std::string> &certificates) {
+    Settings settings = fixture_settings();
+    settings.metadata_trust = MetadataTrust::SIGNED;
+    settings.metadata_trust_certificates = certificates;
+    return settings;
+}
+
+void run_metadata_signature_tests() {
+    const std::string federation_path = fixture_directory + "/federation.crt";
+    const std::string other_path = fixture_directory + "/other.crt";
+    write_file(federation_path, FEDERATION_CERTIFICATE);
+    write_file(other_path, OTHER_CERTIFICATE_PEM);
+    Settings base = fixture_settings();
+    Settings signed_settings = signed_metadata_settings({federation_path});
+
+    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA);
+    start_process(signed_settings);
+    VerifiedMessage signed_result =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    CHECK(signed_result.root_signed);
+
+    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA_WITHOUT_ID);
+    start_process(signed_settings);
+    VerifiedMessage without_id_result =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    CHECK(without_id_result.root_signed);
+
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    start_process(signed_settings);
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
+    start_process(base);
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+
+    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA_OTHER_SIGNER);
+    start_process(signed_settings);
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
+
+    write_file(metadata_path(IDP_ENTITY_ID),
+               replace_once(SIGNED_METADATA, CERTIFICATE, OTHER_CERTIFICATE));
+    start_process(signed_settings);
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
+
+    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA);
+    Settings two_trust = signed_metadata_settings({other_path, federation_path});
+    start_process(two_trust);
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+
+    Settings not_certificate = signed_metadata_settings({fixture_directory + "/key.pem"});
+    bool threw = false;
+    try {
+        start_process(not_certificate);
+    } catch (const StartError &error) {
+        threw = true;
+        CHECK(error.message.find("not a PEM certificate") != std::string::npos);
+    } catch (...) {
+        threw = true;
+        CHECK(false);
+    }
+    CHECK(threw);
+
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    start_process(base);
+}
 } // namespace
 
 void run_signature_tests() {
@@ -821,4 +885,5 @@ void run_signature_tests() {
     run_policy_signature_tests();
     run_namespace_and_id_signature_tests();
     run_limit_setting_signature_tests();
+    run_metadata_signature_tests();
 }
