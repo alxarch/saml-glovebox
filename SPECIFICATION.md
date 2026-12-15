@@ -2744,6 +2744,7 @@ The workflows are in `.github/workflows/`.
 | `test`, `schema` | The same | `docs/check-schema.py` |
 | `test`, `python` | The same | The tests of the Python SDK (`python/`), with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The test stage with 100000 request mutations and 20000 message mutations |
+| `analyze` | Each night, or by hand | The `analyze` stage: the static analyzer on all the files, with the analysis of the code of the templates. The job `lint` runs the analyzer without it |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none) |
 | `tag` | After `test` passes on `main` | The tag of the next patch version and the start of `release`, if the version of one of these libraries is not the one of the last release |
 | `release` | A `v*` tag, or the workflow `tag` | The executable for amd64 and arm64, each with its tests, and a SHA-256 file |

@@ -34,7 +34,7 @@ static bool read_metadata_file(const std::string &path, std::string &bytes, bool
             too_large = true;
             break;
         }
-        if (count < buffer.size()) {
+        if (count < buffer.size() || std::feof(file) != 0 || std::ferror(file) != 0) {
             break;
         }
     }

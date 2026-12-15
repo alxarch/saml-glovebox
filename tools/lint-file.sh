@@ -14,13 +14,14 @@
 set -eu
 file=$1
 CLANG_TIDY=${CLANG_TIDY:-clang-tidy}
-# The options of the analyzer only (Makefile, ANALYZER_CONFIG).
+# The options of the analyzer only (Makefile, ANALYZER_CONFIG). -analyzer-werror: a finding
+# of the analyzer is an error and stops `make lint`. -Werror alone does not do that.
 LINT_ANALYZER_CONFIG=${LINT_ANALYZER_CONFIG:-}
 
 # The options have quotes ('"0.0.0"'), so `eval` reads them as the shell of make does.
 check() {
   analyzer_start=$(date +%s%N)
-  eval "$CXX --analyze --analyzer-output text -Werror $LINT_ANALYZER_CONFIG $ANALYZE_FLAGS \"\$file\" -o /dev/null"
+  eval "$CXX --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $LINT_ANALYZER_CONFIG $ANALYZE_FLAGS \"\$file\" -o /dev/null"
   analyzer_end=$(date +%s%N)
   eval "$CLANG_TIDY --quiet \"\$file\" -- $LINT_TIDY_FLAGS"
   clang_tidy_end=$(date +%s%N)
