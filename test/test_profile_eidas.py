@@ -1,7 +1,7 @@
 """The proof of the eidas profile at the JSON-RPC boundary.
 
-Each test names the rule IDs that it proves. `CoverageTest` compares the union of those
-IDs with the rule table of the profile in `process.info`.
+Each test names the rule IDs that it proves. `CoverageTest` compares those IDs with the
+rule table of the profile in `process.info`.
 """
 
 import base64
@@ -19,7 +19,6 @@ from harness import (
     EIDAS_ALGORITHM_SUPPORT,
     EXECUTABLE,
     Process,
-    cpp_rule_ids,
     descriptor_file,
     eidas_encryption_key,
     idp_role,
@@ -1131,5 +1130,4 @@ class CoverageTest(unittest.TestCase):
             for method_name in dir(value):
                 for rule_id in getattr(getattr(value, method_name), "rule_ids", []):
                     covered.add(rule_id)
-        covered |= cpp_rule_ids("eidas")
         self.assertEqual(listed, covered)

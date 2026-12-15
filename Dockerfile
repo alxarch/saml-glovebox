@@ -403,9 +403,6 @@ RUN --network=none test ! -e /opt/filc \
 # different build than the libraries of the executable.
 FROM test-base AS test-runtime
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
-# The C++ unit test binary reports the rule IDs marked by its tests to the profile coverage
-# tests. It is not in the final image.
-COPY --from=unit-test-build /project/build/saml-glovebox-unit-test /test-bin/saml-glovebox-unit-test
 COPY test /test
 COPY sql /test/sql
 COPY openrpc.json settings.schema.json descriptor.schema.json publish-request.schema.json entity.schema.json /test/

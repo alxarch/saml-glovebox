@@ -1,8 +1,8 @@
 """The proof of the saml2int profile at the JSON-RPC boundary.
 
-Each test names the rule IDs that it proves. `CoverageTest` compares the union of those
-IDs with the rule table of the profile in `process.info`: a rule with no test fails the
-suite, and a test of a rule that the process does not list fails it too.
+Each test names the rule IDs that it proves. `CoverageTest` compares those IDs with the
+rule table of the profile in `process.info`: a rule with no test fails the suite, and a
+test of a rule that the process does not list fails it too.
 """
 
 import base64
@@ -20,7 +20,6 @@ from harness import (
     BINDING_REDIRECT,
     EXECUTABLE,
     Process,
-    cpp_rule_ids,
     descriptor_file,
     entity_descriptor,
     idp_role,
@@ -1108,5 +1107,4 @@ class CoverageTest(unittest.TestCase):
                 method = getattr(value, method_name)
                 for rule_id in getattr(method, "rule_ids", []):
                     covered.add(rule_id)
-        covered |= cpp_rule_ids("saml2int")
         self.assertEqual(listed, covered)

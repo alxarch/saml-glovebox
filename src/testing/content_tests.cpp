@@ -1,5 +1,6 @@
 // The C++ tests of the content of verified SAML messages: the parser rules that refuse an
 // identifier, an attribute, or a child element that the JSON cannot hold.
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -82,8 +83,8 @@ Assertion parse_response_assertion(const std::string &content, const std::string
     return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE, xml::MISSING);
 }
 
-template <typename Action>
-void expect_refused(Action action, int32_t code, const std::string &detail) {
+void expect_refused(const std::function<void()> &action, int32_t code,
+                    const std::string &detail) {
     bool refused = false;
     try {
         (void)action();

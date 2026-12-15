@@ -1,13 +1,9 @@
 # Conformance proof: saml2int
 
-The proof suite is `test/test_profile_saml2int.py` and the C++ tests of `src/testing/`.
-Each Python test names the rule IDs that it proves in the `@rule(...)` marker; a C++ test
-that proves a rule names it in the second argument of `run_test`. A C++ test of any other
-rule calls `run_test(name, body)`. `CoverageTest.test_every_rule_has_a_test` compares the
-union of the Python markers and the rule IDs that
-`saml-glovebox-unit-test --list-rules` reports with the rule table of the profile in
-`process.info`; the list command does not run the tests. A rule with no test fails the
-suite, and a test of a rule that the process does not list fails it too.
+The proof suite is `test/test_profile_saml2int.py`. Each test names the rule IDs that it
+proves in the `@rule(...)` marker. `CoverageTest.test_every_rule_has_a_test` compares
+those IDs with the rule table of the profile in `process.info`: a rule with no test fails
+the suite, and a test of a rule that the process does not list fails it too.
 
 The tags are the D3 tags: `security` rules refuse an incoming message; `interop` rules
 are enforced on outgoing messages only.

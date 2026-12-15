@@ -79,9 +79,7 @@ void run_fixture() {
 } // namespace
 
 void run_worst_tests() {
-    if (!listing_rules()) {
-        run_fixture();
-    }
+    run_fixture();
 
     run_test("message size limits", [] {
         (void)verify_ok(response("", "<a>" + std::string(2090000, 'x') + "</a>"));

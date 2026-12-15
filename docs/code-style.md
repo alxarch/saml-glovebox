@@ -190,14 +190,11 @@ for each form. `src/json/` has the templates of reflect-cpp. These files and for
 ## Tests
 
 The tests in `src/testing/` may use the forms below. They are the controlled exceptions
-that make a test name, its probe and its rule IDs visible in one table.
+that make a test name and its probe visible in one table.
 
-- A test is one call to `run_test(name, body)`. The body is a lambda. A test that proves
-  a profile rule calls `run_test(name, rules, body)`, with the rule IDs in the second
-  argument: the C++ counterpart of the `@rule(...)` decorators of the Python profile
-  tests. The test names the rule only when it checks that rule or its behaviour. For
-  example: `run_test("eidas-RESP-02: a response assertion needs a NameID",
-  {"eidas-RESP-02"}, ...)`.
+- A test is one call to `run_test(name, body)`. The body is a lambda.
+- A test helper that runs a callback takes `const std::function<void()> &`. It does not
+  use a template parameter for the callable.
 - An assertion is `CHECK(expression)`, or `CHECK_EQ(actual, expected)` when the two values
   can be printed. The runner reports the file, line, test name and, for `CHECK_EQ`, both
   values.
@@ -209,6 +206,8 @@ that make a test name, its probe and its rule IDs visible in one table.
   gives the C++ name with a one-line comment. `signature_fixtures.cpp` and
   `descriptor_fixtures.cpp` embed the files with `#embed`; a fixture is not a long string
   in a test.
+- The test harness has the template functions of `CHECK_EQ` (`value_text` and
+  `check_equal`). A test does not define a template of its own.
 
 ## Namespaces
 

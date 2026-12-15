@@ -6,10 +6,6 @@ import subprocess
 import tempfile
 
 EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
-# The C++ unit tests, for the rule IDs that they mark (src/testing/unit_tests.hpp).
-UNIT_TEST_EXECUTABLE = os.environ.get(
-    "SAML_GLOVEBOX_UNIT_TEST", "/test-bin/saml-glovebox-unit-test"
-)
 
 # The command words of the jsonrpc commands (SPECIFICATION.md, section 4.1).
 SERVE = ["jsonrpc", "serve"]
@@ -64,20 +60,6 @@ def write_file(name, content):
     with open(path, mode) as file:
         file.write(content)
     return path
-
-
-def cpp_rule_ids(prefix):
-    """The rule IDs with `prefix` that the C++ unit tests mark."""
-    result = subprocess.run(
-        [UNIT_TEST_EXECUTABLE, "--list-rules"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise AssertionError(result.stderr)
-    return {rule for rule in result.stdout.split() if rule.startswith(prefix + "-")}
 
 
 class Key:

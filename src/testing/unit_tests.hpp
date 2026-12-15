@@ -10,11 +10,6 @@
 #include <type_traits>
 #include <vector>
 
-// The profile rule IDs that a test proves. A test that proves a profile rule names them
-// in the second argument of run_test, the C++ form of the @rule decorators of the Python
-// profile tests. A test of any other rule calls run_test(name, body).
-using RuleIds = std::vector<std::string_view>;
-
 void check(bool condition, const char *expression, const std::source_location &location);
 void report_check_failure(const std::string &message, const std::source_location &location);
 
@@ -62,9 +57,7 @@ void check_equal(const Actual &actual, const Expected &expected, const char *act
                              ", expected: " + value_text(expected) + ")",
                          location);
 }
-void run_test(std::string_view name, const RuleIds &rules, const std::function<void()> &body);
 void run_test(std::string_view name, const std::function<void()> &body);
-bool listing_rules();
 void run_signature_tests();
 void run_content_tests();
 void run_watchdog_tests();
@@ -72,7 +65,6 @@ void run_rpc_tests();
 void run_descriptor_json_tests();
 void run_descriptor_xml_tests();
 void run_worst_tests();
-const std::vector<std::string_view> &tested_rules();
 
 #define CHECK(expression) check((expression), #expression, std::source_location::current())
 #define CHECK_EQ(actual, expected) \
