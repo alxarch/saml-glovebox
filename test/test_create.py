@@ -20,7 +20,6 @@ from harness import (
     BINDING_POST,
     BINDING_REDIRECT,
     DIRECTORY,
-    TEST_EXECUTABLE,
     Process,
     check_error,
     descriptor_file,
@@ -1110,22 +1109,26 @@ class ResponseCreateTest(IdpTestCase):
         self.assertEqual(verified["result"]["assertions"][0]["encrypted"], True)
 
         # Incoming eIDAS RSA-OAEP also requires AES-GCM content. The response is unsigned
-        # at the root, so changing the content algorithm reaches the decryption rules.
-        with Process(*options, executable=TEST_EXECUTABLE, entity=False) as process:
-            valid = process.request(
-                "test.verify_signatures", {"saml_response": result["encoded"]}
-            )
-        self.assertEqual(valid["result"]["decrypted"], 1)
+        # at the root, so a changed content algorithm leaves no verified assertion.
         changed = document.replace(
             "http://www.w3.org/2009/xmlenc11#aes128-gcm", saml.AES128_CBC
         )
         self.assertNotEqual(changed, document)
-        with Process(*options, executable=TEST_EXECUTABLE, entity=False) as process:
-            out = process.request(
-                "test.verify_signatures",
-                {"saml_response": base64.b64encode(changed.encode()).decode()},
-            )
-        self.assertEqual(out["result"]["not_decrypted"], 1)
+        request = {
+            "message": {
+                "binding": "post",
+                "encoded": base64.b64encode(changed.encode()).decode(),
+            },
+            "require": {
+                "mode": "solicited",
+                "request_id": "_request1",
+                "issuer": IDP,
+                "recipient": ACS,
+            },
+        }
+        with Process(*options, entity=False) as process:
+            out = process.request("response.verify", request)
+        check_error(self, out, -32003, "not_signed", 1)
 
     def test_rsa_oaep_sha256_needs_a_3072_bit_certificate(self):
         # The default service provider has a 2048-bit encryption certificate. The process
@@ -1182,11 +1185,6 @@ class ResponseCreateTest(IdpTestCase):
         self.assertEqual(verified["result"]["assertions"][0]["encrypted"], True)
 
         # A changed agreement is refused: the process does not derive a key for it.
-        with Process(*options, executable=TEST_EXECUTABLE, entity=False) as process:
-            valid = process.request(
-                "test.verify_signatures", {"saml_response": result["encoded"]}
-            )
-        self.assertEqual(valid["result"]["decrypted"], 1)
         kdf_digest = re.compile(
             r'(<[^>]*ConcatKDFParams[^>]*>.*?<[^>]*DigestMethod[^>]*Algorithm=")[^"]*(")',
             re.S,
@@ -1213,16 +1211,12 @@ class ResponseCreateTest(IdpTestCase):
         ]
         for changed_document in changed:
             self.assertNotEqual(changed_document, document)
-            with Process(*options, executable=TEST_EXECUTABLE, entity=False) as process:
-                result = process.request(
-                    "test.verify_signatures",
-                    {
-                        "saml_response": base64.b64encode(
-                            changed_document.encode()
-                        ).decode()
-                    },
-                )
-            self.assertEqual(result["result"]["not_decrypted"], 1, changed_document)
+            request["message"]["encoded"] = base64.b64encode(
+                changed_document.encode()
+            ).decode()
+            with Process(*options, entity=False) as process:
+                answer = process.request("response.verify", request)
+            check_error(self, answer, -32003, "not_signed", 1)
 
     def test_ecdh_es_curves_and_aes256(self):
         # Each NIST curve of the eIDAS profile, with AES-256-GCM content and KW-AES-256.

@@ -21,7 +21,7 @@ import unittest
 import urllib.parse
 
 import saml
-from harness import QUICK_REFUSAL_SECONDS, TEST_EXECUTABLE, Process, check_error, key
+from harness import QUICK_REFUSAL_SECONDS, Process, check_error, key
 from saml import (
     IDP,
     assertion,
@@ -759,16 +759,22 @@ class MissingPartTest(WrappingCase):
         The library examined the size of a message after it decoded the base64 text, so a
         very large parameter used much memory.
         """
-        with Process(executable=TEST_EXECUTABLE) as process:
+        params = {
+            "message": {"binding": "post", "encoded": "A" * (3 * 1024 * 1024)},
+            "require": {
+                "mode": "solicited",
+                "request_id": "_request1",
+                "issuer": IDP,
+                "recipient": saml.ACS,
+            },
+        }
+        with Process() as process:
             start = time.monotonic()
-            answer = process.request(
-                "test.verify_signatures", {"saml_response": "A" * (3 * 1024 * 1024)}
-            )
+            answer = process.request("response.verify", params)
             self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
             self.assertEqual(answer["error"]["code"], -32001, answer)
-            answer = process.request(
-                "test.verify_signatures", {"saml_response": "A" * (5 * 1024 * 1024)}
-            )
+            params["message"]["encoded"] = "A" * (5 * 1024 * 1024)
+            answer = process.request("response.verify", params)
             self.assertIn("error", answer)
 
 
