@@ -108,6 +108,7 @@ interface, and the transport that starts the processes. It needs only pydantic.
 docker build .
 docker build --output type=local,dest=dist .
 docker build --target test .
+docker build --target untested --platform linux/arm64 --output type=local,dest=dist .
 ```
 
 The image is a scratch image with only `/usr/bin/saml-glovebox`: one static executable
@@ -140,8 +141,9 @@ ccache gives an object again only for the same compiler, flags, sources and path
 each container the libraries at the same paths.
 
 The compiler always runs on the build machine and compiles for `--platform`, without
-emulation. The default target does not run the tests; `--target test` runs them. The
-`test` stage runs the executable, so the tests of another architecture need emulation.
+emulation. The default target runs the tests and copies the executable from the `test`
+stage; `--target untested` builds the executable without the tests. The `test` stage runs
+the executable, so the tests of another architecture need emulation.
 
 The `test` stage has only the executable and Python 3, no Fil-C files and no network. It
 runs the tests of `test/`. `test/run_tests.py` runs each module in its own process, and

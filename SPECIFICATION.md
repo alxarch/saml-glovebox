@@ -2727,9 +2727,10 @@ of the owner. Section 15.6 has the question.
 ### 15.2 Tests, in the Docker build, with the Fil-C executable
 
 The `test` stage has only the executable, Python 3 (standard library only) and the Debian
-`xmlsec1` package. The stage has no network. The final image does not depend on it: the
-CI job `test` and the release build the `test` target, and take the executable only after
-it passes.
+`xmlsec1` package. The stage has no network. The final image copies the executable from the
+`test` stage, so a build of the default target runs the tests and fails if one fails. The
+`untested` target has the executable without the tests. The CI job `test` and the release
+build the `test` target, and take the executable only after it passes.
 
 | Test set | Content |
 | --- | --- |

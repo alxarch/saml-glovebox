@@ -14,10 +14,11 @@
 #   docker build --output type=local,dest=dist .
 #   docker build --target test .
 #
-# The default target does not run the tests: CI and the release build the `test` target
-# first. Fil-C supports Linux on x86_64 and aarch64; --platform selects the target. The
-# compiler runs on the build machine, so only the `test` stage of the other architecture
-# needs emulation.
+# The default target copies the executable from the `test` stage, so a build runs the tests.
+# The `untested` target has the executable without the tests, for a target that the build
+# machine cannot run. Fil-C supports Linux on x86_64 and aarch64; --platform selects the
+# target. The compiler runs on the build machine, so only the `test` stage of the other
+# architecture needs emulation.
 
 ARG DEBIAN_IMAGE=debian:trixie-slim
 
@@ -285,6 +286,10 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
     && ccache --show-stats \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
 
+# The executable without the test stage, for a target that the build machine cannot run.
+FROM scratch AS untested
+COPY --from=build /project/build/saml-glovebox /saml-glovebox
+
 # The checks of the sources: `make lint`. They read the code with the headers of the
 # libraries and compile nothing that runs. The build does not need this stage: the CI job
 # `lint` builds it.
@@ -427,7 +432,7 @@ RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
 
-# The executable, with no other file. This target does not run the tests: the workflows
-# `test` and `release` build the `test` target before they take the executable.
+# The executable, with no other file, from the test stage: a build of this target runs the
+# tests before it gives the executable. The `untested` target does not run the tests.
 FROM scratch AS saml-glovebox
-COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
+COPY --from=test /usr/bin/saml-glovebox /usr/bin/saml-glovebox
