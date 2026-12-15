@@ -19,6 +19,8 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
   DOCKER_BUILD_SUMMARY: "false"
 
+# The jobs that build images use the runner's default buildx builder. Do not add
+# docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
 jobs:
   # Builds the executable with Fil-C and runs its tests (the `test` stage of the
   # Dockerfile), once for each architecture. The test stage runs each time; the
@@ -35,11 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The compiler cache (ccache) and the records of `make lint` of an earlier run. A run
-      # reads the caches of its own branch and of main. No garbage collection: BuildKit must
-      # not delete the caches before the job saves them.
-      - uses: docker/setup-buildx-action@v4
-        with:
-          buildkitd-flags: --oci-worker-gc=false
+      # reads the caches of its own branch and of main.
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
@@ -176,10 +174,6 @@ jobs:
       # The records of `make lint` of an earlier run. A run reads the caches of its own branch
       # and of main. A new file moves other files to another part, so each part reads the
       # records of all the parts: they are small, and the steps add files to one directory.
-      # No garbage collection: BuildKit must not delete the caches before the job saves them.
-      - uses: docker/setup-buildx-action@v4
-        with:
-          buildkitd-flags: --oci-worker-gc=false
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
