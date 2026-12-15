@@ -250,6 +250,12 @@ class ProcessTransport:
         self._log_stderr(err, process.pid)
         if process.returncode != 0:
             self._log_exit(process.pid, process.returncode, method)
+            meaning = EXIT_ALARMS.get(process.returncode)
+            suffix = f": {meaning}" if meaning is not None else ""
+            raise NoReply(
+                f"saml-glovebox stopped in {method} (status {process.returncode})"
+                f"{suffix}"
+            )
         if len(out) > MAX_REPLY_BYTES:
             raise NoReply("the reply is too large")
         reply, _, rest = out.partition(b"\n")
