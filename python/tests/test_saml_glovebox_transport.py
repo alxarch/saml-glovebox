@@ -149,6 +149,17 @@ def test_a_request_that_stops_the_process_is_not_sent_again(standin):
     assert len(standin.starts()) == 1
 
 
+@pytest.mark.parametrize("status", [1, 70, 133])
+def test_a_reply_before_a_nonzero_exit_is_refused(standin, caplog, status):
+    with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
+        with pytest.raises(NoReply, match=f"status {status}"):
+            standin.call("reply_then_stop", {"status": status, "value": 1})
+    assert len(standin.starts()) == 1
+    assert any(
+        "saml-glovebox stopped" in record.getMessage() for record in caplog.records
+    )
+
+
 def test_a_program_in_front_of_saml_glovebox(tmp_path, caplog):
     # A sandbox or supervisor in front of saml-glovebox: `sh` starts the program in its place,
     # as `bwrap` and `systemd-run` do. The transport sees the reply and the exit status

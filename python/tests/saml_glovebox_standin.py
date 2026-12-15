@@ -37,6 +37,10 @@ def main():
             sys.exit(0)
         if method == "crash":
             os._exit(params["status"] if params else 70)
+        if method == "reply_then_stop":
+            reply["result"] = params.get("value", 1)
+            write(reply)
+            sys.exit(params["status"])
         if method == "sleep":
             time.sleep(params["seconds"])
         if method == "partial":
