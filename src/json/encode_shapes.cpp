@@ -199,7 +199,6 @@ struct AssertionOut {
     std::optional<AdviceOut> advice;
     std::vector<AuthnStatementOut> authn_statements;
     std::vector<AttributeOut> attributes;
-    std::vector<std::string> dropped;
     int64_t not_decrypted = 0;
 };
 
@@ -265,7 +264,6 @@ static AssertionOut to_result(const Assertion &assertion) {
         .issue_instant = assertion.issue_instant,
         .covered_by = std::string(covered_by_text(assertion.covered_by)),
         .encrypted = only_true(assertion.encrypted),
-        .dropped = assertion.dropped,
         .not_decrypted = assertion.not_decrypted,
     };
     if (assertion.subject.has_value()) {

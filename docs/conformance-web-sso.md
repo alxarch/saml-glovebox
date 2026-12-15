@@ -127,6 +127,7 @@ rules of 4.1.6 / the binding.
 | 4.1.4.1: request MAY be signed; a signed request identifies its issuer | Signature is optional unless the local descriptor has `WantAuthnRequestsSigned` or the requester metadata has `AuthnRequestsSigned`; then root/query signature is required. Result has `signed_request` vs `unsigned_request` shape | `src/methods.cpp::Expectation::for_authn_request`; `src/verify.cpp::verify_message`, `verify_tree` | `test_requests.AuthnRequestPostTest.test_request_with_no_signature`, `test_requests.AuthnRequestPostTest.test_signed_request`, `test_requests.AuthnRequestPostTest.test_requester_that_signs_its_requests`, `test_requests.AuthnRequestPostTest.test_local_entity_that_wants_signed_requests` | OK |
 | 4.1.4.1: whether signed or not, the IdP MUST verify `AssertionConsumerServiceURL` / `AssertionConsumerServiceIndex` belongs to the SP | The URL or index must select an HTTP-POST ACS in the requester metadata; both together, an unknown URL/index, a non-POST endpoint, or a non-POST `ProtocolBinding` is refused; default endpoint is returned when neither is present | `src/checks.cpp::check_authn_request` | `test_requests.AuthnRequestPostTest.test_assertion_consumer_service_of_the_request`, `test_requests.AuthnRequestPostTest.test_metadata_with_no_usable_endpoint` | OK |
 | 4.1.4.1: `<Subject>` MUST NOT contain `<SubjectConfirmation>` | `authn_request.decode` refuses any `<SubjectConfirmation>` in the request subject (`malformed`, detail `subject_confirmation`) | `src/content.cpp::AuthnRequestDetails::from_element` | `test_requests.AuthnRequestPostTest.test_subject_confirmation_is_not_permitted` | OK |
+| 4.1.4.1 + SAML core 2.4.1: the request subject names one principal by one identifier | A signed request's `NameID` is read from a `NameID` or from the decrypted content of an `EncryptedID`; more than one identifier is refused. A `BaseID` subject is refused, also in an unsigned request. A signed request with an encrypted identifier that no key decrypts is refused rather than returned without the constraint. An unsigned request still has no identity field | `src/content.cpp::subject_identifier`, `AuthnRequestDetails::from_element` | `test_requests.AuthnRequestPostTest.test_signed_encrypted_subject_has_the_identity`, `test_subject_with_a_base_id_is_refused`, `test_signed_subject_with_two_identifiers_is_refused` | OK, strict |
 | 4.1.4.1: `AllowCreate` controls whether a new identifier may be created | Returned in `name_id_policy`; the actual identifier policy is not enforced | `src/content.cpp::AuthnRequestDetails::from_element` | `test_requests.AuthnRequestPostTest.test_request_with_no_signature` (round-trip only) | DELEGATED |
 | 4.1.3.4: `ForceAuthn` obligates the IdP to freshly authenticate; `IsPassive` constrains interaction | Both booleans are validated and returned; saml-glovebox does not perform authentication | `src/content.cpp::AuthnRequestDetails::from_element`; `src/json/decode_create.cpp` | `test_requests.AuthnRequestPostTest.test_invalid_boolean_attributes_are_refused`, `test_requests.AuthnRequestPostTest.test_false_boolean_forms_are_accepted` | DELEGATED |
 | SAML Core 3.4.1.1: `NameIDPolicy/@SPNameQualifier` is the requester or its affiliation | Must equal the request issuer; a different value is `condition`/`name_id_policy` | `src/checks.cpp::check_authn_request` | `test_requests.AuthnRequestPostTest.test_sp_name_qualifier_must_be_the_requester` | OK, strict |
@@ -137,9 +138,10 @@ rules of 4.1.6 / the binding.
 
 **Notes.** `authn_request.decode` is stricter than the base profile in several places:
 issuer format, entity-format check, `Destination` endpoint matching, message age,
-`SPNameQualifier`, duplicate-element rejection, and refusal of any unknown/invalid shape
-rather than ignoring it. An encrypted element in an unsigned request is also refused
-before decryption (section 12).
+`SPNameQualifier`, duplicate-element rejection, subject identifier handling, and refusal
+of any unknown/invalid shape rather than ignoring it. A subject with a `BaseID` is refused
+because the JSON has no shape for one. An encrypted element in an unsigned request is also
+refused before decryption (section 12).
 
 ---
 

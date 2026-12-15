@@ -172,7 +172,6 @@ class Assertion(Closed):
     authn_statements: Optional[list[AuthnStatement]] = None
     attributes: Optional[list[Attribute]] = None
     advice: Optional[Advice] = None
-    dropped: Optional[list[str]] = None
     not_decrypted: Optional[int] = None
 
 

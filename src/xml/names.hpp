@@ -68,8 +68,10 @@ struct SamlNames {
     Name AuthenticatingAuthority = {"AuthenticatingAuthority", NS_SAML};
     Name AuthnContext = {"AuthnContext", NS_SAML};
     Name AuthnContextClassRef = {"AuthnContextClassRef", NS_SAML};
+    Name AuthnContextDecl = {"AuthnContextDecl", NS_SAML};
     Name AuthnContextDeclRef = {"AuthnContextDeclRef", NS_SAML};
     Name AuthnStatement = {"AuthnStatement", NS_SAML};
+    Name AuthzDecisionStatement = {"AuthzDecisionStatement", NS_SAML};
     Name BaseID = {"BaseID", NS_SAML};
     Name Conditions = {"Conditions", NS_SAML};
     Name EncryptedAssertion = {"EncryptedAssertion", NS_SAML};

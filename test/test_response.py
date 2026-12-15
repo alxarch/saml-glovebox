@@ -36,6 +36,11 @@ from saml import (
     utc,
 )
 
+BASE_ID = (
+    '<saml:BaseID xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+    ' xmlns:ex="urn:example" xsi:type="ex:SomeIDType" NameQualifier="q"/>'
+)
+
 
 def requirement(request_id, issuer, recipient=ACS):
     """The parameter `require`: the mode solicited, or unsolicited if `request_id` is None."""
@@ -137,7 +142,6 @@ class ContentTest(ResponseTestCase):
         self.assertEqual(assertion["issuer"], IDP)
         self.assertEqual(assertion["covered_by"], "own_signature")
         self.assertNotIn("encrypted", assertion)
-        self.assertEqual(assertion["dropped"], [])
         self.assertEqual(
             assertion["subject"]["name_id"],
             {"value": "u7x2k", "format": saml.PERSISTENT, "sp_name_qualifier": SP},
@@ -273,15 +277,13 @@ class ContentTest(ResponseTestCase):
             self, self.verify(self.signed({"subject": subject})), -32002, "subject", 1
         )
 
-    def test_base_id_is_named_in_dropped(self):
-        subject = self.subject('<saml:BaseID NameQualifier="q"/>')
-        (assertion,) = self.result(self.signed({"subject": subject}))["assertions"]
-        self.assertNotIn("name_id", assertion["subject"])
-        self.assertIn("BaseID", assertion["dropped"])
-        # A BaseID and a NameID are two identifiers.
-        two = self.subject(
-            '<saml:BaseID NameQualifier="q"/><saml:NameID>x</saml:NameID>'
+    def test_base_id_subject_is_refused(self):
+        subject = self.subject(BASE_ID)
+        check_error(
+            self, self.verify(self.signed({"subject": subject})), -32002, "subject", 1
         )
+        # A BaseID and a NameID are two identifiers.
+        two = self.subject(f"{BASE_ID}<saml:NameID>x</saml:NameID>")
         check_error(
             self, self.verify(self.signed({"subject": two})), -32002, "subject", 1
         )
@@ -537,8 +539,6 @@ class ContentTest(ResponseTestCase):
                 "_advice", issuer="https://other.example.org/idp", name_id="inner"
             )
             + '<x:Hint xmlns:x="urn:example"/>'
-            + '<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/>'
-            + '<saml:EncryptedID><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:EncryptedID>'
             + "</saml:Advice>"
         )
         conditions = (
@@ -586,6 +586,31 @@ class ContentTest(ResponseTestCase):
             [{"namespace": "urn:example", "name": "Thing", "children": ["t"]}],
         )
         self.assertNotIn("unsigned", result)
+
+    def test_advice_with_an_unsupported_assertion_is_omitted(self):
+        statement = (
+            '<saml:AuthzDecisionStatement Resource="r" Decision="Permit">'
+            '<saml:Action Namespace="n">a</saml:Action>'
+            "</saml:AuthzDecisionStatement>"
+        )
+        advice = (
+            "<saml:Advice>"
+            + login_assertion("_advice", name_id="inner", more=statement)
+            + "</saml:Advice>"
+        )
+        result = self.result(self.signed({"more": advice}))
+        assertion = result["assertions"][0]
+        self.assertNotIn("advice", assertion)
+        self.assertEqual(assertion["subject"]["name_id"]["value"], "u7x2k")
+
+    def test_advice_with_an_unrepresentable_element_is_omitted(self):
+        advice = (
+            "<saml:Advice>"
+            '<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/>'
+            "</saml:Advice>"
+        )
+        result = self.result(self.signed({"more": advice}))
+        self.assertNotIn("advice", result["assertions"][0])
 
     def test_two_extensions_are_refused(self):
         document = login_response(
@@ -674,10 +699,98 @@ class ContentTest(ResponseTestCase):
             self, self.verify(sign(document, self.idp, "_r1")), -32002, "subject", 1
         )
 
-    def test_element_that_the_json_cannot_hold_is_in_dropped(self):
+    def test_assertion_with_an_authz_decision_statement_is_refused(self):
         more = '<saml:AuthzDecisionStatement Resource="r" Decision="Permit"><saml:Action Namespace="n">a</saml:Action></saml:AuthzDecisionStatement>'
-        result = self.result(self.signed({"more": more}))
-        self.assertEqual(result["assertions"][0]["dropped"], ["AuthzDecisionStatement"])
+        check_error(
+            self, self.verify(self.signed({"more": more})), -32007, "assertion", 1
+        )
+
+    def test_assertion_with_an_unknown_child_is_refused(self):
+        more = '<x:Unknown xmlns:x="urn:example"/>'
+        check_error(
+            self, self.verify(self.signed({"more": more})), -32002, "assertion", 1
+        )
+
+    def test_subject_with_an_unknown_child_is_refused(self):
+        subject = self.subject(
+            '<saml:NameID>x</saml:NameID><x:Unknown xmlns:x="urn:example"/>'
+        )
+        check_error(
+            self, self.verify(self.signed({"subject": subject})), -32002, "subject", 1
+        )
+
+    def test_assertion_with_an_unknown_attribute_is_refused(self):
+        assertion = login_assertion(signature=signature_template("_a1")).replace(
+            '<saml:Assertion ID="_a1"', '<saml:Assertion ID="_a1" extra="x"', 1
+        )
+        document = sign(login_response(assertion), self.idp, "_a1")
+        check_error(self, self.verify(document), -32002, "assertion", 1)
+
+    def test_attribute_with_an_unknown_attribute_is_refused(self):
+        attributes = (
+            '<saml:Attribute Name="a" extra="x">'
+            "<saml:AttributeValue>v</saml:AttributeValue></saml:Attribute>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"attributes": attributes})),
+            -32002,
+            "attribute",
+            1,
+        )
+
+    def test_attribute_statement_with_an_unknown_child_is_refused(self):
+        check_error(
+            self,
+            self.verify(
+                self.signed({"attributes": '<x:Unknown xmlns:x="urn:example"/>'})
+            ),
+            -32002,
+            "attribute_statement",
+            1,
+        )
+
+    def test_authn_statement_with_an_unknown_child_is_refused(self):
+        statement = (
+            f'<saml:AuthnStatement AuthnInstant="{utc(-5)}">'
+            '<x:Unknown xmlns:x="urn:example"/>'
+            "<saml:AuthnContext><saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>"
+            "</saml:AuthnContext></saml:AuthnStatement>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"statements": statement, "attributes": ""})),
+            -32002,
+            "authn_statement",
+            1,
+        )
+
+    def test_authn_context_decl_is_refused(self):
+        statement = (
+            f'<saml:AuthnStatement AuthnInstant="{utc(-5)}">'
+            "<saml:AuthnContext><saml:AuthnContextDecl>x</saml:AuthnContextDecl>"
+            "</saml:AuthnContext></saml:AuthnStatement>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"statements": statement, "attributes": ""})),
+            -32007,
+            "authn_context",
+            1,
+        )
+
+    def test_attribute_value_with_an_unknown_attribute_is_refused(self):
+        attributes = (
+            '<saml:Attribute Name="a">'
+            '<saml:AttributeValue extra="x">v</saml:AttributeValue></saml:Attribute>'
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"attributes": attributes})),
+            -32002,
+            "attribute_value",
+            1,
+        )
 
 
 class CheckTest(ResponseTestCase):

@@ -634,6 +634,7 @@ exception that is data of one login: `require` (section 5).
 | Assertion consumer service | For an `AuthnRequest`: the URL or the index of the request must select an assertion consumer service of the metadata of the requester. The result has that endpoint as `response_endpoint`. With no URL and no index it is the default endpoint | The metadata of the requester |
 | Name ID policy | For an `AuthnRequest`: the `SPNameQualifier` of `NameIDPolicy`, if present, is the issuer of the request | The issuer |
 | AuthnRequest subject | The `Subject` of an `AuthnRequest` has no `SubjectConfirmation`; one is refused as `malformed` with the detail `subject_confirmation` | |
+| AuthnRequest subject identifier | The `Subject` of an `AuthnRequest` has at most one identifier; more refuses the request as `malformed` with the detail `subject`. A `BaseID` is refused as `malformed` with the detail `subject`, also in an unsigned request. A `Subject` with neither an identifier nor a `SubjectConfirmation` is refused as `malformed` with the detail `subject`. The result has the `NameID` of a signed request, also when it was the content of an `EncryptedID` that the process decrypted. A signed request refuses an encrypted identifier that no key decrypts, rather than return no subject. An unsigned request has no identity field | The identifier, and the keys |
 
 - For a `LogoutRequest`, the caller matches the session to end by `issuer`, by each field of
   the name ID and, if present, by one of the session indexes. The value of a name ID alone
@@ -749,7 +750,9 @@ between "bad padding" and "bad content" can decrypt data.
   profiles permit an unsigned request and do not forbid encrypted content, but the result
   of an unsigned request has no field that needs decrypted content. Thus an unauthenticated
   caller cannot make the process use its private keys. An unsigned request with a plaintext
-  `Subject` is still accepted, and its result has no identity field.
+  `Subject` is still accepted, and its result has no identity field. A signed request
+  whose `EncryptedID` no key decrypts is refused with `malformed` and the detail `subject`:
+  the requester's identity constraint would otherwise disappear from the result.
 - AES-GCM has authentication and no padding oracle. The permitted lists are fixed in this
   version (section 10.3): a setting that removes AES-CBC and RSA PKCS #1 v1.5 is not in it.
 - An `xmlenc11#rsa-oaep` key transport has one digest and one MGF, both SHA-256 or a longer
@@ -828,7 +831,7 @@ root (for example in `extensions`). The signals are `signed_response` and `cover
 | Result | Signed shape | Unsigned shape |
 | --- | --- | --- |
 | `VerifiedResponse` | `signed_response` (the fields of the root with its `issuer`, if the root has a verified signature), `assertions` (each one is covered by a verified signature) | None. A signed assertion in a response whose root has no signature is in `assertions`; the fields of the unsigned root are not in the result |
-| `DecodedAuthnRequest` | `signed_request`: the request has a verified signature in the XML or of the query string; it has every field, including the subject name ID | `unsigned_request`: the usual case; the facts only, with no identity field |
+| `DecodedAuthnRequest` | `signed_request`: the request has a verified signature in the XML or of the query string; it has every field, including the subject name ID (the `NameID`, or the `NameID` of an `EncryptedID` that the process decrypted). A subject with a `BaseID` is refused because the JSON has no shape for it | `unsigned_request`: the usual case; the facts only, with no identity field |
 | `VerifiedLogoutRequest`, `VerifiedLogoutResponse` | All: a logout message always needs a signature | Not in the type |
 
 `VerifiedResponse` has no issuer at the top. The process selects the metadata file with
@@ -909,12 +912,34 @@ Deliberately not representable:
   process omits such an element and its content from an `Element` result. The result tells
   which elements were signed. The caller cannot give a signature: the process makes it.
 - The order between SAML core children of different kinds. The order in a list is kept.
-- Attributes of SAML core elements that the schema does not name. An attribute of an
-  unknown namespace on a core element is dropped. A request cannot set one.
-- `AuthzDecisionStatement`, `SubjectConfirmation` methods other than bearer with key data
-  (holder-of-key `KeyInfo` is not given), `BaseID` and other abstract extension types. An
-  assertion that has one is given without it, and `dropped` names the element. `dropped`
-  tells the caller that the JSON is not the full assertion.
+- Attributes of SAML core elements that the JSON has no field for. An attribute that the
+  process does not read, including an attribute of an unknown namespace, is refused as
+  `malformed`; it is not dropped. A request cannot set one.
+- `SubjectConfirmation` methods other than bearer. The result has only the bearer
+  confirmation that passed the checks; the other confirmations were not examined and are
+  not in the JSON.
+- An `AuthzDecisionStatement` in an assertion is refused as `unsupported`: the JSON has no
+  shape for it, and omitting it would change the meaning of the assertion. A direct child
+  of an assertion that is not a modelled SAML element is refused as `malformed`. An
+  element that can change the meaning of an assertion is never silently omitted. An
+  assertion in an `Advice` that has such an element makes the whole advice absent; it does
+  not refuse the outer assertion.
+- The same fail-closed rule applies inside every SAML core container that the process
+  reads: an element that the schema does not allow or the process does not read is refused
+  as `malformed`, unless the schema of that container defines arbitrary content. An
+  `AuthnRequest` with `Conditions` is refused as `unsupported`, and so is an
+  `AuthnContextDecl`; the JSON has no shape for them.
+- `Advice` is advisory: SAML core 2.6.1 permits an application to ignore it without
+  affecting the semantics or validity of the assertion. If any part of an `Advice` has no
+  shape in the JSON -- an assertion with an `AuthzDecisionStatement` or another refusal, an
+  encrypted assertion that stays encrypted, or an element that no `Element` result can
+  hold -- the whole `advice` member is absent from the assertion. The assertion is not
+  refused for a gap in its advice. A limit or an internal fault in the advice is not a
+  representation gap and still refuses the message.
+- A `BaseID` is an abstract extension type with no shape in the JSON. A `BaseID` as the
+  identifier of a `Subject` or a `LogoutRequest` is refused as `malformed`: the JSON has
+  no field that tells the caller the identifier is of another type. A `BaseID` in other
+  content is not an identifier and follows the rules of that content.
 
 ## 8. Outgoing messages
 

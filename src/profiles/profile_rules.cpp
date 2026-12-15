@@ -672,6 +672,19 @@ void check_response(Profile profile, const VerifiedMessage &message,
                                       "most one AttributeStatement");
             }
         }
+        if (profile == Profile::EIDAS) {
+            // eIDAS SAML Message Format 2.4.2: the Subject of an assertion has a NameID.
+            bool has_name_id = false;
+            for (xml::Node subject : assertion.children(xml::SAML.Subject)) {
+                if (subject.count(xml::SAML.NameID) > 0) {
+                    has_name_id = true;
+                }
+            }
+            if (!has_name_id) {
+                throw condition_error("profile", "eidas-RESP-02",
+                                      "an eIDAS assertion has no NameID");
+            }
+        }
         if (assertion.parent().name() != xml::SAML.EncryptedAssertion) {
             const std::string rule =
                 profile == Profile::SAML2INT ? "saml2int-SDP-IDP11" : "eidas-ENC-01";

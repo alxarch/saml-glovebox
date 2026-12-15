@@ -2149,7 +2149,7 @@
       },
       "Assertion": {
         "type": "object",
-        "description": "An assertion. In `assertions` of a result, each field is from XML that a verified signature covers, and `covered_by` tells which signature. A result contains only assertions that a verified signature covers.",
+        "description": "An assertion. In `assertions` of a result, each field is from XML that a verified signature covers, and `covered_by` tells which signature. A result contains only assertions that a verified signature covers. An assertion that is not in advice and has an `AuthzDecisionStatement` is refused as `unsupported`; the JSON has no shape for it and omitting it would change the meaning of the assertion. An assertion in advice that has one makes the whole advice absent instead.",
         "additionalProperties": false,
         "properties": {
           "id": {
@@ -2176,7 +2176,7 @@
           },
           "subject": {
             "type": "object",
-            "description": "`Subject`. A `BaseID` is not in the JSON: `dropped` has `BaseID`. `confirmation` is the bearer confirmation that passed the checks; the other confirmations of the subject were not examined and are not in the JSON. An assertion in `advice` has no `confirmation`, because no check examined it.",
+            "description": "`Subject`. A `BaseID` as the identifier of the subject refuses the message as `malformed` with the detail `subject`. `confirmation` is the bearer confirmation that passed the checks; the other confirmations of the subject were not examined and are not in the JSON. An assertion in `advice` has no `confirmation`, because no check examined it.",
             "additionalProperties": false,
             "properties": {
               "name_id": {
@@ -2206,7 +2206,7 @@
           },
           "advice": {
             "type": "object",
-            "description": "`Advice`. A relying party can ignore it.",
+            "description": "`Advice`. A relying party can ignore it. The member is absent when any part of the advice has no shape in the JSON, for example an assertion with an `AuthzDecisionStatement`; the outer assertion is still valid.",
             "additionalProperties": false,
             "properties": {
               "assertion_id_refs": {
@@ -2237,13 +2237,6 @@
                   "$ref": "#/components/schemas/Element"
                 }
               }
-            }
-          },
-          "dropped": {
-            "type": "array",
-            "description": "The names of elements of this assertion that the JSON shape cannot hold, for example `AuthzDecisionStatement`, and `Assertion` for each assertion of the advice with a signature that the process did not verify. If the list is not empty, the JSON is not the full assertion.",
-            "items": {
-              "type": "string"
             }
           },
           "not_decrypted": {
@@ -2445,7 +2438,7 @@
             "$ref": "#/components/schemas/Scoping"
           },
           "subject_name_id": {
-            "description": "The `NameID` of a `Subject` in a signed request. It is a constraint from the requester (SAML core 3.4.1.4), not an identity: never use it as the identity of the user. Absent from `unsigned_request`.",
+            "description": "The `NameID` of a `Subject` in a signed request, also when the `NameID` was the decrypted content of an `EncryptedID`. It is a constraint from the requester (SAML core 3.4.1.4), not an identity: never use it as the identity of the user. A request whose subject has a `BaseID`, or a signed request whose `EncryptedID` no key decrypts, is refused rather than returned without the constraint. Absent from `unsigned_request`.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/NameId"

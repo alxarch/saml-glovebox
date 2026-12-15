@@ -1,7 +1,9 @@
 #include "content.hpp"
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "algorithms.hpp"
@@ -52,6 +54,29 @@ static bool expect_boolean(std::string_view text) {
     throw malformed("boolean", "an xs:boolean attribute is not true, false, 1 or 0");
 }
 
+// Refuses an attribute of a SAML core element that the process does not read. The JSON
+// has no field for it: silently dropping it could change the meaning of the message.
+// `allowed` are the unqualified attributes that the schema names and the process uses.
+static void expect_attributes(xml::Node element,
+                              std::initializer_list<std::string_view> allowed,
+                              const char *detail) {
+    for (const ElementAttribute &attribute : element.attributes()) {
+        const bool unqualified = !attribute.namespace_uri.has_value() ||
+                                  attribute.namespace_uri.value().empty();
+        bool known = false;
+        if (unqualified) {
+            for (std::string_view name : allowed) {
+                if (attribute.name == name) {
+                    known = true;
+                }
+            }
+        }
+        if (!known) {
+            throw malformed(detail, "an element has an attribute that the process does not read");
+        }
+    }
+}
+
 // The text of the first child element with this name, or nothing if there is none. Each
 // child with the name must have only text.
 static std::optional<std::string> expect_first_text(xml::Node parent, const xml::Name &name,
@@ -59,6 +84,11 @@ static std::optional<std::string> expect_first_text(xml::Node parent, const xml:
     std::optional<xml::Node> child = parent.expect_at_most_one_child(name, reason);
     if (!child.has_value()) {
         return std::nullopt;
+    }
+    if (name == xml::SAML.Issuer) {
+        expect_attributes(child.value(), {"Format"}, reason);
+    } else {
+        expect_attributes(child.value(), {}, reason);
     }
     return std::string(trim(child.value().expect_text()));
 }
@@ -144,6 +174,9 @@ static std::optional<std::vector<CallerElement>> read_extensions(xml::Node root)
 
 // A saml:NameID in the shape `NameId`.
 NameId NameId::from_element(xml::Node element) {
+    expect_attributes(element,
+                      {"Format", "NameQualifier", "SPNameQualifier", "SPProvidedID"},
+                      "name_id");
     NameId name_id = {
         // expect_text() gives all the text of the element. A comment in the text does not cut it.
         .value = std::string(trim(element.expect_text())),
@@ -170,10 +203,89 @@ static std::optional<xml::Node> decrypted_child(const VerifiedMessage &message, 
     return std::nullopt;
 }
 
+// The identifier children of an element: NameID, EncryptedID, and BaseID. More than one is
+// refused: a reader could take a different one than the one that was examined. A BaseID has
+// no shape in the JSON: its abstract type is an extension point, and the derived type is
+// not the same for two deployments.
+struct Identifier {
+    std::optional<NameId> name_id;
+    // True if the identifier is an EncryptedID that the process did not decrypt.
+    bool not_decrypted = false;
+};
+
+// The direct identifier children of `parent`. `detail` is the error detail. A BaseID is
+// refused as malformed: the JSON has no field that tells the caller the identifier is of
+// another type.
+static Identifier identifier_of(const VerifiedMessage &message, xml::Node parent,
+                                const char *detail) {
+    Identifier result;
+    if (parent.count(xml::SAML.NameID) + parent.count(xml::SAML.EncryptedID) +
+            parent.count(xml::SAML.BaseID) >
+        1) {
+        throw malformed(detail, "an element has two name IDs");
+    }
+    if (parent.count(xml::SAML.BaseID) > 0) {
+        throw malformed(detail, "an element has a BaseID");
+    }
+    for (xml::Node child : parent.children()) {
+        if (child.name() == xml::SAML.NameID) {
+            result.name_id = NameId::from_element(child);
+        } else if (child.name() == xml::SAML.EncryptedID) {
+            std::optional<xml::Node> name_id = decrypted_child(message, child, xml::SAML.NameID);
+            if (name_id.has_value()) {
+                result.name_id = NameId::from_element(name_id.value());
+            } else {
+                result.not_decrypted = true;
+            }
+        }
+    }
+    return result;
+}
+
+// The identifier of a saml:Subject. A Subject needs an identifier or a confirmation, and
+// its direct children are only the identifiers and confirmations of the SAML schema.
+static Identifier subject_identifier(const VerifiedMessage &message, xml::Node subject) {
+    if (!subject.exists()) {
+        return Identifier{};
+    }
+    expect_attributes(subject, {}, "subject");
+    Identifier result = identifier_of(message, subject, "subject");
+    bool confirmation = false;
+    for (xml::Node child : subject.children()) {
+        if (child.name() == xml::SAML.SubjectConfirmation) {
+            confirmation = true;
+        } else if (child.name() != xml::SAML.NameID && child.name() != xml::SAML.EncryptedID) {
+            throw malformed("subject",
+                            "a subject has an element that is not an identifier or confirmation");
+        }
+    }
+    if (subject.count(xml::SAML.NameID) + subject.count(xml::SAML.EncryptedID) == 0 &&
+        !confirmation) {
+        throw malformed("subject", "a subject has no identifier and no confirmation");
+    }
+    return result;
+}
+
 // One saml:AttributeValue in the shape `AttributeValue`.
+static void expect_value_attributes(xml::Node value, bool allow_type) {
+    for (const ElementAttribute &attribute : value.attributes()) {
+        const bool xsi = attribute.namespace_uri.has_value() &&
+                         attribute.namespace_uri.value() == xml::NS_XSI;
+        if (xsi && attribute.name == "nil") {
+            continue;
+        }
+        if (allow_type && xsi && attribute.name == "type") {
+            continue;
+        }
+        throw malformed("attribute_value",
+                        "an attribute value has an attribute that the process does not read");
+    }
+}
+
 AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml::Node value) {
     const std::optional<std::string_view> nil = value.attr(xml::XSI.nil);
     if (nil.has_value() && expect_boolean(nil.value())) {
+        expect_value_attributes(value, false);
         return AttributeNil{};
     }
 
@@ -181,6 +293,7 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
         // One NameID and no text, as in eduPersonTargetedID.
         std::optional<xml::Node> name_id = value.find_child(xml::SAML.NameID);
         if (value.count() == 1 && name_id.has_value() && trim(value.own_text()).empty()) {
+            expect_value_attributes(value, false);
             return AttributeNameId{.name_id = NameId::from_element(name_id.value())};
         }
         std::optional<CallerElement> element = CallerElement::from_element(value);
@@ -191,6 +304,7 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
     }
 
     std::string text = value.expect_text();
+    expect_value_attributes(value, true);
     // xsi:type is a qualified name: a prefix and a name. The prefix is resolved to its
     // namespace with the declarations that are in scope for the value.
     std::optional<std::string_view> type = value.attr(xml::XSI.type);
@@ -227,6 +341,7 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
 
 // A saml:Attribute in the shape `Attribute`.
 Attribute Attribute::from_element(const VerifiedMessage &message, xml::Node element) {
+    expect_attributes(element, {"Name", "NameFormat", "FriendlyName"}, "attribute");
     Attribute result = {
         .name = element.attr("Name").transform(trim).transform(copy_text).value_or(""),
         .name_format = element.attr("NameFormat").transform(trim).transform(copy_text),
@@ -235,8 +350,11 @@ Attribute Attribute::from_element(const VerifiedMessage &message, xml::Node elem
     if (result.name.empty()) {
         throw malformed("attribute", "an attribute has no Name");
     }
-    for (xml::Node value : element.children(xml::SAML.AttributeValue)) {
-        result.values.push_back(attribute_value_from_element(message, value));
+    for (xml::Node child : element.children()) {
+        if (child.name() != xml::SAML.AttributeValue) {
+            throw malformed("attribute", "an attribute has an element that is not a value");
+        }
+        result.values.push_back(attribute_value_from_element(message, child));
     }
     return result;
 }
@@ -245,31 +363,32 @@ Attribute Attribute::from_element(const VerifiedMessage &message, xml::Node elem
 Subject Subject::from_element(const VerifiedMessage &message, xml::Node subject,
                               xml::Node confirmation, int64_t &not_decrypted) {
     Subject result;
-    // One subject has one identifier. With two, a reader could take a different one than
-    // the one that was examined.
-    if (subject.count(xml::SAML.NameID) + subject.count(xml::SAML.EncryptedID) +
-            subject.count(xml::SAML.BaseID) >
-        1) {
-        throw malformed("subject", "a subject has two name IDs");
-    }
-    for (xml::Node child : subject.children()) {
-        if (child.name() == xml::SAML.NameID) {
-            result.name_id = NameId::from_element(child);
-        } else if (child.name() == xml::SAML.EncryptedID) {
-            std::optional<xml::Node> name_id = decrypted_child(message, child, xml::SAML.NameID);
-            if (name_id.has_value()) {
-                result.name_id = NameId::from_element(name_id.value());
-            } else {
-                not_decrypted = not_decrypted + 1;
-            }
-        }
+    Identifier identifier = subject_identifier(message, subject);
+    result.name_id = std::move(identifier.name_id);
+    if (identifier.not_decrypted) {
+        not_decrypted = not_decrypted + 1;
     }
     // Only the confirmation that passed the checks: an other one was not examined.
     if (confirmation.exists()) {
+        expect_attributes(confirmation, {"Method"}, "subject_confirmation");
+        for (xml::Node child : confirmation.children()) {
+            if (child.name() == xml::SAML.SubjectConfirmationData ||
+                child.name() == xml::SAML.BaseID || child.name() == xml::SAML.NameID ||
+                child.name() == xml::SAML.EncryptedID) {
+                continue;
+            }
+            throw malformed("subject_confirmation",
+                            "a subject confirmation has an element that the process does not "
+                            "read");
+        }
         SubjectConfirmation entry = {
             .method =
                 confirmation.attr("Method").transform(trim).transform(copy_text).value_or("")};
         for (xml::Node data : confirmation.children(xml::SAML.SubjectConfirmationData)) {
+            expect_attributes(data,
+                              {"Recipient", "NotOnOrAfter", "NotBefore", "InResponseTo",
+                               "Address"},
+                              "subject_confirmation");
             entry.recipient = data.attr("Recipient").transform(trim).transform(copy_text);
             entry.not_on_or_after =
                 data.attr("NotOnOrAfter").transform(trim).transform(expect_utc_text);
@@ -284,6 +403,14 @@ Subject Subject::from_element(const VerifiedMessage &message, xml::Node subject,
 
 // A saml:ProxyRestriction in the shape `ProxyRestriction`.
 ProxyRestriction ProxyRestriction::from_element(xml::Node proxy) {
+    expect_attributes(proxy, {"Count"}, "proxy_restriction");
+    for (xml::Node child : proxy.children()) {
+        if (child.name() != xml::SAML.Audience) {
+            throw malformed("proxy_restriction",
+                            "a proxy restriction has an element that is not an audience");
+        }
+        expect_attributes(child, {}, "proxy_restriction");
+    }
     ProxyRestriction result = {
         .count = proxy.attr("Count").transform(trim).transform(expect_whole_number),
         .audiences = proxy.expect_texts(xml::SAML.Audience),
@@ -293,6 +420,14 @@ ProxyRestriction ProxyRestriction::from_element(xml::Node proxy) {
 
 // A saml:Conditions in the shape `Conditions`.
 Conditions Conditions::from_element(xml::Node conditions) {
+    expect_attributes(conditions, {"NotBefore", "NotOnOrAfter"}, "conditions");
+    for (xml::Node child : conditions.children()) {
+        if (child.name() != xml::SAML.AudienceRestriction &&
+            child.name() != xml::SAML.OneTimeUse &&
+            child.name() != xml::SAML.ProxyRestriction) {
+            throw malformed("conditions", "a condition is not one that the process reads");
+        }
+    }
     Conditions result = {
         .not_before = conditions.attr("NotBefore").transform(trim).transform(expect_utc_text),
         .not_on_or_after =
@@ -300,6 +435,14 @@ Conditions Conditions::from_element(xml::Node conditions) {
         .one_time_use = conditions.count(xml::SAML.OneTimeUse) > 0,
     };
     for (xml::Node restriction : conditions.children(xml::SAML.AudienceRestriction)) {
+        expect_attributes(restriction, {}, "conditions");
+        for (xml::Node child : restriction.children()) {
+            if (child.name() != xml::SAML.Audience) {
+                throw malformed("conditions",
+                                "an audience restriction has an element that is not an audience");
+            }
+            expect_attributes(child, {}, "conditions");
+        }
         result.audiences.push_back(restriction.expect_texts(xml::SAML.Audience));
     }
     result.proxy_restriction =
@@ -309,6 +452,20 @@ Conditions Conditions::from_element(xml::Node conditions) {
 
 // A saml:AuthnContext in the shape `AuthnContext`.
 AuthnContext AuthnContext::from_element(xml::Node context) {
+    expect_attributes(context, {}, "authn_context");
+    for (xml::Node child : context.children()) {
+        if (child.name() == xml::SAML.AuthnContextDecl) {
+            throw unsupported("authn_context", "an AuthnContextDecl is not supported");
+        }
+        if (child.name() != xml::SAML.AuthnContextClassRef &&
+            child.name() != xml::SAML.AuthnContextDeclRef &&
+            child.name() != xml::SAML.AuthenticatingAuthority) {
+            throw malformed("authn_context",
+                            "an authentication context has an element that the process does "
+                            "not read");
+        }
+        expect_attributes(child, {}, "authn_context");
+    }
     AuthnContext result = {
         .class_ref = expect_first_text(context, xml::SAML.AuthnContextClassRef, "authn_context"),
         .decl_ref = expect_first_text(context, xml::SAML.AuthnContextDeclRef, "authn_context"),
@@ -319,6 +476,11 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
 
 // A saml:SubjectLocality in the shape `SubjectLocality`.
 SubjectLocality SubjectLocality::from_element(xml::Node locality) {
+    expect_attributes(locality, {"Address", "DNSName"}, "subject_locality");
+    if (locality.count() > 0) {
+        throw malformed("subject_locality",
+                        "a subject locality has an element that the process does not read");
+    }
     SubjectLocality result = {
         .address = locality.attr("Address").transform(trim).transform(copy_text),
         .dns_name = locality.attr("DNSName").transform(trim).transform(copy_text),
@@ -328,6 +490,16 @@ SubjectLocality SubjectLocality::from_element(xml::Node locality) {
 
 // A saml:AuthnStatement in the shape `AuthnStatement`.
 AuthnStatement AuthnStatement::from_element(xml::Node statement) {
+    expect_attributes(statement, {"AuthnInstant", "SessionIndex", "SessionNotOnOrAfter"},
+                      "authn_statement");
+    for (xml::Node child : statement.children()) {
+        if (child.name() != xml::SAML.AuthnContext &&
+            child.name() != xml::SAML.SubjectLocality) {
+            throw malformed("authn_statement",
+                            "an authentication statement has an element that the process does "
+                            "not read");
+        }
+    }
     std::optional<std::string> instant =
         statement.attr("AuthnInstant").transform(trim).transform(expect_utc_text);
     if (!instant.has_value()) {
@@ -339,15 +511,18 @@ AuthnStatement AuthnStatement::from_element(xml::Node statement) {
         .session_not_on_or_after =
             statement.attr("SessionNotOnOrAfter").transform(trim).transform(expect_utc_text),
         .context =
-            statement.find_child(xml::SAML.AuthnContext).transform(AuthnContext::from_element),
-        .subject_locality = statement.find_child(xml::SAML.SubjectLocality)
-                                .transform(SubjectLocality::from_element),
+            statement.expect_at_most_one_child(xml::SAML.AuthnContext, "authn_statement")
+                .transform(AuthnContext::from_element),
+        .subject_locality =
+            statement.expect_at_most_one_child(xml::SAML.SubjectLocality, "authn_statement")
+                .transform(SubjectLocality::from_element),
     };
     return result;
 }
 
 // A saml:Advice.
 Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
+    expect_attributes(advice, {}, "advice");
     Advice result = {
         .assertion_id_refs = advice.expect_texts(xml::SAML.AssertionIDRef),
         .assertion_uri_refs = advice.expect_texts(xml::SAML.AssertionURIRef),
@@ -359,10 +534,10 @@ Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
         if (child.name() == xml::SAML.Assertion) {
             inner = child;
         } else if (child.name() == xml::SAML.EncryptedAssertion) {
-            // An encrypted assertion that stays encrypted is not in the result.
             inner = decrypted_child(message, child, xml::SAML.Assertion).value_or(xml::MISSING);
             if (!inner.exists()) {
-                continue;
+                throw unsupported(
+                    "advice", "an encrypted assertion in the advice was not decrypted");
             }
         }
         if (inner.exists()) {
@@ -375,21 +550,32 @@ Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
             // The checks do not examine an assertion in the advice: it has no confirmation.
             result.assertions.push_back(
                 Assertion::from_element(message, inner, covered_by, xml::MISSING));
-        } else if (child.name() != xml::SAML.AssertionIDRef &&
-                   child.name() != xml::SAML.AssertionURIRef) {
+        } else if (child.name() == xml::SAML.AssertionIDRef ||
+                   child.name() == xml::SAML.AssertionURIRef) {
+            expect_attributes(child, {}, "advice");
+        } else {
             std::optional<CallerElement> element = CallerElement::from_element(child);
-            if (element.has_value()) {
-                result.elements.push_back(std::move(element.value()));
+            if (!element.has_value()) {
+                throw unsupported("advice", "an element of the advice has no shape in the JSON");
             }
+            result.elements.push_back(std::move(element.value()));
         }
     }
     return result;
+}
+
+// True if a refusal about the advice says that a part of it has no shape in the JSON. The
+// advice is optional: such a refusal omits the advice, not the assertion (SAML core 2.6.1).
+static bool advice_has_no_shape(const Refusal &refusal) {
+    return refusal.code == CODE_MALFORMED || refusal.code == CODE_UNSUPPORTED ||
+           refusal.code == CODE_CONDITION;
 }
 
 // A saml:Assertion in the shape `Assertion`. The function calls itself for an assertion in
 // the advice: the depth of the document has a limit.
 Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node assertion,
                                   CoveredBy covered_by, xml::Node confirmation) {
+    expect_attributes(assertion, {"ID", "Version", "IssueInstant"}, "assertion");
     std::optional<std::string> id = assertion.attr("ID").transform(trim).transform(copy_text);
     std::optional<std::string> issuer = expect_first_text(assertion, xml::SAML.Issuer, "issuer");
     std::optional<std::string> issue_instant =
@@ -425,16 +611,12 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
                 throw malformed("subject",
                                 "the name ID of the subject is encrypted and no key decrypts it");
             }
-            // The struct has no BaseID: the caller must know that the identifier is not in
-            // the result.
-            if (child.count(xml::SAML.BaseID) > 0) {
-                result.dropped.push_back("BaseID");
-            }
         } else if (child.name() == xml::SAML.Conditions) {
             result.conditions = Conditions::from_element(child);
         } else if (child.name() == xml::SAML.AuthnStatement) {
             result.authn_statements.push_back(AuthnStatement::from_element(child));
         } else if (child.name() == xml::SAML.AttributeStatement) {
+            expect_attributes(child, {}, "attribute_statement");
             // The attributes of all the attribute statements are one list.
             for (xml::Node item : child.children()) {
                 if (item.name() == xml::SAML.Attribute) {
@@ -448,15 +630,31 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
                     } else {
                         result.not_decrypted = result.not_decrypted + 1;
                     }
+                } else {
+                    throw malformed(
+                        "attribute_statement",
+                        "an attribute statement has an element that is not an attribute");
                 }
             }
         } else if (child.name() == xml::SAML.Advice) {
-            result.advice = Advice::from_element(message, child);
+            try {
+                result.advice = Advice::from_element(message, child);
+            } catch (const Refusal &refusal) {
+                // SAML core 2.6.1: advice MAY be ignored without affecting the semantics
+                // or validity of the assertion. Omit the whole advice when a part of it
+                // has no shape in the JSON. A limit or an internal fault is not a gap in
+                // the advice and still refuses the message.
+                if (!advice_has_no_shape(refusal)) {
+                    throw;
+                }
+            }
         } else {
-            // An element that the struct cannot hold, for example an authorization
-            // decision statement. The caller must know that the result is not all the
-            // assertion.
-            result.dropped.push_back(child.local_name());
+            // The JSON has no shape for this element. Omitting it would change the
+            // meaning of the assertion, so the message is refused.
+            if (child.name() == xml::SAML.AuthzDecisionStatement) {
+                throw unsupported("assertion", "an assertion has an AuthzDecisionStatement");
+            }
+            throw malformed("assertion", "an assertion has an element that is not SAML core");
         }
     }
     return result;
@@ -464,25 +662,40 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
 
 // A samlp:Status in the shape `Status`.
 Status Status::from_element(xml::Node status) {
+    expect_attributes(status, {}, "status");
+    for (xml::Node child : status.children()) {
+        if (child.name() != xml::SAMLP.StatusCode &&
+            child.name() != xml::SAMLP.StatusMessage &&
+            child.name() != xml::SAMLP.StatusDetail) {
+            throw malformed("status", "a status has an element that the process does not read");
+        }
+    }
     // The status codes are one in the other: the first is the code, the others are the
     // codes in it.
     xml::Node code =
         status.expect_at_most_one_child(xml::SAMLP.StatusCode, "status").value_or(xml::MISSING);
+    expect_attributes(code, {"Value"}, "status");
     Status result = {.code = code.attr("Value").transform(trim).transform(copy_text).value_or("")};
     for (xml::Node inner =
              code.expect_at_most_one_child(xml::SAMLP.StatusCode, "status").value_or(xml::MISSING);
          inner.exists(); inner = inner.expect_at_most_one_child(xml::SAMLP.StatusCode, "status")
                                      .value_or(xml::MISSING)) {
+        expect_attributes(inner, {"Value"}, "status");
         result.sub_codes.push_back(
             inner.attr("Value").transform(trim).transform(copy_text).value_or(""));
     }
     std::optional<xml::Node> message =
         status.expect_at_most_one_child(xml::SAMLP.StatusMessage, "status");
     if (message.has_value()) {
+        expect_attributes(message.value(), {}, "status");
         result.message = message.value().expect_text();
     }
-    result.detail =
-        status.expect_at_most_one_child(xml::SAMLP.StatusDetail, "status").transform(read_elements);
+    std::optional<xml::Node> detail =
+        status.expect_at_most_one_child(xml::SAMLP.StatusDetail, "status");
+    if (detail.has_value()) {
+        expect_attributes(detail.value(), {}, "status");
+        result.detail = read_elements(detail.value());
+    }
     return result;
 }
 
@@ -563,6 +776,9 @@ static std::optional<std::string> read_relay_state(const VerifiedMessage &messag
 // ---- The content of each message type ----
 
 ResponseFields ResponseFields::from_element(xml::Node root) {
+    expect_attributes(root,
+                      {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
+                      "response");
     ResponseFields result = {
         .id = root.attr("ID").transform(trim).transform(copy_text),
         .issuer = expect_first_text(root, xml::SAML.Issuer, "issuer"),
@@ -578,6 +794,22 @@ ResponseFields ResponseFields::from_element(xml::Node root) {
 VerifiedResponse response_content(const VerifiedMessage &message,
                                   const std::vector<CheckedAssertion> &checked) {
     xml::Node root = xml::root_of(message.document.get());
+    expect_attributes(root,
+                      {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
+                      "response");
+    for (xml::Node child : root.children()) {
+        if (child.name() == xml::SAML.Issuer) {
+            expect_attributes(child, {"Format"}, "issuer");
+            continue;
+        }
+        if (child.name() == xml::DSIG.Signature ||
+            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAMLP.Status ||
+            child.name() == xml::SAML.Assertion ||
+            child.name() == xml::SAML.EncryptedAssertion) {
+            continue;
+        }
+        throw malformed("response", "a response has an element that the process does not read");
+    }
     // message.issuer only selected the metadata file. The issuer is in the fields of the
     // root and in each assertion, with the signature that covers it.
     VerifiedResponse result;
@@ -637,6 +869,7 @@ VerifiedResponse response_content(const VerifiedMessage &message,
 
 // A samlp:NameIDPolicy in the shape `NameIdPolicy`.
 NameIdPolicy NameIdPolicy::from_element(xml::Node policy) {
+    expect_attributes(policy, {"Format", "SPNameQualifier", "AllowCreate"}, "name_id_policy");
     NameIdPolicy result = {
         .format = policy.attr("Format").transform(trim).transform(copy_text),
         .sp_name_qualifier = policy.attr("SPNameQualifier").transform(trim).transform(copy_text),
@@ -647,6 +880,15 @@ NameIdPolicy NameIdPolicy::from_element(xml::Node policy) {
 
 // A samlp:RequestedAuthnContext in the shape `RequestedAuthnContext`.
 RequestedAuthnContext RequestedAuthnContext::from_element(xml::Node context) {
+    expect_attributes(context, {"Comparison"}, "requested_authn_context");
+    for (xml::Node child : context.children()) {
+        if (child.name() != xml::SAML.AuthnContextClassRef &&
+            child.name() != xml::SAML.AuthnContextDeclRef) {
+            throw malformed("requested_authn_context",
+                            "a requested context has an element that the process does not read");
+        }
+        expect_attributes(child, {}, "requested_authn_context");
+    }
     // Nothing if the element has no Comparison. json/encode.cpp gives the SAML default.
     std::optional<std::string_view> word = context.attr("Comparison").transform(trim);
     std::optional<Comparison> comparison = word.and_then(comparison_from_text);
@@ -663,10 +905,29 @@ RequestedAuthnContext RequestedAuthnContext::from_element(xml::Node context) {
 
 // A samlp:Scoping in the shape `Scoping`.
 Scoping Scoping::from_element(xml::Node scoping) {
+    expect_attributes(scoping, {"ProxyCount"}, "scoping");
+    for (xml::Node child : scoping.children()) {
+        if (child.name() != xml::SAMLP.IDPList &&
+            child.name() != xml::SAMLP.RequesterID) {
+            throw malformed("scoping", "a scoping has an element that the process does not read");
+        }
+    }
     Scoping result = {
         .proxy_count = scoping.attr("ProxyCount").transform(trim).transform(expect_whole_number)};
     for (xml::Node list : scoping.children(xml::SAMLP.IDPList)) {
+        expect_attributes(list, {}, "scoping");
+        for (xml::Node child : list.children()) {
+            if (child.name() != xml::SAMLP.IDPEntry) {
+                throw malformed("scoping",
+                                "an IDPList has an element that the process does not read");
+            }
+        }
         for (xml::Node provider : list.children(xml::SAMLP.IDPEntry)) {
+            expect_attributes(provider, {"ProviderID", "Name", "Loc"}, "idp_entry");
+            if (provider.count() > 0) {
+                throw malformed("idp_entry",
+                                "an IDPEntry has an element that the process does not read");
+            }
             std::optional<std::string> provider_id =
                 provider.attr("ProviderID").transform(trim).transform(copy_text);
             if (!provider_id.has_value()) {
@@ -680,12 +941,40 @@ Scoping Scoping::from_element(xml::Node scoping) {
             result.idp_list.push_back(entry);
         }
     }
+    for (xml::Node requester : scoping.children(xml::SAMLP.RequesterID)) {
+        expect_attributes(requester, {}, "scoping");
+    }
     result.requester_ids = scoping.expect_texts(xml::SAMLP.RequesterID);
     return result;
 }
 
 // The content of the AuthnRequest element `root`.
-AuthnRequestDetails AuthnRequestDetails::from_element(xml::Node root) {
+AuthnRequestDetails AuthnRequestDetails::from_element(const VerifiedMessage &message,
+                                                       xml::Node root) {
+    expect_attributes(root,
+                      {"ID", "Version", "IssueInstant", "Destination", "ForceAuthn", "IsPassive",
+                       "ProtocolBinding", "AssertionConsumerServiceIndex",
+                       "AssertionConsumerServiceURL", "AttributeConsumingServiceIndex",
+                       "ProviderName"},
+                      "authn_request");
+    for (xml::Node child : root.children()) {
+        if (child.name() == xml::SAML.Issuer) {
+            expect_attributes(child, {"Format"}, "issuer");
+            continue;
+        }
+        if (child.name() == xml::DSIG.Signature ||
+            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAML.Subject ||
+            child.name() == xml::SAMLP.NameIDPolicy ||
+            child.name() == xml::SAMLP.RequestedAuthnContext ||
+            child.name() == xml::SAMLP.Scoping) {
+            continue;
+        }
+        if (child.name() == xml::SAML.Conditions) {
+            throw unsupported("conditions", "an AuthnRequest with Conditions is not supported");
+        }
+        throw malformed("authn_request",
+                        "an AuthnRequest has an element that the process does not read");
+    }
     AuthnRequestDetails request = {
         .force_authn = root.attr("ForceAuthn").transform(expect_boolean),
         .is_passive = root.attr("IsPassive").transform(expect_boolean),
@@ -711,21 +1000,28 @@ AuthnRequestDetails AuthnRequestDetails::from_element(xml::Node root) {
                           .transform(Scoping::from_element);
     xml::Node subject =
         root.expect_at_most_one_child(xml::SAML.Subject, "subject").value_or(xml::MISSING);
-    // Web SSO 4.1.4.1: the Subject of an AuthnRequest is only a name identifier. A subject
+    // Web SSO 4.1.4.1: the Subject of an AuthnRequest has no SubjectConfirmation. A subject
     // confirmation belongs to a response, not to a request for authentication.
     if (subject.count(xml::SAML.SubjectConfirmation) > 0) {
         throw malformed("subject_confirmation",
                         "an AuthnRequest must not have a SubjectConfirmation");
     }
-    request.subject_name_id = subject.expect_at_most_one_child(xml::SAML.NameID, "name_id")
-                                  .transform(NameId::from_element);
+    Identifier identifier = subject_identifier(message, subject);
+    // A signed request has every field of its subject. The JSON cannot read an encrypted
+    // identifier that no key decrypts; refuse the subject rather than return the request
+    // without the constraint of the requester.
+    if (message.root_signed && identifier.not_decrypted) {
+        throw malformed("subject",
+                        "the name ID of the subject is encrypted and no key decrypts it");
+    }
+    request.subject_name_id = identifier.name_id;
     return request;
 }
 
 DecodedAuthnRequest authn_request_content(const VerifiedMessage &message,
                                           const Endpoint &endpoint) {
     xml::Node root = xml::root_of(message.document.get());
-    AuthnRequestDetails details = AuthnRequestDetails::from_element(root);
+    AuthnRequestDetails details = AuthnRequestDetails::from_element(message, root);
     AuthnRequestFacts facts = {
         .issuer = message.issuer,
         .id = root.attr("ID").transform(trim).transform(copy_text),
@@ -763,23 +1059,30 @@ DecodedAuthnRequest authn_request_content(const VerifiedMessage &message,
 // The content of the LogoutRequest element `root`.
 LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &message,
                                                         xml::Node root) {
-    if (root.count(xml::SAML.NameID) + root.count(xml::SAML.EncryptedID) > 1) {
-        throw malformed("name_id", "the logout request has two name IDs");
-    }
-    std::optional<xml::Node> name_id;
     for (xml::Node child : root.children()) {
-        if (child.name() == xml::SAML.NameID) {
-            name_id = child;
-        } else if (child.name() == xml::SAML.EncryptedID) {
-            name_id = decrypted_child(message, child, xml::SAML.NameID);
+        if (child.name() == xml::SAML.Issuer) {
+            expect_attributes(child, {"Format"}, "issuer");
+            continue;
         }
+        if (child.name() == xml::DSIG.Signature ||
+            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAML.NameID ||
+            child.name() == xml::SAML.EncryptedID || child.name() == xml::SAML.BaseID ||
+            child.name() == xml::SAMLP.SessionIndex) {
+            if (child.name() == xml::SAMLP.SessionIndex) {
+                expect_attributes(child, {}, "logout_request");
+            }
+            continue;
+        }
+        throw malformed("logout_request",
+                        "a LogoutRequest has an element that the process does not read");
     }
+    Identifier identifier = identifier_of(message, root, "name_id");
     // A logout request with no name ID that the process can read cannot be done.
-    if (!name_id.has_value()) {
+    if (!identifier.name_id.has_value()) {
         throw malformed("name_id", "the logout request has no name ID that the process can read");
     }
     LogoutRequestDetails request = {
-        .name_id = NameId::from_element(name_id.value()),
+        .name_id = identifier.name_id.value(),
         .session_indexes = root.expect_texts(xml::SAMLP.SessionIndex),
         .reason = root.attr("Reason").transform(trim).transform(copy_text),
         .not_on_or_after = root.attr("NotOnOrAfter").transform(trim).transform(expect_utc_text),
@@ -798,6 +1101,16 @@ LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &m
 
 // The fields that a LogoutRequest and a LogoutResponse both have.
 static LogoutFields logout_fields(const VerifiedMessage &message, xml::Node root) {
+    if (root.name() == xml::SAMLP.LogoutRequest) {
+        expect_attributes(
+            root,
+            {"ID", "Version", "IssueInstant", "Destination", "NotOnOrAfter", "Reason"},
+            "logout_request");
+    } else {
+        expect_attributes(
+            root, {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
+            "logout_response");
+    }
     LogoutFields fields = {
         .id = root.attr("ID").transform(trim).transform(copy_text),
         .issue_instant = root.attr("IssueInstant").transform(trim).transform(expect_utc_text),
@@ -821,6 +1134,18 @@ VerifiedLogoutRequest logout_request_content(const VerifiedMessage &message) {
 
 VerifiedLogoutResponse logout_response_content(const VerifiedMessage &message) {
     xml::Node root = xml::root_of(message.document.get());
+    for (xml::Node child : root.children()) {
+        if (child.name() == xml::SAML.Issuer) {
+            expect_attributes(child, {"Format"}, "issuer");
+            continue;
+        }
+        if (child.name() == xml::DSIG.Signature ||
+            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAMLP.Status) {
+            continue;
+        }
+        throw malformed("logout_response",
+                        "a LogoutResponse has an element that the process does not read");
+    }
     // check_logout refused a response with no status.
     std::optional<Status> status = read_root_status(root);
     if (!status.has_value()) {

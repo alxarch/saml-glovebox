@@ -51,6 +51,11 @@ ACS_ENDPOINTS = (
     f'<md:AssertionConsumerService Binding="{BINDING_REDIRECT}" Location="https://sp.example.org/acs-redirect" index="2"/>'
 )
 
+BASE_ID = (
+    '<saml:BaseID xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+    ' xmlns:ex="urn:example" xsi:type="ex:SomeIDType" NameQualifier="q"/>'
+)
+
 
 class RequestTestCase(unittest.TestCase):
     def setUp(self):
@@ -298,7 +303,7 @@ class AuthnRequestPostTest(RequestTestCase):
             1,
         )
 
-    def test_signed_encrypted_subject_is_not_refused_by_the_unsigned_rule(self):
+    def test_signed_encrypted_subject_has_the_identity(self):
         encrypted = saml.encrypt_bytes("<saml:NameID>alice</saml:NameID>", self.main)
         subject = (
             f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
@@ -309,7 +314,91 @@ class AuthnRequestPostTest(RequestTestCase):
             "_q1",
         )
         result = self.result(self.post(document), "authn_request.decode")
-        self.assertIn("signed_request", result)
+        self.assertEqual(
+            result["signed_request"]["subject_name_id"]["value"], "alice"
+        )
+
+    def test_signed_encrypted_subject_that_no_key_decrypts_is_refused(self):
+        encrypted = saml.encrypt_bytes("<saml:NameID>alice</saml:NameID>", key("other"))
+        subject = (
+            f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
+        )
+        document = sign(
+            authn_request(content=subject, signature=signature_template("_q1")),
+            self.sp,
+            "_q1",
+        )
+        check_error(self, self.post(document), -32002, "subject", 1)
+
+    def test_subject_with_a_base_id_is_refused(self):
+        subject = f"<saml:Subject>{BASE_ID}</saml:Subject>"
+        document = sign(
+            authn_request(content=subject, signature=signature_template("_q1")),
+            self.sp,
+            "_q1",
+        )
+        check_error(self, self.post(document), -32002, "subject", 1)
+        # An unsigned request with a BaseID subject is also malformed.
+        check_error(
+            self,
+            self.post(authn_request(content=subject)),
+            -32002,
+            "subject",
+            1,
+        )
+
+    def test_subject_without_identifier_or_confirmation_is_refused(self):
+        check_error(
+            self,
+            self.post(authn_request(content="<saml:Subject/>")),
+            -32002,
+            "subject",
+            1,
+        )
+
+    def test_subject_with_an_unknown_attribute_is_refused(self):
+        subject = (
+            '<saml:Subject extra="x"><saml:NameID>alice</saml:NameID></saml:Subject>'
+        )
+        check_error(
+            self, self.post(authn_request(content=subject)), -32002, "subject", 1
+        )
+
+    def test_authn_request_with_an_unknown_attribute_is_refused(self):
+        check_error(
+            self,
+            self.post(authn_request(attributes=' extra="x"')),
+            -32002,
+            "authn_request",
+            1,
+        )
+
+    def test_authn_request_with_conditions_is_refused(self):
+        check_error(
+            self,
+            self.post(authn_request(content="<saml:Conditions/>")),
+            -32007,
+            "conditions",
+            1,
+        )
+
+    def test_signed_subject_with_two_identifiers_is_refused(self):
+        encrypted = saml.encrypt_bytes("<saml:NameID>alice</saml:NameID>", self.main)
+        for second in (
+            BASE_ID,
+            f"<saml:EncryptedID>{encrypted}</saml:EncryptedID>",
+        ):
+            subject = (
+                "<saml:Subject><saml:NameID>alice</saml:NameID>"
+                f"{second}</saml:Subject>"
+            )
+            document = sign(
+                authn_request(content=subject, signature=signature_template("_q1")),
+                self.sp,
+                "_q1",
+            )
+            with self.subTest(second=second):
+                check_error(self, self.post(document), -32002, "subject", 1)
 
     def test_subject_confirmation_is_not_permitted(self):
         subject = (
@@ -970,6 +1059,17 @@ class LogoutTest(unittest.TestCase):
     def test_logout_request_with_no_name_id(self):
         document = sign(
             logout_request(content="", signature=signature_template("_l1")),
+            self.idp,
+            "_l1",
+        )
+        check_error(self, self.post(document), -32002, "name_id", 1)
+
+    def test_logout_request_with_a_base_id_is_refused(self):
+        document = sign(
+            logout_request(
+                content=BASE_ID,
+                signature=signature_template("_l1"),
+            ),
             self.idp,
             "_l1",
         )

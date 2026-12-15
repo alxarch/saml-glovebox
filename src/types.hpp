@@ -237,7 +237,7 @@ struct AuthnRequestDetails {
     std::optional<EidasRequest> eidas;
 
     // The content of a verified samlp:AuthnRequest element.
-    static AuthnRequestDetails from_element(xml::Node root);
+    static AuthnRequestDetails from_element(const VerifiedMessage &message, xml::Node root);
 };
 
 // The fields of an AuthnRequest that a caller can use, in a request with a verified
@@ -358,8 +358,6 @@ struct Assertion {
     std::vector<AuthnStatement> authn_statements;
     // The attributes of all the attribute statements.
     std::vector<Attribute> attributes;
-    // The names of the child elements that this struct cannot hold.
-    std::vector<std::string> dropped;
     // The number of encrypted elements in the assertion that stay encrypted.
     int64_t not_decrypted = 0;
 
