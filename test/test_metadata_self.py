@@ -320,6 +320,49 @@ class MetadataSelfTest(unittest.TestCase):
             without_issuance_values(first), without_issuance_values(second)
         )
 
+    def test_metadata_self_is_described_with_the_types_its_signature_covers(self):
+        entity_id = saml.IDP
+        typed = {
+            "type": "typed_text",
+            "xsi_type": {
+                "namespace": "http://www.w3.org/2001/XMLSchema",
+                "name": "anyURI",
+            },
+            "text": "https://example.org/category",
+        }
+        value = idp_descriptor(
+            [signing_key(self.main.certificate)],
+            entity_id=entity_id,
+            entity_attributes=[
+                {
+                    "name": "http://macedir.org/entity-category",
+                    "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+                    "values": [typed],
+                }
+            ],
+        )
+        result = self.result(*self.options(value))
+        root = ElementTree.fromstring(result["xml"].encode())
+        self.assertIsNone(root.get("ID"))
+        reference = root.find(
+            DS + "Signature/" + DS + "SignedInfo/" + DS + "Reference"
+        )
+        self.assertEqual(reference.get("URI"), "")
+        saml.clear_metadata()
+        self.addCleanup(saml.clear_metadata)
+        saml.write_metadata([], entity_id=entity_id, content=result["xml"].encode())
+        with Process(
+            "--metadata-trust",
+            "signed",
+            "--metadata-trust-certificate",
+            self.main.certificate_path,
+        ) as process:
+            response = process.request("metadata.describe", {"entity": entity_id})
+        self.assertIn("result", response, response)
+        self.assertEqual(
+            response["result"]["entity_attributes"][0]["values"], [typed]
+        )
+
 
 class SigningMethodRuleTest(unittest.TestCase):
     """descriptor-ALG-01 at the start: the advertised signing methods have the method that

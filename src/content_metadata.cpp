@@ -11,6 +11,7 @@
 #include "limits.hpp"
 #include "metadata_description.hpp"
 #include "refusal.hpp"
+#include "value_prefix.hpp"
 #include "xml/parts.hpp"
 #include "xml/xml.hpp"
 
@@ -197,8 +198,13 @@ static LocalizedUrls localized_urls(xml::Node parent, const xml::Name &name) {
 // ---- Attributes ----
 
 // A saml:AttributeValue: text with no xsi:type, or with the xsi:type xs:string or
-// xs:anyURI. Nothing for a value with a child element, with xsi:nil, or with another type.
-static std::optional<DescriptorAttributeValue> describe_attribute_value(xml::Node element) {
+// xs:anyURI whose namespace prefix the verified metadata signature covers. If the signature
+// does not cover the prefix, the value is text: exclusive canonicalization does not include a
+// declaration that only an attribute value uses unless the effective PrefixList names the
+// prefix (SPECIFICATION.md, section 6.3.1). Nothing for a value with a child element, with
+// xsi:nil, or with another type.
+static std::optional<DescriptorAttributeValue>
+describe_attribute_value(xml::Node element, const ValuePrefixCoverage &coverage) {
     xml::ElementParts parts = xml::element_parts(element);
     if (!parts.elements.empty() || element.attr(xml::XSI.nil).has_value()) {
         return std::nullopt;
@@ -219,6 +225,9 @@ static std::optional<DescriptorAttributeValue> describe_attribute_value(xml::Nod
         prefix = qname.substr(0, colon);
         local = qname.substr(colon + 1);
     }
+    if (!covers_value_prefix(coverage, prefix)) {
+        return TextValue{.text = {.text = text}};
+    }
     std::optional<std::string> uri = xml::prefix_namespace(element, prefix);
     std::optional<XsiType> xsi_type = xsi_type_from_name(local);
     if (uri != NS_XS || !xsi_type.has_value()) {
@@ -231,10 +240,11 @@ static std::optional<DescriptorAttributeValue> describe_attribute_value(xml::Nod
 }
 
 // The saml:AttributeValue children of an element: 64 at most.
-static std::vector<DescriptorAttributeValue> describe_attribute_values(xml::Node element) {
+static std::vector<DescriptorAttributeValue>
+describe_attribute_values(xml::Node element, const ValuePrefixCoverage &coverage) {
     std::vector<DescriptorAttributeValue> values;
     for (xml::Node child : element.children(xml::SAML.AttributeValue)) {
-        std::optional<DescriptorAttributeValue> value = describe_attribute_value(child);
+        std::optional<DescriptorAttributeValue> value = describe_attribute_value(child, coverage);
         if (value.has_value() && values.size() < 64) {
             values.push_back(value.value());
         }
@@ -243,7 +253,8 @@ static std::vector<DescriptorAttributeValue> describe_attribute_values(xml::Node
 }
 
 // A saml:Attribute. Nothing if it has no Name of the form `text`.
-static std::optional<DescriptorAttribute> describe_attribute(xml::Node element) {
+static std::optional<DescriptorAttribute> describe_attribute(xml::Node element,
+                                                             const ValuePrefixCoverage &coverage) {
     std::optional<std::string> name = element.attr("Name").transform(trim).and_then(text_value);
     if (!name.has_value()) {
         return std::nullopt;
@@ -254,17 +265,18 @@ static std::optional<DescriptorAttribute> describe_attribute(xml::Node element) 
             element.attr("NameFormat").transform(trim).and_then(uri_value).transform(to_uri),
         .friendly_name =
             element.attr("FriendlyName").transform(trim).and_then(text_value).transform(to_text),
-        .values = {.items = describe_attribute_values(element)},
+        .values = {.items = describe_attribute_values(element, coverage)},
     };
     return attribute;
 }
 
 // The saml:Attribute children of `parent` that have a value: 64 at most. An item of
 // entity_attributes needs a value.
-static std::vector<DescriptorAttribute> describe_entity_attributes(xml::Node parent) {
+static std::vector<DescriptorAttribute>
+describe_entity_attributes(xml::Node parent, const ValuePrefixCoverage &coverage) {
     std::vector<DescriptorAttribute> attributes;
     for (xml::Node child : parent.children(xml::SAML.Attribute)) {
-        std::optional<DescriptorAttribute> attribute = describe_attribute(child);
+        std::optional<DescriptorAttribute> attribute = describe_attribute(child, coverage);
         if (!attribute.has_value() || attributes.size() >= 64) {
             continue;
         }
@@ -278,10 +290,11 @@ static std::vector<DescriptorAttribute> describe_entity_attributes(xml::Node par
 
 // The saml:Attribute children of an identity provider: 64 at most. The values are
 // optional.
-static std::vector<AttributeDeclaration> describe_attribute_declarations(xml::Node parent) {
+static std::vector<AttributeDeclaration>
+describe_attribute_declarations(xml::Node parent, const ValuePrefixCoverage &coverage) {
     std::vector<AttributeDeclaration> attributes;
     for (xml::Node child : parent.children(xml::SAML.Attribute)) {
-        std::optional<DescriptorAttribute> attribute = describe_attribute(child);
+        std::optional<DescriptorAttribute> attribute = describe_attribute(child, coverage);
         if (!attribute.has_value() || attributes.size() >= 64) {
             continue;
         }
@@ -301,7 +314,8 @@ static std::vector<AttributeDeclaration> describe_attribute_declarations(xml::No
 // An md:RequestedAttribute. Nothing if it has no Name of the form `text`, or if its
 // isRequired is not a boolean. An element with no isRequired has false, the default of
 // the XML schema.
-static std::optional<RequestedAttribute> describe_requested_attribute(xml::Node element) {
+static std::optional<RequestedAttribute>
+describe_requested_attribute(xml::Node element, const ValuePrefixCoverage &coverage) {
     std::optional<std::string> name = element.attr("Name").transform(trim).and_then(text_value);
     std::optional<bool> is_required = false;
     std::optional<std::string_view> required_text = element.attr("isRequired");
@@ -319,7 +333,7 @@ static std::optional<RequestedAttribute> describe_requested_attribute(xml::Node 
             element.attr("FriendlyName").transform(trim).and_then(text_value).transform(to_text),
         .is_required = is_required.value(),
     };
-    std::vector<DescriptorAttributeValue> values = describe_attribute_values(element);
+    std::vector<DescriptorAttributeValue> values = describe_attribute_values(element, coverage);
     if (!values.empty()) {
         attribute.values = AttributeValues{.items = values};
     }
@@ -425,7 +439,7 @@ describe_single_logout_services(const RoleDescriptor &role) {
 // An md:AttributeConsumingService. Nothing if it has no index, no name or no requested
 // attribute.
 static std::optional<AttributeConsumingService>
-describe_attribute_consuming_service(xml::Node element) {
+describe_attribute_consuming_service(xml::Node element, const ValuePrefixCoverage &coverage) {
     std::optional<int64_t> index = element.attr("index").and_then(index_value);
     if (!index.has_value()) {
         return std::nullopt;
@@ -439,7 +453,7 @@ describe_attribute_consuming_service(xml::Node element) {
         service.descriptions = descriptions;
     }
     for (xml::Node child : element.children(xml::MD.RequestedAttribute)) {
-        std::optional<RequestedAttribute> attribute = describe_requested_attribute(child);
+        std::optional<RequestedAttribute> attribute = describe_requested_attribute(child, coverage);
         if (attribute.has_value() &&
             service.requested_attributes.items.size() < service.requested_attributes.max_items) {
             service.requested_attributes.items.push_back(attribute.value());
@@ -454,13 +468,13 @@ describe_attribute_consuming_service(xml::Node element) {
 // The md:AttributeConsumingService elements of a service provider: 64 at most. Nothing if
 // none has its form.
 static std::optional<AttributeConsumingServices>
-describe_attribute_consuming_services(xml::Node role_element) {
+describe_attribute_consuming_services(xml::Node role_element, const ValuePrefixCoverage &coverage) {
     AttributeConsumingServices services;
     std::vector<int64_t> indexes;
     std::vector<std::optional<bool>> defaults;
     for (xml::Node child : role_element.children(xml::MD.AttributeConsumingService)) {
         std::optional<AttributeConsumingService> service =
-            describe_attribute_consuming_service(child);
+            describe_attribute_consuming_service(child, coverage);
         DefaultFlag flag = default_flag(child);
         if (!service.has_value() || !flag.correct ||
             services.services.items.size() >= services.services.max_items) {
@@ -855,14 +869,16 @@ static NameIdFormats name_id_formats_of(const std::vector<std::string> &formats)
 }
 
 static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescriptor &role,
-                                xml::Node role_element, xml::Node extensions) {
+                                xml::Node role_element, xml::Node extensions,
+                                const ValuePrefixCoverage &coverage) {
     SpDescriptor sp = {
         .entity_id = {.text = common.entity_id},
         .authn_requests_signed = role.authn_requests_signed,
         .want_assertions_signed = role.want_assertions_signed,
         .assertion_consumer_services = describe_assertion_consumer_services(role),
         .ui_info = common.ui_info,
-        .attribute_consuming_services = describe_attribute_consuming_services(role_element),
+        .attribute_consuming_services =
+            describe_attribute_consuming_services(role_element, coverage),
         .discovery_responses = describe_discovery_responses(extensions),
         .role_extensions = common.role_extensions,
         .organization = common.organization,
@@ -893,7 +909,8 @@ static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescrip
 }
 
 static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescriptor &role,
-                                  xml::Node role_element, xml::Node extensions) {
+                                  xml::Node role_element, xml::Node extensions,
+                                  const ValuePrefixCoverage &coverage) {
     IdpDescriptor idp = {
         .entity_id = {.text = common.entity_id},
         .want_authn_requests_signed = role.want_authn_requests_signed,
@@ -912,7 +929,8 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
     if (!common.name_id_formats.empty()) {
         idp.name_id_formats = name_id_formats_of(common.name_id_formats);
     }
-    std::vector<AttributeDeclaration> attributes = describe_attribute_declarations(role_element);
+    std::vector<AttributeDeclaration> attributes =
+        describe_attribute_declarations(role_element, coverage);
     if (!attributes.empty()) {
         idp.attributes = AttributeDeclarations{.items = attributes};
     }
@@ -938,7 +956,8 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
 // in the result. metadata.describe (SPECIFICATION.md, section 9.8) and the JSON file of a
 // published entity (section 13.5.9) use it.
 static SamlDescriptor describe_descriptor(xml::Node root, const RoleDescriptor &role,
-                                          const std::vector<ExtensionName> &extension_names) {
+                                          const std::vector<ExtensionName> &extension_names,
+                                          const ValuePrefixCoverage &coverage) {
     xml::Node role_element = expect_role_element(root, role.role);
     // The first md:Extensions of each level: the schema permits one. No md:Extensions is
     // correct: MISSING has no child.
@@ -962,7 +981,7 @@ static SamlDescriptor describe_descriptor(xml::Node root, const RoleDescriptor &
     std::optional<xml::Node> attributes =
         entity_extensions.find_child(xml::MDATTR.EntityAttributes);
     if (attributes.has_value()) {
-        entity_attributes = describe_entity_attributes(attributes.value());
+        entity_attributes = describe_entity_attributes(attributes.value(), coverage);
     }
     DescribedCommon common = {
         .entity_id = role.entity_id,
@@ -983,10 +1002,10 @@ static SamlDescriptor describe_descriptor(xml::Node root, const RoleDescriptor &
     // The compiler stops if a role has no `case` here.
     switch (role.role) {
     case Role::SP:
-        descriptor.form = describe_sp(common, role, role_element, role_extensions);
+        descriptor.form = describe_sp(common, role, role_element, role_extensions, coverage);
         break;
     case Role::IDP:
-        descriptor.form = describe_idp(common, role, role_element, role_extensions);
+        descriptor.form = describe_idp(common, role, role_element, role_extensions, coverage);
         break;
     }
     return descriptor;
@@ -1002,7 +1021,8 @@ MetadataDescription metadata_description(const PeerDocument &peer,
                 .valid_until = peer.metadata.valid_until,
                 .age_seconds = peer.metadata.age_seconds,
             },
-        .descriptor = describe_descriptor(root, peer.metadata.role, extension_names),
+        .descriptor = describe_descriptor(root, peer.metadata.role, extension_names,
+                                          peer.value_prefix_coverage),
     };
     return result;
 }
@@ -1052,7 +1072,10 @@ static PublishedRole published_role(xml::Node root, Role role) {
     // check_metadata_document accepted each role of the document with read_role_descriptor
     // before: so it refuses nothing here.
     RoleDescriptor read = read_role_descriptor(root, role);
-    PublishedRole result = {.descriptor = describe_descriptor(root, read, {})};
+    // The facts of a published entity are not a metadata.trust read: the publisher made this
+    // file, and its caller trusts the publication. The value prefixes stay unrestricted.
+    PublishedRole result = {
+        .descriptor = describe_descriptor(root, read, {}, ValuePrefixCoverage::unrestricted())};
     xml::Node role_element = expect_role_element(root, role);
     // The compiler stops if a role has no `case` here.
     switch (role) {

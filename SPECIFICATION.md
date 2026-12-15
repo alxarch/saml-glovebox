@@ -452,14 +452,21 @@ Each rule has the measured attack that it stops. The measurements are from the e
   `EncryptedID` and `EncryptedAttribute` of the assertion namespace, `NewEncryptedID` of
   the protocol namespace.
 - Exclusive canonicalization does not cover the declaration of a prefix that only text or
-  an attribute value (a QName) uses, if the `PrefixList` of the transform does not have
-  the prefix. This is so also for a declaration in the signed element: the canonical form
-  has a declaration only where an element or attribute name uses the prefix. An attacker
-  could change such a declaration and not break the signature. The process resolves one
-  such prefix: the `xsi:type` of an attribute value. It gives the type only if a verified
-  signature on the value or on an element around it has the prefix in the `PrefixList` of
-  its reference (`#default` for a type with no prefix). Then the canonical form has the
-  declaration that is in scope. If not, the value is given as text with no type.
+  an attribute value (a QName) uses, if the effective `PrefixList` of the exclusive
+  canonicalization does not have the prefix. This is so also for a declaration in the signed
+  element: the canonical form has a declaration only where an element or attribute name
+  uses the prefix. The effective `PrefixList` is that of the exclusive canonicalization
+  transform that produces the canonical form; an `InclusiveNamespaces` child of a transform
+  that does not canonicalize (the enveloped-signature transform) does not cover a prefix.
+  An attacker could change such a declaration and not break the signature. The process
+  resolves one such prefix: the `xsi:type` of an attribute value. In a message it gives the
+  type only if a verified signature on the value or on an element around it has the prefix
+  in the `PrefixList` of its reference (`#default` for a type with no prefix). In metadata
+  the verified root signature covers the whole document: with `metadata.trust: signed`, the
+  type is given only if the root signature is valid and its effective `PrefixList` has the
+  prefix; with `metadata.trust: source`, the source is trusted and no signature coverage
+  check applies. Then the canonical form has the declaration that is in scope. If not, the
+  value is given as text with no type; a metadata file with such a type is not refused.
 - The process resolves no other QName in content. The text of an `Element` (section 7) is
   given as it is, and the prefixes of the document are not in the result: a caller cannot
   resolve a QName in that text and must not try.
@@ -490,6 +497,11 @@ process examines each `ds:Signature` before xmlsec gets it:
 | The signature algorithm and the digest algorithm are in the permitted lists (section 10) | Weak algorithms. HMAC, where the "key" would be public data |
 | An RSA-PSS signature method has no child, or one `pss:RSAPSSParams` (RFC 9231 namespace) whose present parameters are the ones that its URI means: the same digest, MGF1 with that digest, the salt length of the digest, and the trailer field 1. Every parameter is optional and takes that default when absent. Another method has no child | A PSS parameter set that differs from the one that the algorithm URI describes, and a parameter that makes xmlsec do more work |
 | An element with two signature children is not verified | Which signature counts is not clear |
+
+Only the `InclusiveNamespaces` of the effective exclusive canonicalization transform of the
+reference covers a namespace prefix that only an attribute value uses. A child of another
+transform, such as the enveloped-signature transform, is examined but does not cover a
+prefix (section 6.3.1).
 
 #### 6.4.2 Verification with xmlsec
 
@@ -1105,12 +1117,16 @@ source.
 
 - `metadata.trust: signed` (the default when `metadata.trust_certificate` is set): a file
   that the source did not sign is refused, and write access to the directory is not
-  sufficient to add a peer.
+  sufficient to add a peer. The root signature covers the whole document: an `xsi:type` of
+  an attribute value is typed only if the effective `PrefixList` of the root reference has
+  the namespace prefix of the type (section 6.3.1). Otherwise the value is text and the
+  file is still accepted.
 - `metadata.trust: source` (necessary when the source does not sign): the certificates
   of a peer are trusted because the caller wrote the file, and the caller is trusted. The caller is responsible for the source: an HTTPS connection that it
   verifies, or a service in the same cluster. The process defends against metadata that is
   wrong in form (the XML rules, the entity ID check), and not against metadata that a false
-  source gives. Thus the metadata source is in the trusted computing base in this mode.
+  source gives. No signature coverage check applies to an `xsi:type` in this mode. Thus the
+  metadata source is in the trusted computing base in this mode.
 - `saml-glovebox publish` (section 13.5) makes a directory of descriptors that it verified and
   signed. With it, `metadata.trust: signed` and the publisher certificate replace
   `source` mode.
@@ -1211,6 +1227,11 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   - A text has no white space at its start and its end. A text is the text that is
     directly in its element: the text of a child element is not in it. The text of an
     extension element is the text that the XML has.
+  - A `saml:AttributeValue` with `xsi:type` is typed only if the namespace prefix of the
+    type is covered as section 6.3.1 states: with `metadata.trust: signed`, the effective
+    `PrefixList` of the verified root signature has the prefix (`#default` for a type with
+    no prefix); with `metadata.trust: source`, there is no coverage check. If not, the
+    value is text.
   - A value that does not have its form in `descriptor.schema.json` is not in the result:
     for example a text with no `xml:lang` in a list that needs one (`lang` is never `""`),
     an e-mail address with no `mailto:`, an `index` that is not a number of 0 to 65535, an

@@ -983,6 +983,146 @@ class LenientTest(DescribeTestCase):
         )
 
 
+class SignedMetadataTypeTest(DescribeTestCase):
+    """The xsi:type of a signed metadata file: the root signature covers the whole document,
+    and only its effective PrefixList covers a namespace prefix of a value (6.3.1)."""
+
+    def setUp(self):
+        super().setUp()
+        self.federation = key("describe-federation")
+        self.extensions = (
+            "<md:Extensions><mdattr:EntityAttributes>"
+            f'<saml:Attribute Name="{CATEGORY}" NameFormat="{URI}">'
+            f'<saml:AttributeValue xsi:type="xs:anyURI">{RESEARCH}</saml:AttributeValue>'
+            "</saml:Attribute></mdattr:EntityAttributes></md:Extensions>"
+        )
+
+    def sign_root(self, content, prefixes=None, transforms=None):
+        """The metadata `content` with a root signature that has no ID and a reference URI
+        of "". The exclusive canonicalization has the PrefixList `prefixes`, or the
+        transforms `transforms` when given."""
+        if transforms is None:
+            exclusive = saml.transform(saml.EXCLUSIVE)
+            if prefixes is not None:
+                inclusive = (
+                    f'<ec:InclusiveNamespaces xmlns:ec="{saml.EXCLUSIVE}"'
+                    f' PrefixList="{prefixes}"/>'
+                )
+                exclusive = saml.transform(saml.EXCLUSIVE, inclusive)
+            transforms = saml.transform(saml.ENVELOPED) + exclusive
+        template = saml.signature_template("_md1", uri="", transforms=transforms)
+        text = content.decode().replace(
+            "<md:Extensions>", template + "<md:Extensions>", 1
+        )
+        signed = saml.sign_node(
+            text,
+            self.federation,
+            "urn:oasis:names:tc:SAML:2.0:metadata:EntityDescriptor",
+        )
+        return signed.encode()
+
+    def signed_peer(self, extensions=None, prefixes=None, transforms=None):
+        role = idp_descriptor(self.peer.certificate)
+        content = document(
+            IDP,
+            role,
+            extensions=self.extensions if extensions is None else extensions,
+        )
+        return self.sign_root(content, prefixes=prefixes, transforms=transforms)
+
+    def describe_signed(self, content):
+        self.write(IDP, content)
+        with Process(
+            "--metadata-trust",
+            "signed",
+            "--metadata-trust-certificate",
+            self.federation.certificate_path,
+        ) as process:
+            return process.request("metadata.describe", {"entity": IDP})
+
+    def test_type_of_a_value_with_a_prefix_that_the_signature_does_not_cover(self):
+        signed = self.signed_peer(prefixes="md")
+        result = self.result(self.describe_signed(signed))
+        self.assertEqual(
+            result["entity_attributes"][0]["values"],
+            [{"type": "text", "text": RESEARCH}],
+        )
+        changed = signed.replace(
+            f'xmlns:xs="{XS}"'.encode(), b'xmlns:xs="urn:evil"', 1
+        )
+        self.assertNotEqual(changed, signed)
+        result = self.result(self.describe_signed(changed))
+        self.assertEqual(
+            result["entity_attributes"][0]["values"],
+            [{"type": "text", "text": RESEARCH}],
+        )
+        self.assertNotIn("urn:evil", json.dumps(result))
+
+    def test_type_of_a_value_with_a_prefix_in_the_prefix_list(self):
+        signed = self.signed_peer(prefixes="xs")
+        result = self.result(self.describe_signed(signed))
+        self.assertEqual(
+            result["entity_attributes"][0]["values"],
+            [
+                {
+                    "type": "typed_text",
+                    "xsi_type": {"namespace": XS, "name": "anyURI"},
+                    "text": RESEARCH,
+                }
+            ],
+        )
+        changed = signed.replace(
+            f'xmlns:xs="{XS}"'.encode(), b'xmlns:xs="urn:evil"', 1
+        )
+        self.assertNotEqual(changed, signed)
+        self.assert_metadata_error(self.describe_signed(changed), "signature", IDP)
+
+    def test_inclusive_namespaces_on_the_enveloped_transform_does_not_cover(self):
+        prefixes = (
+            f'<ec:InclusiveNamespaces xmlns:ec="{saml.EXCLUSIVE}" PrefixList="xs"/>'
+        )
+        transforms = saml.transform(saml.ENVELOPED, prefixes) + saml.transform(
+            saml.EXCLUSIVE
+        )
+        signed = self.signed_peer(transforms=transforms)
+        result = self.result(self.describe_signed(signed))
+        self.assertEqual(
+            result["entity_attributes"][0]["values"],
+            [{"type": "text", "text": RESEARCH}],
+        )
+        changed = signed.replace(
+            f'xmlns:xs="{XS}"'.encode(), b'xmlns:xs="urn:evil"', 1
+        )
+        self.assertEqual(
+            self.result(self.describe_signed(changed))["entity_attributes"][0][
+                "values"
+            ],
+            [{"type": "text", "text": RESEARCH}],
+        )
+
+    def test_unqualified_type_uses_the_default_prefix_word(self):
+        extensions = (
+            "<md:Extensions><mdattr:EntityAttributes>"
+            f'<saml:Attribute Name="{CATEGORY}" NameFormat="{URI}">'
+            f'<saml:AttributeValue xmlns="{XS}" xsi:type="anyURI">{RESEARCH}'
+            "</saml:AttributeValue>"
+            "</saml:Attribute></mdattr:EntityAttributes></md:Extensions>"
+        )
+        typed = {
+            "type": "typed_text",
+            "xsi_type": {"namespace": XS, "name": "anyURI"},
+            "text": RESEARCH,
+        }
+        text = {"type": "text", "text": RESEARCH}
+        for prefixes, expected in [("#default", [typed]), ("xs", [text])]:
+            with self.subTest(prefixes=prefixes):
+                signed = self.signed_peer(extensions=extensions, prefixes=prefixes)
+                result = self.result(self.describe_signed(signed))
+                self.assertEqual(
+                    result["entity_attributes"][0]["values"], expected
+                )
+
+
 class ErrorTest(DescribeTestCase):
     def test_missing_metadata_file(self):
         self.assert_metadata_error(self.as_sp({"entity": IDP}), "missing", IDP)
