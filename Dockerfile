@@ -409,10 +409,10 @@ ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTA
 RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I /test/run_tests.py
 
-# The image of one group of tests, with the executables of the job `build`. The job `test`
-# downloads the artifact `saml-glovebox-$arch` to `artifacts/`, builds this stage, and runs
-# the modules of its group with `docker run`. There is no test at build time: the entrypoint
-# is `test/run_tests.py`, and its arguments are the modules.
+# The test image of the job `test`, with the executables of the job `build`. That job downloads
+# the artifact `saml-glovebox-$arch` to `artifacts/`, builds this stage, and runs all the tests
+# with `docker run`. There is no test at build time: the entrypoint is `test/run_tests.py`,
+# and its arguments are the modules.
 FROM test-base AS test-image
 COPY artifacts/saml-glovebox /usr/bin/saml-glovebox
 COPY artifacts/saml-glovebox-test /test-bin/saml-glovebox-test

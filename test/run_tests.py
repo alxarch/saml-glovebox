@@ -6,8 +6,7 @@ that does nothing else. The output of each module comes after the module ends, i
 order of the names.
 
 The arguments are the modules to run, for example `test_protocol.py test_start.py`. With
-no arguments, all the modules run. The CI jobs use this to run each group of modules in
-its own job.
+no arguments, all the modules run.
 
 The last lines are "Ran N tests" and "OK", or "FAILED" with the names of the modules that
 failed. The exit status is 0 only if each module passed.

@@ -163,12 +163,8 @@ no argument it runs all of them. The tests are for:
 The workflow `test` does not run the tests in the build of the artifact. The job `build`
 builds the two executables for amd64 and arm64 and uploads them as artifacts. The jobs
 `test` download the artifact of their architecture, make the image `test-image` from it,
-and run one group of modules in that image. The groups are `core` (the protocol, start,
-version, request limit, replay contract and key files), `saml` (the signature,
-decryption, request, response, creation, advisory and profile rules), `metadata` (the
-descriptor, metadata, signing and publish commands), `limits` (the time and memory
-bounds) and `mutation` (the changed requests and messages). Each group runs on amd64 and
-on arm64, in its own job.
+and run all the tests of `test/` in that image. Each architecture has one test job, so the
+artifact of that architecture is downloaded one time.
 
 The replay DDL and function are tested outside the sealed stage, against a real
 PostgreSQL 16, 17 or 18 server:
@@ -263,7 +259,7 @@ Run the script again when the version of a library or of Fil-C changes.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `test`, `build` | A pull request, or by hand | The two executables for amd64 and arm64, as artifacts |
-| `test`, `test` | The same | The C++ tests in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, each on amd64 and arm64 |
+| `test`, `test` | The same | The C++ tests, on amd64 and arm64, with the artifacts of the job `build` |
 | `test`, `lint` | The same | The `lint` stage, in four parts at the same time |
 | `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | The same | `docs/check-schema.py` |

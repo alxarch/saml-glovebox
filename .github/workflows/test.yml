@@ -98,70 +98,43 @@ jobs:
           path: .build-cache
           key: compile-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The C++ tests, in groups, with the executables of the job `build`, on a native machine of
-  # each architecture. A group runs in the image `test-image`, with only its modules. The
-  # groups are the test sets of SPECIFICATION.md, section 15.2: the protocol and the start,
-  # the SAML checks, the metadata and descriptors, the limits of time and memory, and the
-  # mutation.
+  # The C++ tests, with the executables of the job `build`, on a native machine of each
+  # architecture. The image `test-image` runs all the modules of test/run_tests.py, which
+  # runs the modules in parallel and the modules that measure time after the others.
   test:
     needs: build
-    name: "test:${{ matrix.suite.name }}:${{ matrix.arch.name }}"
+    name: "test:${{ matrix.arch }}"
     strategy:
       fail-fast: false
       matrix:
-        arch:
-          - name: amd64
+        include:
+          - arch: amd64
             runner: [self-hosted, Linux, X64, docker]
-          - name: arm64
+          - arch: arm64
             runner: [self-hosted, Linux, ARM64, docker]
-        suite:
-          - name: core
-            modules: >-
-              test_protocol.py test_start.py test_version.py
-              test_max_requests.py test_replay.py test_key_files.py
-              test_schema_checker.py
-          - name: saml
-            modules: >-
-              test_requests.py test_response.py test_signatures.py
-              test_decrypt.py test_create.py test_advisories.py
-              test_hostile_xml.py test_profile_eidas.py
-              test_profile_saml2int.py
-          - name: metadata
-            modules: >-
-              test_descriptor.py test_descriptor_schema.py
-              test_descriptor_xml.py test_metadata_describe.py
-              test_metadata_self.py test_metadata_sign.py test_publish.py
-          - name: limits
-            modules: >-
-              test_time_limit.py test_worst.py
-          - name: mutation
-            modules: >-
-              test_mutation.py
-    runs-on: ${{ matrix.arch.runner }}
-    timeout-minutes: 45
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: saml-glovebox-${{ matrix.arch.name }}
+          name: saml-glovebox-${{ matrix.arch }}
           path: artifacts
       # The image has the executables of the artifact and the tests of this commit. It runs
       # no test at build time.
       - uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/${{ matrix.arch.name }}
+          platforms: linux/${{ matrix.arch }}
           target: test-image
           load: true
-          tags: saml-glovebox-test:${{ matrix.arch.name }}
+          tags: saml-glovebox-test:${{ matrix.arch }}
           provenance: false
-          cache-from: type=gha,scope=test-${{ matrix.arch.name }}
+          cache-from: type=gha,scope=test-${{ matrix.arch }}
       - name: Test
-        env:
-          MODULES: ${{ matrix.suite.modules }}
         run: |
           docker run --rm --network none \
-            saml-glovebox-test:${{ matrix.arch.name }} $MODULES
+            saml-glovebox-test:${{ matrix.arch }}
 
   # The PostgreSQL replay tests, with the executable of the job `build`.
   postgres:

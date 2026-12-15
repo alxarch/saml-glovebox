@@ -2729,8 +2729,8 @@ of the owner. Section 15.6 has the question.
 The `test` stage has only the executable, Python 3 (standard library only) and the Debian
 `xmlsec1` package. The stage has no network. The final image does not depend on it: the
 release builds the `test` target, and takes the executable only after it passes. The
-workflow `test` builds the executables in the job `build`, and its jobs `test` run the
-groups of the tests below in the image `test-image`, made from the artifacts of that job.
+workflow `test` builds the executables in the job `build`, and its jobs `test` run the tests
+below in the image `test-image`, made from the artifacts of that job.
 
 | Test set | Content |
 | --- | --- |
@@ -2758,9 +2758,8 @@ does not speak for the Fil-C artifact.
 
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
 `fuzz` CI job runs it with many more rounds on a schedule or by hand.
-The job `test` runs all the tests in five groups (`core`, `saml`, `metadata`, `limits` and
-`mutation`) on amd64 and on arm64, each on a machine of that architecture. The groups are
-separate jobs, with the executables of the job `build`. `saml-glovebox jsonrpc self-test`
+The job `test` runs all the tests on amd64 and on arm64, each on a machine of that
+architecture, with the executables of the job `build`. `saml-glovebox jsonrpc self-test`
 is the known-answer check of the Fil-C build.
 
 ### 15.4 Checks on the sources, with no second build
@@ -2782,7 +2781,7 @@ The workflows are in `.github/workflows/`.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `test`, `build` | A pull request, or by hand | The two executables for amd64 and arm64, as artifacts |
-| `test`, `test` | The same | The tests in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, each on amd64 and arm64, with the artifacts of the job `build` |
+| `test`, `test` | The same | The C++ tests, on amd64 and arm64, with the artifacts of the job `build` |
 | `test`, `lint` | The same | The `lint` stage: 15.4. Four parts at the same time, each with a quarter of the files |
 | `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `test`, `schema` | The same | `docs/check-schema.py` |
