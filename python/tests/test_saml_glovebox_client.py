@@ -306,11 +306,13 @@ class FakeTransport:
         self.replies = list(replies)
         self.calls = []
 
-    def call(self, method, params, timeout):
+    def call(self, method, params, timeout, *, validate=None):
         self.calls.append((method, params, timeout))
         reply = self.replies.pop(0)
         if isinstance(reply, BaseException):
             raise reply
+        if validate is not None:
+            return validate(reply)
         return reply
 
 
@@ -658,9 +660,9 @@ def test_the_time_limit_covers_the_transport(monkeypatch):
     monkeypatch.setattr(saml_glovebox_client, "monotonic", lambda: now[0])
 
     class SlowTransport:
-        def call(self, method, params, timeout):
+        def call(self, method, params, timeout, *, validate=None):
             now[0] += 5.0
-            return PROCESS_INFO
+            return validate(PROCESS_INFO) if validate is not None else PROCESS_INFO
 
     client = GloveboxClient(SlowTransport(), 4.0)
     with pytest.raises(GloveboxUnavailable):
@@ -685,6 +687,18 @@ def test_the_time_limit_covers_the_replay_guard(monkeypatch):
     with pytest.raises(ReplayUnavailable):
         client.verify_login_response(message=POST, require=UNSOLICITED)
     assert len(guard.calls) == 1
+
+
+def test_the_client_gives_the_transport_a_validator():
+    class ValidatingTransport:
+        def call(self, method, params, timeout, *, validate=None):
+            assert validate is not None
+            result = validate(PROCESS_INFO)
+            assert isinstance(result, ProcessInfo)
+            return result
+
+    client = GloveboxClient(ValidatingTransport(), 4.0)
+    assert isinstance(client.get_process_info(), ProcessInfo)
 
 
 def test_the_replay_guard_reserves_the_entries():

@@ -21,7 +21,7 @@ A local parameter or transport failure raises `UsageError`.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from time import monotonic
 from typing import Any, Optional, Protocol, TypeVar
 
@@ -298,7 +298,13 @@ class GloveboxClient:
         self.transport = transport
         self.timeout = timeout
 
-    def _call(self, method: str, params: BaseModel | None, deadline: Deadline) -> Any:
+    def _call(
+        self,
+        method: str,
+        params: BaseModel | None,
+        deadline: Deadline,
+        validate: Callable[[Any], Any] | None = None,
+    ) -> Any:
         """Calls `method` and returns its result as JSON.
 
         The members of `params` that are `None` are not sent. A refusal raises a
@@ -306,6 +312,9 @@ class GloveboxClient:
         request again, because a message that stops a process must not stop a second one.
         `NoSlot` means that the wait for a slot ended and no process was started.
         A local serialization or transport failure raises `UsageError`.
+
+        `validate` is passed to the transport, which calls it while it still holds its
+        resources (for example a slot).
 
         This is the raw path. It does not validate the result and does not reserve replay
         entries.
@@ -323,7 +332,7 @@ class GloveboxClient:
             )
             if not values:
                 values = None
-            result = self.transport.call(method, values, remaining)
+            result = self.transport.call(method, values, remaining, validate=validate)
         except NoSlot:
             raise
         except RpcError as e:
@@ -345,24 +354,29 @@ class GloveboxClient:
         model: type[ResultModel],
         deadline: Deadline,
     ) -> ResultModel:
-        result = self._call(method, params, deadline)
-        try:
-            typed = model.model_validate(result)
-        except ValidationError as e:
-            raise UnexpectedResult(method, str(e)) from e
-        if deadline.expired():
-            raise GloveboxUnavailable(
-                f"{method}: the time limit is over after validation"
-            )
-        return typed
+        def validate(result: Any) -> ResultModel:
+            try:
+                typed = model.model_validate(result)
+            except ValidationError as e:
+                raise UnexpectedResult(method, str(e)) from e
+            if deadline.expired():
+                raise GloveboxUnavailable(
+                    f"{method}: the time limit is over after validation"
+                )
+            return typed
+
+        return self._call(method, params, deadline, validate)
 
     def discover_rpc(self) -> dict[str, Any]:
         """Returns the OpenRPC document of the interface of the process (`rpc.discover`)."""
         deadline = Deadline.after(self.timeout)
-        result = self._call("rpc.discover", None, deadline)
-        if not isinstance(result, dict):
-            raise UnexpectedResult("rpc.discover", "not a JSON object")
-        return result
+
+        def validate(result: Any) -> dict[str, Any]:
+            if not isinstance(result, dict):
+                raise UnexpectedResult("rpc.discover", "not a JSON object")
+            return result
+
+        return self._call("rpc.discover", None, deadline, validate)
 
     def get_process_info(self) -> ProcessInfo:
         """Returns the facts and settings of the process (`process.info`)."""

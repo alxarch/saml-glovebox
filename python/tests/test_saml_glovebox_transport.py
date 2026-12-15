@@ -55,8 +55,8 @@ class Standin:
             slot_timeout=slot_timeout,
         )
 
-    def call(self, method, params=None, timeout=5):
-        return self.transport.call(method, params, timeout)
+    def call(self, method, params=None, timeout=5, *, validate=None):
+        return self.transport.call(method, params, timeout, validate=validate)
 
     def starts(self):
         if not self.starts_file.exists():
@@ -309,6 +309,32 @@ def test_the_slot_wait_has_its_own_time_limit(tmp_path):
             standin.call("echo")
         assert time.monotonic() - start < 1
     assert standin.starts() == []
+
+
+def test_the_slot_is_held_while_the_reply_is_parsed(tmp_path, monkeypatch):
+    standin = Standin(tmp_path, slots=1)
+    original = transport_module._result
+
+    def checked_result(line, request_id):
+        with pytest.raises(NoSlot):
+            with acquire_slot(standin.slots_dir, 1, timeout=0.01):
+                pass
+        return original(line, request_id)
+
+    monkeypatch.setattr(transport_module, "_result", checked_result)
+    assert standin.call("echo", {"n": 1}) == {"n": 1}
+
+
+def test_the_slot_is_held_while_the_validator_runs(tmp_path):
+    standin = Standin(tmp_path, slots=1)
+
+    def validate(result):
+        with pytest.raises(NoSlot):
+            with acquire_slot(standin.slots_dir, 1, timeout=0.01):
+                pass
+        return {"validated": result}
+
+    assert standin.call("echo", {"n": 1}, validate=validate) == {"validated": {"n": 1}}
 
 
 def test_the_call_time_limit_caps_the_slot_wait(tmp_path):

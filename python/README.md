@@ -93,6 +93,10 @@ been sent. The SDK does not start the next blocking phase after the deadline, bu
 cannot interrupt CPU work or a guard that ignores its deadline: the caller still needs its
 own watchdog.
 
+`ProcessTransport` holds its slot until the reply has been parsed and, when the client
+supplied it, the result model has been validated. A custom `RpcTransport` must call the
+`validate` callback while it holds its own resources.
+
 A call that gets no reply raises `GloveboxUnavailable`. The client does not send a request
 again: a message that stops a process must not stop a second one.
 

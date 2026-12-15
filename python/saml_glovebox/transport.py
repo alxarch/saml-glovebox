@@ -11,7 +11,8 @@ processes (for example the workers of one pod) exclude each other, and the kerne
 the lock when its holder stops. All configs that give one directory should give the same
 number of slots. A call has one time limit; it waits for a slot for at most `slot_timeout`
 seconds, and within that limit gives the rest to the process. When each slot stays taken,
-the call is not started (`NoReply`).
+the call is not started (`NoReply`). The slot is held until the reply is parsed and its
+validation callback has returned.
 
 The transport knows the envelope of JSON-RPC 2.0, but not the methods of saml-glovebox, their
 parameters or their error codes. Nothing sends a request again: a message that stops a
@@ -37,7 +38,7 @@ import random
 import selectors
 import subprocess
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, Protocol
 
@@ -93,12 +94,20 @@ class RpcTransport(Protocol):
     """One JSON-RPC call to a saml-glovebox process, with a time limit."""
 
     def call(
-        self, method: str, params: Mapping[str, Any] | None, timeout: float
+        self,
+        method: str,
+        params: Mapping[str, Any] | None,
+        timeout: float,
+        *,
+        validate: Callable[[Any], Any] | None = None,
     ) -> Any:
         """Sends one request and returns the `result` member of its reply.
 
         `timeout` is the whole time available to this call. A transport may split it across
         its own steps (for example a slot wait and a process).
+        When `validate` is given, the transport calls it with the parsed result before it
+        releases its resources, for example a slot, and returns its value. If it raises,
+        the transport releases its resources and propagates the exception.
         The result is the value that `json.loads` gives. An `error` reply raises
         `RpcError`. Each other failure raises `NoReply`.
         """
@@ -239,13 +248,20 @@ class ProcessTransport:
         os.makedirs(slots_dir, mode=0o700, exist_ok=True)
 
     def call(
-        self, method: str, params: Mapping[str, Any] | None, timeout: float
+        self,
+        method: str,
+        params: Mapping[str, Any] | None,
+        timeout: float,
+        *,
+        validate: Callable[[Any], Any] | None = None,
     ) -> Any:
         """Sends one request to a new process and returns the `result` of its reply.
 
         Raises `ValueError` for a time limit that is not a positive number, and for params
-        that cannot be written as JSON. `timeout` limits the whole call: the wait for a slot
-        and the process. `slot_timeout` caps the wait within it.
+        that cannot be written as JSON. `timeout` limits the whole call: the wait for a slot,
+        the process, parsing the reply and validation. `slot_timeout` caps the wait within
+        it. The slot is held until `_result` has parsed the reply and `validate`, if given,
+        has returned.
         """
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError(f"the time limit is not a positive number: {timeout}")
@@ -261,7 +277,14 @@ class ProcessTransport:
             if remaining <= 0:
                 raise NoReply("the time limit is over after the slot wait")
             reply = self._run(method, line, remaining)
-        return _result(reply, request_id)
+            result = _result(reply, request_id)
+            if time.monotonic() >= deadline:
+                raise NoReply("the time limit is over after the reply")
+            if validate is not None:
+                result = validate(result)
+            if time.monotonic() >= deadline:
+                raise NoReply("the time limit is over after validation")
+            return result
 
     def _run(self, method: str, line: bytes, timeout: float) -> bytes:
         """Runs one process with `line` as its stdin, and returns its reply line."""
