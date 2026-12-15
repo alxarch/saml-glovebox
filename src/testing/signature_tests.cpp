@@ -453,6 +453,78 @@ void run_issuer_signature_tests() {
         encode_base64(response_with_issuer("https://idp.example.org/" + std::string(1024, 'x'))),
         CODE_ISSUER, "not_an_entity_id");
 }
+
+Expectation policy_expectation(SignaturePolicy policy) {
+    return Expectation{.root_names = {"Response"}, .policy = policy};
+}
+
+void run_policy_signature_tests() {
+    VerifiedMessage none =
+        verify_post_message(encode_base64(response("", assertion("_a1"))), response_expectation());
+    CHECK(top_assertions(none).empty());
+    CHECK(none.removed.size() == 1);
+    if (none.removed.size() == 1) {
+        CHECK(none.removed[0].name == "Assertion");
+        CHECK(none.removed[0].id == "_a1");
+        CHECK(none.removed[0].reason == SignatureReason::NOT_SIGNED);
+    }
+
+    expect_verify_refused_with(encode_base64(SIGNED_ASSERTION),
+                               policy_expectation(SignaturePolicy::RESPONSE), CODE_SIGNATURE,
+                               "not_signed");
+    VerifiedMessage response_policy = verify_post_message(
+        encode_base64(SIGNED_RESPONSE), policy_expectation(SignaturePolicy::RESPONSE));
+    CHECK(response_policy.root_signed);
+
+    VerifiedMessage assertion_policy = verify_post_message(
+        encode_base64(SIGNED_RESPONSE), policy_expectation(SignaturePolicy::ASSERTIONS));
+    CHECK(top_assertions(assertion_policy).empty());
+    CHECK(assertion_policy.removed.size() == 1);
+    if (assertion_policy.removed.size() == 1) {
+        CHECK(assertion_policy.removed[0].reason == SignatureReason::NOT_SIGNED);
+    }
+    VerifiedMessage signed_assertion_policy = verify_post_message(
+        encode_base64(SIGNED_ASSERTION), policy_expectation(SignaturePolicy::ASSERTIONS));
+    CHECK(top_assertions(signed_assertion_policy).size() == 1);
+
+    VerifiedMessage either =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    CHECK(top_assertions(either).size() == 1);
+
+    const std::string advice =
+        "<saml:Advice>" + assertion("_advice", "", "advice@example.org") + "</saml:Advice>";
+    VerifiedMessage signed_advice =
+        verify_post_message(encode_base64(SIGNED_ASSERTION_ADVICE), response_expectation());
+    CHECK(signed_advice.removed.empty());
+    std::vector<xml::Node> signed_advice_assertions = top_assertions(signed_advice);
+    CHECK(signed_advice_assertions.size() == 1);
+    if (signed_advice_assertions.size() == 1) {
+        CHECK(signed_advice_assertions[0].all_text().find("advice@example.org") !=
+              std::string::npos);
+    }
+
+    VerifiedMessage unsigned_advice = verify_post_message(
+        encode_base64(response("", assertion("_a1", advice))), response_expectation());
+    CHECK(top_assertions(unsigned_advice).empty());
+    CHECK(unsigned_advice.removed.size() == 1);
+    if (unsigned_advice.removed.size() == 1) {
+        CHECK(unsigned_advice.removed[0].id == "_a1");
+    }
+
+    VerifiedMessage bad_advice =
+        verify_post_message(encode_base64(SIGNED_ASSERTION_BAD_ADVICE), response_expectation());
+    CHECK(bad_advice.removed.size() == 1);
+    if (bad_advice.removed.size() == 1) {
+        CHECK(bad_advice.removed[0].name == "Assertion");
+        CHECK(bad_advice.removed[0].id == "_advice");
+        CHECK(bad_advice.removed[0].reason == SignatureReason::NOT_VERIFIED);
+    }
+    std::vector<xml::Node> bad_advice_assertions = top_assertions(bad_advice);
+    CHECK(bad_advice_assertions.size() == 1);
+    if (bad_advice_assertions.size() == 1) {
+        CHECK(bad_advice_assertions[0].all_text().find("advice@example.org") == std::string::npos);
+    }
+}
 } // namespace
 
 void run_signature_tests() {
@@ -556,4 +628,5 @@ void run_signature_tests() {
     run_process_signature_tests();
     run_wrapping_signature_tests();
     run_issuer_signature_tests();
+    run_policy_signature_tests();
 }
