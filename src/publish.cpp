@@ -69,8 +69,11 @@ static Publisher load_publisher(const Publish &command, const PublishSettings &s
     }
     std::optional<Time> not_before = parse_time(certificates[0].not_before);
     std::optional<Time> not_after = parse_time(certificates[0].not_after);
-    if (!not_before.has_value() || !not_after.has_value()) {
-        throw StartError{"the validity of the publisher certificate cannot be read"};
+    if (!not_before.has_value()) {
+        throw StartError{"the start of the validity of the publisher certificate cannot be read"};
+    }
+    if (!not_after.has_value()) {
+        throw StartError{"the end of the validity of the publisher certificate cannot be read"};
     }
     // A certificate with no positive remaining validity would cap each descriptor at the
     // present time, and the selection would drop it. Refuse the run instead of turning the
