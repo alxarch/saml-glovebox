@@ -56,10 +56,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The amd64 runner runs under Rosetta (the workflow `test`).
           - arch: amd64
             runner: [self-hosted, Linux, X64, docker]
+            emulated: 1
           - arch: arm64
             runner: [self-hosted, Linux, ARM64, docker]
+            emulated: 0
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -74,7 +77,9 @@ jobs:
           target: test
           no-cache-filters: test
           provenance: false
-          build-args: VERSION=${{ env.VERSION }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            EMULATED=${{ matrix.emulated }}
           cache-from: type=gha,scope=${{ matrix.arch }}
       - uses: docker/build-push-action@v7
         with:

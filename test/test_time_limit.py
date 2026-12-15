@@ -5,7 +5,15 @@ import subprocess
 import time
 import unittest
 
-from harness import EXIT_TIME_LIMIT, TEST_EXECUTABLE, Process
+from harness import EMULATED, EXIT_TIME_LIMIT, TEST_EXECUTABLE, Process
+
+# Under emulation (harness.EMULATED) the translated code of the start and of the stop of
+# the process is slower: on Rosetta the process stopped 40 to 50 ms after the bound of the
+# native runs. The emulated runs get this much more time; the native runs do not.
+EMULATION_SLACK_SECONDS = 0.25
+# The time after the limit in which the process must have stopped: the start of the
+# process, the watchdog and the exit.
+STOP_SECONDS = 0.25 + (EMULATION_SLACK_SECONDS if EMULATED else 0.0)
 
 
 class TimeLimitTest(unittest.TestCase):
@@ -34,7 +42,7 @@ class TimeLimitTest(unittest.TestCase):
             self.assertEqual(process.close(), EXIT_TIME_LIMIT)
             self.assertNotIn("time_limit", process.log_text())
             self.assertGreaterEqual(seconds, limit / 1000)
-            self.assertLess(seconds, limit / 1000 + 0.25)
+            self.assertLess(seconds, limit / 1000 + STOP_SECONDS)
 
     def test_time_of_waiting_for_a_request_does_not_count(self):
         with Process(
@@ -65,7 +73,7 @@ class TimeLimitTest(unittest.TestCase):
         seconds = time.monotonic() - start
         self.assertEqual(process.close(), EXIT_TIME_LIMIT)
         self.assertGreaterEqual(seconds, 0.5)
-        self.assertLess(seconds, 0.75)
+        self.assertLess(seconds, 0.5 + STOP_SECONDS)
 
     def test_bad_limit_option(self):
         for value in ["49", "5001", "0", "-1", "abc", "", "1e3", "500 ", "99999999999"]:

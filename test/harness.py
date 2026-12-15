@@ -28,6 +28,12 @@ TEST_REQUEST_MS = "5000"
 # of the expensive work.
 QUICK_REFUSAL_SECONDS = 2.0
 
+# True when the executable runs under the emulation of another architecture (Rosetta or
+# QEMU), for example the amd64 tests on an arm64 machine. The build argument EMULATED of
+# the `test` stage sets it; the workflows set that from their matrix. The tests do not
+# guess it from the CPU.
+EMULATED = os.environ.get("SAML_GLOVEBOX_EMULATED", "0") == "1"
+
 # Each error code of the interface, with the name that `data.reason` must have.
 REASONS = {
     -32700: "parse_error",

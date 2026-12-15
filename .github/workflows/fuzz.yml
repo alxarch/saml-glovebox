@@ -28,7 +28,9 @@ jobs:
           target: test
           no-cache-filters: test
           provenance: false
+          # The amd64 runner runs under Rosetta (the workflow `test`).
           build-args: |
             MUTATION_ROUNDS=100000
             MESSAGE_MUTATION_ROUNDS=20000
+            EMULATED=1
           cache-from: type=gha,scope=amd64

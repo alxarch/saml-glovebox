@@ -17,7 +17,8 @@
 # The default target does not run the tests: CI and the release build the `test` target
 # first. Fil-C supports Linux on x86_64 and aarch64; --platform selects the target. The
 # compiler runs on the build machine, so only the `test` stage of the other architecture
-# needs emulation.
+# needs emulation. Give it --build-arg EMULATED=1:
+#   docker build --platform linux/amd64 --build-arg EMULATED=1 --target test .
 
 ARG DEBIAN_IMAGE=debian:trixie-slim
 
@@ -397,8 +398,12 @@ ARG VERSION=0.0.0
 ARG MUTATION_ROUNDS=4000
 ARG MESSAGE_MUTATION_ROUNDS=1500
 ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}"
+# 1 when the executable of the target runs under emulation (Rosetta or QEMU) on the build
+# machine: the tests of the time limit then permit a slower stop (test/harness.py, EMULATED).
+ARG EMULATED=0
 RUN --network=none test ! -e /opt/filc \
-    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I /test/run_tests.py
+    && SAML_GLOVEBOX_VERSION="${VERSION}" SAML_GLOVEBOX_EMULATED="${EMULATED}" \
+      python3 -I /test/run_tests.py
 
 # The PostgreSQL replay integration tests. They need a running server, so this image has
 # the client, the executable and the test. Run it on a network with a

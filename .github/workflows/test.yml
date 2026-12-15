@@ -15,7 +15,9 @@ env:
 # docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
 jobs:
   # Builds the executable with Fil-C and runs its tests (the `test` stage of the
-  # Dockerfile), on a native machine of each architecture.
+  # Dockerfile), on a machine of each architecture. The amd64 runner is an amd64 VM on an
+  # arm64 Mac that runs under Rosetta: `emulated` gives the tests of the time limit more
+  # time there (the build argument EMULATED).
   test:
     strategy:
       fail-fast: false
@@ -23,8 +25,10 @@ jobs:
         include:
           - arch: amd64
             runner: [self-hosted, Linux, X64, docker]
+            emulated: 1
           - arch: arm64
             runner: [self-hosted, Linux, ARM64, docker]
+            emulated: 0
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -53,6 +57,7 @@ jobs:
           target: test
           no-cache-filters: test
           provenance: false
+          build-args: EMULATED=${{ matrix.emulated }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
       # The executable that the tests ran, from the layers of the step before.

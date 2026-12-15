@@ -142,6 +142,8 @@ each container the libraries at the same paths.
 The compiler always runs on the build machine and compiles for `--platform`, without
 emulation. The default target does not run the tests; `--target test` runs them. The
 `test` stage runs the executable, so the tests of another architecture need emulation.
+Under emulation (Rosetta or QEMU) give `--build-arg EMULATED=1`: the tests of the time
+limit then permit a slower stop of the process.
 
 The `test` stage has only the executable and Python 3, no Fil-C files and no network. It
 runs the tests of `test/`. `test/run_tests.py` runs each module in its own process, and
