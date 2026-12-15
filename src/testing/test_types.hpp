@@ -8,10 +8,6 @@
 #include <string>
 #include <vector>
 
-struct TestSpinParams {
-    int64_t milliseconds = 0;
-};
-
 struct TestRepeatParams {
     std::string text;
     int64_t count = 0;

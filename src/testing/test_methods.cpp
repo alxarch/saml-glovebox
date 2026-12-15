@@ -2,7 +2,6 @@
 // never in the executable that the image has. src/json/testing.cpp has their JSON.
 #include "test_methods.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <stdexcept>
 
@@ -17,18 +16,6 @@
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/xml.hpp"
-
-// test.spin: uses the CPU for `milliseconds` and does not sleep, as a hostile message can
-// do. The result is true.
-static bool test_spin(const TestSpinParams &params) {
-    std::chrono::steady_clock::time_point end =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(params.milliseconds);
-    uint64_t count = 0;
-    while (std::chrono::steady_clock::now() < end) {
-        count = count + 1;
-    }
-    return count > 0 || params.milliseconds == 0;
-}
 
 // test.repeat: the result is `text`, `count` times, as one string. It makes a result of a
 // known size.
@@ -193,9 +180,6 @@ std::optional<std::string> call_test_method(const std::string &name, const std::
         // The request loop must stop the process with EXIT_UNEXPECTED: an exception that
         // is not a Refusal leaves the state of the process unknown.
         throw std::runtime_error("a test exception");
-    }
-    if (name == "test.spin") {
-        return json::encode_test_flag(id, test_spin(json::decode_test_spin_params(line)));
     }
     if (name == "test.repeat") {
         return json::encode_test_text(id, test_repeat(json::decode_test_repeat_params(line)));

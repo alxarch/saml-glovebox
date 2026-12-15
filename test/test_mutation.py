@@ -19,7 +19,6 @@ SEEDS = [
     b'{"jsonrpc":"2.0","id":1,"method":"rpc.discover"}',
     b'{"jsonrpc":"2.0","id":"abc","method":"rpc.discover","params":{}}',
     b'{"jsonrpc":"2.0","id":2,"method":"test.repeat","params":{"text":"ab","count":3}}',
-    b'{"jsonrpc":"2.0","id":3,"method":"test.spin","params":{"milliseconds":0}}',
     b'{"jsonrpc":"2.0","id":-1.5e3,"method":"x","params":{"a":[1,{"b":null}],"c":"\\u00e9\\n"}}',
     b'[{"jsonrpc":"2.0","id":1,"method":"rpc.discover"}]',
 ]

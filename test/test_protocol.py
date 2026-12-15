@@ -135,7 +135,7 @@ class BadRequestTest(unittest.TestCase):
         self.check(line, -32600, "unknown_member", 1)
 
     def test_method_not_found(self):
-        for method in ["", "rpc.discoverx", "RPC.DISCOVER", "test.spin", "test.repeat"]:
+        for method in ["", "rpc.discoverx", "RPC.DISCOVER", "test.repeat"]:
             line = json.dumps({"jsonrpc": "2.0", "id": "a", "method": method}).encode()
             self.check(line, -32601, "method_not_found", "a")
 

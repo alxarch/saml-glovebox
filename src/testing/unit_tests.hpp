@@ -14,6 +14,7 @@ void check(bool condition, const char *expression, int line);
 void run_test(std::string_view name, const RuleIds &rules, const std::function<void()> &body);
 void run_signature_tests();
 void run_content_tests();
+void run_watchdog_tests();
 const std::vector<std::string_view> &tested_rules();
 
 #define CHECK(expression) check((expression), #expression, __LINE__)

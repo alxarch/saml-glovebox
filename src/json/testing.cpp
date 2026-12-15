@@ -13,10 +13,6 @@ namespace json {
 
 // ---- The parameters ----
 
-struct TestSpinParamsJson {
-    ParamInteger<0, 60000> milliseconds;
-};
-
 struct TestRepeatParamsJson {
     std::string text;
     ParamInteger<0, 100000000> count;
@@ -42,11 +38,6 @@ struct TestDescriptorReadParamsJson {
     std::string xml;
     std::optional<std::vector<ParamText<1, 64>>> conforms_to;
 };
-
-TestSpinParams decode_test_spin_params(const std::string &line) {
-    TestSpinParamsJson params = read_params<TestSpinParamsJson>(line);
-    return TestSpinParams{.milliseconds = params.milliseconds.number};
-}
 
 TestRepeatParams decode_test_repeat_params(const std::string &line) {
     TestRepeatParamsJson params = read_params<TestRepeatParamsJson>(line);
@@ -100,10 +91,6 @@ struct TestVerifiedSignaturesJson {
     std::vector<TestRemoved> removed;
     std::vector<TestAssertionJson> assertions;
 };
-
-std::string encode_test_flag(const std::string &id, bool flag) {
-    return write_result_response(id, flag);
-}
 
 std::string encode_test_text(const std::string &id, const std::string &text) {
     return write_result_response(id, text);

@@ -5,41 +5,17 @@ import subprocess
 import time
 import unittest
 
-from harness import EXIT_TIME_LIMIT, TEST_EXECUTABLE, Process
+from harness import EXIT_TIME_LIMIT, Process
 
 
 class TimeLimitTest(unittest.TestCase):
-    def test_request_under_the_limit_gets_a_response(self):
-        with Process(
-            "--limits-request-ms", "500", executable=TEST_EXECUTABLE
-        ) as process:
-            response = process.request("test.spin", {"milliseconds": 100})
-            self.assertEqual(response["result"], True)
-            # Each request has its own limit: three requests of 300 ms are permitted.
+    def test_requests_under_the_limit_get_a_response(self):
+        with Process("--limits-request-ms", "500") as process:
             for _ in range(3):
-                self.assertEqual(
-                    process.request("test.spin", {"milliseconds": 300})["result"], True
-                )
-
-    def test_request_over_the_limit_stops_the_process(self):
-        for limit in [100, 500]:
-            process = Process(
-                "--limits-request-ms", str(limit), executable=TEST_EXECUTABLE
-            )
-            start = time.monotonic()
-            response = process.request("test.spin", {"milliseconds": 30000})
-            seconds = time.monotonic() - start
-            # No response: stdout ends.
-            self.assertIsNone(response)
-            self.assertEqual(process.close(), EXIT_TIME_LIMIT)
-            self.assertNotIn("time_limit", process.log_text())
-            self.assertGreaterEqual(seconds, limit / 1000)
-            self.assertLess(seconds, limit / 1000 + 0.25)
+                self.assertIn("result", process.request("rpc.discover"))
 
     def test_time_of_waiting_for_a_request_does_not_count(self):
-        with Process(
-            "--limits-request-ms", "100", executable=TEST_EXECUTABLE
-        ) as process:
+        with Process("--limits-request-ms", "100") as process:
             self.assertIn("result", process.request("rpc.discover"))
             time.sleep(0.4)
             self.assertIn("result", process.request("rpc.discover"))
@@ -59,11 +35,20 @@ class TimeLimitTest(unittest.TestCase):
             process.close()
 
     def test_default_limit_is_500_ms(self):
-        process = Process(executable=TEST_EXECUTABLE, request_ms=None)
+        process = Process(request_ms=None)
         start = time.monotonic()
-        self.assertIsNone(process.request("test.spin", {"milliseconds": 30000}))
+        process.send(
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "rpc.discover"}).encode()
+            + b"\n"
+        )
+        try:
+            status = process.process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.process.kill()
+            self.fail("the watchdog did not stop a blocked stdout write")
         seconds = time.monotonic() - start
-        self.assertEqual(process.close(), EXIT_TIME_LIMIT)
+        process.close()
+        self.assertEqual(status, EXIT_TIME_LIMIT)
         self.assertGreaterEqual(seconds, 0.5)
         self.assertLess(seconds, 0.75)
 

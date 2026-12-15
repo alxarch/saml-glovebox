@@ -73,7 +73,7 @@ build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/no_test_methods.o build/testing/unit_tests.o \
   build/testing/signature_tests.o build/testing/signature_fixtures.o \
-  build/testing/content_tests.o
+  build/testing/content_tests.o build/testing/watchdog_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
