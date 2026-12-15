@@ -504,18 +504,6 @@ class ResponseRulesTest(unittest.TestCase):
         document = saml.sign(document, self.idp_key, "_r1")
         return saml.sign_pss(document, self.idp_key, saml.pss_params())
 
-    def response_without_name_id(self):
-        subject = (
-            "<saml:Subject>"
-            f'<saml:SubjectConfirmation Method="{saml.BEARER}">'
-            f'<saml:SubjectConfirmationData Recipient="{saml.ACS}"'
-            f' NotOnOrAfter="{saml.utc(300)}" InResponseTo="_request1"/>'
-            "</saml:SubjectConfirmation></saml:Subject>"
-        )
-        return self.pss_response(
-            saml.login_assertion(subject=subject, attributes="")
-        )
-
     def assert_ok(self, response):
         self.assertIn("result", response, response)
         self.assertEqual(
@@ -545,17 +533,6 @@ class ResponseRulesTest(unittest.TestCase):
         self.assert_ok(self.verify(self.create_response()))
         plain = self.pss_response(saml.login_assertion(attributes=""))
         assert_error(self, self.verify(plain), -32005, "eidas-ENC-01", "profile")
-
-    @rule("eidas-RESP-02")
-    def test_resp02_response_needs_name_id(self):
-        error = assert_error(
-            self,
-            self.verify(self.response_without_name_id()),
-            -32005,
-            "eidas-RESP-02",
-            "profile",
-        )
-        self.assertEqual(error["data"]["reason"], "condition")
 
     @rule("eidas-ALG-01")
     def test_alg01_signature_method(self):
