@@ -424,7 +424,9 @@ ARG MUTATION_ROUNDS=4000
 ARG MESSAGE_MUTATION_ROUNDS=1500
 ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" \
     SAML_GLOVEBOX_VERSION="${VERSION}"
-RUN test ! -e /opt/filc
+# The artifact download does not keep the executable mode of the two files.
+RUN chmod 0755 /usr/bin/saml-glovebox /test-bin/saml-glovebox-test \
+    && test ! -e /opt/filc
 ENTRYPOINT ["python3", "-I", "/test/run_tests.py"]
 
 # The PostgreSQL replay integration tests. They need a running server, so this image has
