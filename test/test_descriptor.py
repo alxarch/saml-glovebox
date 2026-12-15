@@ -222,6 +222,15 @@ class DescriptorTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("descriptor-ID-01", result.stderr)
 
+    def test_an_entity_id_with_white_space(self):
+        for value in ("https://example.org/ ", " https://example.org/"):
+            with self.subTest(value=value):
+                signed = self.valid_signed()
+                signed.value["entity_id"] = value
+                result = self.sign_text(signed, json.dumps(signed.value, indent=2))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("descriptor-JSON-02", result.stderr)
+
     def test_two_equal_objects_in_another_member_order_are_equal(self):
         algorithms, _ = EXAMPLE_KEYS[("saml2int", "idp")]
         signed = Signed(example("saml2int", "idp"), algorithms)

@@ -1380,6 +1380,17 @@ class EntityFileTest(unittest.TestCase):
         self.assertIsNone(work.facts(saml.IDP))
         self.assertIsNotNone(work.facts(other))
 
+    def test_an_entity_id_with_surrounding_white_space_is_trimmed(self):
+        padded = f" {saml.IDP} "
+        work = Workspace()
+        work.add_source(FEED)
+        work.add_body(FEED, signed(feed([entity(padded)])))
+        status, lines = work.run()
+        self.assertEqual(status, EXIT_OK, lines)
+        self.assertEqual(events(lines, "descriptor_skipped"), [])
+        self.assertIsNotNone(work.published(saml.IDP))
+        self.assertIsNone(work.published(padded))
+
 
 LOGO = "https://idp.example.org/logo.png"
 OTHER_LOGO = "https://idp.example.org/other.png"

@@ -1131,9 +1131,11 @@ A metadata file is used only if all of these are true:
 
 - All XML rules of section 6.3 pass. The same parser options apply. The file is hostile in
   its form: the caller did not examine it.
-- The root is `md:EntityDescriptor` and its `entityID` is equal to the entity ID that was
+- The root is `md:EntityDescriptor`. The white space at the two ends of its `entityID`
+  attribute is not part of the ID; the rest of the value is equal to the entity ID that was
   asked for, byte for byte. Thus a source that gives the document of a different entity
-  cannot put it in the place of this one.
+  cannot put it in the place of this one. A JSON descriptor refuses this white space
+  (section 13.1.2), so only an XML source can give it.
 - The age of the file (from its modification time) is not more than
   `metadata.max_age_seconds`, default 3600. An older file gives the cause `stale`. The
   value 0 is no limit, for a directory that the operator fills by hand.

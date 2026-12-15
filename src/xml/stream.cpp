@@ -378,7 +378,8 @@ static FeedEntity make_entity(const FeedReader &feed, xmlNode *source) {
     if (xmlReconciliateNs(entity.document.get(), copy) < 0 || !same_prefixes(source, copy)) {
         entity.prefix_changed = true;
     }
-    entity.entity_id = Node(copy).attr("entityID").transform(copy_text).value_or("");
+    entity.entity_id =
+        Node(copy).attr("entityID").transform(trim).transform(copy_text).value_or("");
     for (const GroupFrame &frame : feed.groups) {
         if (frame.valid_until.has_value()) {
             entity.group_valid_until.push_back(frame.valid_until.value());

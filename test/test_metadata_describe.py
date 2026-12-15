@@ -511,6 +511,12 @@ class FieldsTest(DescribeTestCase):
         result = self.result(self.as_sp({"entity": IDP}))
         self.assertEqual(result["metadata"]["valid_until"], "2999-01-01T00:00:00Z")
 
+    def test_entity_id_with_surrounding_white_space(self):
+        content = document(f" {PEER_SP} ", sp_descriptor(self.peer.certificate))
+        self.write(PEER_SP, content)
+        result = self.result(self.as_idp({"entity": PEER_SP}))
+        self.assertEqual(result["entity_id"], PEER_SP)
+
     def test_each_role_has_the_method(self):
         self.write_peer_sp()
         self.write_peer_idp()
