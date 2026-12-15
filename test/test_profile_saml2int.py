@@ -20,6 +20,7 @@ from harness import (
     BINDING_REDIRECT,
     EXECUTABLE,
     Process,
+    cpp_rule_ids,
     descriptor_file,
     entity_descriptor,
     idp_role,
@@ -1107,4 +1108,5 @@ class CoverageTest(unittest.TestCase):
                 method = getattr(value, method_name)
                 for rule_id in getattr(method, "rule_ids", []):
                     covered.add(rule_id)
+        covered |= cpp_rule_ids("saml2int")
         self.assertEqual(listed, covered)

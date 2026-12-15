@@ -187,6 +187,23 @@ requires for a resource handle and a `for` loop. A named visitor struct has one 
 for each form. `src/json/` has the templates of reflect-cpp. These files and forms are the
 "unusual C++" of the project.
 
+## Tests
+
+The tests in `src/testing/` may use the forms below. They are the controlled exceptions
+that make a test name, its probe and its rule IDs visible in one table.
+
+- A test is one call to `run_test(name, rules, body)`. The body is a lambda, and the
+  second argument is the list of rule IDs that the test proves: the C++ counterpart of
+  the `@rule(...)` decorators of the Python profile tests. For example:
+  `run_test("eidas-RESP-02: a response assertion needs a NameID", {"eidas-RESP-02"}, ...)`.
+- Data cases are rows of a plain struct with a `name` field. The loop passes each row to
+  `run_test`, so a failure names the row. The content tests in
+  `src/testing/content_tests.cpp` are the example.
+- An XML message, metadata file, certificate, descriptor or key is a file under
+  `src/testing/fixtures/`. Its file name says what it is, and `signature_fixtures.hpp`
+  gives the C++ name with a one-line comment. `signature_fixtures.cpp` embeds the files
+  with `#embed`; a fixture is not a long string in a test.
+
 ## Namespaces
 
 A namespace of C++ puts a name in front of a group of names, as a package of Go does:

@@ -11,7 +11,7 @@ WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
   -Wno-missing-designated-field-initializers
 # -Wno-c23-extensions: src/embedded.cpp uses #embed to put openrpc.json, descriptor.schema.json,
 # settings.schema.json, sql/replay/0001_replay.sql and publish-request.schema.json in the
-# executable.
+# executable, and src/testing/signature_fixtures.cpp uses it for the test fixtures.
 # #embed is in the C23 and C++26 standards, and clang has it for C++23 as an extension.
 # -Wno-missing-designated-field-initializers: a struct is made with its field names
 # (`Name value = {.field = ...}`), and a field that is not named gets its default.
@@ -72,7 +72,8 @@ build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 # executable has its own main in src/testing/unit_tests.cpp.
 UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/no_test_methods.o build/testing/unit_tests.o \
-  build/testing/signature_tests.o build/testing/content_tests.o
+  build/testing/signature_tests.o build/testing/signature_fixtures.o \
+  build/testing/content_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
@@ -88,6 +89,11 @@ build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
 # ccache 4.11 does not read the files of #embed and can give an object with the old bytes,
 # so this one small file compiles with no launcher.
 build/embedded.o: override COMPILER_LAUNCHER :=
+
+# src/testing/signature_fixtures.cpp has the XML fixtures under src/testing/fixtures/.
+# The rule also names the files, so a changed fixture rebuilds the object.
+build/testing/signature_fixtures.o: override COMPILER_LAUNCHER :=
+build/testing/signature_fixtures.o: $(wildcard src/testing/fixtures/*)
 
 # Only build/version.o has the version, so a different VERSION compiles one file.
 build/version.o: CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'

@@ -1,34 +1,91 @@
 // The C++ tests of the functions of the executable. They call the functions directly, not
 // through JSON-RPC. The test stage runs this executable; the production executable and the
 // test-method executable do not contain it.
+#include <algorithm>
+#include <exception>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "../base64.hpp"
+#include "../refusal.hpp"
 #include "../times.hpp"
 #include "unit_tests.hpp"
 
 static int failures = 0;
+static std::string_view current_test;
+static RuleIds current_rules;
+static std::vector<std::string_view> all_rules;
+
+static void report(const std::string &message) {
+    if (current_test.empty()) {
+        std::cerr << "unit_tests.cpp: " << message << "\n";
+    } else {
+        std::cerr << current_test << ": " << message;
+        for (std::string_view rule : current_rules) {
+            std::cerr << " [" << rule << "]";
+        }
+        std::cerr << "\n";
+    }
+}
 
 void check(bool condition, const char *expression, int line) {
     if (!condition) {
-        std::cerr << "unit_tests.cpp:" << line << ": check failed: " << expression << "\n";
+        report(std::string("unit_tests.cpp:") + std::to_string(line) +
+               ": check failed: " + expression);
         failures = failures + 1;
     }
 }
 
-int main() {
-    CHECK(!decode_base64("").has_value());
-    CHECK(decode_base64("Zm9v") == std::optional<std::string>("foo"));
-    CHECK(decode_base64(" Zm9v\n") == std::optional<std::string>("foo"));
-    CHECK(!decode_base64("!!==").has_value());
-    CHECK(encode_base64("foo") == "Zm9v");
+void run_test(std::string_view name, const RuleIds &rules, const std::function<void()> &body) {
+    const std::string_view previous_test = current_test;
+    const RuleIds previous_rules = current_rules;
+    current_test = name;
+    current_rules = rules;
+    for (std::string_view rule : rules) {
+        if (std::find(all_rules.begin(), all_rules.end(), rule) == all_rules.end()) {
+            all_rules.push_back(rule);
+        }
+    }
+    try {
+        body();
+    } catch (const Refusal &refusal) {
+        report("uncaught refusal " + std::to_string(refusal.code) + " " + refusal.detail);
+        failures = failures + 1;
+    } catch (const std::exception &error) {
+        report(std::string("uncaught exception: ") + error.what());
+        failures = failures + 1;
+    } catch (...) {
+        report("uncaught exception");
+        failures = failures + 1;
+    }
+    current_test = previous_test;
+    current_rules = previous_rules;
+}
 
-    CHECK(parse_utc_time("2030-01-01T00:00:00Z") == 1893456000);
-    CHECK(!parse_utc_time("2030-01-01T00:00:00+00:00").has_value());
-    CHECK(utc_seconds_text(1893456000) == "2030-01-01T00:00:00Z");
+const std::vector<std::string_view> &tested_rules() {
+    static std::vector<std::string_view> sorted = [] {
+        std::vector<std::string_view> result = all_rules;
+        std::sort(result.begin(), result.end());
+        return result;
+    }();
+    return sorted;
+}
 
+int main(int argc, char **argv) {
+    const bool list_rules = argc == 2 && std::string_view(argv[1]) == "--list-rules";
+
+    run_test("base64 and time helpers", {}, [] {
+        CHECK(!decode_base64("").has_value());
+        CHECK(decode_base64("Zm9v") == std::optional<std::string>("foo"));
+        CHECK(decode_base64(" Zm9v\n") == std::optional<std::string>("foo"));
+        CHECK(!decode_base64("!!==").has_value());
+        CHECK(encode_base64("foo") == "Zm9v");
+        CHECK(parse_utc_time("2030-01-01T00:00:00Z") == 1893456000);
+        CHECK(!parse_utc_time("2030-01-01T00:00:00+00:00").has_value());
+        CHECK(utc_seconds_text(1893456000) == "2030-01-01T00:00:00Z");
+    });
     run_signature_tests();
     run_content_tests();
 
@@ -36,6 +93,12 @@ int main() {
         std::cerr << failures << " checks failed\n";
         return 1;
     }
-    std::cout << "unit tests: OK\n";
+    if (list_rules) {
+        for (std::string_view rule : tested_rules()) {
+            std::cout << rule << "\n";
+        }
+    } else {
+        std::cout << "unit tests: OK\n";
+    }
     return 0;
 }

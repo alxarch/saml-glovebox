@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_r1" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"><saml:Issuer>https://idp.example.org/idp</saml:Issuer><ds:Signature><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/><ds:Reference URI="#_r1"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><ds:DigestValue>uO7YAPZL0lyRoqVCBEy2kuGIdJI=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>dRYshIeKKTCxvg2A00VT7wS9nePehYTCklVkwtr2lmHATgDSCYSMUyP2hMYftGhA
+hWvHf71w6lCHxbcDDq48paqiRMHLqVB6cbSKY1eD58drBKyMRYOt/xa/UeOrioQ8
+fyRJgJ9BkuyJ0Nbhktgq/y3TxAl8aaoGXwkFkp1u0YKfj9A3gY6bklyHpaBFq6O1
+TTraUhCLjJHhh8C5TpUjYRJM3rw/JSIoZw+VZxGjUuJCyw3XytOrR3Bhce80GENT
+Vk2XuXCO/JbkKx5slqkRwgTx91ZhVlFpxDxz0qYOZZBBPgc/GJ37g8+SkxOu5KG4
+BGY7tno4LhpaD+++UcU+XA==</ds:SignatureValue><ds:KeyInfo><ds:X509Data/></ds:KeyInfo></ds:Signature><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status></samlp:Response>

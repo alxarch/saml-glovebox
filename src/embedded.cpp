@@ -1,7 +1,8 @@
 #include "embedded.hpp"
 
-// Only this file has #embed. The Makefile compiles it with no compiler launcher, because
-// ccache does not read the files of #embed.
+// This file has the #embed of the executed files. The Makefile compiles it with no
+// compiler launcher, because ccache does not read the files of #embed. The test fixtures
+// use #embed in signature_fixtures.cpp in the same way.
 
 static const char openrpc_file[] = {
 #embed "../openrpc.json"

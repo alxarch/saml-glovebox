@@ -19,6 +19,7 @@ from harness import (
     EIDAS_ALGORITHM_SUPPORT,
     EXECUTABLE,
     Process,
+    cpp_rule_ids,
     descriptor_file,
     eidas_encryption_key,
     idp_role,
@@ -1107,4 +1108,5 @@ class CoverageTest(unittest.TestCase):
             for method_name in dir(value):
                 for rule_id in getattr(getattr(value, method_name), "rule_ids", []):
                     covered.add(rule_id)
+        covered |= cpp_rule_ids("eidas")
         self.assertEqual(listed, covered)

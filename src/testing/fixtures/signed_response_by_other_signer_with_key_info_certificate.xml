@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_r1" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"><saml:Issuer>https://idp.example.org/idp</saml:Issuer><ds:Signature><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#_r1"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>fOiDlARyEeE5rRv/h6oAHNkly4PMFLN+Nx7CqbyFxec=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>Imo95SYi9HCJSsdct5e4j9TSY+waxq72dN5FXS3aov55izShci/OcFOEQgfP0xPS
+6Ota5+WaVDPjZK0eUFGFJTeBaLAQNjtgL2fGb3ZtFNgMt2TikGLYneSs9d0ygmjI
+XLyUi8XCOg1Oh537YdpuilqQV+UpI6/YMe8fvuE5NUQIINwZLp4f5cZt8VzBwDQ6
+yjxrBDD4bxhzLSXajyR0h34niu4hU5YKwyv1pGe+XTho40K8gGDqKcCAiNAyWNqz
+p+zZarfcxC9O7o358SHm0NUHyNSex92Dwt4RWDekYEVmPGxF0b4t47Vjf/iEgw+U
+18YrKY7YzhA3/BYcpKu04Q==</ds:SignatureValue><ds:KeyInfo><ds:X509Data>
+<ds:X509Certificate>MIIDEzCCAfugAwIBAgIUJeDCS1N08ovtEAnABLZQKtusI7EwDQYJKoZIhvcNAQEL
+BQAwGDEWMBQGA1UEAwwNZml4dHVyZS1vdGhlcjAgFw0yNjEyMTUxOTQ1MzBaGA8y
+MTI2MTEyMTE5NDUzMFowGDEWMBQGA1UEAwwNZml4dHVyZS1vdGhlcjCCASIwDQYJ
+KoZIhvcNAQEBBQADggEPADCCAQoCggEBALgUod/qLhp18dhCZS9PM5wtiKnyYJys
+1h4gbPctjmDTe9e0Vpo4R9tU+ya77iiHDpNagIszh6PLDxDjgNkW0rMwSyaJrkUe
+Y77Xow1ppifnRHT7X+Df2NrIvMFj996tATX40xVLLuPdM099k2BRu+BZME+ARulV
+MZLjwAmYu99qvybOuQ0hrDsw3JLXY4CKbPyL4a0APGbR3S7fTzFiemJo2vDH+y9n
+WF2SJCdqIKr2PXYlD8vyHL1WyKAn149OEWoGXaSm7nA1T9C7ISHey2O3UM/WU2KJ
+M9DviBFZEWOThUMBE7qw3Tunnd/MI50rh0tX3Yo4AC+TIzUt4g777GUCAwEAAaNT
+MFEwHQYDVR0OBBYEFLhEpQRXjJtS1Wy3NUX45ashHpG9MB8GA1UdIwQYMBaAFLhE
+pQRXjJtS1Wy3NUX45ashHpG9MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQEL
+BQADggEBAGBHZoiLw+WyQgrmzOMKyNegfu59UMmt0SbvDk7WwV9bhAYCzmB6Aofw
+JTJ8LaKtTxwIJMgaczZ1iU0Tp5ZsnjWA2NHwCWQyHZOq+lp60z/FY4fIVjiP/g2s
+Gf0UvP8u4sCf/n80yoGVLcHRo6sJvYOWyJ0aKcysOFdcmzlCUlqTA/EoPzNFjsEK
+vz1eNZGokZID+jnF82dHNT9r0M3rlU71ZTyCZnDDUpX3myxZjIyahmq2cBqhHO7/
+zUS8PQgeUgq0O1Svr5oK+a+o9i7+sURVX55n+vXn8aAT9LcHZBY8+IDCOozUNprd
+gv15TZRqHKZq0uhC8OfBOXTIx+ESoKE=
+</ds:X509Certificate>
+</ds:X509Data></ds:KeyInfo></ds:Signature><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status></samlp:Response>
