@@ -2736,7 +2736,7 @@ executables in the job `build`, and its jobs `test` run the test groups below in
 
 | Test set | Content |
 | --- | --- |
-| Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them. A C++ test executable is added only if a function cannot be reached that way |
+| Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them and through the C++ tests of `src/testing/unit_tests.cpp`, which call the functions directly |
 | Protocol tests | Python sends lines to the process: each JSON-RPC error, a line of 4 MiB and one byte more, a line at each buffer boundary (the earlier work had a defect there), a field that the schema does not have, deep JSON, text that is not UTF-8, end of stdin in a line, a closed stdout, a stdin read error, and a blocked stdout write that the watchdog must stop |
 | Rule tests | One test at least for each row of the tables in sections 6, 8 and 9 and each limit in section 11: a message at the limit passes, a message one over the limit is refused with the correct `detail` |
 | Worst messages | The 42 messages of `test/verify-message.sh` of the earlier work, as JSON-RPC requests, each with a limit for time (500 ms) and for resident memory. New ones for inflate, the redirect signature, metadata and the JSON result |
@@ -2784,7 +2784,7 @@ The workflows are in `.github/workflows/`.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `test`, `build` | A pull request, or by hand | The two executables for amd64 and arm64, as artifacts |
-| `test`, `test` | The same | The C++ tests, in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, on amd64 and arm64, with the artifacts of the job `build` |
+| `test`, `test` | The same | The C++ unit tests and the tests in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, on amd64 and arm64, with the artifacts of the job `build` |
 | `test`, `lint` | The same | The `lint` stage: 15.4. Four parts at the same time, each with a quarter of the files |
 | `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `test`, `schema` | The same | `docs/check-schema.py` |

@@ -287,6 +287,11 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
     && ccache --show-stats \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
 
+# The C++ tests call the functions of the executable directly, not through JSON-RPC. The
+# test image runs them; the production targets do not depend on this stage.
+FROM build AS unit-test-build
+RUN --network=none make -C /project -j"$(nproc)" build/saml-glovebox-unit-test
+
 # The executable without the test stage, for a target that the build machine cannot run.
 FROM scratch AS untested
 COPY --from=build /project/build/saml-glovebox /saml-glovebox
@@ -406,6 +411,11 @@ RUN apt-get update \
       openssl postgresql-client python3 xmlsec1 \
     && rm -rf /var/lib/apt/lists/*
 
+# The C++ tests, in the image with only the executable and no Fil-C files.
+FROM test-base AS unit-tests
+COPY --from=unit-test-build /project/build/saml-glovebox-unit-test /test-bin/saml-glovebox-unit-test
+RUN --network=none /test-bin/saml-glovebox-unit-test && touch /unit-tests-passed
+
 # The tests, with only the executable, in an image without the build tools and without
 # Fil-C files. The stage has no network. The tests make their keys and certificates with
 # the openssl command, and sign their messages with the xmlsec1 command of Debian: a
@@ -423,6 +433,8 @@ ARG MUTATION_ROUNDS=4000
 ARG MESSAGE_MUTATION_ROUNDS=1500
 ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" \
     SAML_GLOVEBOX_VERSION="${VERSION}"
+# The C++ tests of the unit-tests stage must pass before the image runs the Python tests.
+COPY --from=unit-tests /unit-tests-passed /unit-tests-passed
 # Each group is its own layer: a failure names the group, and a later build reuses the
 # groups that passed.
 RUN --network=none test ! -e /opt/filc \

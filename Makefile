@@ -68,6 +68,17 @@ build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
 
+# The C++ tests call the functions of the executable directly, not through JSON-RPC. The
+# executable has its own main in src/testing/unit_tests.cpp.
+UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
+  build/testing/no_test_methods.o build/testing/unit_tests.o
+build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+	strip $@
+
+unit-tests: build/saml-glovebox-unit-test
+	./build/saml-glovebox-unit-test
+
 build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
 	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
 
@@ -190,4 +201,4 @@ editor-flags:
 clean:
 	rm -rf build
 
-.PHONY: all analyze clean editor-flags lint lint-changed
+.PHONY: all analyze clean editor-flags lint lint-changed unit-tests

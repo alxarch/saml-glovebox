@@ -98,10 +98,11 @@ jobs:
           path: .build-cache
           key: compile-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The C++ tests, with the executables of the job `build`, on a native machine of each
-  # architecture. The image `test-image` runs each group of test/run_tests.py in its own
-  # container, in order. Within a group, the modules run in parallel, and the modules that
-  # measure time run after the others.
+  # The C++ unit tests, with the functions of the executable directly, and the C++ tests,
+  # with the executables of the job `build`, on a native machine of each architecture. The
+  # image `test-image` runs each group of test/run_tests.py in its own container, in order.
+  # Within a group, the modules run in parallel, and the modules that measure time run after
+  # the others.
   test:
     needs: build
     name: "test:${{ matrix.arch }}"
@@ -117,6 +118,17 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      # The C++ unit tests call the internal functions directly. They use the build cache of
+      # the job `build`; no artifact is needed.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          target: unit-tests
+          provenance: false
+          cache-from: |
+            type=gha,scope=${{ matrix.arch }}
+            type=gha,scope=test-${{ matrix.arch }}
       - uses: actions/download-artifact@v8
         with:
           name: saml-glovebox-${{ matrix.arch }}

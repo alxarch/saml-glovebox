@@ -109,6 +109,7 @@ docker build .
 docker build --output type=local,dest=dist .
 docker build --target test .
 docker build --target untested --platform linux/arm64 --output type=local,dest=dist .
+docker build --target unit-tests .
 ```
 
 The image is a scratch image with only `/usr/bin/saml-glovebox`: one static executable
@@ -150,7 +151,10 @@ The `test` stage has only the executable and Python 3, no Fil-C files and no net
 runs the tests of `test/`. `test/run_tests.py` runs each module in its own process, and
 the modules that measure time after the others. An argument names a group or a module to
 run; with no argument it runs all of them. The groups are `core`, `saml`, `metadata`,
-`limits` and `mutation`. The tests are for:
+`limits` and `mutation`. The stage waits for the `unit-tests` stage, which builds the C++
+tests of `src/testing/unit_tests.cpp` against the objects of the executable and runs them
+without the build tools. The C++ tests call the functions directly. The tests of `test/`
+are for:
 
 - the command line, each rule of the transport, the time limit, and the stop after
   `process.max_requests` responses;
@@ -167,8 +171,9 @@ run; with no argument it runs all of them. The groups are `core`, `saml`, `metad
 The workflow `test` does not run the tests in the build of the artifact. The job `build`
 builds the two executables for amd64 and arm64 and uploads them as artifacts. The jobs
 `test` download the artifact of their architecture, make the image `test-image` from it,
-and run each group in its own container in that image. Each architecture has one test job,
-so the artifact of that architecture is downloaded one time.
+and run each group in its own container in that image. The job also runs the C++ unit tests
+from the build cache, without the artifact. Each architecture has one test job, so the
+artifact of that architecture is downloaded one time.
 
 The replay DDL and function are tested outside the sealed stage, against a real
 PostgreSQL 16, 17 or 18 server:
