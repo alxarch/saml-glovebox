@@ -564,7 +564,7 @@ void run_limit_setting_signature_tests() {
 void run_signature_tests() {
     use_default_limits();
 
-    run_test("signature examination before xmlsec", {}, [&] {
+    run_test("signature examination before xmlsec", [&] {
         // SignatureRuleTest: the examination before xmlsec.
         expect_invalid(response(fake_signature("_r1", INCLUSIVE)), SignatureReason::NOT_PERMITTED);
         expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
@@ -663,14 +663,14 @@ void run_signature_tests() {
         CHECK(seconds < 2.0);
     });
 
-    run_test("signed message verification", {}, [] { run_process_signature_tests(); });
-    run_test("signature wrapping", {}, [] { run_wrapping_signature_tests(); });
-    run_test("issuer rules", {}, [] { run_issuer_signature_tests(); });
-    run_test("signature policy", {}, [] { run_policy_signature_tests(); });
-    run_test("namespace and ID rules", {}, [] { run_namespace_and_id_signature_tests(); });
-    run_test("signature limit settings", {}, [] { run_limit_setting_signature_tests(); });
-    run_test("signed metadata", {}, [] { run_metadata_signature_tests(); });
-    run_test("metadata file rules", {}, [] { run_metadata_tests(); });
+    run_test("signed message verification", [] { run_process_signature_tests(); });
+    run_test("signature wrapping", [] { run_wrapping_signature_tests(); });
+    run_test("issuer rules", [] { run_issuer_signature_tests(); });
+    run_test("signature policy", [] { run_policy_signature_tests(); });
+    run_test("namespace and ID rules", [] { run_namespace_and_id_signature_tests(); });
+    run_test("signature limit settings", [] { run_limit_setting_signature_tests(); });
+    run_test("signed metadata", [] { run_metadata_signature_tests(); });
+    run_test("metadata file rules", [] { run_metadata_tests(); });
     run_verify_tests();
     run_signature_rule_tests();
 }

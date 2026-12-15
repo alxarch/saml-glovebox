@@ -124,13 +124,13 @@ void run_authn_request_content_tests() {
         {"unsupported conditions", "<saml:Conditions/>", "", false, CODE_UNSUPPORTED, "conditions"},
     };
     for (const AuthnRequestCase &row : cases) {
-        run_test(row.name, {}, [&] {
+        run_test(row.name, [&] {
             expect_refused(
                 [&] { (void)parse_authn_request(row.content, row.attributes, row.root_signed); },
                 row.code, row.detail);
         });
     }
-    run_test("LogoutRequest BaseID is refused", {}, [] {
+    run_test("LogoutRequest BaseID is refused", [] {
         expect_refused([&] { (void)parse_logout_request(BASE_ID); }, CODE_MALFORMED, "name_id");
     });
 }
@@ -185,7 +185,7 @@ void run_response_content_tests() {
          "", CODE_MALFORMED, "attribute_value"},
     };
     for (const ResponseCase &row : cases) {
-        run_test(row.name, {}, [&] {
+        run_test(row.name, [&] {
             expect_refused([&] { (void)parse_response_assertion(row.content, row.attributes); },
                            row.code, row.detail);
         });
@@ -206,7 +206,7 @@ void run_advice_content_tests() {
          "xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"/></saml:Advice>"},
     };
     for (const AdviceCase &row : cases) {
-        run_test(row.name, {},
+        run_test(row.name,
                  [&] { CHECK(!parse_response_assertion(row.advice).advice.has_value()); });
     }
 }

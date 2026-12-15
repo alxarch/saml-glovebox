@@ -28,7 +28,7 @@ struct RefusalCase {
 
 void run_verify_tests() {
     Settings base = fixture_settings();
-    run_test("verification result", {}, [&] {
+    run_test("verification result", [&] {
         start_process(base);
 
         VerifiedMessage encrypted =
@@ -90,7 +90,7 @@ void run_verify_tests() {
         start_process(base);
     });
 
-    run_test("message size limit", {}, [&] {
+    run_test("message size limit", [&] {
         const size_t message_limit = size_t{2} * 1024 * 1024;
         CHECK(padded_message(message_limit).size() == message_limit);
         expect_verify_ok(encode_base64(padded_message(message_limit)));
@@ -134,7 +134,7 @@ void run_verify_tests() {
          "not_xml"},
     };
     for (const RefusalCase &row : cases) {
-        run_test(row.name, {},
+        run_test(row.name,
                  [&] { expect_verify_refused(encode_base64(row.xml), row.code, row.detail); });
     }
 }
@@ -142,7 +142,7 @@ void run_verify_tests() {
 void run_signature_rule_tests() {
     Settings base = fixture_settings();
 
-    run_test("whole document signature without an ID covers a prefix", {}, [&] {
+    run_test("whole document signature without an ID covers a prefix", [&] {
         start_process(base);
         write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
@@ -162,7 +162,7 @@ void run_signature_rule_tests() {
         CHECK(signature_covers_value_prefix(message, root, "xs"));
         CHECK(!signature_covers_value_prefix(message, root, "other"));
     });
-    run_test("InclusiveNamespaces belongs only to canonicalization", {}, [] {
+    run_test("InclusiveNamespaces belongs only to canonicalization", [] {
         CHECK(verify_post_message(encode_base64(SIGNED_INCLUSIVE), response_expectation())
                   .root_signed);
         const std::string prefixes =
@@ -174,7 +174,7 @@ void run_signature_rule_tests() {
         expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_permitted");
     });
 
-    run_test("RSA-PSS signature parameters are reported", {}, [&] {
+    run_test("RSA-PSS signature parameters are reported", [&] {
         write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_PSS);
         start_process(base);
         check_signature_algorithm(
@@ -200,12 +200,12 @@ void run_signature_rule_tests() {
         {"unknown mask generation function", SIGNED_PSS_OTHER_MGF},
     };
     for (const PssParameterCase &row : pss_parameter_cases) {
-        run_test(row.name, {}, [&] {
+        run_test(row.name, [&] {
             expect_verify_refused(encode_base64(row.document), CODE_SIGNATURE, "not_permitted");
         });
     }
 
-    run_test("signature algorithms and references", {}, [&] {
+    run_test("signature algorithms and references", [&] {
         write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
         for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
@@ -236,7 +236,7 @@ void run_signature_rule_tests() {
             CODE_SIGNATURE, "wrong_reference");
     });
 
-    run_test("signed element limits and canonicalization", {}, [&] {
+    run_test("signed element limits and canonicalization", [&] {
         for (int length : {256, 257}) {
             const std::string long_id(static_cast<size_t>(length), 'i');
             const std::string extension = "<samlp:Extensions><Signed ID=\"" + long_id + "\">" +
@@ -330,7 +330,7 @@ void run_signature_rule_tests() {
          SignatureReason::WRONG_REFERENCE},
     };
     for (const SignedElementCase &row : signed_element_cases) {
-        run_test(row.name, {}, [&] {
+        run_test(row.name, [&] {
             const std::string extension = "<samlp:Extensions><Signed" + row.attributes + ">" +
                                           row.signature + "secret</Signed></samlp:Extensions>";
             VerifiedMessage result =

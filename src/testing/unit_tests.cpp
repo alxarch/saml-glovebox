@@ -17,6 +17,7 @@ static int failures = 0;
 static std::string_view current_test;
 static RuleIds current_rules;
 static std::vector<std::string_view> all_rules;
+static bool list_rules_mode = false;
 
 static void report(const std::string &message) {
     if (!current_test.empty()) {
@@ -41,16 +42,23 @@ void check(bool condition, const char *expression, const std::source_location &l
     }
 }
 
+bool listing_rules() {
+    return list_rules_mode;
+}
+
 void run_test(std::string_view name, const RuleIds &rules, const std::function<void()> &body) {
-    const std::string_view previous_test = current_test;
-    const RuleIds previous_rules = current_rules;
-    current_test = name;
-    current_rules = rules;
     for (std::string_view rule : rules) {
         if (std::find(all_rules.begin(), all_rules.end(), rule) == all_rules.end()) {
             all_rules.push_back(rule);
         }
     }
+    if (list_rules_mode) {
+        return;
+    }
+    const std::string_view previous_test = current_test;
+    const RuleIds previous_rules = current_rules;
+    current_test = name;
+    current_rules = rules;
     try {
         body();
     } catch (const Refusal &refusal) {
@@ -67,6 +75,10 @@ void run_test(std::string_view name, const RuleIds &rules, const std::function<v
     current_rules = previous_rules;
 }
 
+void run_test(std::string_view name, const std::function<void()> &body) {
+    run_test(name, body);
+}
+
 const std::vector<std::string_view> &tested_rules() {
     static std::vector<std::string_view> sorted = [] {
         std::vector<std::string_view> result = all_rules;
@@ -79,8 +91,9 @@ const std::vector<std::string_view> &tested_rules() {
 int main(int argc, char **argv) {
     try {
         const bool list_rules = argc == 2 && std::string_view(argv[1]) == "--list-rules";
+        list_rules_mode = list_rules;
 
-        run_test("base64 and time helpers", {}, [] {
+        run_test("base64 and time helpers", [] {
             CHECK(!decode_base64("").has_value());
             CHECK(decode_base64("Zm9v") == std::optional<std::string>("foo"));
             CHECK(decode_base64(" Zm9v\n") == std::optional<std::string>("foo"));

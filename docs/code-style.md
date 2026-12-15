@@ -192,10 +192,12 @@ for each form. `src/json/` has the templates of reflect-cpp. These files and for
 The tests in `src/testing/` may use the forms below. They are the controlled exceptions
 that make a test name, its probe and its rule IDs visible in one table.
 
-- A test is one call to `run_test(name, rules, body)`. The body is a lambda, and the
-  second argument is the list of rule IDs that the test proves: the C++ counterpart of
-  the `@rule(...)` decorators of the Python profile tests. For example:
-  `run_test("eidas-RESP-02: a response assertion needs a NameID", {"eidas-RESP-02"}, ...)`.
+- A test is one call to `run_test(name, body)`. The body is a lambda. A test that proves
+  a profile rule calls `run_test(name, rules, body)`, with the rule IDs in the second
+  argument: the C++ counterpart of the `@rule(...)` decorators of the Python profile
+  tests. The test names the rule only when it checks that rule or its behaviour. For
+  example: `run_test("eidas-RESP-02: a response assertion needs a NameID",
+  {"eidas-RESP-02"}, ...)`.
 - An assertion is `CHECK(expression)`, or `CHECK_EQ(actual, expected)` when the two values
   can be printed. The runner reports the file, line, test name and, for `CHECK_EQ`, both
   values.

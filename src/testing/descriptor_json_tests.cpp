@@ -32,7 +32,7 @@ void run_descriptor_json_tests() {
          {profiles::SAML2INT, profiles::EIDAS}},
         {"round-trip sp all members", ROUNDTRIP_SP_ALL_MEMBERS_JSON, {profiles::WEB_SSO}},
     };
-    run_test("descriptor JSON decode and encode round trip", {}, [&] {
+    run_test("descriptor JSON decode and encode round trip", [&] {
         for (const ValidFixture &fixture : valid_fixtures) {
             const Descriptor descriptor = json::decode_descriptor(fixture.json);
             const SamlDescriptor saml = saml_of(descriptor);
@@ -83,14 +83,14 @@ void run_descriptor_json_tests() {
                                   name == "an unknown member"
                               ? "descriptor-JSON-02"
                               : "descriptor-JSON-01"));
-        run_test("descriptor JSON refuses " + name, {}, [&] { expect_decode_error(text, code); });
+        run_test("descriptor JSON refuses " + name, [&] { expect_decode_error(text, code); });
     }
 
-    run_test("descriptor rule default index is in the list", {}, [&] {
+    run_test("descriptor rule default index is in the list", [&] {
         expect_rule_problem(replace_once(base, "\"default_index\": 0", "\"default_index\": 7"),
                             "descriptor-INDEX-02");
     });
-    run_test("descriptor XML round-trip examples are valid", {}, [&] {
+    run_test("descriptor XML round-trip examples are valid", [&] {
         DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
         for (const ValidFixture &fixture : valid_fixtures) {
             const SamlDescriptor descriptor = saml_of(json::decode_descriptor(fixture.json));

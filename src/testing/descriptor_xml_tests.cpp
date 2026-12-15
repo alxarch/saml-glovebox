@@ -23,7 +23,7 @@ void run_descriptor_xml_tests() {
     const std::string base = written_xml(descriptor, issuance);
     const std::vector<profiles::Profile> conforms_to = {profiles::WEB_SSO};
 
-    run_test("descriptor XML law 1 for the examples", {}, [&] {
+    run_test("descriptor XML law 1 for the examples", [&] {
         const std::vector<ValidFixture> examples = {
             {"web_sso sp", VALID_SP_WEB_SSO_JSON, {profiles::WEB_SSO}},
             {"web_sso idp", VALID_IDP_WEB_SSO_JSON, {profiles::WEB_SSO}},
@@ -93,7 +93,7 @@ void run_descriptor_xml_tests() {
         {"CDATA and references", cdata},
     };
     for (const Law2Case &row : law2) {
-        run_test("descriptor XML accepts " + std::string(row.name), {}, [&] {
+        run_test("descriptor XML accepts " + std::string(row.name), [&] {
             CHECK(row.xml != base);
             const ReadDescriptor read = read_xml(row.xml, conforms_to);
             const std::string written = written_xml(read.descriptor, read.issuance);
@@ -176,7 +176,7 @@ void run_descriptor_xml_tests() {
          "descriptor-XML-16"},
     };
     for (const XmlErrorCase &row : cases) {
-        run_test("descriptor XML refuses " + std::string(row.name), {}, [&] {
+        run_test("descriptor XML refuses " + std::string(row.name), [&] {
             CHECK(row.xml != base);
             expect_xml_error(row.xml, row.code, conforms_to);
         });

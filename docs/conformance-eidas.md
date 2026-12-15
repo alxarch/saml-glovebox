@@ -1,12 +1,13 @@
 # Conformance proof: eidas
 
 The proof suite is `test/test_profile_eidas.py` and the C++ tests of `src/testing/`. Each
-Python test names the rule IDs that it proves in the `@rule(...)` marker; each C++ test
-names them in the second argument of `run_test` (for example
-`run_test("...", {"eidas-RESP-02"}, ...)`). `CoverageTest.test_every_rule_has_a_test`
-compares the union of the Python markers and the rule IDs that
-`saml-glovebox-unit-test --list-rules` reports with the rule table of the profile in
-`process.info`.
+Python test names the rule IDs that it proves in the `@rule(...)` marker; a C++ test
+that proves a rule names it in the second argument of `run_test` (for example
+`run_test("...", {"eidas-RESP-02"}, ...)`). A C++ test of any other rule calls
+`run_test(name, body)`. `CoverageTest.test_every_rule_has_a_test` compares the union of
+the Python markers and the rule IDs that `saml-glovebox-unit-test --list-rules` reports
+with the rule table of the profile in `process.info`; the list command does not run the
+tests.
 
 The tags are the D3 tags: `security` rules refuse an incoming message; `interop` rules are
 enforced on outgoing messages only. The current profile covers the cryptographic rules,

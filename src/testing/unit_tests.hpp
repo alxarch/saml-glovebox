@@ -9,9 +9,9 @@
 #include <type_traits>
 #include <vector>
 
-// The rule IDs that a test proves. The second argument of run_test is the C++ form of
-// the @rule decorators of the Python profile tests: it is written on the line of the test
-// and the runner can report the union for a coverage check.
+// The profile rule IDs that a test proves. A test that proves a profile rule names them
+// in the second argument of run_test, the C++ form of the @rule decorators of the Python
+// profile tests. A test of any other rule calls run_test(name, body).
 using RuleIds = std::vector<std::string_view>;
 
 void check(bool condition, const char *expression, const std::source_location &location);
@@ -40,6 +40,8 @@ void check_equal(const Actual &actual, const Expected &expected, const char *act
                          location);
 }
 void run_test(std::string_view name, const RuleIds &rules, const std::function<void()> &body);
+void run_test(std::string_view name, const std::function<void()> &body);
+bool listing_rules();
 void run_signature_tests();
 void run_metadata_signature_tests();
 void run_metadata_tests();

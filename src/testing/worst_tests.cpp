@@ -79,15 +79,17 @@ void run_fixture() {
 } // namespace
 
 void run_worst_tests() {
-    run_fixture();
+    if (!listing_rules()) {
+        run_fixture();
+    }
 
-    run_test("message size limits", {}, [] {
+    run_test("message size limits", [] {
         (void)verify_ok(response("", "<a>" + std::string(2090000, 'x') + "</a>"));
         expect_refused(response("", "<a>" + std::string(2097152, 'x') + "</a>"), CODE_LIMIT,
                        "message_too_large");
     });
 
-    run_test("parser element limits", {}, [] {
+    run_test("parser element limits", [] {
         std::string content;
         for (int number = 0; number < 9990; number++) {
             content += "<a/>";
@@ -99,7 +101,7 @@ void run_worst_tests() {
         expect_refused(response("", content), CODE_LIMIT, "too_many_elements");
     });
 
-    run_test("parser attribute limits", {}, [] {
+    run_test("parser attribute limits", [] {
         std::string one = "<a";
         for (int number = 0; number < 64; number++) {
             one += " a" + std::to_string(number) + "=\"x\"";
@@ -116,7 +118,7 @@ void run_worst_tests() {
         expect_refused(response("", many), CODE_LIMIT, "too_many_attributes");
     });
 
-    run_test("parser depth and namespace limits", {}, [] {
+    run_test("parser depth and namespace limits", [] {
         const std::string deep_ok =
             repeat("<a>", 62) + std::string(2000000, 'x') + repeat("</a>", 62);
         (void)verify_ok(response("", deep_ok));
@@ -132,7 +134,7 @@ void run_worst_tests() {
                        CODE_LIMIT, "namespace_too_long");
     });
 
-    run_test("signed element with a long ID", {}, [] {
+    run_test("signed element with a long ID", [] {
         const std::string long_id(1000000, 'x');
         VerifiedMessage result = verify_ok(
             response("", "<samlp:Extensions>" + signed_element(long_id) + "</samlp:Extensions>"));
@@ -142,7 +144,7 @@ void run_worst_tests() {
         }
     });
 
-    run_test("signed elements that do not verify", {}, [] {
+    run_test("signed elements that do not verify", [] {
         std::string content;
         for (int number = 0; number < 60; number++) {
             std::string inner;
@@ -156,7 +158,7 @@ void run_worst_tests() {
         check_removed(result.removed, 60, SignatureReason::NOT_VERIFIED);
     });
 
-    run_test("signature removal rules", {}, [] {
+    run_test("signature removal rules", [] {
         const std::string reference = "<ds:Reference URI=\"#_s0\"><ds:DigestMethod Algorithm=\"" +
                                       DIGEST_SHA256 +
                                       "\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference>";
@@ -199,14 +201,14 @@ void run_worst_tests() {
              SignatureReason::WRONG_REFERENCE, 1},
         };
         for (const RemovalCase &row : cases) {
-            run_test(row.name, {}, [&] {
+            run_test(row.name, [&] {
                 VerifiedMessage result = verify_ok(row.document);
                 check_removed(result.removed, row.count, row.reason);
             });
         }
     });
 
-    run_test("65 signatures are refused", {}, [] {
+    run_test("65 signatures are refused", [] {
         std::string content;
         for (int number = 0; number < 65; number++) {
             content += signed_element("_s" + std::to_string(number));
@@ -215,7 +217,7 @@ void run_worst_tests() {
                        CODE_LIMIT, "too_many_signatures");
     });
 
-    run_test("63 signatures with a wrong reference", {}, [] {
+    run_test("63 signatures with a wrong reference", [] {
         std::string content;
         for (int number = 0; number < 63; number++) {
             content += signed_element("_s" + std::to_string(number), "", fake_signature("_other"));
@@ -225,7 +227,7 @@ void run_worst_tests() {
         check_removed(result.removed, 63, SignatureReason::WRONG_REFERENCE);
     });
 
-    run_test("PrefixList with 100000 prefixes", {}, [] {
+    run_test("PrefixList with 100000 prefixes", [] {
         std::string prefixes;
         for (int number = 0; number < 100000; number++) {
             if (number != 0) {
