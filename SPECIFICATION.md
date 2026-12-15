@@ -2005,7 +2005,7 @@ saml-glovebox schema publish-request
 | `--verified DIR` | The verified directory: stage A writes it, stage B reads it |
 | `--downloads DIR` | Stage B: the downloads of the host, for `confirmed_at`. Read only |
 | `--key FILE` | Stage B: the publisher private key, PEM. Read one time, with the rules of section 10.1 |
-| `--certificate FILE` | Stage B: the publisher certificate, PEM. It must agree with `--key` (section 13.2) |
+| `--certificate FILE` | Stage B: the publisher certificate, PEM. It must agree with `--key` (section 13.2), and it must be valid at the time of the run: not before `notBefore`, and before `notAfter` |
 | `--out DIR` | Stage B: the output directory (13.5.9) |
 | `--channel NAME` | Stage B: only these channels. Repeatable. Default: each channel of the request |
 
@@ -2015,6 +2015,12 @@ option that the command does not know. **The real executable has no option for t
 methods), so that an operator cannot give a false time to the publisher. The table of the
 commands (section 4.1) marks the option as one of the test executable: for the real
 executable it is an option that is not known, and its help does not show it.
+
+Stage B refuses the start when the publisher certificate is not valid at the time of the
+run. A run time before `notBefore`, or at or after `notAfter`, is an input error. The
+validity of each published descriptor is limited by `notAfter` (13.5.8), so a certificate
+with no positive remaining validity would otherwise remove every selected descriptor and
+leave an empty channel.
 
 `saml-glovebox schema publish-request` writes the bytes of
 [publish-request.schema.json](publish-request.schema.json), which the build puts in the

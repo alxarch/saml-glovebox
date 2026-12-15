@@ -660,6 +660,28 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(status, EXIT_OK, lines)
         self.assertIn("result", work.describe(saml.IDP))
 
+    def test_publisher_certificate_must_be_valid_at_the_run_time(self):
+        for offset in [-86400, 31 * 86400]:
+            with self.subTest(offset=offset):
+                work = Workspace()
+                work.add_source(FEED)
+                work.add_body(FEED, unsigned([entity(saml.IDP)]))
+                status, lines = work.publish(
+                    extra=("--now", utc(offset)), executable=TEST_EXECUTABLE
+                )
+                self.assertEqual(status, EXIT_INPUT, lines)
+                self.assertTrue(
+                    any(
+                        "the publisher certificate is not valid at the time of the run"
+                        in line.get("text", "")
+                        for line in lines
+                    ),
+                    lines,
+                )
+                self.assertFalse(
+                    os.path.exists(os.path.join(work.out, "default", "current"))
+                )
+
     def test_selection_by_priority_and_omit(self):
         work = Workspace()
         work.add_source(FEED, mode="configured", priority=0)
