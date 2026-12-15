@@ -4,7 +4,7 @@ The command reads the descriptor of section 13.1, the file that the process read
 tests take the valid examples of test/descriptor/valid, give each one new keys, and sign
 it. The process then starts with the same descriptor and key (`saml-glovebox jsonrpc check`), the
 signature verifies, and the command itself has already checked the XML with the strict
-reader (the internal reader tests are in src/testing/descriptor_tests.cpp).
+reader (the internal reader tests are in src/testing/descriptor_xml_tests.cpp).
 """
 
 import copy

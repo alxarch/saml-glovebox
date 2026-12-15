@@ -1,0 +1,105 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "eidas"
+  ],
+  "role": "sp",
+  "entity_id": "https://connector.example.eu/metadata",
+  "authn_requests_signed": true,
+  "want_assertions_signed": true,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIEOzCCAqOgAwIBAgIUYWshl13ZU7onGoVq9QLgDF0ZPeowDQYJKoZIhvcNAQELBQAwLTErMCkGA1UEAwwiY29ubmVjdG9yLXNpZ25pbmctMjAyNi5leGFtcGxlLm9yZzAeFw0yNjEyMDYxOTE4NTJaFw0zNjEyMDMxOTE4NTJaMC0xKzApBgNVBAMMImNvbm5lY3Rvci1zaWduaW5nLTIwMjYuZXhhbXBsZS5vcmcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDM6RhMnvO0yX/ceJhL6WWcKBCURqOw9XY+3lOJk5aZaimOx1vd2oYyxp8BdfFM28J2Bjk4nHK5KNdkuA54YyX09n3MtbM2e5G8FLqQvhp6FGTpMV7SpX8U8CYfejEwxKHFf7xdqJ27aljsS+y0uEAjStBNl+8JFaoTqCBjDs+gWjebnZ1a8erj4uJ0ZRmCBp/k2+BJNdtZC+lTlI8VLD5dV15hYZy2P2swnrRXPYeDoLovfwN5uAmPYfHLjT888muw7uKIk2ryzoSAbBBhYx71JPh2Uvxi+D0RSMHvpIwIq/mo9lloSKC2ajKt3HRsMYg+dD9Uj3Sum7Qn90VBspeSv0B7QKOG/883pPDhBctSc/w+mfHsiP5UTMb5Kg4VpAtgURMIUZ8gqZ/JAUWptpzeU1hIgkY2hvsmp+AqZtrLc2paW1U0kinJdGqP63DlOyzv4x4Q6buekeLILLJSU+2lylwH4bAQet5yC1uputogiOQjRh0BlrhPxq3B8CY7VisCAwEAAaNTMFEwHQYDVR0OBBYEFCHAaQzeuQfciTdMOdlaNGVpqKMmMB8GA1UdIwQYMBaAFCHAaQzeuQfciTdMOdlaNGVpqKMmMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAMXitCoyay/Hi80qZ1bBkXQB7zo0NxzLdIaKDriHlf78gycCzntdAYNL/ehFXKSXY8hPTY+6h67HRhTg+NjLm/4fw635yGjIKh0xzC7qfic3Gga2ewxiLcn8fgV8yTRYubXaLDnC9uQnjFDTqPrujX3Qqn5oI8M6mlOidbZHkWtb7tKwat/bjuWTsj9Hv2Zb8q5LINBnP10Kv08sTDdQ+SelfbHHjU/hWGQweQAe+IeIfTBUJvH9foObvv38kulmPlYcd5X5PUnmdXRB0elhqEiy1MTM9sqix6Z88WzebRbvR5qVVlPzBVq/r3l9TlgnKGxqiJ+x6zWDkLqMvc0ZEI/fE+UiRIyuap1MG4DtsIPf5l+ENfljdHGJZXbZB/oTjqGVmX+rni5GLhufMg8/C68s6F9NTIQaSbU2PL2g6GVtH9QX9mDwNcEmKZipN7lyHwLSORm76W2QLogNIuvck5QUC4TEbRWi1sAXOghtFRfT+NuPqk9psEhNvPvFo5kbUg=="
+      }
+    },
+    {
+      "use": "encryption",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIEQTCCAqmgAwIBAgIULaAIxO/w3RcsBJvquBXaVq6b2oowDQYJKoZIhvcNAQELBQAwMDEuMCwGA1UEAwwlY29ubmVjdG9yLWVuY3J5cHRpb24tMjAyNi5leGFtcGxlLm9yZzAeFw0yNjEyMDYxOTE4NTJaFw0zNjEyMDMxOTE4NTJaMDAxLjAsBgNVBAMMJWNvbm5lY3Rvci1lbmNyeXB0aW9uLTIwMjYuZXhhbXBsZS5vcmcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDCvX8hswYf3SvbMZtWG1kp+Rh+1Fr0Ra16tNZoNkODunBM1kf7YXuuJ1EcG0f1MHkUrcOM7fvuuEMXZeCxAfck7+SCjOdgqPT73b4A8zqWjDQ8O5Gn0xhFzXwtLcUruUHqzVYLrYcBPijec0CEdFgA9V5xv60cz8ezKxrIYGm7r4l9QTW2TaF38cYFRCF42SxIIil5REarsFjFyR64xmli3NIumLp1pmgoH5+ZESmNKerzMKvmfKVulJR7SD+SEKJ/Ls185/qzfQB9HtcRQgT0tFq5WV+iG5FZ0OBVBoJKvofGvtUTY9LrqMawxjAnQhpFCrNYyPfYr/M1J5/ju+uOT5fohJTkQ5HX43TTMwQN0rGQ15zK8kJMhbMRShAfeS0mFgKZA2q7FIbt/WaL+HNXJeZhyRJKpLcUi4xvftuLW/clqtCYzG2HDlRBTV+/e7NK4n2O4gXhB52HYGmj8AVULPpQdYAZn3O1hMSvqSr3hlP9THu+1mkO7ii0/cB+z6kCAwEAAaNTMFEwHQYDVR0OBBYEFNwRBmhgIK8FAKgN5coQQJ1vOt6JMB8GA1UdIwQYMBaAFNwRBmhgIK8FAKgN5coQQJ1vOt6JMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAIoyuqeDA1mDkN95mrUEp2jDH3VUeW75k4VMsL5G7WGhyaq63pnyV9Qcb0jemq/6fmaXWJDuXQ1Vr+P0zt5mfrSp7cWmhzsnlwDpz5ouS+vhJ9KGHyDLPZt9FNBFol1nu0KPdPdMoUG7P0mvCqRKkVdsYaTw5PK1uKuHhoNiGkGsq3EWAYrKtEXwK51xzcE7Cvt9UAaz+wAcSvBGMQlEmDkqcZs8imtU22nR/YgeziViorUubHOxYb8hrkBZ+jxLCXw/UUo29gzJOZnyZdm0+LzZbpcMiPUbXC27yw1ln8DoL6/GViY1PRYOg8VJJfWkevxLhwDGM0Dz+c5lNwzLIylo2LMDcHENbNNy5wUJi7Ex3tMIF/KqeB35U0A1paCPyUiRlv2JkLjhcHMWRal1SiMnCFF4wfuXnr3aS1mCD3fCF78Y//ZWQZSn+MChnvSalmrkQDZUg3+QFC+myYwBv/pR0ioerE6bdJeZtUWufyCWoUvhJ3UT49DvVEf4eglP7w=="
+      },
+      "content_encryption_methods": [
+        "aes256-gcm",
+        "aes128-gcm"
+      ],
+      "key_transport_methods": [
+        "rsa-oaep-sha256"
+      ]
+    }
+  ],
+  "assertion_consumer_services": {
+    "default_index": 0,
+    "endpoints": [
+      {
+        "index": 0,
+        "binding": "post",
+        "location": "https://connector.example.eu/acs"
+      }
+    ]
+  },
+  "eidas": {
+    "node_country": "SE",
+    "sp_type": "public"
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://node.example.eu/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "email_addresses": [
+        "mailto:ops@example.eu"
+      ]
+    },
+    {
+      "type": "support",
+      "company": "Example Agency",
+      "email_addresses": [
+        "mailto:support@example.eu"
+      ],
+      "telephone_numbers": [
+        "+46 8 123 456"
+      ]
+    }
+  ],
+  "algorithm_support": {
+    "digest_methods": [
+      "sha512",
+      "sha384",
+      "sha256"
+    ],
+    "signing_methods": [
+      {
+        "method": "rsa-pss-sha256",
+        "min_key_bits": 3072
+      },
+      {
+        "method": "ecdsa-sha384",
+        "min_key_bits": 384,
+        "max_key_bits": 521
+      }
+    ]
+  }
+}

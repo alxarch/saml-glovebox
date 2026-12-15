@@ -6,11 +6,13 @@
 #include <optional>
 #include <string>
 
+#include "../process.hpp"
 #include "../verify.hpp"
 
 extern const std::string NAMESPACES;
 extern const std::string ENVELOPED;
 extern const std::string EXCLUSIVE;
+extern const std::string INCLUSIVE;
 extern const std::string RSA_SHA256;
 extern const std::string DIGEST_SHA256;
 
@@ -43,3 +45,16 @@ Expectation response_expectation();
 void expect_verify_refused(const std::string &encoded, const Expectation &expectation,
                            int32_t code, const std::string &detail);
 void expect_verify_refused(const std::string &encoded, int32_t code, const std::string &detail);
+
+extern std::string fixture_directory;
+Settings fixture_settings();
+
+std::string assertion(const std::string &assertion_id, const std::string &content = "",
+                      const std::string &text = "user@example.org",
+                      const std::string &signature = "");
+std::string response_with_issuer(const std::string &issuer);
+void expect_verify_ok(const std::string &encoded);
+Expectation policy_expectation(SignaturePolicy policy);
+std::string padded_message(size_t size);
+void check_signature_algorithm(const VerifiedMessage &message, SignatureMethod method,
+                               DigestMethod digest);

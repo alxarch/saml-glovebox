@@ -1,6 +1,6 @@
 """Tests of the XML of a descriptor.
 
-The internal writer and strict reader are tested in src/testing/descriptor_tests.cpp:
+The internal writer and strict reader are tested in src/testing/descriptor_xml_tests.cpp:
 the round trip, the ignored members, the accepted XML variants and the refusal codes. This
 module keeps the externally visible part and the rich descriptors that test_start.py
 uses: the production `metadata sign` command writes a fixed XML document and reads it back

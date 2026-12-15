@@ -204,8 +204,9 @@ that make a test name, its probe and its rule IDs visible in one table.
   `src/testing/content_tests.cpp` are the example.
 - An XML message, metadata file, certificate, descriptor or key is a file under
   `src/testing/fixtures/`. Its file name says what it is, and `signature_fixtures.hpp`
-  gives the C++ name with a one-line comment. `signature_fixtures.cpp` embeds the files
-  with `#embed`; a fixture is not a long string in a test.
+  gives the C++ name with a one-line comment. `signature_fixtures.cpp` and
+  `descriptor_fixtures.cpp` embed the files with `#embed`; a fixture is not a long string
+  in a test.
 
 ## Namespaces
 

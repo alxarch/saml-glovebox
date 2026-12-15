@@ -1,0 +1,307 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "web_sso"
+  ],
+  "role": "idp",
+  "entity_id": "https://idp.example.org/metadata",
+  "want_authn_requests_signed": false,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIBxjCCAUygAwIBAgIUe0vHy8almpnrtsQTQZ9DS78fMaUwCgYIKoZIzj0EAwIwGjEYMBYGA1UEAwwPaWRwLmV4YW1wbGUub3JnMB4XDTI2MTIwNjEzMDkxNloXDTM2MTIwMzEzMDkxNlowGjEYMBYGA1UEAwwPaWRwLmV4YW1wbGUub3JnMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE0biPXlD0zNLa1G5IhjkWWecsWLmMZ2Zs7bBQ0vCk6jFy3DV9j1wBkIyRZ+NHTwNERoNK/+OTCMEjLbDUkUbkV9igP3UtVTxvSYOz1x0mlhJ224M92EG1zkI9y9XzpTzOo1MwUTAdBgNVHQ4EFgQUyuHXWvhqCSlZhG5behRY9zPmn0cwHwYDVR0jBBgwFoAUyuHXWvhqCSlZhG5behRY9zPmn0cwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNoADBlAjEA4jzqU7Pmk/nUnTKFm3ZKPtn3/aCC//ZF25G2hY6LqB5Z4Dx2tKGv77LdhEhfRq4qAjAVaMlIpUc9c+Y5rUIm69459VhQyrHBlRlvjFpj3fcS3gTWWfYKeZSIpkhP8VoTrs8="
+      }
+    },
+    {
+      "use": "signing_and_encryption",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "QUJD"
+      },
+      "content_encryption_methods": [
+        "aes256-gcm",
+        "tripledes-cbc"
+      ],
+      "key_transport_methods": [
+        "rsa-oaep-mgf1p"
+      ]
+    }
+  ],
+  "single_sign_on_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.org/sso"
+    },
+    {
+      "binding": "post",
+      "location": "https://idp.example.org/sso"
+    }
+  ],
+  "single_logout_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.org/slo"
+    }
+  ],
+  "name_id_formats": [
+    "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+    "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
+  ],
+  "scopes": [
+    {
+      "match": "literal",
+      "value": "example.org"
+    },
+    {
+      "match": "regexp",
+      "pattern": "^.+\\.example\\.org$"
+    }
+  ],
+  "ui_info": {
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "logos": [
+      {
+        "url": "https://idp.example.org/logo.png",
+        "width_pixels": 200,
+        "height_pixels": 80,
+        "lang": "en"
+      }
+    ]
+  },
+  "disco_hints": {
+    "ip_hints": [
+      "192.0.2.0/24",
+      "2001:db8::/32"
+    ],
+    "domain_hints": [
+      "example.org"
+    ],
+    "geolocation_hints": [
+      "geo:37.98,23.73"
+    ]
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://www.example.org/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "given_name": "Operations",
+      "email_addresses": [
+        "mailto:ops@example.org"
+      ]
+    }
+  ],
+  "registration": {
+    "authority": "https://federation.example.net/",
+    "instant": "2024-03-01T09:00:00Z",
+    "policies": [
+      {
+        "lang": "en",
+        "url": "https://federation.example.net/policy"
+      }
+    ]
+  },
+  "entity_extensions": [
+    {
+      "content": "empty",
+      "namespace": "https://extension.example.org/ns",
+      "name": "Flag"
+    },
+    {
+      "content": "empty",
+      "namespace": "https://extension.example.org/ns",
+      "name": "FlagWithAttributes",
+      "attributes": {
+        "level": "1",
+        "{http://www.w3.org/XML/1998/namespace}lang": "en",
+        "{https://extension.example.org/other}kind": "a b"
+      }
+    },
+    {
+      "content": "text",
+      "namespace": "https://extension.example.org/ns",
+      "name": "Note",
+      "text": "level 1 text"
+    },
+    {
+      "content": "text",
+      "namespace": "https://extension.example.org/ns",
+      "name": "NoteWithAttributes",
+      "attributes": {
+        "kind": "x"
+      },
+      "text": " text with spaces "
+    },
+    {
+      "content": "elements",
+      "namespace": "https://extension.example.org/ns",
+      "name": "Group",
+      "attributes": {
+        "level": "1"
+      },
+      "elements": [
+        {
+          "content": "empty",
+          "namespace": "https://extension.example.org/ns",
+          "name": "L2Empty"
+        },
+        {
+          "content": "text",
+          "namespace": "https://extension.example.org/ns",
+          "name": "L2Text",
+          "text": "two"
+        },
+        {
+          "content": "elements",
+          "namespace": "https://extension.example.org/ns",
+          "name": "L2Group",
+          "elements": [
+            {
+              "content": "empty",
+              "namespace": "https://extension.example.org/ns",
+              "name": "L3Empty",
+              "attributes": {
+                "a": ""
+              }
+            },
+            {
+              "content": "text",
+              "namespace": "https://extension.example.org/ns",
+              "name": "L3Text",
+              "text": "three"
+            },
+            {
+              "content": "elements",
+              "namespace": "https://extension.example.org/ns",
+              "name": "L3Group",
+              "attributes": {
+                "level": "3"
+              },
+              "elements": [
+                {
+                  "content": "empty",
+                  "namespace": "https://extension.example.org/ns",
+                  "name": "L4Empty"
+                },
+                {
+                  "content": "text",
+                  "namespace": "https://extension.example.org/ns",
+                  "name": "L4Text",
+                  "attributes": {
+                    "level": "4"
+                  },
+                  "text": "four"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "role_extensions": [
+    {
+      "content": "empty",
+      "namespace": "https://extension.example.org/ns",
+      "name": "Flag"
+    },
+    {
+      "content": "empty",
+      "namespace": "https://extension.example.org/ns",
+      "name": "FlagWithAttributes",
+      "attributes": {
+        "level": "1",
+        "{http://www.w3.org/XML/1998/namespace}lang": "en",
+        "{https://extension.example.org/other}kind": "a b"
+      }
+    },
+    {
+      "content": "text",
+      "namespace": "https://extension.example.org/ns",
+      "name": "Note",
+      "text": "level 1 text"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "urn:oid:1.3.6.1.4.1.5923.1.1.1.6",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "friendly_name": "eduPersonPrincipalName"
+    },
+    {
+      "name": "urn:oid:2.5.4.3",
+      "values": [
+        {
+          "type": "text",
+          "text": "a value"
+        },
+        {
+          "type": "typed_text",
+          "xsi_type": {
+            "namespace": "http://www.w3.org/2001/XMLSchema",
+            "name": "anyURI"
+          },
+          "text": "https://example.org/x"
+        },
+        {
+          "type": "typed_text",
+          "xsi_type": {
+            "namespace": "http://www.w3.org/2001/XMLSchema",
+            "name": "string"
+          },
+          "text": ""
+        }
+      ]
+    }
+  ],
+  "entity_attributes": [
+    {
+      "name": "http://macedir.org/entity-category",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "values": [
+        {
+          "type": "text",
+          "text": "http://refeds.org/category/research-and-scholarship"
+        }
+      ]
+    }
+  ],
+  "algorithm_support": {
+    "signing_methods": [
+      {
+        "method": "rsa-sha1"
+      },
+      {
+        "method": "ecdsa-sha512",
+        "max_key_bits": 521
+      }
+    ]
+  }
+}

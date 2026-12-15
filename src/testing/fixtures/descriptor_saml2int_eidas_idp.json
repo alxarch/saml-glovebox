@@ -1,0 +1,113 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "saml2int",
+    "eidas"
+  ],
+  "role": "idp",
+  "entity_id": "https://idp.example.eu/metadata",
+  "want_authn_requests_signed": true,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIB6jCCAXCgAwIBAgIUWfQkwWLKy6wbQ3e5DyRAIoiKgfQwCgYIKoZIzj0EAwIwLDEqMCgGA1UEAwwhaWRwLXNpZ25pbmctcDM4NC0yMDI2LmV4YW1wbGUub3JnMB4XDTI2MTIwNjE5MTg1MloXDTM2MTIwMzE5MTg1MlowLDEqMCgGA1UEAwwhaWRwLXNpZ25pbmctcDM4NC0yMDI2LmV4YW1wbGUub3JnMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAEfbJwCG8pHEyYsoXxFV2Eao7IBoMhwRgoLYrroOgibdMi115xTM7fyEK0FLy4g4h436c8XsTiCFmDsWCXoMyryr62FDeUp3V4OwYP71k8/Df6x+d/E6i77Luk7TE0iYcMo1MwUTAdBgNVHQ4EFgQUwHqOmJasAGtIhdaLdcWDy+RPtYMwHwYDVR0jBBgwFoAUwHqOmJasAGtIhdaLdcWDy+RPtYMwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNoADBlAjEA6Rob8RVGgOJvBomG1hUFoTkwbs3S8UWhEQh5lRoPmXYQ02yJpcwf20cG+ZMzeWTRAjB0MKJ5cUMsCyM2FnwYa/ZkIiIGIpc1axrB1Xh/QhrldssiPl2f7X0koY6JnkRybi0="
+      }
+    }
+  ],
+  "single_sign_on_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.eu/sso"
+    }
+  ],
+  "single_logout_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.eu/slo"
+    }
+  ],
+  "scopes": [
+    {
+      "match": "literal",
+      "value": "example.eu"
+    }
+  ],
+  "ui_info": {
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example identity provider"
+      }
+    ]
+  },
+  "eidas": {
+    "node_country": "SE"
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example eIDAS Node"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://node.example.eu/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "email_addresses": [
+        "mailto:ops@example.eu"
+      ]
+    }
+  ],
+  "entity_attributes": [
+    {
+      "name": "http://eidas.europa.eu/entity-attributes/supported-encryption-algorithms",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "values": [
+        {
+          "type": "typed_text",
+          "xsi_type": {
+            "namespace": "http://www.w3.org/2001/XMLSchema",
+            "name": "string"
+          },
+          "text": "http://www.w3.org/2009/xmlenc11#aes256-gcm"
+        },
+        {
+          "type": "typed_text",
+          "xsi_type": {
+            "namespace": "http://www.w3.org/2001/XMLSchema",
+            "name": "string"
+          },
+          "text": "http://www.w3.org/2009/xmlenc11#aes128-gcm"
+        }
+      ]
+    }
+  ],
+  "algorithm_support": {
+    "digest_methods": [
+      "sha256"
+    ],
+    "signing_methods": [
+      {
+        "method": "ecdsa-sha256",
+        "min_key_bits": 384
+      }
+    ]
+  }
+}

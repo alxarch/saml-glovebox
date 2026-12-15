@@ -1,0 +1,102 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "saml2int"
+  ],
+  "role": "sp",
+  "entity_id": "https://sp.example.org/metadata",
+  "authn_requests_signed": true,
+  "want_assertions_signed": false,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIDLTCCAhWgAwIBAgIUYCi9xl+6sKu6SJziU5sqX0JhSSQwDQYJKoZIhvcNAQELBQAwJjEkMCIGA1UEAwwbc3Atc2lnbmluZy0yMDI2LmV4YW1wbGUub3JnMB4XDTI2MTIwNjE5MTg1M1oXDTM2MTIwMzE5MTg1M1owJjEkMCIGA1UEAwwbc3Atc2lnbmluZy0yMDI2LmV4YW1wbGUub3JnMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxozSfa/n1NALQHsPZ8HzcPBrJC8Zk8Xg+ZZeNqlhgstYSfhI3MWtw+UNPOWUmWNM54JKMfWzcfhz+fQidMHamx7yXIiZLlFFmtSp+czMzTQQ2BWeCscV8iRqdpqlDmcqHIVK+IwHs2lpVWqf87IDEqa7Oo1jOo+81byK0oT8i/Zyhy5T3nd5QbSOnhBFLpuCsXT8a5+/WCuuVqOrJGCsE9cpUyRs783DDXhDyNCD0pLbBuDblIo7izaCmq4jfFGGAtIjWkQOE6ssFpI2QfxtWZZNNglhC0+0WXjTxv5MnXctL9VRy+5lsIY7yOzqkOypjUG6rCXhpp6HGegxRkIbKQIDAQABo1MwUTAdBgNVHQ4EFgQURvUoBdjfMCkhUFLy5Jwbi2uD4fowHwYDVR0jBBgwFoAURvUoBdjfMCkhUFLy5Jwbi2uD4fowDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAjWzIaXuHbsz2C8O0dqOLg/wss+0cGxLZN3YwXOpbMQ+0tLioVWnVwgU0ViKWVlgRxFR/oY8wmMHcduxg75dajug5uQstzq+m+jFUshzM7SFVwZ6H7THyFWXbvhqMjQR9b11Yg/7ehki9cHX+VoBIqwKKeyEPHAN4ted3L3kco73fbRLsOrrmpKv59cAuYVnAhzHUuqvaMLdn71qpKalnr6bJXSxXyMzfvP/8BPw47UJEMh8La2Opn5amFU6qfPcRfIM6WyE2PwrAXmjZE4HbZvcFM+Hmh7H0OSDQTeCm4NwfY7EQTG4wJj6BzSCcXGXprxUxOF0n8Kn46Gj4faLnMg=="
+      }
+    },
+    {
+      "use": "encryption",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIDMzCCAhugAwIBAgIUZUpgJ/6tjVd8XAsBY69P48/bL0owDQYJKoZIhvcNAQELBQAwKTEnMCUGA1UEAwwec3AtZW5jcnlwdGlvbi0yMDI2LmV4YW1wbGUub3JnMB4XDTI2MTIwNjE5MTg1M1oXDTM2MTIwMzE5MTg1M1owKTEnMCUGA1UEAwwec3AtZW5jcnlwdGlvbi0yMDI2LmV4YW1wbGUub3JnMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmNN/XmS6D/DxEF63JbrqEFdnYSRJkis5HyXpmDIFBp5kHRgDBibJemT8AA5GWE5v+fM5Vf3TNNkgq8kXNidvFbIR7WIoscvH4DZy95I/cK9mkCEueDKEgc3i/ekjMn2OFnndBJgmeYZAgy9va5N3tQWXvpClBb3Bdv9EbQ7vxrEnHMDdFCnrkzST+CTNT+u9kQBMkDWYSLUtNIVslKU1x0mHWRwrXAQDYthpWzdKVNADn3RY6tUbW/mfGPneemd+E0XfTwzOixWQ+uuHFGyOdhB5UHdfo3bfKUJOW2Yfa+Kf6p7lyGvRQm0pbQUwDR8VLA2uOhTkf86H5iGRh4xCHwIDAQABo1MwUTAdBgNVHQ4EFgQULFHMbTAkV/HQhzDJI9Gsbmg3CRowHwYDVR0jBBgwFoAULFHMbTAkV/HQhzDJI9Gsbmg3CRowDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAeAhIhNF74WaW/h4lZEq1kDrlHQsyJJieaUZD+lKYHPZa9QEVphZx+ELGR1gXxPIsf63E36sEL6IqjaNGSx+WwQJsNEaNS8oua1iFOZ7mojYtBflycV+0E5mfcyanjT8aTvG9R4mz63060HMqfehQ/ZHEIq+6K4ucE+k+4GgoRTdw3vxLpOPA8XAH+BvcQdIgv9ge8k0SjvvHmSeHxWxomdIE8Ry0o27zL67rCZ5NPezQTO9nKWo6pDHsvLBRU11ZmTlE4sXbljLfZ5SigBDXO+lSEkT1i8l2OS5yD9xXFmRpdVQVmd92v3EjSfVdOmioioCflhadUX2JtZm+rsBiSw=="
+      },
+      "content_encryption_methods": [
+        "aes256-gcm",
+        "aes128-gcm"
+      ],
+      "key_transport_methods": [
+        "rsa-oaep-mgf1p"
+      ]
+    }
+  ],
+  "assertion_consumer_services": {
+    "default_index": 1,
+    "endpoints": [
+      {
+        "index": 1,
+        "binding": "post",
+        "location": "https://sp.example.org/acs"
+      }
+    ]
+  },
+  "single_logout_services": [
+    {
+      "binding": "redirect",
+      "location": "https://sp.example.org/slo"
+    }
+  ],
+  "ui_info": {
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example service"
+      }
+    ]
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://www.example.org/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "given_name": "Operations",
+      "email_addresses": [
+        "mailto:ops@example.org"
+      ]
+    }
+  ],
+  "algorithm_support": {
+    "digest_methods": [
+      "sha256"
+    ],
+    "signing_methods": [
+      {
+        "method": "rsa-sha256",
+        "min_key_bits": 2048
+      },
+      {
+        "method": "ecdsa-sha256"
+      }
+    ]
+  }
+}

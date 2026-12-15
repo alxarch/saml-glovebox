@@ -4,7 +4,8 @@ The schema and the reference rules are in descriptor_reference.py and schema.py.
 production command `metadata sign` reads a descriptor as the start reads it: it refuses a
 value that does not have the form of the schema or that breaks a rule with a code. The
 valid examples are signed with new keys, as `test_metadata_sign.py` does. The internal
-decoder/encoder and XML reader/writer laws are in src/testing/descriptor_tests.cpp.
+decoder/encoder and XML reader/writer laws are in src/testing/descriptor_json_tests.cpp
+and src/testing/descriptor_xml_tests.cpp.
 """
 
 import copy

@@ -41,10 +41,15 @@ void check_equal(const Actual &actual, const Expected &expected, const char *act
 }
 void run_test(std::string_view name, const RuleIds &rules, const std::function<void()> &body);
 void run_signature_tests();
+void run_metadata_signature_tests();
+void run_metadata_tests();
+void run_verify_tests();
+void run_signature_rule_tests();
 void run_content_tests();
 void run_watchdog_tests();
 void run_rpc_tests();
-void run_descriptor_tests();
+void run_descriptor_json_tests();
+void run_descriptor_xml_tests();
 void run_worst_tests();
 const std::vector<std::string_view> &tested_rules();
 

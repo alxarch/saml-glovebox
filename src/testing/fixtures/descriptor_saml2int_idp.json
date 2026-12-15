@@ -1,0 +1,116 @@
+{
+  "document": "saml-glovebox-descriptor",
+  "version": 1,
+  "protocol": "saml",
+  "conforms_to": [
+    "saml2int"
+  ],
+  "role": "idp",
+  "entity_id": "https://idp.example.org/metadata",
+  "want_authn_requests_signed": false,
+  "keys": [
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIDLzCCAhegAwIBAgIUfqKSO34+zETmYfsopt0faHiMaZkwDQYJKoZIhvcNAQELBQAwJzElMCMGA1UEAwwcaWRwLXNpZ25pbmctMjAyNi5leGFtcGxlLm9yZzAeFw0yNjEyMDYxOTE4NTJaFw0zNjEyMDMxOTE4NTJaMCcxJTAjBgNVBAMMHGlkcC1zaWduaW5nLTIwMjYuZXhhbXBsZS5vcmcwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQC4LKUdjWsNX0EjJsRoeoB6KurnxaEx4UikqYL0mu2fYh+JEqbQKhDrW4WozTf7kXq2BCZAHBDkmft9iFy5BiR1xGDsj5qHUvhPD5FiEObMr7ZGtqYYqhkVm6+Ivob08aDJ12zJLkYmyzgMPU2JGFVdK56juCfagqNEF+fMWDuDcVFGnjV8s26I0uQh8ruaIpBSu1JTWSH+gnvsA+wmxzqRxZE/G9yUAD3WgW+pMUaC7ayZtNKtk/Ys7eTvVtt3ssCU94/Ek4W7dDsTyAiPO/d/S9Kc0nn1TGN1oMoHnnpidoHFkF3+4UaVQUY91xFJgiq7RKye61megzddsDMlj8q1AgMBAAGjUzBRMB0GA1UdDgQWBBTZNuxox/51dCX0y3M8ZYpAjvWQzTAfBgNVHSMEGDAWgBTZNuxox/51dCX0y3M8ZYpAjvWQzTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBoV6P9hYQwN48tn69fSUQaMdu1kqFBkZpergndR6Is6rg4DA8NmpDj49sq9oNCyBxbwiQc1IXHzd4xWhaFjA9kMRq62UVvfwSfXnXPxuwqSQDS3cfMPYvp+0PS9zm/HaU+FCfgwsJq17i02QYbfa6hcGIGO1oJ0NeZ5jvLQkeUIVkp/Pd513qpfzUFeqgnVkWmcnjKcy+LzlJUjFgOvrqsDkSKtL5lKuG/08UAycJ80YHgrgxP+mdowzpB4LbNEiGC/58L1qZrkzP6RRGqzfFb2HPZWZQWUW0UX2CKVIGvr13ZaD2i9/YkVRLj2ypXsppUi0GbiNMOyzmzbouIaPQ6"
+      }
+    },
+    {
+      "use": "signing",
+      "certificate": {
+        "source": "inline",
+        "der_base64": "MIIDLzCCAhegAwIBAgIUaIxIfKxifQ4OT4IavISgo3GNtTkwDQYJKoZIhvcNAQELBQAwJzElMCMGA1UEAwwcaWRwLXNpZ25pbmctMjAyNy5leGFtcGxlLm9yZzAeFw0yNjEyMDYxOTE4NTJaFw0zNjEyMDMxOTE4NTJaMCcxJTAjBgNVBAMMHGlkcC1zaWduaW5nLTIwMjcuZXhhbXBsZS5vcmcwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDm4tB0C9uwZ60UFzKkjZ2DMHpv+N/2jjRyIFMAwTWJ8T17iWPehhisrvcWskiynIer1sZ4zNeqP1BIJDJ0pMim+T9FflvQ1PGMzxg651Obo4AFUHIvQSr4LYWRppfeNrtgLFwFJ6Qv/jKPAsvrr8V/SOxVGzoFaxTShPx2+jHPN52C2NuGEXQREi6nNGm3ZDzrT6iQsj8co+TFEmJF25+BRtXezK1IQWygG+Ieul20TxqO11JM2XwlUiiSAAbpvq3FEyco+l8Vq3sRZs3TraRgEfhWEbUXycDPDLgL0iTTvs0G3Yk4c4OcF38yateGbL3SBnhSlVp4os/BbOKbMuB9AgMBAAGjUzBRMB0GA1UdDgQWBBQ4hoQPqHUH5NZTGD06g6m9Ok7ltzAfBgNVHSMEGDAWgBQ4hoQPqHUH5NZTGD06g6m9Ok7ltzAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBJhkRnpdHpQd9te6XnxLXgZZzi6iDYfKBVWVl97Mx4qKJMKODe06nP0OvJAbPdPwSe4sNaY9iOvJzFsncrprObC2WuaPWp5yTUHYXjldPunPPlLNDNmTTUw8lK8/p3/QUAMuR05sfm2Qs98Da4ZKXssVyIRoyw0lzcEEP6vC5gM0yktozPB3un+GbeHYSpoYkTMC76OwaWayesnW/4+5c8XdPKlWx2/fFqif4Enb5VIjGg2Po+56FjmdJN2LGHmVEtZ1WQ0V9PSRUVap9x8OEviHMuOaiQG85wrLMVtOZltnFanK2QJIzNalANd/+7eiQyOwfPACPKjq45BqRaWOUw"
+      }
+    }
+  ],
+  "single_sign_on_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.org/sso"
+    }
+  ],
+  "single_logout_services": [
+    {
+      "binding": "redirect",
+      "location": "https://idp.example.org/slo"
+    },
+    {
+      "binding": "post",
+      "location": "https://idp.example.org/slo"
+    }
+  ],
+  "attributes": [
+    {
+      "name": "urn:oasis:names:tc:SAML:attribute:subject-id",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "friendly_name": "subject-id"
+    },
+    {
+      "name": "urn:oid:1.3.6.1.4.1.5923.1.1.1.9",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "friendly_name": "eduPersonScopedAffiliation",
+      "values": [
+        {
+          "type": "text",
+          "text": "member@example.org"
+        }
+      ]
+    }
+  ],
+  "scopes": [
+    {
+      "match": "literal",
+      "value": "example.org"
+    }
+  ],
+  "ui_info": {
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ]
+  },
+  "organization": {
+    "names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "display_names": [
+      {
+        "lang": "en",
+        "text": "Example University"
+      }
+    ],
+    "urls": [
+      {
+        "lang": "en",
+        "url": "https://www.example.org/"
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "type": "technical",
+      "given_name": "Operations",
+      "email_addresses": [
+        "mailto:ops@example.org"
+      ]
+    }
+  ],
+  "entity_attributes": [
+    {
+      "name": "urn:oasis:names:tc:SAML:attribute:assurance-certification",
+      "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:uri",
+      "values": [
+        {
+          "type": "text",
+          "text": "https://refeds.org/sirtfi"
+        }
+      ]
+    }
+  ]
+}
