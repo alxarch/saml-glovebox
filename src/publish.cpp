@@ -67,9 +67,16 @@ static Publisher load_publisher(const Publish &command, const PublishSettings &s
         !key_matches_certificate(keys[0], certificates[0])) {
         throw StartError{"the publisher key is not the key of the publisher certificate"};
     }
+    std::optional<Time> not_before = parse_time(certificates[0].not_before);
     std::optional<Time> not_after = parse_time(certificates[0].not_after);
-    if (!not_after.has_value()) {
-        throw StartError{"the end of the validity of the publisher certificate cannot be read"};
+    if (!not_before.has_value() || !not_after.has_value()) {
+        throw StartError{"the validity of the publisher certificate cannot be read"};
+    }
+    // A certificate with no positive remaining validity would cap each descriptor at the
+    // present time, and the selection would drop it. Refuse the run instead of turning the
+    // channel into an empty one.
+    if (command.now < not_before.value() || command.now >= not_after.value()) {
+        throw StartError{"the publisher certificate is not valid at the time of the run"};
     }
     Publisher publisher = {
         .key = std::move(keys[0]),
