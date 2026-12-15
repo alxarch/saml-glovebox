@@ -1005,6 +1005,115 @@ void run_metadata_tests() {
     write_file(metadata_file, IDP_METADATA);
     start_process(base);
 }
+
+std::string padded_message(size_t size) {
+    const std::string document = response("");
+    const size_t comment = size - document.size() - 7;
+    return replace_once(document, "<samlp:Status>",
+                        "<!--" + std::string(comment, 'x') + "--><samlp:Status>");
+}
+
+void run_verify_tests() {
+    Settings base = fixture_settings();
+    start_process(base);
+
+    VerifiedMessage encrypted =
+        verify_post_message(encode_base64(SIGNED_RESPONSE_ENCRYPTED_PLAIN), response_expectation());
+    CHECK(encrypted.not_decrypted == 1);
+    CHECK(encrypted.decrypted == 0);
+    CHECK(top_assertions(encrypted).empty());
+
+    VerifiedMessage both = verify_post_message(encode_base64(SIGNED_RESPONSE_SIGNED_ASSERTION),
+                                               policy_expectation(SignaturePolicy::BOTH));
+    CHECK(both.signatures.size() == 2);
+    if (both.signatures.size() == 2) {
+        CHECK(both.signatures[0].id == "_r1");
+        CHECK(both.signatures[1].id == "_a1");
+    }
+
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER), CODE_SIGNATURE,
+                          "not_verified");
+    CHECK(std::string(SIGNED_RESPONSE_OTHER_SIGNER_CERT).find("<ds:X509Certificate>") !=
+          std::string::npos);
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER_CERT), CODE_SIGNATURE,
+                          "not_verified");
+
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
+    start_process(base);
+    VerifiedMessage certificates =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    Certificate certificate = certificate_from_der(decode_base64(CERTIFICATE).value());
+    CHECK(certificates.signatures.size() == 1);
+    if (certificates.signatures.size() == 1) {
+        CHECK(certificates.signatures[0].certificate_sha256 == certificate.sha256);
+    }
+
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EC);
+    start_process(base);
+    VerifiedMessage ec =
+        verify_post_message(encode_base64(SIGNED_RESPONSE_EC), response_expectation());
+    CHECK(ec.root_signed);
+
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IDP_LAST);
+    start_process(base);
+    VerifiedMessage eight =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    CHECK(eight.metadata.certificates_ignored == 0);
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IGNORED);
+    start_process(base);
+    VerifiedMessage ignored =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    CHECK(ignored.metadata.certificates_ignored == 1);
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_NINE_IDP_IGNORED);
+    start_process(base);
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    start_process(base);
+
+    const size_t message_limit = 2 * 1024 * 1024;
+    CHECK(padded_message(message_limit).size() == message_limit);
+    expect_verify_ok(encode_base64(padded_message(message_limit)));
+    expect_verify_refused(encode_base64(padded_message(message_limit + 1)), CODE_LIMIT,
+                          "message_too_large");
+    expect_verify_refused(encode_base64(padded_message(message_limit + 900000)), CODE_LIMIT,
+                          "message_too_large");
+
+    std::string logout = response("");
+    logout = replace_once(logout, "<samlp:Response", "<samlp:LogoutResponse");
+    logout = replace_once(logout, "</samlp:Response>", "</samlp:LogoutResponse>");
+    expect_verify_refused(encode_base64(logout), CODE_UNSUPPORTED, "message_type");
+    expect_verify_refused(encode_base64(replace_all(
+                              response(""), "urn:oasis:names:tc:SAML:2.0:protocol", "urn:other")),
+                          CODE_UNSUPPORTED, "message_type");
+    expect_verify_refused(
+        encode_base64(replace_once(response(""), "Version=\"2.0\"", "Version=\"1.1\"")),
+        CODE_UNSUPPORTED, "version");
+    expect_verify_refused(encode_base64(replace_once(response(""), " Version=\"2.0\"", "")),
+                          CODE_UNSUPPORTED, "version");
+
+    expect_verify_refused(encode_base64("not xml"), CODE_MALFORMED, "not_xml");
+    expect_verify_refused(
+        encode_base64(std::string("<!DOCTYPE a [<!ENTITY e \"x\">]>") + response("")),
+        CODE_MALFORMED, "doctype");
+    std::string utf16 = "\xFF\xFE";
+    for (char character : response("")) {
+        utf16 += character;
+        utf16 += '\0';
+    }
+    expect_verify_refused(encode_base64(utf16), CODE_MALFORMED, "not_xml");
+    std::string deep;
+    for (int number = 0; number < 70; number++) {
+        deep += "<a>";
+    }
+    for (int number = 0; number < 70; number++) {
+        deep += "</a>";
+    }
+    expect_verify_refused(encode_base64(response("", deep)), CODE_LIMIT, "too_deep");
+    expect_verify_refused(encode_base64(response("", "<undeclared:a/>")), CODE_MALFORMED,
+                          "not_xml");
+    expect_verify_refused(encode_base64(response("", "<a undeclared:b=\"c\"/>")), CODE_MALFORMED,
+                          "not_xml");
+}
 } // namespace
 
 void run_signature_tests() {
@@ -1113,4 +1222,5 @@ void run_signature_tests() {
     run_limit_setting_signature_tests();
     run_metadata_signature_tests();
     run_metadata_tests();
+    run_verify_tests();
 }
