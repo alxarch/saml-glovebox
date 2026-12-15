@@ -2064,11 +2064,8 @@ saml-glovebox schema publish-request
 | `--channel NAME` | Stage B: only these channels. Repeatable. Default: each channel of the request |
 
 Each option but `--channel` can be given one time; a second time is refused, as is an
-option that the command does not know. **The real executable has no option for the time:**
-`--now TIME` is accepted only by the test executable (`saml-glovebox-test`, which has the test
-methods), so that an operator cannot give a false time to the publisher. The table of the
-commands (section 4.1) marks the option as one of the test executable: for the real
-executable it is an option that is not known, and its help does not show it.
+option that the command does not know. The command has no option for the time: the clock
+of the process is the time of the run.
 
 Stage B refuses the start when the publisher certificate is not valid at the time of the
 run. A run time before `notBefore`, or at or after `notAfter`, is an input error. The
@@ -2575,8 +2572,8 @@ Measured with eduGAIN (95 MB, 10790 descriptors) under Fil-C:
   schema agree with it; unknown members, a duplicate member, a channel source with no
   source, `signature` without a certificate, `configured` with one, a duration under one
   hour, and `republish_before_seconds` not smaller than `valid_for_seconds` give status 2.
-- The command line: `--now` refused by the real executable and accepted by the test
-  executable; an option two times; an unknown option; a URL that is not a source.
+- The command line: no option for the time; an option two times; an unknown option; a URL
+  that is not a source.
 - Stage A: a body is verified one time and refused one time; a new pinned certificate
   verifies again; stage B does not publish a body that stage A did not verify.
 - Parallel runs: two processes of stage B for two channels with the same descriptors sign
@@ -2866,7 +2863,7 @@ request has all the steps.
 | 2 | The build: Dockerfile with the Fil-C toolchain, the libraries with checksums (and zlib), an executable with `--version`, the `test` stage, the CI job `test` |
 | 3 | The request loop: lines, limits, JSON-RPC errors, the watchdog, the log, `rpc.discover`. Protocol tests, time limit tests and the mutation test for requests |
 | 4 | The start: the descriptor, the pairing of keys and certificates, the settings as options and as a file, with the schema of the file, `--check`, `process.info` |
-| 5 | The verification of a `Response`, first part: decoding, the XML rules, the signature rules and the policy, the issuer rules, with the certificates from the metadata directory and the `metadata` error with `path`. The method `response.verify` is not in the executable until step 7, because a result with no SAML checks must not be given to a caller: a test method gives what the verification found. Rule tests, worst messages, wrapping tests |
+| 5 | The verification of a `Response`, first part: decoding, the XML rules, the signature rules and the policy, the issuer rules, with the certificates from the metadata directory and the `metadata` error with `path`. The method `response.verify` is not in the executable until step 7, because a result with no SAML checks must not be given to a caller: the C++ tests call the verification functions directly. Rule tests, worst messages, wrapping tests |
 | 6 | Decryption with its rules and tests |
 | 7 | The JSON shape of the content, the SAML checks, and the method `response.verify` |
 | 8 | `authn_request.decode` and the logout `verify` methods: inflate and the query signature |

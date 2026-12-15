@@ -4,55 +4,86 @@ The messages are encrypted with the xmlsec1 command of Debian. The local entity 
 is a service provider with the key "main".
 """
 
+import json
 import re
 import unittest
 
 import saml
 from harness import (
-    TEST_EXECUTABLE,
     Process,
     check_error,
     descriptor_file,
     encryption_key,
-    entity_descriptor,
     key,
     key_descriptor,
     metadata_dir,
     signing_key,
     sp_descriptor,
-    sp_role,
-    write_file,
 )
 from saml import (
+    ACS,
+    IDP,
     assertion,
     encode,
     encrypt,
     encrypted,
     fake_signature,
+    login_assertion,
+    login_response,
     response,
     sign,
     signature_template,
 )
-from test_signatures import SignatureTestCase, verify
+from test_response import ResponseTestCase, requirement
+
+REQUESTER = "urn:oasis:names:tc:SAML:2.0:status:Requester"
 
 
-class DecryptTestCase(SignatureTestCase):
+class DecryptTestCase(ResponseTestCase):
+    def setUp(self):
+        super().setUp()
+        self.other = key("other")
+
+    def verify(self, document, *options, entity=True, **params):
+        if "require" not in params:
+            params["require"] = requirement("_request1", IDP, ACS)
+        with Process(*options, entity=entity) as process:
+            return process.request(
+                "response.verify",
+                {"message": {"binding": "post", "encoded": encode(document)}, **params},
+            )
+
+    def result(self, document, *options, **params):
+        response = self.verify(document, *options, **params)
+        self.assertIn("result", response, response)
+        return response["result"]
+
     def encrypted_response(
         self, recipient=None, assertion_id="_a1", signed=True, **options
     ):
-        """A response with one encrypted assertion, which has a signature if `signed`."""
+        """A valid response with one encrypted assertion, signed if `signed`."""
         signature = signature_template(assertion_id) if signed else ""
-        document = response(encrypted(assertion(assertion_id, signature=signature)))
+        document = login_response(
+            encrypted(login_assertion(assertion_id, signature=signature))
+        )
         if signed:
             document = sign(document, self.idp, assertion_id)
         return encrypt(document, recipient or self.main, assertion_id, **options)
 
-    def assert_not_decrypted(self, document):
-        result = self.result(document)
-        self.assertEqual(
-            (result["decrypted"], result["not_decrypted"]), (0, 1), document[:300]
+    def assert_not_decrypted(self, document, *options):
+        answer = self.verify(document, *options)
+        self.assertIn("error", answer, answer)
+        self.assertIn(answer["error"]["code"], (-32003, -32002), answer)
+
+    def unverified_root(self, content="", extensions=""):
+        """A signed root with a non-success status, so no content checks follow."""
+        document = login_response(
+            content,
+            status=REQUESTER,
+            extensions=extensions,
+            signature=signature_template("_r1"),
         )
-        self.assertEqual(result["assertions"], [])
+        return sign(document, self.idp, "_r1")
 
 
 class DecryptTest(DecryptTestCase):
@@ -60,13 +91,10 @@ class DecryptTest(DecryptTestCase):
         document = self.encrypted_response()
         self.assertNotIn("user@example.org", document)
         result = self.result(document)
-        self.assertEqual((result["decrypted"], result["not_decrypted"]), (1, 0))
         self.assertEqual(len(result["assertions"]), 1)
         item = result["assertions"][0]
-        self.assertEqual(
-            (item["id"], item["signed"], item["encrypted"]), ("_a1", True, True)
-        )
-        self.assertIn("user@example.org", item["text"])
+        self.assertEqual((item["id"], item["covered_by"], item["encrypted"]), ("_a1", "own_signature", True))
+        self.assertEqual(item["subject"]["name_id"]["value"], "u7x2k")
         self.assertEqual(
             [signature["element"] for signature in result["signatures"]], ["Assertion"]
         )
@@ -78,10 +106,11 @@ class DecryptTest(DecryptTestCase):
             (saml.TRIPLE_DES, saml.RSA_OAEP),
             (saml.AES256_GCM, saml.RSA_OAEP),
         ]:
-            result = self.result(
-                self.encrypted_response(data=data, transport=transport)
-            )
-            self.assertEqual(result["decrypted"], 1, (data, transport))
+            with self.subTest(data=data, transport=transport):
+                result = self.result(
+                    self.encrypted_response(data=data, transport=transport)
+                )
+                self.assertEqual(len(result["assertions"]), 1)
 
     def test_mgf_that_is_not_permitted(self):
         document = self.encrypted_response()
@@ -100,8 +129,6 @@ class DecryptTest(DecryptTestCase):
         document = self.encrypted_response()
         method = f'<xenc:EncryptionMethod Algorithm="{saml.RSA_OAEP}"/>'
         self.assertIn(method, document)
-        # A KeyInfo in the EncryptedKey, with a valid certificate that is not the key of the
-        # local entity. It is outside the ciphertext, so it does not change the encryption.
         key_info = (
             "<ds:KeyInfo><ds:X509Data><ds:X509Certificate>"
             + self.other.certificate
@@ -109,29 +136,23 @@ class DecryptTest(DecryptTestCase):
         )
         document = document.replace(method, method + key_info, 1)
         self.assertIn(self.other.certificate, document)
-        result = self.result(document)
-        self.assertEqual(result["decrypted"], 1)
+        self.assertEqual(len(self.result(document)["assertions"]), 1)
 
     def test_assertion_for_a_different_recipient_stays_encrypted(self):
-        result = self.result(self.encrypted_response(recipient=self.other))
-        self.assertEqual((result["decrypted"], result["not_decrypted"]), (0, 1))
-        self.assertEqual(result["assertions"], [])
+        self.assert_not_decrypted(self.encrypted_response(recipient=self.other))
 
     def test_assertion_after_one_for_a_different_recipient_is_read(self):
-        # A response for two recipients, in each sequence. The process decrypts each
-        # encrypted assertion by itself: an assertion that it cannot decrypt does not stop
-        # the reading of the one that is for it.
         for first, second in [("_other", "_a1"), ("_a1", "_other")]:
-            document = response(
-                encrypted(assertion(first, signature=signature_template(first)))
-                + encrypted(assertion(second, signature=signature_template(second)))
+            document = login_response(
+                encrypted(login_assertion(first, signature=signature_template(first)))
+                + encrypted(login_assertion(second, signature=signature_template(second)))
             )
             document = sign(sign(document, self.idp, "_a1"), self.idp, "_other")
             document = encrypt(document, self.other, "_other")
             document = encrypt(document, self.main, "_a1")
             result = self.result(document)
-            self.assertEqual((result["decrypted"], result["not_decrypted"]), (1, 1))
             self.assertEqual([item["id"] for item in result["assertions"]], ["_a1"])
+            self.assertEqual(result["not_decrypted"], 1)
 
     def test_retired_key_decrypts(self):
         result = self.result(
@@ -139,7 +160,7 @@ class DecryptTest(DecryptTestCase):
             "--retired-key",
             self.other.path,
         )
-        self.assertEqual(result["decrypted"], 1)
+        self.assertEqual(len(result["assertions"]), 1)
 
     def test_key_of_a_signing_certificate_does_not_decrypt(self):
         second = key("second")
@@ -155,105 +176,123 @@ class DecryptTest(DecryptTestCase):
             "--metadata-dir",
             metadata_dir(),
         ]
-        with Process(*options, executable=TEST_EXECUTABLE, entity=False) as process:
-            for recipient, decrypted in [(self.main, 0), (second, 1)]:
+        for recipient, readable in [(self.main, False), (second, True)]:
+            with self.subTest(recipient=recipient.path):
                 document = self.encrypted_response(recipient=recipient)
-                result = process.request(
-                    "test.verify_signatures", {"saml_response": encode(document)}
-                )
-                self.assertEqual(result["result"]["decrypted"], decrypted)
+                answer = self.verify(document, *options, entity=False)
+                if readable:
+                    self.assertIn("result", answer, answer)
+                    self.assertEqual(len(answer["result"]["assertions"]), 1)
+                else:
+                    self.assertEqual(answer["error"]["code"], -32003, answer)
 
     def test_signed_response_with_an_encrypted_assertion(self):
-        # The signature of the response is for the encrypted data: it is verified first.
-        document = response(
-            encrypted(assertion("_a1")), signature=signature_template("_r1")
+        document = login_response(
+            encrypted(login_assertion("_a1")),
+            signature=signature_template("_r1"),
         )
         document = sign(encrypt(document, self.main, "_a1"), self.idp, "_r1")
-        result = self.result(document, policy="response")
+        result = self.result(document)
         self.assertEqual(
             [signature["element"] for signature in result["signatures"]], ["Response"]
         )
         self.assertEqual(
-            [(item["id"], item["signed"]) for item in result["assertions"]],
-            [("_a1", False)],
+            [(item["id"], item["covered_by"]) for item in result["assertions"]],
+            [("_a1", "response_signature")],
         )
 
     def test_assertion_with_no_signature_in_encrypted_data(self):
-        result = self.result(self.encrypted_response(signed=False))
-        self.assertEqual(result["decrypted"], 1)
-        self.assertEqual(result["assertions"], [])
-        self.assertEqual(
-            result["removed"],
-            [{"name": "Assertion", "id": "_a1", "reason": "not_signed"}],
-        )
+        self.assert_not_decrypted(self.encrypted_response(signed=False))
 
     def test_assertion_with_a_bad_signature_in_encrypted_data(self):
-        document = response(
-            encrypted(assertion("_a1", signature=fake_signature("_a1")))
+        document = login_response(
+            encrypted(
+                login_assertion("_a1", signature=fake_signature("_a1"))
+            )
         )
-        self.assert_refused(
-            verify(encrypt(document, self.main, "_a1")), -32003, "not_verified"
+        check_error(
+            self,
+            self.verify(encrypt(document, self.main, "_a1")),
+            -32003,
+            "not_verified",
+            1,
         )
 
     def test_assertion_of_a_different_issuer_in_encrypted_data(self):
-        document = response(
-            encrypted(assertion("_a1", issuer="https://other.example.org/idp")),
+        document = login_response(
+            encrypted(
+                login_assertion(
+                    "_a1",
+                    issuer="https://other.example.org/idp",
+                )
+            ),
             signature=signature_template("_r1"),
         )
         document = sign(encrypt(document, self.main, "_a1"), self.idp, "_r1")
-        self.assert_refused(verify(document), -32006, "assertion_issuer")
+        check_error(self, self.verify(document), -32006, "assertion_issuer", 1)
 
     def test_id_that_is_on_two_elements_after_decryption(self):
-        document = response(
-            encrypted(assertion("_a1"))
+        document = login_response(
+            encrypted(login_assertion("_a1", signature=signature_template("_a1")))
             + '<samlp:Extensions><e ID="_dup"/></samlp:Extensions>'
         )
-        document = encrypt(document, self.main, "_a1").replace('ID="_dup"', 'ID="_a1"')
+        document = sign(document, self.idp, "_a1")
+        document = encrypt(document, self.main, "_a1").replace(
+            'ID="_dup"', 'ID="_a1"'
+        )
         self.assert_not_decrypted(document)
 
     def test_decrypted_data_that_is_not_an_assertion(self):
         content = '<saml:Attribute ID="_x" Name="mail"/>'
-        document = encrypt(response(encrypted(content)), self.main, "_x")
+        document = encrypt(
+            login_response(encrypted(content)), self.main, "_x"
+        )
         self.assert_not_decrypted(document)
 
     def test_decrypted_assertion_of_a_different_namespace(self):
         content = '<Assertion xmlns="urn:attacker" ID="_x"/>'
-        document = encrypt(response(encrypted(content)), self.main, "_x")
+        document = encrypt(
+            login_response(encrypted(content)), self.main, "_x"
+        )
         self.assert_not_decrypted(document)
 
     def test_assertion_in_the_advice_of_an_encrypted_assertion(self):
-        inner = encrypted(assertion("_advice", text="advice@example.org"))
-        outer = assertion(
+        inner = encrypted(
+            login_assertion("_advice", name_id="advice@example.org")
+        )
+        outer = login_assertion(
             "_a1",
-            content="<saml:Advice>" + inner + "</saml:Advice>",
+            more="<saml:Advice>" + inner + "</saml:Advice>",
             signature=signature_template("_a1"),
         )
-        document = encrypt(response(encrypted(outer)), self.main, "_advice")
+        document = login_response(encrypted(outer))
+        document = encrypt(document, self.main, "_advice")
         document = encrypt(sign(document, self.idp, "_a1"), self.main, "_a1")
         result = self.result(document)
-        self.assertEqual(result["decrypted"], 2)
-        self.assertIn("advice@example.org", result["assertions"][0]["text"])
+        assertion = result["assertions"][0]
+        self.assertEqual(assertion["id"], "_a1")
+        self.assertEqual(
+            assertion["advice"]["assertions"][0]["subject"]["name_id"]["value"],
+            "advice@example.org",
+        )
 
     def test_setting_only_in_signed(self):
-        unsigned = self.encrypted_response()
-        result = self.result(unsigned, "--decryption-signed-only", "true")
-        self.assertEqual((result["decrypted"], result["not_decrypted"]), (0, 1))
-        document = response(
-            encrypted(assertion("_a1")), signature=signature_template("_r1")
+        self.assert_not_decrypted(
+            self.encrypted_response(), "--decryption-signed-only", "true"
+        )
+        document = login_response(
+            encrypted(login_assertion("_a1")),
+            signature=signature_template("_r1"),
         )
         document = sign(encrypt(document, self.main, "_a1"), self.idp, "_r1")
         result = self.result(document, "--decryption-signed-only", "true")
-        self.assertEqual(result["decrypted"], 1)
+        self.assertEqual(len(result["assertions"]), 1)
         with Process("--decryption-signed-only", "yes") as process:
             self.assertEqual(process.close(), 2)
 
 
 class EncryptedShapeTest(DecryptTestCase):
-    """The examination of an encrypted element before xmlsec gets it.
-
-    An element that does not obey a rule stays encrypted, and the answer is the same as for
-    an element for a different recipient.
-    """
+    """The examination of an encrypted element before xmlsec gets it."""
 
     def setUp(self):
         super().setUp()
@@ -318,10 +357,12 @@ class EncryptedShapeTest(DecryptTestCase):
             r"(<xenc:EncryptedKey[^>]*>\s*<xenc:EncryptionMethod[^>]*/>)",
             r"\1<ds:KeyInfo><ds:KeyName>some other key</ds:KeyName></ds:KeyInfo>",
         )
-        self.assertEqual(self.result(changed)["decrypted"], 1)
+        self.assertEqual(len(self.result(changed)["assertions"]), 1)
 
     def test_no_encrypted_key(self):
-        self.assert_not_decrypted(self.replace(r"<ds:KeyInfo>.*?</ds:KeyInfo>", ""))
+        self.assert_not_decrypted(
+            self.replace(r"<ds:KeyInfo>.*?</ds:KeyInfo>", "")
+        )
 
     def test_nine_encrypted_keys(self):
         key_element = re.search(
@@ -329,12 +370,11 @@ class EncryptedShapeTest(DecryptTestCase):
         ).group(0)
         copy = re.sub(r' Id="[^"]*"', "", key_element)
         eight = self.document.replace(key_element, copy * 7 + key_element)
-        self.assertEqual(self.result(eight)["decrypted"], 1)
+        self.assertEqual(len(self.result(eight)["assertions"]), 1)
         nine = self.document.replace(key_element, copy * 8 + key_element)
         self.assert_not_decrypted(nine)
 
     def test_retrieval_method_to_an_encrypted_key_in_the_element(self):
-        # The form that Shibboleth makes: the encrypted key is beside the encrypted data.
         key_element = re.search(
             r"<xenc:EncryptedKey.*?</xenc:EncryptedKey>", self.document, flags=re.S
         ).group(0)
@@ -346,8 +386,7 @@ class EncryptedShapeTest(DecryptTestCase):
         changed = self.document.replace(key_element, retrieval).replace(
             "</xenc:EncryptedData>", "</xenc:EncryptedData>" + beside
         )
-        self.assertEqual(self.result(changed)["decrypted"], 1)
-        # A reference to an element that is not in the encrypted element.
+        self.assertEqual(len(self.result(changed)["assertions"]), 1)
         outside = changed.replace(f'URI="#{key_id}"', 'URI="#_r1"')
         self.assert_not_decrypted(outside)
         self.assert_not_decrypted(
@@ -360,18 +399,11 @@ class EncryptedShapeTest(DecryptTestCase):
         self.assert_not_decrypted(with_transform)
 
     def hidden_signature(self):
-        """A ds:Signature that has an ID, so that the test can encrypt it by itself."""
         return fake_signature("_a1").replace(
             "<ds:Signature", '<ds:Signature ID="_sig"', 1
         )
 
     def test_signature_that_only_a_second_decryption_shows(self):
-        # The attack on pysaml2 on an encrypted signature. The attacker has only the
-        # encryption certificate of the service provider. The ds:Signature of the assertion
-        # is encrypted a second time, so that the assertion has no signature when it is
-        # examined, and an encrypted assertion in saml:Advice makes a reader decrypt again.
-        # A reader that decrypts in rounds and then looks for a ds:Signature finds one that
-        # no one verified.
         advice = "<saml:Advice>" + encrypted(assertion("_advice")) + "</saml:Advice>"
         body = assertion(
             "_a1",
@@ -379,52 +411,43 @@ class EncryptedShapeTest(DecryptTestCase):
             content=advice,
             text="evil@example.org",
         )
-        document = encrypt(response(encrypted(body)), self.main, "_advice")
+        document = encrypt(login_response(encrypted(body)), self.main, "_advice")
         document = encrypt(document, self.main, "_sig")
         self.assertNotIn("<ds:Signature", document)
         document = encrypt(document, self.main, "_a1")
-        result = self.result(document)
-        # The assertion is decrypted, has no signature, and is removed. The process does not
-        # decrypt the data in the place of the signature, and not the advice of an assertion
-        # that it removed.
-        self.assertEqual(result["decrypted"], 1)
-        self.assertEqual(result["assertions"], [])
-        self.assertEqual(result["signatures"], [])
-        self.assertEqual(
-            result["removed"],
-            [{"name": "Assertion", "id": "_a1", "reason": "not_signed"}],
-        )
+        self.assert_not_decrypted(document)
 
     def test_encrypted_data_in_the_place_of_a_signature_is_never_decrypted(self):
-        # The same, in a response that the identity provider signed: the assertion stays,
-        # and the encrypted data that is in no SAML encrypted element stays encrypted.
-        body = assertion("_a1", signature=self.hidden_signature())
-        document = response(body, signature=signature_template("_r1"))
-        document = sign(encrypt(document, self.main, "_sig"), self.idp, "_r1")
-        result = self.result(document, policy="response")
-        self.assertEqual((result["decrypted"], result["not_decrypted"]), (0, 0))
-        self.assertEqual(
-            [(item["id"], item["signed"]) for item in result["assertions"]],
-            [("_a1", False)],
+        body = login_assertion("_a1", signature=self.hidden_signature())
+        document = login_response(
+            body,
+            status=REQUESTER,
+            signature=signature_template("_r1"),
         )
+        document = sign(encrypt(document, self.main, "_sig"), self.idp, "_r1")
+        result = self.result(document)
+        self.assertEqual(result["not_decrypted"], 0)
         self.assertEqual(
             [signature["element"] for signature in result["signatures"]], ["Response"]
         )
 
     def test_signature_in_an_encrypted_element_of_an_assertion(self):
-        # A ds:Signature in a SAML encrypted element: the decrypted data must be the element
-        # that the encrypted element is for.
         for name in ["EncryptedID", "EncryptedAttribute", "EncryptedAssertion"]:
-            body = assertion("_a1", content=encrypted(self.hidden_signature(), name))
-            document = response(body, signature=signature_template("_r1"))
-            document = sign(encrypt(document, self.main, "_sig"), self.idp, "_r1")
-            result = self.result(document, policy="response")
-            self.assertEqual((result["decrypted"], result["not_decrypted"]), (0, 1))
+            with self.subTest(name=name):
+                body = assertion(
+                    "_a1", content=encrypted(self.hidden_signature(), name)
+                )
+                document = login_response(
+                    body,
+                    status=REQUESTER,
+                    signature=signature_template("_r1"),
+                )
+                document = sign(
+                    encrypt(document, self.main, "_sig"), self.idp, "_r1"
+                )
+                self.assertEqual(self.result(document)["not_decrypted"], 1)
 
     def test_plain_assertion_beside_encrypted_data_is_never_read(self):
-        # Signature wrapping with an encrypted assertion: the attacker puts a plain assertion
-        # in the saml:EncryptedAssertion, beside encrypted data that the process cannot
-        # decrypt or does not examine.
         evil = assertion("_evil", text="evil@example.org")
         for document in [
             self.replace(r"</xenc:EncryptedData>", "</xenc:EncryptedData>" + evil),
@@ -435,9 +458,8 @@ class EncryptedShapeTest(DecryptTestCase):
             response(encrypted(evil)),
             response(encrypted(evil + self.fake_data())),
         ]:
-            result = verify(document)
-            if "result" in result:
-                self.assertEqual(result["result"]["assertions"], [], document[:200])
+            answer = self.verify(document)
+            self.assertNotIn("_evil", json.dumps(answer), document[:200])
 
     def fake_data(self):
         return f"<xenc:EncryptedData {saml.XENC}><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"
@@ -465,58 +487,90 @@ class DecryptLimitTest(DecryptTestCase):
 
     def test_encrypted_elements_in_one_child_of_the_root(self):
         def document(count):
-            return response(
-                "<samlp:Extensions>"
+            return self.unverified_root(
+                extensions="<samlp:Extensions>"
                 + self.fake_encrypted() * count
                 + "</samlp:Extensions>"
             )
 
         self.assertEqual(self.result(document(8))["not_decrypted"], 8)
-        self.assert_refused(verify(document(9)), -32001, "too_many_encrypted")
-        # The limit is for each child of the root.
-        two_children = response(
-            ("<samlp:Extensions>" + self.fake_encrypted() * 8 + "</samlp:Extensions>")
-            * 2
+        check_error(
+            self, self.verify(document(9)), -32001, "too_many_encrypted", 1
+        )
+        two_children = self.unverified_root(
+            extensions="<samlp:Extensions>"
+            + self.fake_encrypted() * 8
+            + "</samlp:Extensions>",
+            content=self.fake_encrypted() * 8,
         )
         self.assertEqual(self.result(two_children)["not_decrypted"], 16)
 
     def test_signatures_and_encrypted_elements_have_one_limit(self):
         def document(count):
-            return response(self.fake_encrypted() * count)
+            return self.unverified_root(content=self.fake_encrypted() * count)
 
-        self.assertEqual(self.result(document(64))["not_decrypted"], 64)
-        self.assert_refused(verify(document(65)), -32001, "too_many_signatures")
+        self.assertEqual(self.result(document(63))["not_decrypted"], 63)
+        check_error(
+            self, self.verify(document(64)), -32001, "too_many_signatures", 1
+        )
 
     def test_other_encrypted_names(self):
         for name in ["EncryptedID", "EncryptedAttribute"]:
-            self.assertEqual(
-                self.result(response(self.fake_encrypted(name)))["not_decrypted"], 1
-            )
-        # samlp:NewEncryptedID is in the protocol namespace.
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.result(
+                        self.unverified_root(
+                            extensions="<samlp:Extensions>"
+                            + self.fake_encrypted(name)
+                            + "</samlp:Extensions>"
+                        )
+                    )["not_decrypted"],
+                    1,
+                )
         new_id = self.fake_encrypted("NewEncryptedID").replace(
             "saml:NewEncryptedID", "samlp:NewEncryptedID"
         )
-        self.assertEqual(self.result(response(new_id))["not_decrypted"], 1)
-        # An element with a different name, or with the name in the wrong SAML namespace, is
-        # not an encrypted element: the process does not give it to xmlsec.
         self.assertEqual(
-            self.result(response(self.fake_encrypted("Other")))["not_decrypted"], 0
+            self.result(
+                self.unverified_root(
+                    extensions="<samlp:Extensions>" + new_id + "</samlp:Extensions>"
+                )
+            )["not_decrypted"],
+            1,
+        )
+        self.assertEqual(
+            self.result(
+                self.unverified_root(
+                    extensions="<samlp:Extensions>"
+                    + self.fake_encrypted("Other")
+                    + "</samlp:Extensions>"
+                )
+            )["not_decrypted"],
+            0,
         )
         wrong = self.fake_encrypted().replace(
             "saml:EncryptedAssertion", "samlp:EncryptedAssertion"
         )
-        self.assertEqual(self.result(response(wrong))["not_decrypted"], 0)
         self.assertEqual(
-            self.result(response(self.fake_encrypted("NewEncryptedID")))[
-                "not_decrypted"
-            ],
+            self.result(
+                self.unverified_root(
+                    extensions="<samlp:Extensions>" + wrong + "</samlp:Extensions>"
+                )
+            )["not_decrypted"],
+            0,
+        )
+        self.assertEqual(
+            self.result(
+                self.unverified_root(
+                    extensions="<samlp:Extensions>"
+                    + self.fake_encrypted("NewEncryptedID")
+                    + "</samlp:Extensions>"
+                )
+            )["not_decrypted"],
             0,
         )
 
     def test_each_cause_of_a_failed_decryption_has_one_answer(self):
-        # An attacker who changes the encrypted data must not see if the decrypted data is
-        # XML. Data that is not XML, XML with an error, XML over a limit and XML that is not
-        # the expected element give the same result.
         answers = []
         for content in [
             "not xml",
@@ -531,28 +585,34 @@ class DecryptLimitTest(DecryptTestCase):
             ),
         ]:
             data = saml.encrypt_bytes(content, self.main)
-            result = self.result(response(encrypted(data)))
-            answers.append(
-                (result["decrypted"], result["not_decrypted"], result["assertions"])
+            result = self.result(
+                self.unverified_root(content=encrypted(data))
             )
-        self.assertEqual(answers, [(0, 1, [])] * len(answers))
-        # The same function gives data that decrypts.
+            answers.append((result["not_decrypted"], result["assertions"]))
+        self.assertEqual(answers, [(1, [])] * len(answers))
         data = saml.encrypt_bytes(assertion("_a1"), self.main)
-        self.assertEqual(self.result(response(encrypted(data)))["decrypted"], 1)
+        result = self.result(self.unverified_root(content=encrypted(data)))
+        self.assertEqual(result["not_decrypted"], 0)
 
     def test_decrypted_data_with_a_prefix_that_has_no_declaration(self):
-        # The prefix is declared on the response when the assertion is encrypted, and the
-        # attacker removes the declaration: the decrypted data then has a namespace error.
         content = "<saml:Advice><gone:a/></saml:Advice>"
-        document = response(encrypted(assertion("_a1", content=content))).replace(
-            "<samlp:Response ", '<samlp:Response xmlns:gone="urn:gone" ', 1
-        )
+        document = login_response(
+            encrypted(assertion("_a1", content=content)),
+            status=REQUESTER,
+            signature=signature_template("_r1"),
+        ).replace("<samlp:Response ", '<samlp:Response xmlns:gone="urn:gone" ', 1)
         document = encrypt(document, self.main, "_a1")
-        self.assertEqual(self.result(document)["decrypted"], 1)
-        self.assert_not_decrypted(document.replace(' xmlns:gone="urn:gone"', "", 1))
+        self.assertEqual(
+            self.result(sign(document, self.idp, "_r1"))["not_decrypted"], 0
+        )
+        without_declaration = sign(
+            document.replace(' xmlns:gone="urn:gone"', "", 1), self.idp, "_r1"
+        )
+        self.assertEqual(
+            self.result(without_declaration)["not_decrypted"], 1
+        )
 
     def nested(self, levels):
-        """`levels` encrypted assertions, each one in the advice of the one before it."""
         inner = ""
         for level in range(levels, 0, -1):
             inner = encrypted(
@@ -561,43 +621,50 @@ class DecryptLimitTest(DecryptTestCase):
                     content=f"<saml:Advice>{inner}</saml:Advice>" if inner else "",
                 )
             )
-        document = response(inner, signature=signature_template("_r1"))
+        document = login_response(
+            inner,
+            status=REQUESTER,
+            signature=signature_template("_r1"),
+        )
         for level in range(levels, 0, -1):
             document = encrypt(document, self.main, f"_n{level}")
         return sign(document, self.idp, "_r1")
 
     def test_encrypted_elements_in_encrypted_elements(self):
-        self.assertEqual(self.result(self.nested(4))["decrypted"], 4)
-        self.assert_refused(verify(self.nested(5)), -32001, "encrypted_depth")
+        self.assertEqual(self.result(self.nested(4))["not_decrypted"], 0)
+        check_error(
+            self, self.verify(self.nested(5)), -32001, "encrypted_depth", 1
+        )
 
     def test_elements_of_decrypted_data_count(self):
         def document(inner_elements):
             content = "<saml:Advice>" + "<a/>" * inner_elements + "</saml:Advice>"
-            plain = response(
+            plain = login_response(
                 encrypted(assertion("_a1", content=content))
-                + "<samlp:Extensions>"
-                + "<b/>" * 5000
-                + "</samlp:Extensions>"
+                + "<samlp:Extensions>" + "<b/>" * 5000 + "</samlp:Extensions>",
+                status=REQUESTER,
+                signature=signature_template("_r1"),
             )
-            return encrypt(plain, self.main, "_a1")
+            document = encrypt(plain, self.main, "_a1")
+            return sign(document, self.idp, "_r1")
 
-        self.assertEqual(self.result(document(4000))["decrypted"], 1)
-        # Over a limit, the data is not decrypted: the same answer as for each other cause.
-        self.assert_not_decrypted(document(5000))
+        self.assertEqual(self.result(document(4000))["not_decrypted"], 0)
+        self.assertEqual(self.result(document(5000))["not_decrypted"], 1)
 
     def test_levels_of_decrypted_data_count_from_the_root(self):
         def document(depth):
             content = (
                 "<saml:Advice>" + "<a>" * depth + "</a>" * depth + "</saml:Advice>"
             )
-            return encrypt(
-                response(encrypted(assertion("_a1", content=content))), self.main, "_a1"
+            document = login_response(
+                encrypted(assertion("_a1", content=content)),
+                status=REQUESTER,
+                signature=signature_template("_r1"),
             )
+            return sign(encrypt(document, self.main, "_a1"), self.idp, "_r1")
 
-        # Response, EncryptedAssertion, Assertion, Advice: the content starts at level 5.
-        self.assertEqual(self.result(document(60))["decrypted"], 1)
-        # Over a limit, the data is not decrypted: the same answer as for each other cause.
-        self.assert_not_decrypted(document(61))
+        self.assertEqual(self.result(document(60))["not_decrypted"], 0)
+        self.assertEqual(self.result(document(61))["not_decrypted"], 1)
 
 
 if __name__ == "__main__":

@@ -6,8 +6,6 @@ import subprocess
 import tempfile
 
 EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
-# The executable with the test methods (src/testing/test_methods.cpp).
-TEST_EXECUTABLE = os.environ.get("SAML_GLOVEBOX_TEST", "/test-bin/saml-glovebox-test")
 # The C++ unit tests, for the rule IDs that they mark (src/testing/unit_tests.hpp).
 UNIT_TEST_EXECUTABLE = os.environ.get(
     "SAML_GLOVEBOX_UNIT_TEST", "/test-bin/saml-glovebox-unit-test"

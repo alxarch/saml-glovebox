@@ -1,28 +1,21 @@
-"""Tests of the XML of the descriptor: write, resolve and the strict reader.
+"""Tests of the XML of a descriptor.
 
-SPECIFICATION.md, section 13.1.5.
-
-- Law 1: read(write(d), d.conforms_to) is resolve(d), for each valid example and for two
-  descriptors with each member. A change of one value of d changes the XML: write ignores
-  no member.
-- Law 2: for XML that the reader accepts, write(read(X)) is X after the changes that the
-  specification permits (prefixes, attribute order, white space, comments, the form of a
-  boolean, absent flags, isDefault, the order of different kinds in md:Extensions, the
-  white space of mdui:Keywords, CDATA and character references).
-- Law 3: the reader refuses what the descriptor cannot hold, with a code of
-  descriptor-XML-01 to -16. Each code has a fixture.
+The internal writer and strict reader are tested in src/testing/descriptor_tests.cpp:
+the round trip, the ignored members, the accepted XML variants and the refusal codes. This
+module keeps the externally visible part and the rich descriptors that test_start.py
+uses: the production `metadata sign` command writes a fixed XML document and reads it back
+with its own strict reader before it writes the file.
 """
 
 import base64
 import copy
 import json
 import os
-import re
 import ssl
 import unittest
 
 import descriptor_reference as reference
-from harness import TEST_EXECUTABLE, Process
+from test_metadata_sign import EXAMPLE_KEYS, Signed, check, example, until
 
 VALID_UNTIL = "2030-01-01T00:00:00Z"
 CERTIFICATES = os.path.join(reference.EXAMPLES, "certs")
@@ -277,442 +270,27 @@ def rich_idp():
 
 
 class DescriptorXmlTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.process = Process(executable=TEST_EXECUTABLE)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.process.close()
-
-    def result(self, method, params):
-        response = self.process.request(method, params)
-        self.assertIn("result", response, response)
-        return response["result"]
-
-    def write(self, value, valid_until=VALID_UNTIL):
-        params = {"text": json.dumps(value), "directory": reference.EXAMPLES}
-        if valid_until is not None:
-            params["valid_until"] = valid_until
-        result = self.result("test.descriptor_xml", params)
-        self.assertIn("xml", result, result)
-        return result["xml"]
-
-    def read(self, xml, conforms_to):
-        return self.result(
-            "test.descriptor_read", {"xml": xml, "conforms_to": conforms_to}
-        )
-
-    def read_code(self, xml, conforms_to=("web_sso",)):
-        result = self.read(xml, list(conforms_to))
-        self.assertIn("problems", result, result.get("json"))
-        return result["problems"][0]["code"]
-
-    def assert_law_1(self, value):
-        xml = self.write(value)
-        result = self.read(xml, value["conforms_to"])
-        self.assertIn("json", result, result.get("problems"))
-        self.assertEqual(json.loads(result["json"]), resolve(value))
-        self.assertEqual(result["issuance"]["valid_until"], VALID_UNTIL)
-        self.assertFalse(result["issuance"]["signed_root"])
-        return xml
-
-    def test_law_1_for_the_valid_examples(self):
-        for path in reference.example_files("valid"):
-            with self.subTest(path=path):
-                self.assert_law_1(read_example(path))
-
-    def test_law_1_for_each_member(self):
-        for value in (rich_sp(), rich_idp()):
-            with self.subTest(role=value["role"]):
-                self.assert_law_1(value)
+    def test_valid_examples_sign_and_the_reader_accepts_them(self):
+        for (directory, role), (algorithms, _) in EXAMPLE_KEYS.items():
+            with self.subTest(directory=directory, role=role):
+                signed = Signed(example(directory, role), algorithms)
+                result = signed.sign(valid_until=until(7))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                checked = check(signed)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
 
     def test_the_xml_is_fixed(self):
-        value = rich_sp()
-        first = self.write(value)
-        self.assertEqual(self.write(value), first)
-        self.assertNotIn("\n<md:", first.split("\n", 1)[1])
-        self.assertNotIn("conforms_to", first)
-        self.assertNotIn("saml2int", first)
-
-    def test_write_ignores_no_member(self):
-        """A change of one text of the descriptor changes the XML."""
-        for value in (rich_sp(), rich_idp()):
-            base = self.write(value)
-            for path in text_paths(value):
-                if path[-1] in (
-                    "document",
-                    "protocol",
-                    "role",
-                    "source",
-                    "use",
-                    "type",
-                    "content",
-                    "match",
-                    "der_base64",
-                    "binding",
-                    "namespace",
-                    "lang",
-                    "sp_type",
-                    "node_country",
-                ):
-                    continue
-                if path[0] == "conforms_to":
-                    continue
-                changed = copy.deepcopy(value)
-                set_path(changed, path, change_text(get_path(changed, path)))
-                # A word of a list or a file name changes to a value that the descriptor
-                # cannot have: such a change is not a test of write.
-                checked = self.result("test.descriptor", {"text": json.dumps(changed)})
-                if checked["problems"] or path[-1] == "path":
-                    continue
-                with self.subTest(role=value["role"], path=path):
-                    self.assertNotEqual(self.write(changed), base)
-
-    def test_law_2(self):
-        """XML that is equal to the written XML after the permitted changes is read to the
-        same descriptor, and written again to the same bytes."""
-        value = rich_sp()
-        base = self.write(value)
-        variants = law_2_variants(base)
-        self.assertEqual(len(variants), 10)
-        for name, variant in variants.items():
-            with self.subTest(change=name):
-                self.assertNotEqual(variant, base)
-                result = self.read(variant, value["conforms_to"])
-                self.assertIn("json", result, result.get("problems"))
-                self.assertEqual(json.loads(result["json"]), resolve(value))
-                again = self.write(json.loads(result["json"]))
-                self.assertEqual(again, base)
-
-    def test_issuance_data(self):
-        base = self.write(rich_sp())
-        signed = base.replace(
-            "><md:Extensions>",
-            ' ID="_a1" cacheDuration="PT1H"><ds:Signature><ds:SignedInfo/></ds:Signature>'
-            "<md:Extensions>",
-            1,
-        )
-        result = self.read(signed, ["web_sso"])
-        self.assertIn("json", result, result.get("problems"))
-        self.assertEqual(
-            result["issuance"],
-            {
-                "valid_until": VALID_UNTIL,
-                "cache_duration": "PT1H",
-                "id": "_a1",
-                "signed_root": True,
-            },
-        )
-        unsigned = self.read(self.write(rich_sp(), valid_until=None), ["web_sso"])
-        self.assertEqual(unsigned["issuance"], {"signed_root": False})
-
-    def test_codes_of_the_reader(self):
-        sp = self.write(rich_sp())
-        idp = self.write(rich_idp())
-        cases = law_3_cases(sp, idp)
-        self.assertEqual(
-            sorted({code for code, _, _ in cases}),
-            [f"descriptor-XML-{number:02d}" for number in range(1, 17)],
-        )
-        for code, name, xml in cases:
-            with self.subTest(code=code, case=name):
-                self.assertNotIn(xml, (sp, idp))
-                conforms_to = ["eidas"] if "IDPSSODescriptor" in xml else ["web_sso"]
-                self.assertEqual(self.read_code(xml, conforms_to), code)
-
-
-def text_paths(value, path=()):
-    """The path of each text of a JSON value."""
-    found = []
-    if isinstance(value, dict):
-        for name, item in value.items():
-            found.extend(text_paths(item, (*path, name)))
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            found.extend(text_paths(item, (*path, index)))
-    elif isinstance(value, str):
-        found.append(path)
-    return found
-
-
-def get_path(value, path):
-    for part in path:
-        value = value[part]
-    return value
-
-
-def set_path(value, path, item):
-    for part in path[:-1]:
-        value = value[part]
-    value[path[-1]] = item
-
-
-def change_text(text):
-    """A different text of the same form."""
-    if text == "":
-        return "x"
-    if re.fullmatch(r"[0-9]{4}-.*Z", text):
-        return text.replace("2024", "2025")
-    if text.startswith("data:"):
-        return text + "A"
-    return text[:-1] + ("y" if text[-1] != "y" else "z")
-
-
-def law_2_variants(base):
-    """Documents that the specification makes equal to `base` (section 13.1.5, rule 2)."""
-    variants = {}
-    # N1: other prefixes, and a declaration on an inner element.
-    variants["prefixes"] = (
-        base.replace("md:", "m:")
-        .replace("xmlns:md=", "xmlns:m=")
-        .replace(
-            "<m:SPSSODescriptor ",
-            '<m:SPSSODescriptor xmlns:other="urn:oasis:names:tc:SAML:2.0:metadata" ',
-            1,
-        )
-    )
-    # N2: the order of attributes.
-    variants["attribute order"] = base.replace(
-        'protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol" '
-        'AuthnRequestsSigned="true" WantAssertionsSigned="true"',
-        'WantAssertionsSigned="true" AuthnRequestsSigned="true" '
-        'protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"',
-    )
-    # N3: white space between elements, and comments.
-    variants["white space and comments"] = base.replace("><md:", ">\n  <md:").replace(
-        "</md:Organization>", "<!-- a comment --></md:Organization>"
-    )
-    # N5: the forms of a boolean, and white space around a URI and a number.
-    variants["value forms"] = (
-        base.replace('AuthnRequestsSigned="true"', 'AuthnRequestsSigned=" 1 "')
-        .replace('index="1"', 'index=" 1 "')
-        .replace(
-            'Location="https://sp.example.org/acs/1"',
-            'Location=" https://sp.example.org/acs/1 "',
-        )
-    )
-    # N7: the default by the rule of SAML Metadata 2.2.3, with isDefault="false" on others.
-    variants["isDefault"] = base.replace(
-        'Location="https://sp.example.org/acs/1" index="1"',
-        'Location="https://sp.example.org/acs/1" index="1" isDefault="false"',
-    )
-    # N8: the order of different kinds in md:Extensions, and of the methods of a key.
-    sp_type = re.search(r"<mdrpi:RegistrationInfo.*?</mdrpi:RegistrationInfo>", base)
-    variants["order in md:Extensions"] = base.replace(sp_type.group(0), "").replace(
-        "</md:Extensions><md:SPSSODescriptor",
-        sp_type.group(0) + "</md:Extensions>" "<md:SPSSODescriptor",
-        1,
-    )
-    methods = re.search(
-        r'(<md:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/>'
-        r'<md:EncryptionMethod Algorithm="[^"]*"/><md:EncryptionMethod Algorithm="[^"]*"/>)'
-        r'(<md:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#rsa-oaep">.*?'
-        r"</md:EncryptionMethod>)",
-        base,
-    )
-    variants["order of the methods of a key"] = base.replace(
-        methods.group(0), methods.group(2) + methods.group(1)
-    )
-    # N9: white space between keywords.
-    variants["keywords"] = base.replace(
-        "research open+science data", " research\n\topen+science  data "
-    )
-    # N10: an empty element, CDATA, and character references.
-    variants["empty element"] = re.sub(
-        r"<(x[0-9]+):Empty( [^>]*)?/>", r"<\1:Empty\2></\1:Empty>", base, count=1
-    )
-    variants["CDATA and references"] = base.replace(
-        ">Login<", "><![CDATA[Log]]>&#105;n<"
-    )
-    return {name: variant for name, variant in variants.items() if variant != base}
-
-
-def law_3_cases(sp, idp):
-    """(code, name, document) for each code of the reader."""
-    cases = []
-
-    def add(code, name, document):
-        cases.append((code, name, document))
-
-    add(
-        "descriptor-XML-01",
-        "an unknown element",
-        sp.replace(
-            "<md:NameIDFormat>",
-            '<md:ManageNameIDService Binding="urn:oasis:names:tc:SAML:2.0:bindings:'
-            'HTTP-POST" Location="https://sp.example.org/m"/><md:NameIDFormat>',
-            1,
-        ),
-    )
-    add(
-        "descriptor-XML-01",
-        "an unknown attribute",
-        sp.replace(
-            "<md:SPSSODescriptor ", '<md:SPSSODescriptor errorURL="https://e/" ', 1
-        ),
-    )
-    add(
-        "descriptor-XML-01",
-        "text in element content",
-        sp.replace("</md:Organization>", "text</md:Organization>", 1),
-    )
-    add(
-        "descriptor-XML-01",
-        "an element out of its order",
-        re.sub(
-            r"(<md:NameIDFormat>.*?</md:NameIDFormat>)(.*?)(</md:SPSSODescriptor>)",
-            r"\2\1\3",
-            sp,
-            count=1,
-        ),
-    )
-    add(
-        "descriptor-XML-02",
-        "another root",
-        sp.replace("md:EntityDescriptor", "md:EntitiesDescriptor"),
-    )
-    add(
-        "descriptor-XML-03",
-        "two roles",
-        sp.replace(
-            "</md:SPSSODescriptor>",
-            "</md:SPSSODescriptor>"
-            + re.search(r"<md:SPSSODescriptor.*?</md:SPSSODescriptor>", sp).group(0),
-            1,
-        ),
-    )
-    add(
-        "descriptor-XML-03",
-        "another role descriptor",
-        sp.replace(
-            "</md:SPSSODescriptor>",
-            "</md:SPSSODescriptor><md:AttributeAuthorityDescriptor "
-            'protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>',
-            1,
-        ),
-    )
-    add(
-        "descriptor-XML-03",
-        "another protocol",
-        sp.replace(
-            'protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"',
-            'protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol '
-            'urn:oasis:names:tc:SAML:1.1:protocol"',
-            1,
-        ),
-    )
-    add(
-        "descriptor-XML-04",
-        "a SOAP endpoint",
-        sp.replace(
-            "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect",
-            "urn:oasis:names:tc:SAML:2.0:bindings:SOAP",
-            1,
-        ),
-    )
-    add(
-        "descriptor-XML-05",
-        "a key name",
-        sp.replace("<ds:KeyInfo>", "<ds:KeyInfo><ds:KeyName>a</ds:KeyName>", 1),
-    )
-    add(
-        "descriptor-XML-06",
-        "white space around a name",
-        sp.replace(">Login<", "> Login<", 1),
-    )
-    add(
-        "descriptor-XML-07",
-        "a boolean that is not one",
-        sp.replace('AuthnRequestsSigned="true"', 'AuthnRequestsSigned="yes"', 1),
-    )
-    add(
-        "descriptor-XML-07",
-        "a number with a sign",
-        sp.replace('index="1"', 'index="+1"', 1),
-    )
-    add(
-        "descriptor-XML-07",
-        "a time with a fraction",
-        sp.replace(VALID_UNTIL, "2030-01-01T00:00:00.5Z", 1),
-    )
-    add(
-        "descriptor-XML-08",
-        "no xml:lang",
-        sp.replace('<md:ServiceName xml:lang="en">', "<md:ServiceName>", 1),
-    )
-    add(
-        "descriptor-XML-08",
-        "xml:space",
-        sp.replace("<md:Organization>", '<md:Organization xml:space="preserve">', 1),
-    )
-    add(
-        "descriptor-XML-09",
-        "two defaults",
-        sp.replace(
-            'Location="https://sp.example.org/acs/1" index="1"',
-            'Location="https://sp.example.org/acs/1" index="1" isDefault="true"',
-            1,
-        ),
-    )
-    add(
-        "descriptor-XML-10",
-        "a typed namespace with no type",
-        sp.replace(
-            "<md:Extensions><mdrpi:RegistrationInfo",
-            '<md:Extensions><mdrpi:PublicationInfo publisher="https://p/"/>'
-            "<mdrpi:RegistrationInfo",
-            1,
-        ),
-    )
-    add(
-        "descriptor-XML-10",
-        "eidas:SPType in the role",
-        sp.replace("<md:SPSSODescriptor", "<md:SPSSODescriptor", 1).replace(
-            "<mdui:UIInfo>", "<eidas:SPType>public</eidas:SPType><mdui:UIInfo>", 1
-        ),
-    )
-    add(
-        "descriptor-XML-11",
-        "mixed content",
-        re.sub(r"(<(x[0-9]+):Value [^>]*>)", r"\1<\2:Inner/>", sp, count=1),
-    )
-    add("descriptor-XML-12", "a QName in a value", sp.replace(">deep<", ">md:Name<", 1))
-    add(
-        "descriptor-XML-13",
-        "five levels",
-        re.sub(r">deep</(x[0-9]+):Level4>", r"><\1:Level5/></\1:Level4>", sp, count=1),
-    )
-    add(
-        "descriptor-XML-14",
-        "a processing instruction",
-        sp.replace("<md:Organization>", "<md:Organization><?target data?>", 1),
-    )
-    add(
-        "descriptor-XML-15",
-        "xsi:nil",
-        sp.replace(
-            "<saml:AttributeValue></saml:AttributeValue>",
-            '<saml:AttributeValue xsi:nil="true"></saml:AttributeValue>',
-            1,
-        ).replace("<saml:AttributeValue/>", '<saml:AttributeValue xsi:nil="true"/>', 1),
-    )
-    add(
-        "descriptor-XML-15",
-        "an unknown xsi:type",
-        idp.replace('xsi:type="xs:string"', 'xsi:type="xs:int"', 1),
-    )
-    add(
-        "descriptor-XML-16",
-        "a rule with a code",
-        sp.replace('index="2"', 'index="1"', 1),
-    )
-    add(
-        "descriptor-XML-16",
-        "a profile rule",
-        idp.replace('entityID="https://', 'entityID="http://', 1),
-    )
-    return cases
+        signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
+        valid_until = until(7)
+        first = signed.sign(valid_until=valid_until)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        first_xml = signed.xml()
+        second = signed.sign(valid_until=valid_until, existing="replace")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(signed.xml(), first_xml)
+        self.assertNotIn("\n<md:", first_xml.split("\n", 1)[1])
+        self.assertNotIn("conforms_to", first_xml)
+        self.assertNotIn("saml2int", first_xml)
 
 
 if __name__ == "__main__":

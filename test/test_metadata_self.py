@@ -22,7 +22,6 @@ import schema
 from harness import (
     DIRECTORY,
     EXECUTABLE,
-    TEST_EXECUTABLE,
     Process,
     certificate_source,
     descriptor_file,
@@ -169,30 +168,36 @@ class MetadataSelfTest(unittest.TestCase):
         self.assertEqual(response["error"]["code"], -32602, response)
 
     def test_xml_is_the_write_of_the_descriptor(self):
-        result = self.result(*self.options())
+        options = self.options()
+        result = self.result(*options)
         self.assertEqual(
             result["sha256"], hashlib.sha256(result["xml"].encode()).hexdigest()
         )
-        with Process(executable=TEST_EXECUTABLE) as process:
-            written = process.request(
-                "test.descriptor_xml",
-                {
-                    "text": json.dumps(self.value),
-                    "directory": DIRECTORY,
-                    "valid_until": result["valid_until"],
-                },
-            )["result"]["xml"]
-        self.assertEqual(without_signature(result["xml"]), written)
-        # The strict reader gives the descriptor again, and says that the root is signed.
-        with Process(executable=TEST_EXECUTABLE) as process:
-            read = process.request(
-                "test.descriptor_read",
-                {"xml": result["xml"], "conforms_to": ["web_sso"]},
-            )["result"]
-        self.assertEqual(json.loads(read["json"]), self.value)
+        written_path = os.path.join(DIRECTORY, "self-written.xml")
+        written = subprocess.run(
+            [
+                EXECUTABLE,
+                "metadata",
+                "sign",
+                "--descriptor",
+                options[1],
+                "--key",
+                self.main.path,
+                "--valid-until",
+                result["valid_until"],
+                "--out",
+                written_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        self.assertEqual(written.returncode, 0, written.stderr)
+        with open(written_path) as file:
+            written_xml = file.read()
         self.assertEqual(
-            read["issuance"],
-            {"valid_until": result["valid_until"], "signed_root": True},
+            without_signature(result["xml"]), without_signature(written_xml)
         )
 
     def test_signature(self):

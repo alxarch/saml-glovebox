@@ -6,7 +6,6 @@
 
 #include "publish_common.hpp"
 #include "refusal.hpp"
-#include "testing/test_methods.hpp"
 #include "times.hpp"
 
 const std::vector<SchemaName> &schema_names() {
@@ -178,14 +177,6 @@ const std::vector<CommandDefinition> &command_definitions() {
                         .choices = {},
                         .description = "The directory of the verified bodies.",
                     },
-                    {
-                        .name = "--now",
-                        .value = "TIME",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "The time of the run, in UTC, in the place of the clock.",
-                        .use = OptionUse::TEST_ONLY,
-                    },
                 },
             .description = "Stage A of the publication: verifies one body of one feed and writes\n"
                            "the result to the directory of the verified bodies.",
@@ -246,14 +237,6 @@ const std::vector<CommandDefinition> &command_definitions() {
                         .count = OptionCount::REPEATED,
                         .choices = {},
                         .description = "A channel of the request to publish. None: each channel.",
-                    },
-                    {
-                        .name = "--now",
-                        .value = "TIME",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "The time of the run, in UTC, in the place of the clock.",
-                        .use = OptionUse::TEST_ONLY,
                     },
                 },
             .description = "Stage B of the publication: the signed descriptors and the manifest\n"
@@ -394,23 +377,11 @@ static const CommandDefinition &definition_of_words(const std::vector<std::strin
     return definition;
 }
 
-// True if this executable has the option: each option, but a TEST_ONLY option only in the
-// test executable.
-static bool has_option(const OptionDefinition &option) {
-    switch (option.use) {
-    case OptionUse::ALL:
-        return true;
-    case OptionUse::TEST_ONLY:
-        return test_clock_permitted();
-    }
-    throw std::logic_error("an OptionUse with no rule");
-}
-
-// The definition of an option of `definition` that this executable has, or nothing.
+// The definition of an option of `definition`, or nothing.
 static std::optional<OptionDefinition> option_of(const CommandDefinition &definition,
                                                  const std::string &name) {
     for (const OptionDefinition &option : definition.options) {
-        if (option.name == name && has_option(option)) {
+        if (option.name == name) {
             return option;
         }
     }
@@ -489,17 +460,9 @@ static int64_t valid_until_seconds(const std::string &text) {
     return seconds.value();
 }
 
-// The time of the run: --now if `options` has it, or else the clock.
-static std::chrono::sys_seconds run_time(const ListedOptions &options) {
-    if (!options.contains("--now")) {
-        return std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
-    }
-    std::string text = one_value(options, "--now");
-    std::optional<Time> time = parse_time(text);
-    if (!time.has_value()) {
-        throw StartError{"--now is not a time in UTC: " + text};
-    }
-    return time.value();
+// The time of the run: the clock.
+static std::chrono::sys_seconds run_time() {
+    return std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
 }
 
 // The values of a REPEATED option: empty if `options` does not have it.
@@ -604,7 +567,7 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .url = one_value(options, "--url"),
             .body = one_value(options, "--body"),
             .verified = one_value(options, "--verified"),
-            .now = run_time(options),
+            .now = run_time(),
         };
     }
     case Publish::name: {
@@ -617,7 +580,7 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .certificate = one_value(options, "--certificate"),
             .out = one_value(options, "--out"),
             .channels = all_values(options, "--channel"),
-            .now = run_time(options),
+            .now = run_time(),
         };
     }
     case PrintMigrations::name:
@@ -653,9 +616,6 @@ static std::string usage_text(const CommandDefinition &definition) {
         break;
     }
     for (const OptionDefinition &option : definition.options) {
-        if (!has_option(option)) {
-            continue;
-        }
         switch (option.count) {
         case OptionCount::REQUIRED:
             text += " " + option.name + " " + option.value;
@@ -687,9 +647,6 @@ static std::string details_text(const CommandDefinition &definition) {
     }
     text += "\n";
     for (const OptionDefinition &option : definition.options) {
-        if (!has_option(option)) {
-            continue;
-        }
         text += "  " + option.name + " " + option.value + "\n      " + option.description;
         if (!option.choices.empty()) {
             text += " One of: " + choices_text(option.choices) + ".";

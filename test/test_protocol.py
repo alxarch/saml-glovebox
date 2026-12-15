@@ -141,19 +141,7 @@ class BadRequestTest(unittest.TestCase):
         self.check(line, -32600, "unknown_member", 1)
 
     def test_method_not_found(self):
-        # The test-only methods must not be in the production executable.
-        for method in [
-            "",
-            "rpc.discoverx",
-            "RPC.DISCOVER",
-            "test.spin",
-            "test.throw",
-            "test.repeat",
-            "test.verify_signatures",
-            "test.descriptor",
-            "test.descriptor_xml",
-            "test.descriptor_read",
-        ]:
+        for method in ["", "rpc.discoverx", "RPC.DISCOVER"]:
             line = json.dumps({"jsonrpc": "2.0", "id": "a", "method": method}).encode()
             self.check(line, -32601, "method_not_found", "a")
 

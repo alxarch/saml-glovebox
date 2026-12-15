@@ -1,5 +1,5 @@
 // The C++ unit tests need one fault path of the request loop. This object is linked only
-// into build/saml-glovebox-unit-test, not into the production or -test executable.
+// into build/saml-glovebox-unit-test, not into the production executable.
 #include "test_methods.hpp"
 
 #include <optional>
@@ -26,8 +26,4 @@ std::optional<std::string> call_test_method(const std::string &name, const std::
         return json::write_result_response(id, result);
     }
     return std::nullopt;
-}
-
-bool test_clock_permitted() {
-    return false;
 }

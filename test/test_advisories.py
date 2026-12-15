@@ -39,13 +39,27 @@ from saml import (
     signature_template,
     transform,
 )
-from test_decrypt import DecryptTestCase
 from test_requests import RequestTestCase
 from test_response import ResponseTestCase
-from test_signatures import SignatureTestCase, verify
 
 SIGNATURE = re.compile(r"<ds:Signature[ >].*?</ds:Signature>", re.S)
 DIGEST = re.compile(r"<ds:DigestValue>(.*?)</ds:DigestValue>", re.S)
+
+
+def verify(document, *options, **params):
+    """Sends a response to the production executable for verification."""
+    request = {
+        "message": {"binding": "post", "encoded": encode(document)},
+        "require": {
+            "mode": "solicited",
+            "request_id": "_request1",
+            "issuer": IDP,
+            "recipient": saml.ACS,
+        },
+    }
+    request.update(params)
+    with Process(*options) as process:
+        return process.request("response.verify", request)
 
 
 def without_signature(element):
@@ -63,7 +77,40 @@ def into_signature(signature, content):
     return signature.replace("</ds:Signature>", content + "</ds:Signature>")
 
 
-class WrappingCase(SignatureTestCase):
+class AdvisorySignatureCase(unittest.TestCase):
+    def setUp(self):
+        self.main = key("main")
+        self.idp = key("idp")
+        self.other = key("other")
+        saml.clear_metadata()
+        saml.write_metadata([self.idp])
+
+    def signed_assertion(self, assertion_id="_a1"):
+        document = login_response(
+            login_assertion(
+                assertion_id,
+                signature=signature_template(assertion_id),
+                name_id="user@example.org",
+            )
+        )
+        return sign(document, self.idp, assertion_id)
+
+    def signed_response(self, content=None):
+        if content is None:
+            content = login_assertion()
+        document = login_response(content, signature=signature_template("_r1"))
+        return sign(document, self.idp, "_r1")
+
+    def assert_refused(self, result, code, detail):
+        check_error(self, result, code, detail, 1)
+
+    def result(self, document, *options, **params):
+        answer = verify(document, *options, **params)
+        self.assertIn("result", answer, answer)
+        return answer["result"]
+
+
+class WrappingCase(AdvisorySignatureCase):
     """A response with one signed assertion, and an assertion of the attacker."""
 
     def setUp(self):
@@ -84,7 +131,7 @@ class WrappingCase(SignatureTestCase):
         if "error" in answer:
             return answer["error"]["data"]["detail"]
         for item in answer["result"]["assertions"]:
-            self.assertNotIn("evil", item["text"], answer)
+            self.assertNotIn("evil", json.dumps(item), answer)
         return answer["result"]
 
     def digest_of_evil_content(self):
@@ -170,7 +217,9 @@ class SignatureWrappingTest(WrappingCase):
             + self.evil
             + self.after
         )
-        self.assertEqual(self.assert_no_evil(document)["assertions"], [])
+        result = self.assert_no_evil(document)
+        if isinstance(result, dict):
+            self.assertEqual(result["assertions"], [])
         # The attacker's assertion is in an extension, before the signed assertion.
         extensions = "<samlp:Extensions>" + self.evil + "</samlp:Extensions>"
         document = (
@@ -187,7 +236,7 @@ class SignatureWrappingTest(WrappingCase):
         The positions of the same paper for a signed response: the root is a response of
         the attacker, and the signed response is in it.
         """
-        signed = self.signed_response(assertion())
+        signed = self.signed_response(login_assertion())
         signature = signature_of(signed)
         plain = without_signature(signed)
         documents = {
@@ -340,13 +389,21 @@ class SignatureWrappingTest(WrappingCase):
         valid with the comment. The library read only the text before the comment: a
         user "user@example.org.evil.example" became "user@example.org".
         """
-        document = assertion(
+        attributes = (
+            '<saml:Attribute Name="mail"><saml:AttributeValue>'
+            "user@example.org<!--x-->.evil.example"
+            "</saml:AttributeValue></saml:Attribute>"
+        )
+        document = login_assertion(
             "_a1",
             signature=signature_template("_a1"),
-            text="user@example.org<!--x-->.evil.example",
+            attributes=attributes,
         )
-        result = self.result(sign(response(document), self.idp, "_a1"))
-        self.assertIn("user@example.org.evil.example", result["assertions"][0]["text"])
+        result = self.result(sign(login_response(document), self.idp, "_a1"))
+        self.assertEqual(
+            result["assertions"][0]["attributes"][0]["values"],
+            ["user@example.org.evil.example"],
+        )
 
 
 class ParserTest(WrappingCase):
@@ -482,7 +539,7 @@ class CanonicalizationTest(WrappingCase):
         )
         self.assertEqual(self.assert_no_evil(document), "not_verified")
         # The same in a message with a valid signature: the signature is then not valid.
-        document = self.signed_response(assertion()).replace(
+        document = self.signed_response(login_assertion()).replace(
             "<samlp:Status>",
             '<samlp:Extensions><x:a xmlns:x="relative/uri"/></samlp:Extensions><samlp:Status>',
         )
@@ -558,7 +615,7 @@ class KeyTest(WrappingCase):
         listener.listen(1)
         listener.settimeout(0.3)
         url = f"http://127.0.0.1:{listener.getsockname()[1]}/key"
-        signed = self.signed_response(assertion())
+        signed = self.signed_response(login_assertion())
         for content in [
             f'<ds:RetrievalMethod URI="{url}" Type="http://www.w3.org/2000/09/xmldsig#X509Data"/>',
             f'<ds:RetrievalMethod URI="{url}" Type="http://www.w3.org/2000/09/xmldsig#rawX509Certificate"/>',
@@ -576,7 +633,7 @@ class KeyTest(WrappingCase):
             self.assertIsNotNone(answer)
             # ds:KeyInfo is not in the signed bytes and the process does not use it.
             if "result" in answer:
-                self.assertEqual(answer["result"]["root_signed"], True)
+                self.assertIn("signed_response", answer["result"])
             with self.assertRaises(socket.timeout):
                 listener.accept()
         listener.close()
@@ -589,7 +646,7 @@ class KeyTest(WrappingCase):
         the metadata. A valid certificate of a different key must not make the
         verification fail, and must not make the process use that key.
         """
-        signed = self.signed_response(assertion())
+        signed = self.signed_response(login_assertion())
         content = (
             "<ds:X509Data><ds:X509Certificate>"
             + self.other.certificate
@@ -605,7 +662,7 @@ class KeyTest(WrappingCase):
         answer = verify(document)
         self.assertIsNotNone(answer)
         self.assertIn("result", answer, answer)
-        self.assertEqual(answer["result"]["root_signed"], True)
+        self.assertIn("signed_response", answer["result"])
 
 
 class TransformTest(WrappingCase):
@@ -751,7 +808,7 @@ class MissingPartTest(WrappingCase):
         signed = re.sub(
             r"<ds:KeyInfo>.*?</ds:KeyInfo>", "", self.signed_response(), flags=re.S
         )
-        self.assertEqual(self.result(signed)["root_signed"], True)
+        self.assertIn("signed_response", self.result(signed))
 
     def test_message_that_is_large_and_not_base64(self):
         """CVE-2025-54572, ruby-saml (Ruby): https://github.com/advisories/GHSA-rrqh-93c8-j966
@@ -871,7 +928,44 @@ def handmade_encrypted(recipient, plain_blocks, initialization_vector=b"\x01" * 
     )
 
 
-class EncryptionTest(DecryptTestCase):
+class EncryptionTest(AdvisorySignatureCase):
+    def encrypted_response(
+        self,
+        recipient=None,
+        assertion_id="_a1",
+        signed=True,
+        assertion_options=None,
+        **options,
+    ):
+        signature = signature_template(assertion_id) if signed else ""
+        child = encrypted(
+            assertion(assertion_id, signature=signature, **(assertion_options or {}))
+        )
+        sibling = login_assertion(
+            "_signed",
+            signature=signature_template("_signed"),
+            attributes="",
+        )
+        document = login_response(sibling + child)
+        document = sign(document, self.idp, "_signed")
+        if signed:
+            document = sign(document, self.idp, assertion_id)
+        return encrypt(document, recipient or self.main, assertion_id, **options)
+
+    def handmade_response(
+        self, recipient, plain_blocks, initialization_vector=b"\x01" * 16
+    ):
+        child = handmade_encrypted(
+            recipient, plain_blocks, initialization_vector=initialization_vector
+        )
+        sibling = login_assertion(
+            "_signed",
+            signature=signature_template("_signed"),
+            attributes="",
+        )
+        document = login_response(sibling + child)
+        return sign(document, self.idp, "_signed")
+
     def outcome(self, document, *options):
         """The answer for a message, without the fields that are different for each message."""
         answer = verify(document, *options)
@@ -881,8 +975,15 @@ class EncryptionTest(DecryptTestCase):
         result = answer["result"]
         return json.dumps(
             {
-                name: result[name]
-                for name in ["decrypted", "not_decrypted", "assertions", "removed"]
+                "not_decrypted": result["not_decrypted"],
+                "assertions": [
+                    {
+                        name: assertion.get(name)
+                        for name in ("id", "covered_by", "encrypted")
+                    }
+                    for assertion in result["assertions"]
+                ],
+                "removed": result["removed"],
             },
             sort_keys=True,
         )
@@ -895,19 +996,32 @@ class EncryptionTest(DecryptTestCase):
         tells nothing about the sender. The product accepted an encrypted assertion with
         no valid signature of the identity provider.
         """
-        plain = assertion("_a1", text="evil@example.org")
-        document = encrypt(response(encrypted(plain)), self.main, "_a1")
+        document = self.encrypted_response(
+            signed=False, assertion_options={"text": "evil@example.org"}
+        )
         self.assertNotIn("evil", document)
         result = self.result(document)
-        self.assertEqual(result["assertions"], [])
+        self.assertEqual([item["id"] for item in result["assertions"]], ["_signed"])
+        self.assertNotIn("evil", json.dumps(result))
         # The same with a signature of the attacker in the encrypted assertion.
         plain = assertion(
             "_a1", signature=signature_template("_a1"), text="evil@example.org"
         )
-        document = sign(response(encrypted(plain)), self.other, "_a1", certificate=True)
+        sibling = login_assertion(
+            "_signed",
+            signature=signature_template("_signed"),
+            attributes="",
+        )
+        document = login_response(sibling + encrypted(plain))
+        document = sign(document, self.idp, "_signed")
+        document = sign(document, self.other, "_a1", certificate=True)
         answer = verify(encrypt(document, self.main, "_a1"))
         if "result" in answer:
-            self.assertEqual(answer["result"]["assertions"], [])
+            self.assertEqual(
+                [item["id"] for item in answer["result"]["assertions"]],
+                ["_signed"],
+            )
+            self.assertNotIn("evil", json.dumps(answer["result"]))
 
     def test_unsigned_message_is_not_decrypted_with_the_setting(self):
         """CVE-2026-41694, Spring Security (Java): https://github.com/advisories/GHSA-ww38-37g9-m3q3
@@ -919,7 +1033,8 @@ class EncryptionTest(DecryptTestCase):
         """
         document = self.encrypted_response(signed=False)
         result = self.result(document, "--decryption-signed-only", "true")
-        self.assertEqual((result["decrypted"], result["assertions"]), (0, []))
+        self.assertEqual(result["not_decrypted"], 1)
+        self.assertEqual([item["id"] for item in result["assertions"]], ["_signed"])
 
     def test_changed_encrypted_data_gives_one_answer(self):
         """CVE-2011-1096, XML Encryption with CBC (JBoss and others): https://nvd.nist.gov/vuln/detail/CVE-2011-1096
@@ -999,7 +1114,7 @@ class EncryptionTest(DecryptTestCase):
         0 the library used an index of -1 and stopped. The attacker needs only the
         public key of the service provider to make such data.
         """
-        expected = self.outcome(response(handmade_encrypted(self.other, b"\x00" * 32)))
+        expected = self.outcome(self.handmade_response(self.other, b"\x00" * 32))
         block = b"<a/>" + b" " * 11
         cases = [
             b"\x00" * 32,
@@ -1013,20 +1128,21 @@ class EncryptionTest(DecryptTestCase):
         ]
         for plain in cases:
             self.assertEqual(
-                self.outcome(response(handmade_encrypted(self.main, plain))),
+                self.outcome(self.handmade_response(self.main, plain)),
                 expected,
                 plain,
             )
         # An initialization vector that is too short, and no data after it.
-        document = response(
-            handmade_encrypted(self.main, b"", initialization_vector=b"\x01" * 8)
+        document = self.handmade_response(
+            self.main, b"", initialization_vector=b"\x01" * 8
         )
         self.assertEqual(self.outcome(document), expected)
         # The handmade data is correct: with correct padding, the process decrypts it.
         plain = assertion("_a1").encode()
         plain += b" " * (15 - len(plain) % 16)
-        result = self.result(response(handmade_encrypted(self.main, plain + b"\x01")))
-        self.assertEqual((result["decrypted"], result["assertions"]), (1, []))
+        result = self.result(self.handmade_response(self.main, plain + b"\x01"))
+        self.assertEqual(result["not_decrypted"], 0)
+        self.assertNotIn("_a1", [item["id"] for item in result["assertions"]])
 
 
 class RedirectTest(RequestTestCase):

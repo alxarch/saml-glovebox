@@ -1,4 +1,4 @@
-// The real executable has no test methods.
+// The production executable has no test methods.
 #include "test_methods.hpp"
 
 std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
@@ -7,8 +7,4 @@ std::optional<std::string> call_test_method(const std::string &name, const std::
     (void)line;
     (void)id;
     return std::nullopt;
-}
-
-bool test_clock_permitted() {
-    return false;
 }

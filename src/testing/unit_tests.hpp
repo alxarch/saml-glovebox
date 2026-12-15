@@ -16,6 +16,8 @@ void run_signature_tests();
 void run_content_tests();
 void run_watchdog_tests();
 void run_rpc_tests();
+void run_descriptor_tests();
+void run_worst_tests();
 const std::vector<std::string_view> &tested_rules();
 
 #define CHECK(expression) check((expression), #expression, __LINE__)

@@ -3,7 +3,8 @@
 The command reads the descriptor of section 13.1, the file that the process reads. The
 tests take the valid examples of test/descriptor/valid, give each one new keys, and sign
 it. The process then starts with the same descriptor and key (`saml-glovebox jsonrpc check`), the
-strict reader gives the descriptor again from the XML, and the signature verifies.
+signature verifies, and the command itself has already checked the XML with the strict
+reader (the internal reader tests are in src/testing/descriptor_tests.cpp).
 """
 
 import copy
@@ -27,8 +28,6 @@ from descriptor_reference import EXAMPLES, SCHEMA_PATH
 from harness import (
     DIRECTORY,
     EXECUTABLE,
-    TEST_EXECUTABLE,
-    Process,
     key,
     metadata_dir,
     write_file,
@@ -195,15 +194,6 @@ def check(signed):
     return run(*options)
 
 
-def read_back(xml, conforms_to):
-    """The result of the strict reader of the descriptor for the XML."""
-    with Process(executable=TEST_EXECUTABLE) as process:
-        response = process.request(
-            "test.descriptor_read", {"xml": xml, "conforms_to": conforms_to}
-        )
-    return response["result"]
-
-
 def xmlsec1_verifies(certificate_path, xml):
     """True if the xmlsec1 command of Debian verifies the signature of the XML."""
     path = os.path.join(DIRECTORY, unique("metadata-verify") + ".xml")
@@ -276,15 +266,6 @@ class SignTest(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 checked = check(signed)
                 self.assertEqual(checked.returncode, 0, checked.stderr)
-
-                # The strict reader gives the resolved descriptor and the issuance data.
-                read = read_back(signed.xml(), signed.value["conforms_to"])
-                self.assertNotIn("problems", read, read)
-                self.assertEqual(json.loads(read["json"]), signed.resolved())
-                self.assertEqual(
-                    read["issuance"],
-                    {"valid_until": valid_until, "signed_root": True},
-                )
 
     def test_signature(self):
         for directory, role in EXAMPLE_KEYS:

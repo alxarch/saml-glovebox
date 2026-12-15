@@ -89,7 +89,7 @@ python3 docs/render-docs.py /tmp/saml-glovebox-interface.html
 | `src/xml/` | `xml` | The reading of XML (`xml::Node`, `xml::parse`), the names of the elements, and the writing of XML from a declared tree (`xml::Element`, `xml::build_document`) |
 | `src/json/` | `json` | The JSON of a request to a parameter struct, and a result struct to JSON. Only this directory and `src/rpc/` use the JSON library |
 | `src/rpc/` | `rpc` | JSON-RPC: the lines of stdin and stdout, the request loop, the methods by name |
-| `src/testing/` | none | The methods that only the test executable has |
+| `src/testing/` | none | The C++ unit tests of the executable's functions and their private test fixtures |
 | `test/` | | The tests, in Python. They start the executable and speak JSON-RPC with it |
 
 [docs/code-style.md](docs/code-style.md) has the rules for the C++. Their purpose is code that
@@ -188,9 +188,10 @@ docker run --rm --network saml-glovebox-pg-net \
 The CI job `postgres` runs the same test against PostgreSQL 16, 17 and 18.
 
 The tests sign and encrypt their messages with the `xmlsec1` command of Debian, which is a
-different build than the libraries of the executable. A second executable, `saml-glovebox-test`,
-has methods that only the tests use (`src/testing/`). It is not in the image. The final
-image copies the executable from the test stage, so a build fails if a test fails.
+different build than the libraries of the executable. The Python tests call the production
+executable through its JSON-RPC and CLI interfaces. The C++ unit tests call its functions
+directly. The final image copies the executable from the test stage, so a build fails if a
+test fails.
 
 | Build argument | Default |
 | --- | --- |

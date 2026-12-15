@@ -257,7 +257,7 @@ The rules:
 
 `src/text.hpp` has `trim` and `copy_text` with no namespace: they are for text of each
 kind, and the chains on an attribute value use them in each file. `src/testing/` has the
-test methods with no namespace.
+C++ unit tests with no namespace.
 
 ## Dependencies
 
@@ -504,7 +504,6 @@ files give and get plain structs and the JSON text of a line.
 | `json/descriptor_checks.cpp` | The rules of `descriptor.schema.json` that the type of one value cannot state: two equal items, `conforms_to`, one key that can sign, an object with no member, the rules with `not` and the names of the extension attributes. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
 | `json/settings_file.cpp` | The settings file as generic JSON values, with the fields of the table of the settings | Yes |
 | `json/log_lines.cpp` | The JSON text of a log line | Yes |
-| `json/testing.cpp` | The JSON of the test methods of `src/testing/` | Yes |
 | `json/levels.cpp` | The levels of a JSON text, counted on its bytes | No |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
@@ -515,8 +514,8 @@ files give and get plain structs and the JSON text of a line.
 | `content_metadata.cpp`, `content_extensions.cpp` | The metadata of a peer to the result of `metadata.describe` | No |
 | `build.cpp` | Structs to the XML of a new message | No |
 
-`settings.cpp` (the settings), `log.cpp` (the log lines) and `testing/test_methods.cpp`
-(the test methods) give and get plain structs; their JSON is in `src/json/`. The
+`settings.cpp` (the settings) and `log.cpp` (the log lines) give and get plain structs;
+their JSON is in `src/json/`. The
 descriptor of the local entity has its structs in `descriptor_model.hpp`, a header with no
 JSON type; only the files `json/descriptor*.cpp` and `json/encode_metadata.cpp` include the
 mapping of the descriptor.

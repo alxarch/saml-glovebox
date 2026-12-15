@@ -107,7 +107,7 @@ struct FeedVerify {
     std::string url;
     std::string body;
     std::string verified;
-    // The time of the run: the clock, or --now in the test executable.
+    // The time of the run: the clock.
     std::chrono::sys_seconds now;
 };
 
@@ -123,7 +123,7 @@ struct Publish {
     std::string out;
     // The names of the channels to publish. Empty: each channel of the request.
     std::vector<std::string> channels;
-    // The time of the run: the clock, or --now in the test executable.
+    // The time of the run: the clock.
     std::chrono::sys_seconds now;
 };
 
@@ -177,15 +177,6 @@ enum class OptionCount : uint8_t {
     REPEATED,
 };
 
-// Who can give an option.
-enum class OptionUse : uint8_t {
-    // Each executable.
-    ALL,
-    // Only the test executable (src/testing/). For the real executable the option is not
-    // known, and the help does not show it.
-    TEST_ONLY,
-};
-
 struct OptionDefinition {
     // With the two dashes: "--out".
     std::string name;
@@ -195,7 +186,6 @@ struct OptionDefinition {
     // The permitted values. Empty: each value that is not empty.
     std::vector<std::string> choices;
     std::string description;
-    OptionUse use = OptionUse::ALL;
 };
 
 struct CommandDefinition {

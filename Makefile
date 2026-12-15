@@ -56,15 +56,10 @@ OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES)) $(REFLECTCPP_OBJECTS)
 HEADERS := $(wildcard src/*.hpp src/testing/*.hpp $(NAMESPACES:%=src/%/*.hpp))
 BUILD_DIRECTORIES := build/testing $(NAMESPACES:%=build/%)
 
-# build/saml-glovebox is the executable. build/saml-glovebox-test is the same code with the
-# test methods of src/testing/test_methods.cpp: only the tests use it.
-all: build/saml-glovebox build/saml-glovebox-test
+# build/saml-glovebox is the executable.
+all: build/saml-glovebox
 
 build/saml-glovebox: $(OBJECTS) build/testing/no_test_methods.o
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
-	strip $@
-
-build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
 
@@ -74,7 +69,8 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/unit_test_methods.o build/testing/unit_tests.o \
   build/testing/signature_tests.o build/testing/signature_fixtures.o \
   build/testing/content_tests.o build/testing/watchdog_tests.o \
-  build/testing/rpc_tests.o
+  build/testing/rpc_tests.o build/testing/descriptor_tests.o \
+  build/testing/worst_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@

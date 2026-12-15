@@ -90,6 +90,8 @@ int main(int argc, char **argv) {
     run_content_tests();
     run_watchdog_tests();
     run_rpc_tests();
+    run_descriptor_tests();
+    run_worst_tests();
 
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";

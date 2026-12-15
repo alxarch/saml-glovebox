@@ -13,6 +13,7 @@ import os
 import subprocess
 import tempfile
 import time
+import types
 import unittest
 import xml.etree.ElementTree
 
@@ -23,7 +24,6 @@ from harness import (
     BINDING_REDIRECT,
     DIRECTORY,
     EXECUTABLE,
-    TEST_EXECUTABLE,
     Process,
     default_options,
     idp_role,
@@ -39,6 +39,9 @@ MDRPI = "urn:oasis:names:tc:SAML:metadata:rpi"
 ENTITIES = "urn:oasis:names:tc:SAML:2.0:metadata:EntitiesDescriptor"
 SCHEMA = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "publish-request.schema.json"
+)
+FIXTURES = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "fixtures"
 )
 FEED = "https://feed.example.org/feed.xml"
 OTHER = "https://other.example.org/feed.xml"
@@ -352,23 +355,16 @@ class CommandLineTest(unittest.TestCase):
         self.work.add_source(FEED)
         self.body = self.work.add_body(FEED, signed(feed([entity(saml.IDP)])))
 
-    def test_now_is_refused_by_the_real_executable(self):
+    def test_now_is_not_an_option(self):
         status, _ = self.work.verify(FEED, self.body, extra=("--now", utc()))
         self.assertEqual(status, EXIT_INPUT)
         status, _ = self.work.publish(extra=("--now", utc()))
         self.assertEqual(status, EXIT_INPUT)
-        for executable in [EXECUTABLE, TEST_EXECUTABLE]:
-            result = subprocess.run(
-                [executable, "publish", "--help"], capture_output=True, check=False
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(b"--now" in result.stdout, executable == TEST_EXECUTABLE)
-
-    def test_now_is_accepted_by_the_test_executable(self):
-        status, lines = self.work.verify(
-            FEED, self.body, extra=("--now", utc()), executable=TEST_EXECUTABLE
+        result = subprocess.run(
+            [EXECUTABLE, "publish", "--help"], capture_output=True, check=False
         )
-        self.assertEqual(status, EXIT_OK, lines)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(b"--now", result.stdout)
 
     def test_an_option_two_times_is_refused(self):
         path = self.work.write_request()
@@ -661,14 +657,15 @@ class PublishTest(unittest.TestCase):
         self.assertIn("result", work.describe(saml.IDP))
 
     def test_publisher_certificate_must_be_valid_at_the_run_time(self):
-        for offset in [-86400, 31 * 86400]:
-            with self.subTest(offset=offset):
+        for name in ["expired", "notyet"]:
+            with self.subTest(name=name):
                 work = Workspace()
                 work.add_source(FEED)
                 work.add_body(FEED, unsigned([entity(saml.IDP)]))
-                status, lines = work.publish(
-                    extra=("--now", utc(offset)), executable=TEST_EXECUTABLE
+                work.publisher = types.SimpleNamespace(
+                    path=os.path.join(FIXTURES, name + ".key")
                 )
+                status, lines = work.publish()
                 self.assertEqual(status, EXIT_INPUT, lines)
                 self.assertTrue(
                     any(
@@ -934,9 +931,9 @@ class RunTest(unittest.TestCase):
                 confirmed_offset=i,
             )
             self.assertEqual(work.verify(FEED, path)[0], EXIT_OK)
-            status, lines = work.publish(
-                extra=("--now", utc(i + 1)), executable=TEST_EXECUTABLE
-            )
+            if i > 0:
+                time.sleep(1.05)
+            status, lines = work.publish()
             self.assertEqual(status, EXIT_OK, lines)
         self.assertEqual(
             len(os.listdir(os.path.join(work.out, "default", "manifests"))), 1
