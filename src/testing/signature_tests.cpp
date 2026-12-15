@@ -198,16 +198,21 @@ std::string temporary_directory() {
 }
 
 Expectation response_expectation() {
-    return Expectation{
-        .root_names = {"Response"},
-        .expected_issuer = IDP_ENTITY_ID,
-    };
+    return Expectation{.root_names = {"Response"}};
 }
 
+void expect_verify_refused_with(const std::string &encoded, const Expectation &expectation,
+                                int32_t code, const std::string &detail);
+
 void expect_verify_refused(const std::string &encoded, int32_t code, const std::string &detail) {
+    expect_verify_refused_with(encoded, response_expectation(), code, detail);
+}
+
+void expect_verify_refused_with(const std::string &encoded, const Expectation &expectation,
+                                int32_t code, const std::string &detail) {
     bool refused = false;
     try {
-        (void)verify_post_message(encoded, response_expectation());
+        (void)verify_post_message(encoded, expectation);
     } catch (const Refusal &refusal) {
         refused = true;
         CHECK(refusal.code == code);
@@ -391,6 +396,63 @@ void run_wrapping_signature_tests() {
         replace_once(original, "user@example.org", "user@example.org<!-- x -->.evil.example");
     CHECK(wrapping_outcome(before + with_comment + after).refused);
 }
+
+std::string response_with_issuer(const std::string &issuer) {
+    return replace_once(response(""), "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>",
+                        "<saml:Issuer>" + issuer + "</saml:Issuer>");
+}
+
+void expect_verify_ok(const std::string &encoded) {
+    try {
+        (void)verify_post_message(encoded, response_expectation());
+    } catch (const Refusal &) {
+        CHECK(false);
+    } catch (...) {
+        CHECK(false);
+    }
+}
+
+void run_issuer_signature_tests() {
+    const std::string no_issuer =
+        replace_once(response(""), "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>", "");
+    expect_verify_refused(encode_base64(no_issuer), CODE_ISSUER, "no_issuer");
+
+    const std::string assertion_only = replace_once(
+        SIGNED_ASSERTION, "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>", "");
+    VerifiedMessage assertion_result =
+        verify_post_message(encode_base64(assertion_only), response_expectation());
+    CHECK(assertion_result.issuer == IDP_ENTITY_ID);
+
+    Expectation expected{.root_names = {"Response"}, .expected_issuer = IDP_ENTITY_ID};
+    VerifiedMessage expected_result = verify_post_message(encode_base64(SIGNED_RESPONSE), expected);
+    CHECK(expected_result.issuer == IDP_ENTITY_ID);
+    Expectation other{.root_names = {"Response"},
+                      .expected_issuer = "https://other.example.org/idp"};
+    expect_verify_refused_with(encode_base64(SIGNED_RESPONSE), other, CODE_ISSUER, "not_expected");
+
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_ASSERTION), CODE_ISSUER,
+                          "assertion_issuer");
+
+    VerifiedMessage format_result =
+        verify_post_message(encode_base64(SIGNED_RESPONSE_ISSUER_FORMAT), response_expectation());
+    CHECK(format_result.issuer == IDP_ENTITY_ID);
+    const std::string bad_format =
+        replace_once(response(""), "<saml:Issuer>", "<saml:Issuer Format=\"urn:other\">");
+    expect_verify_refused(encode_base64(bad_format), CODE_ISSUER, "format");
+
+    const std::string two_issuers =
+        replace_once(response(""), "<saml:Issuer>",
+                     "<saml:Issuer>https://evil.example.org</saml:Issuer><saml:Issuer>");
+    expect_verify_refused(encode_base64(two_issuers), CODE_ISSUER, "two_issuers");
+
+    expect_verify_ok(
+        encode_base64(response_with_issuer("\n  " + std::string(IDP_ENTITY_ID) + "  \n")));
+    expect_verify_ok(encode_base64(
+        response_with_issuer(replace_once(std::string(IDP_ENTITY_ID), "idp.", "idp.<!-- x -->"))));
+    expect_verify_refused(
+        encode_base64(response_with_issuer("https://idp.example.org/" + std::string(1024, 'x'))),
+        CODE_ISSUER, "not_an_entity_id");
+}
 } // namespace
 
 void run_signature_tests() {
@@ -493,4 +555,5 @@ void run_signature_tests() {
 
     run_process_signature_tests();
     run_wrapping_signature_tests();
+    run_issuer_signature_tests();
 }
