@@ -173,9 +173,25 @@ def test_each_method_has_types():
     assert set(METHOD_SCHEMAS) <= set(METHODS)
 
 
+CLIENT_FUNCTIONS = {
+    "rpc.discover": "discover_rpc",
+    "process.info": "get_process_info",
+    "response.verify": "verify_response",
+    "authn_request.decode": "decode_authn_request",
+    "logout_request.verify": "verify_logout_request",
+    "logout_response.verify": "verify_logout_response",
+    "authn_request.create": "create_authn_request",
+    "response.create": "create_response",
+    "logout_request.create": "create_logout_request",
+    "logout_response.create": "create_logout_response",
+    "metadata.self": "get_self_metadata",
+    "metadata.describe": "describe_metadata",
+}
+
+
 @pytest.mark.parametrize("name", sorted(set(METHOD_SCHEMAS) | {"rpc.discover"}))
 def test_each_method_has_a_client_function(name):
-    assert callable(getattr(GloveboxClient, name.replace(".", "_"), None)), name
+    assert callable(getattr(GloveboxClient, CLIENT_FUNCTIONS[name], None)), name
 
 
 def test_metadata_describe_is_in_the_file():

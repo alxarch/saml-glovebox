@@ -6,6 +6,7 @@ each method of saml-glovebox, and `models` has the parameters and the results as
 
 from .client import (
     ConditionFailed,
+    Deadline,
     GloveboxClient,
     GloveboxError,
     GloveboxRefusal,
@@ -16,6 +17,9 @@ from .client import (
     LimitExceeded,
     MalformedMessage,
     MetadataUnusable,
+    ReplayGuard,
+    ReplayProtectedClient,
+    ReplayProtectedResponse,
     ReplayRefused,
     ReplayUnavailable,
     SignatureRefused,
@@ -26,6 +30,7 @@ from .transport import NoReply, NoSlot, ProcessTransport, RpcError, RpcTransport
 
 __all__ = [
     "ConditionFailed",
+    "Deadline",
     "InternalError",
     "InvalidRequest",
     "IssuerRefused",
@@ -35,6 +40,9 @@ __all__ = [
     "NoReply",
     "NoSlot",
     "ProcessTransport",
+    "ReplayGuard",
+    "ReplayProtectedClient",
+    "ReplayProtectedResponse",
     "ReplayRefused",
     "ReplayUnavailable",
     "RpcError",

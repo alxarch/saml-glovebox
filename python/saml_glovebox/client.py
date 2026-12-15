@@ -1,16 +1,26 @@
-"""`GloveboxClient`: one Python function with types for each method of saml-glovebox.
+"""Typed JSON-RPC clients for saml-glovebox.
 
-The client talks only to an `RpcTransport`. It does not know processes, and it does not
+`GloveboxClient` has one verb-first Python method for each method of saml-glovebox.
+`ReplayProtectedClient` wraps a `GloveboxClient` with a caller-supplied `ReplayGuard` and
+has only the login verification that reserves replay entries.
+
+The clients talk only to an `RpcTransport`. They do not know processes, and they do not
 parse XML. A refusal of saml-glovebox becomes an exception with a type. `NoReply` becomes
-`GloveboxUnavailable`, and the client does not send the request again: a message that stops a
-process must not stop a second one (SPECIFICATION.md, section 4.4).
+`GloveboxUnavailable`, except `NoSlot`, which says that no process was started. The client
+does not send the request again: a message that stops a process must not stop a second one
+(SPECIFICATION.md, section 4.4).
 
 A result with a member that its model does not have raises `UnexpectedResult`.
+
+`timeout` is a best-effort deadline for the whole Python call. `Deadline` carries the
+remaining time from the client to the replay guard.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
+from time import monotonic
 from typing import Any, Optional, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -50,7 +60,7 @@ from .models import (
     VerifiedLogoutResponse,
     VerifiedResponse,
 )
-from .transport import NoReply, RpcError, RpcTransport
+from .transport import NoReply, NoSlot, RpcError, RpcTransport
 
 ResultModel = TypeVar("ResultModel", bound=BaseModel)
 
@@ -59,8 +69,40 @@ class GloveboxError(Exception):
     """The base class of the errors of the client."""
 
 
+class Deadline:
+    """A monotonic wall-clock deadline for one client operation.
+
+    `Deadline.after(seconds)` creates one. `remaining` is a number of seconds, and `expired`
+    is true when it is zero. The deadline is best effort: Python cannot interrupt CPU work
+    or a guard that ignores it.
+    """
+
+    __slots__ = ("_at",)
+
+    def __init__(self, at: float) -> None:
+        self._at = at
+
+    @classmethod
+    def after(cls, seconds: float) -> Deadline:
+        if not math.isfinite(seconds) or seconds <= 0:
+            raise ValueError(f"the time limit is not a positive number: {seconds}")
+        return cls(monotonic() + seconds)
+
+    def remaining(self) -> float:
+        """Returns the seconds left, or 0 when the deadline has passed."""
+        return max(0.0, self._at - monotonic())
+
+    def expired(self) -> bool:
+        """Returns whether the deadline has passed."""
+        return self._at <= monotonic()
+
+
 class GloveboxUnavailable(GloveboxError):
-    """Two attempts got no reply: the processes stopped, did not start, or were too slow."""
+    """No reply came: the process stopped, did not start, or was too slow.
+
+    This does not mean the request was not sent. Do not send the same message again.
+    `NoSlot` separately means that no slot was free and no process was started.
+    """
 
 
 class ReplayRefused(GloveboxError):
@@ -72,13 +114,26 @@ class ReplayUnavailable(GloveboxError):
 
 
 class ReplayGuard(Protocol):
-    """Reserves the replay entries of a verified response, or refuses the login."""
+    """Reserves the replay entries of a verified response, or refuses the login.
 
-    def lock(self, contract: ReplayContract, entries: Sequence[ReplayEntry]) -> None:
+    The SDK does not provide an implementation: the caller supplies one for its persistence
+    layer, for example a PostgreSQL transaction.
+    """
+
+    def lock(
+        self,
+        contract: ReplayContract,
+        entries: Sequence[ReplayEntry],
+        deadline: Deadline,
+    ) -> None:
         """Reserves `entries` in one transaction.
 
+        `deadline` is the deadline of the login verification. Use `deadline.remaining()` for
+        the persistence-layer timeout, for example PostgreSQL `statement_timeout`. Do not
+        ignore it: the SDK cannot interrupt this call.
+
         Raises `ReplayRefused` if an entry was already reserved, and
-        `ReplayUnavailable` if the guard cannot reserve them.
+        `ReplayUnavailable` if the guard cannot reserve them or the deadline passes.
         """
         ...
 
@@ -203,27 +258,41 @@ def refusal(error: RpcError) -> GloveboxRefusal:
 class GloveboxClient:
     """The methods of saml-glovebox, with types, through one `RpcTransport`.
 
-    `timeout` is the time limit of one method call in seconds. It covers the two
-    attempts.
+    The Python method names are verb-first, as Python names are; each docstring names the
+    RPC method. `verify_response` does not reserve replay entries: use
+    `ReplayProtectedClient.verify_login_response` to accept a login.
+
+    `timeout` is the best-effort wall-clock deadline of one Python call in seconds. It covers
+    the wait for a slot, the process, validation and, for `ReplayProtectedClient`, the replay
+    guard. `NoSlot` means the wait for a slot ended before a process started.
     """
 
     def __init__(
         self,
         transport: RpcTransport,
         timeout: float = 5.0,
-        replay_guard: Optional[ReplayGuard] = None,
     ) -> None:
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError(f"the time limit is not a positive number: {timeout}")
         self.transport = transport
         self.timeout = timeout
-        self.replay_guard = replay_guard
 
-    def call(self, method: str, params: BaseModel | None) -> Any:
+    def _call(self, method: str, params: BaseModel | None, deadline: Deadline) -> Any:
         """Calls `method` and returns its result as JSON.
 
         The members of `params` that are `None` are not sent. A refusal raises a
         `GloveboxRefusal`. No reply raises `GloveboxUnavailable`: the client does not send the
         request again, because a message that stops a process must not stop a second one.
+        `NoSlot` means that the wait for a slot ended and no process was started.
+
+        This is the raw path. It does not validate the result and does not reserve replay
+        entries.
         """
+        remaining = deadline.remaining()
+        if remaining <= 0:
+            raise GloveboxUnavailable(
+                f"{method}: the time limit is over before the call"
+            )
         values = (
             None
             if params is None
@@ -232,62 +301,107 @@ class GloveboxClient:
         if not values:
             values = None
         try:
-            return self.transport.call(method, values, self.timeout)
+            result = self.transport.call(method, values, remaining)
+        except NoSlot:
+            raise
         except RpcError as e:
             raise refusal(e) from e
         except NoReply as e:
             raise GloveboxUnavailable(f"{method}: no reply: {e}") from e
+        if deadline.expired():
+            raise GloveboxUnavailable(
+                f"{method}: the time limit is over after the reply"
+            )
+        return result
 
     def _typed(
-        self, method: str, params: BaseModel | None, model: type[ResultModel]
+        self,
+        method: str,
+        params: BaseModel | None,
+        model: type[ResultModel],
+        deadline: Deadline,
     ) -> ResultModel:
-        result = self.call(method, params)
+        result = self._call(method, params, deadline)
         try:
-            return model.model_validate(result)
+            typed = model.model_validate(result)
         except ValidationError as e:
             raise UnexpectedResult(method, str(e)) from e
+        if deadline.expired():
+            raise GloveboxUnavailable(
+                f"{method}: the time limit is over after validation"
+            )
+        return typed
 
-    def rpc_discover(self) -> dict[str, Any]:
-        """Returns the OpenRPC document of the interface of the process."""
-        result = self.call("rpc.discover", None)
+    def discover_rpc(self) -> dict[str, Any]:
+        """Returns the OpenRPC document of the interface of the process (`rpc.discover`)."""
+        deadline = Deadline.after(self.timeout)
+        result = self._call("rpc.discover", None, deadline)
         if not isinstance(result, dict):
             raise UnexpectedResult("rpc.discover", "not a JSON object")
         return result
 
-    def process_info(self) -> ProcessInfo:
-        return self._typed("process.info", None, ProcessInfo)
+    def get_process_info(self) -> ProcessInfo:
+        """Returns the facts and settings of the process (`process.info`)."""
+        deadline = Deadline.after(self.timeout)
+        return self._typed("process.info", None, ProcessInfo, deadline)
 
-    def response_verify(
+    def _verify_response(
+        self,
+        *,
+        message: PostMessage,
+        require: Requirement,
+        deadline: Deadline,
+    ) -> VerifiedResponse:
+        params = ResponseVerifyParams(message=message, require=require)
+        return self._typed("response.verify", params, VerifiedResponse, deadline)
+
+    def verify_response(
         self,
         *,
         message: PostMessage,
         require: Requirement,
     ) -> VerifiedResponse:
-        params = ResponseVerifyParams(message=message, require=require)
-        verified = self._typed("response.verify", params, VerifiedResponse)
-        if self.replay_guard is not None and verified.replay:
-            self.replay_guard.lock(verified.replay_contract, verified.replay)
-        return verified
+        """Verifies a response (`response.verify`).
 
-    def authn_request_decode(self, *, message: IncomingMessage) -> DecodedAuthnRequest:
+        This method does **not** reserve replay entries. To accept a login, use
+        `ReplayProtectedClient.verify_login_response`.
+        """
+        deadline = Deadline.after(self.timeout)
+        return self._verify_response(
+            message=message, require=require, deadline=deadline
+        )
+
+    def decode_authn_request(self, *, message: IncomingMessage) -> DecodedAuthnRequest:
+        """Decodes an authentication request (`authn_request.decode`)."""
+        deadline = Deadline.after(self.timeout)
         params = AuthnRequestDecodeParams(message=message)
-        return self._typed("authn_request.decode", params, DecodedAuthnRequest)
+        return self._typed(
+            "authn_request.decode", params, DecodedAuthnRequest, deadline
+        )
 
-    def logout_request_verify(
-        self, *, message: IncomingMessage, issuer: Optional[str] = None
+    def verify_logout_request(
+        self, *, message: IncomingMessage, issuer: str
     ) -> VerifiedLogoutRequest:
+        """Verifies a logout request (`logout_request.verify`)."""
+        deadline = Deadline.after(self.timeout)
         params = LogoutRequestVerifyParams(message=message, issuer=issuer)
-        return self._typed("logout_request.verify", params, VerifiedLogoutRequest)
+        return self._typed(
+            "logout_request.verify", params, VerifiedLogoutRequest, deadline
+        )
 
-    def logout_response_verify(
+    def verify_logout_response(
         self, *, message: IncomingMessage, request_id: str, issuer: str
     ) -> VerifiedLogoutResponse:
+        """Verifies a logout response (`logout_response.verify`)."""
+        deadline = Deadline.after(self.timeout)
         params = LogoutResponseVerifyParams(
             message=message, request_id=request_id, issuer=issuer
         )
-        return self._typed("logout_response.verify", params, VerifiedLogoutResponse)
+        return self._typed(
+            "logout_response.verify", params, VerifiedLogoutResponse, deadline
+        )
 
-    def authn_request_create(
+    def create_authn_request(
         self,
         *,
         idp: str,
@@ -295,12 +409,16 @@ class GloveboxClient:
         relay_state: Optional[str] = None,
         options: Optional[AuthnRequestOptions] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates an authentication request (`authn_request.create`)."""
+        deadline = Deadline.after(self.timeout)
         params = AuthnRequestCreateParams(
             idp=idp, binding=binding, relay_state=relay_state, options=options
         )
-        return self._typed("authn_request.create", params, EncodedMessage).root
+        return self._typed(
+            "authn_request.create", params, EncodedMessage, deadline
+        ).root
 
-    def response_create(
+    def create_response(
         self,
         *,
         sp: str,
@@ -310,6 +428,8 @@ class GloveboxClient:
         assertions: Optional[Sequence[AssertionInput]] = None,
         extensions: Optional[Sequence[Element]] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates a response (`response.create`)."""
+        deadline = Deadline.after(self.timeout)
         params = ResponseCreateParams(
             sp=sp,
             destination=destination,
@@ -318,9 +438,9 @@ class GloveboxClient:
             assertions=None if assertions is None else list(assertions),
             extensions=None if extensions is None else list(extensions),
         )
-        return self._typed("response.create", params, EncodedMessage).root
+        return self._typed("response.create", params, EncodedMessage, deadline).root
 
-    def logout_request_create(
+    def create_logout_request(
         self,
         *,
         peer: str,
@@ -330,6 +450,8 @@ class GloveboxClient:
         binding: Optional[Binding] = None,
         relay_state: Optional[str] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates a logout request (`logout_request.create`)."""
+        deadline = Deadline.after(self.timeout)
         params = LogoutRequestCreateParams(
             peer=peer,
             name_id=name_id,
@@ -338,9 +460,11 @@ class GloveboxClient:
             binding=binding,
             relay_state=relay_state,
         )
-        return self._typed("logout_request.create", params, EncodedMessage).root
+        return self._typed(
+            "logout_request.create", params, EncodedMessage, deadline
+        ).root
 
-    def logout_response_create(
+    def create_logout_response(
         self,
         *,
         peer: str,
@@ -349,6 +473,8 @@ class GloveboxClient:
         binding: Optional[Binding] = None,
         relay_state: Optional[str] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates a logout response (`logout_response.create`)."""
+        deadline = Deadline.after(self.timeout)
         params = LogoutResponseCreateParams(
             peer=peer,
             in_response_to=in_response_to,
@@ -356,25 +482,79 @@ class GloveboxClient:
             binding=binding,
             relay_state=relay_state,
         )
-        return self._typed("logout_response.create", params, EncodedMessage).root
+        return self._typed(
+            "logout_response.create", params, EncodedMessage, deadline
+        ).root
 
-    def metadata_describe(
+    def describe_metadata(
         self,
         *,
         entity: str,
         role: Optional[Role] = None,
         extension_names: Optional[Sequence[ExtensionName]] = None,
     ) -> MetadataDescription:
+        """Describes the metadata of a peer for one role (`metadata.describe`)."""
+        deadline = Deadline.after(self.timeout)
         params = MetadataDescribeParams(
             entity=entity,
             role=role,
             extension_names=None if extension_names is None else list(extension_names),
         )
-        return self._typed("metadata.describe", params, MetadataDescription)
+        return self._typed("metadata.describe", params, MetadataDescription, deadline)
 
-    def metadata_self(self) -> SelfMetadata:
-        """Returns the signed metadata of the local entity.
+    def get_self_metadata(self) -> SelfMetadata:
+        """Returns the signed metadata of the local entity (`metadata.self`).
 
         saml-glovebox has the method only with the setting `self_metadata.valid_for_seconds`.
         """
-        return self._typed("metadata.self", None, SelfMetadata)
+        deadline = Deadline.after(self.timeout)
+        return self._typed("metadata.self", None, SelfMetadata, deadline)
+
+
+class ReplayProtectedResponse(VerifiedResponse):
+    """The result of `ReplayProtectedClient.verify_login_response`.
+
+    Only `ReplayProtectedClient.verify_login_response` returns this type. If the response
+    has replay entries, the guard reserved them before the value was returned.
+    """
+
+
+class ReplayProtectedClient:
+    """Reserves replay entries when a response is accepted as a login.
+
+    This client is opt-in because the guard needs a persistence layer that the SDK does not
+    provide. It exposes only `verify_login_response`; use the wrapped `GloveboxClient` for
+    every other method. `GloveboxClient.verify_response` does not reserve replay entries.
+
+    One deadline covers the verification and the replay guard. The guard must use the
+    remaining time for its persistence-layer timeout.
+    """
+
+    def __init__(self, client: GloveboxClient, replay_guard: ReplayGuard) -> None:
+        self._client = client
+        self._replay_guard = replay_guard
+
+    def verify_login_response(
+        self,
+        *,
+        message: PostMessage,
+        require: Requirement,
+    ) -> ReplayProtectedResponse:
+        """Verifies a response and reserves its replay entries (`response.verify`).
+
+        The guard reserves each entry before this method returns. The guard raises
+        `ReplayRefused` or `ReplayUnavailable` when it cannot, and then no response is
+        returned. The deadline of the client covers the verification and the guard.
+        """
+        deadline = Deadline.after(self._client.timeout)
+        verified = self._client._verify_response(
+            message=message, require=require, deadline=deadline
+        )
+        if verified.replay:
+            if deadline.expired():
+                raise ReplayUnavailable("no time left to reserve replay entries")
+            self._replay_guard.lock(verified.replay_contract, verified.replay, deadline)
+            if deadline.expired():
+                raise ReplayUnavailable("the replay guard returned after the deadline")
+        # `verify_response` validated the fields; only the type changes here.
+        return ReplayProtectedResponse.model_construct(**verified.__dict__)
