@@ -3,6 +3,8 @@
 
 #include <string>
 
+#include "handles.hpp"
+
 // Returns the absolute path of the metadata directory.
 //
 // If `configured` is not "", it is that directory, which must exist.
@@ -14,3 +16,7 @@
 //
 // Throws StartError if the directory cannot be used.
 std::string prepare_metadata_dir(const std::string &configured);
+
+// Opens the metadata directory once, for the reads of the metadata files with openat2.
+// Throws StartError if it cannot be opened.
+FileDescriptor open_metadata_dir(const std::string &path);

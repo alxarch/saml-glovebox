@@ -1084,6 +1084,10 @@ fills the directory.
   entity ID of a message never becomes a part of a path. The process reads no file with a
   different name.
 - A file can have 1 MiB.
+- A file can be a symbolic link that resolves inside the metadata directory: each file of a
+  Kubernetes ConfigMap or Secret volume is one. A link that resolves outside the directory
+  is not used. The process opens the file one time, and the file type, the modification
+  time and the bytes come from that open file.
 - The caller must write a file under a temporary name in the same directory (a name that
   does not end in `.xml`) and rename it. Then a process never reads a part of a file.
 - The process reads the file again for each request (a small file takes less than 1 ms to
@@ -1209,7 +1213,7 @@ entity does not have (`IDPSSODescriptor` for a local `sp`, `SPSSODescriptor` for
 | `missing` | The directory has no file for the entity | Write the file to `path`, send the request again |
 | `stale` | The file is older than `metadata.max_age_seconds` | The same |
 | `expired` | `validUntil` is in the past | The same |
-| `invalid` | The file is not the metadata of the entity, or breaks an XML rule or a limit | Refuse. Tell the operator: the source gives a bad document |
+| `invalid` | The file is not the metadata of the entity, breaks an XML rule or a limit, or cannot be read (a permission error, an I/O error or a link outside the directory) | Refuse. Tell the operator: the source gives a bad document |
 | `signature` | `metadata.trust: signed` (or certificates with no setting, which mean signed) and the signature is not valid | The same |
 | `no_role` | The file has no role descriptor for the role of the method. A message can cause it, because the message names the entity and the method selects the role | Refuse. Do not remove the file and do not get a new one |
 | `no_certificate` | The message has a signature, and the metadata has no signing certificate for the role. A message with no signature does not need a certificate: a service provider that does not sign its requests has none | Refuse |

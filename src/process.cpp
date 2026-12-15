@@ -149,5 +149,6 @@ void start_process(const Settings &settings) {
     }
 
     state.metadata_dir = prepare_metadata_dir(state.settings.metadata_dir);
+    state.metadata_directory = open_metadata_dir(state.metadata_dir);
     state.metadata_trust = load_certificate_files(state.settings.metadata_trust_certificates);
 }

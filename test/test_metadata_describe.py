@@ -1,6 +1,10 @@
 """Tests of the method metadata.describe: SPECIFICATION.md, section 9.8."""
 
 import json
+import os
+import shutil
+import tempfile
+import time
 import unittest
 
 import harness
@@ -42,6 +46,7 @@ PAOS = "urn:oasis:names:tc:SAML:2.0:bindings:PAOS"
 CATEGORY = "http://macedir.org/entity-category"
 RESEARCH = "http://refeds.org/category/research-and-scholarship"
 PROTOCOL = 'protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"'
+NOBODY = 65534
 
 # Names of elements that the descriptor has a type for: they are never extension elements.
 TYPED_NAMES = [
@@ -1110,6 +1115,127 @@ class SignedMetadataTypeTest(DescribeTestCase):
                 )
 
 
+class MetadataFileTest(DescribeTestCase):
+    """SPECIFICATION.md, section 9.2: type, age and bytes come from one open file."""
+
+    def remove_entry(self, path):
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path)
+        elif os.path.lexists(path):
+            os.unlink(path)
+
+    def write_kubernetes_version(self, entity_id, content, version):
+        """Puts `content` in the version directory of a Kubernetes volume layout and makes
+        the file of the entity a link through `..data` to it."""
+        directory = metadata_dir()
+        path = saml.metadata_file_path(entity_id)
+        version_path = os.path.join(directory, version)
+        os.makedirs(version_path, exist_ok=True)
+        with open(os.path.join(version_path, os.path.basename(path)), "wb") as file:
+            file.write(content)
+        data_link = os.path.join(directory, "..data")
+        if os.path.lexists(data_link):
+            os.unlink(data_link)
+        os.symlink(version, data_link)
+        if os.path.lexists(path):
+            os.unlink(path)
+        os.symlink("..data/" + os.path.basename(path), path)
+        self.addCleanup(self.remove_entry, version_path)
+        self.addCleanup(self.remove_entry, data_link)
+        self.addCleanup(self.remove_entry, path)
+        return os.path.join(version_path, os.path.basename(path))
+
+    def test_file_of_a_kubernetes_configmap_volume(self):
+        self.write_peer_sp()
+        path = saml.metadata_file_path(PEER_SP)
+        with open(path, "rb") as file:
+            content = file.read()
+        self.write_kubernetes_version(PEER_SP, content, "..2026_12_16_000000")
+        result = self.result(self.as_idp({"entity": PEER_SP}))
+        self.assertEqual(result["entity_id"], PEER_SP)
+
+    def test_symbolic_link_that_leaves_the_directory_is_refused(self):
+        self.write_peer_sp()
+        path = saml.metadata_file_path(PEER_SP)
+        with open(path, "rb") as file:
+            content = file.read()
+        outside = write_file("outside-metadata.xml", content)
+        self.addCleanup(self.remove_entry, outside)
+        os.remove(path)
+        os.symlink(outside, path)
+        self.addCleanup(self.remove_entry, path)
+        self.assert_metadata_error(
+            self.as_idp({"entity": PEER_SP}), "invalid", PEER_SP
+        )
+
+    def test_kubernetes_data_link_that_leaves_the_directory_is_refused(self):
+        self.write_peer_sp()
+        path = saml.metadata_file_path(PEER_SP)
+        with open(path, "rb") as file:
+            content = file.read()
+        outside_version = tempfile.mkdtemp(
+            prefix="metadata-outside-", dir=harness.DIRECTORY
+        )
+        self.addCleanup(shutil.rmtree, outside_version, True)
+        with open(
+            os.path.join(outside_version, os.path.basename(path)), "wb"
+        ) as file:
+            file.write(content)
+        data_link = os.path.join(metadata_dir(), "..data")
+        if os.path.lexists(data_link):
+            os.unlink(data_link)
+        os.symlink(outside_version, data_link)
+        self.addCleanup(self.remove_entry, data_link)
+        os.remove(path)
+        os.symlink("..data/" + os.path.basename(path), path)
+        self.addCleanup(self.remove_entry, path)
+        self.assert_metadata_error(
+            self.as_idp({"entity": PEER_SP}), "invalid", PEER_SP
+        )
+
+    def test_file_larger_than_a_read_buffer(self):
+        self.write_peer_sp()
+        path = saml.metadata_file_path(PEER_SP)
+        with open(path, "ab") as file:
+            file.write(b"<!--" + b"x" * (256 * 1024) + b"-->")
+        result = self.result(self.as_idp({"entity": PEER_SP}))
+        self.assertEqual(result["entity_id"], PEER_SP)
+
+    def test_file_that_is_too_large(self):
+        self.write_peer_sp()
+        path = saml.metadata_file_path(PEER_SP)
+        with open(path, "ab") as file:
+            file.write(b" " * (1024 * 1024))
+        response = self.as_idp({"entity": PEER_SP})
+        self.assert_metadata_error(response, "invalid", PEER_SP)
+        self.assertIn("too large", response["error"]["message"])
+
+    def test_file_that_is_not_a_regular_file(self):
+        path = saml.metadata_file_path(PEER_SP)
+        os.mkfifo(path, 0o600)
+        self.addCleanup(self.remove_entry, path)
+        self.assert_metadata_error(
+            self.as_idp({"entity": PEER_SP}), "invalid", PEER_SP
+        )
+
+    def test_replaced_file_uses_the_age_of_the_new_file(self):
+        self.write_peer_sp()
+        path = saml.metadata_file_path(PEER_SP)
+        with open(path, "rb") as file:
+            content = file.read()
+        old = self.write_kubernetes_version(
+            PEER_SP, content, "..2026_12_16_000000"
+        )
+        old_time = time.time() - 7200
+        os.utime(old, (old_time, old_time))
+        self.assert_metadata_error(
+            self.as_idp({"entity": PEER_SP}), "stale", PEER_SP
+        )
+        self.write_kubernetes_version(PEER_SP, content, "..2026_12_16_010000")
+        result = self.result(self.as_idp({"entity": PEER_SP}))
+        self.assertLess(result["metadata"]["age_seconds"], 60)
+
+
 class ErrorTest(DescribeTestCase):
     def test_missing_metadata_file(self):
         self.assert_metadata_error(self.as_sp({"entity": IDP}), "missing", IDP)
@@ -1188,6 +1314,58 @@ class ErrorTest(DescribeTestCase):
                         detail,
                         1,
                     )
+
+
+class MetadataFilePermissionTest(unittest.TestCase):
+    @unittest.skipUnless(os.geteuid() == 0, "starts a process of a different user")
+    def test_file_that_the_process_cannot_read_is_invalid(self):
+        main = key("main")
+        peer = key("peer")
+        with tempfile.TemporaryDirectory(prefix="saml-glovebox-permission-") as directory:
+            os.chmod(directory, 0o755)
+            descriptor = os.path.join(directory, "sp.json")
+            shutil.copy(
+                descriptor_file(
+                    "permission.json",
+                    harness.sp_descriptor(
+                        [signing_and_encryption_key(main.certificate)]
+                    ),
+                ),
+                descriptor,
+            )
+            key_path = os.path.join(directory, "sp.key")
+            shutil.copy(main.path, key_path)
+            os.chmod(descriptor, 0o644)
+            os.chmod(key_path, 0o644)
+            metadata_directory = os.path.join(directory, "metadata")
+            os.mkdir(metadata_directory, 0o755)
+            os.chmod(metadata_directory, 0o755)
+            path = os.path.join(
+                metadata_directory, os.path.basename(saml.metadata_file_path(IDP))
+            )
+            with open(path, "wb") as file:
+                file.write(
+                    entity_descriptor(
+                        idp_role(key_descriptor(peer.certificate, "signing")), IDP
+                    )
+                )
+            os.chmod(path, 0o600)
+            options = [
+                "--descriptor",
+                descriptor,
+                "--key",
+                key_path,
+                "--metadata-dir",
+                metadata_directory,
+                "--metadata-trust",
+                "source",
+            ]
+            with Process(*options, entity=False, user=NOBODY) as process:
+                response = process.request("metadata.describe", {"entity": IDP})
+            check_error(self, response, -32004, "invalid", 1)
+            self.assertEqual(response["error"]["data"]["cause"], "invalid")
+            self.assertEqual(response["error"]["data"]["entity"], IDP)
+            self.assertEqual(response["error"]["data"]["path"], path)
 
 
 if __name__ == "__main__":

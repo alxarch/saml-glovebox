@@ -28,6 +28,8 @@ struct ProcessState {
     std::optional<SigningPair> signing;
     // The absolute path of the metadata directory.
     std::string metadata_dir;
+    // The open metadata directory, for the reads of the metadata files with openat2.
+    FileDescriptor metadata_directory;
     // The certificates that sign the metadata of peers, from the setting
     // metadata.trust_certificate.
     std::vector<Certificate> metadata_trust;

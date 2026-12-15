@@ -5,9 +5,11 @@
 #include <climits>
 #include <cstdlib>
 
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "handles.hpp"
 #include "refusal.hpp"
 
 // The absolute path of a directory that exists, with no symbolic link in it.
@@ -66,4 +68,12 @@ std::string prepare_metadata_dir(const std::string &configured) {
     std::string path = parent + "/metadata";
     make_private_directory(path);
     return path;
+}
+
+FileDescriptor open_metadata_dir(const std::string &path) {
+    FileDescriptor directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (directory.value < 0) {
+        throw StartError{"the metadata directory cannot be opened: " + path};
+    }
+    return directory;
 }

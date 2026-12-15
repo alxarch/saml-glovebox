@@ -102,6 +102,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | File name SHA-1, no path text, 1 MiB, no aggregate | `test_start.py`; `test_metadata_describe.py` |
 | Entity ID, age, `validUntil`, role, endpoints, certificates | `test_start.py`; `test_metadata_describe.py`; `test_signatures.py`, `MetadataSignatureTest` |
 | Missing/stale/expired/invalid/signature/role/certificate/endpoint errors | `test_signatures.py`, `MetadataSignatureTest`; `test_advisories.py` |
+| One open file for type, age and bytes; a Kubernetes link inside the directory is used; a link outside, an unreadable file and a read error are `invalid` | `test_metadata_describe.py`, `MetadataFileTest`, `MetadataFilePermissionTest` |
 | Signed metadata with `trust_certificate`, including a whole-document signature without ID | `test_signatures.py`, `MetadataSignatureTest.test_signed_metadata_without_id`, `test_signed_metadata` |
 | Signed metadata `xsi:type`: only the effective `PrefixList` of the verified root signature covers a prefix, otherwise the value is text; `#default`; source trust unchanged; `InclusiveNamespaces` on the enveloped transform is refused | `test_metadata_describe.py`, `SignedMetadataTypeTest`; `test_metadata_self.py`, `MetadataSelfTest.test_metadata_self_is_described_with_the_types_its_signature_covers` |
 | Explicit trust decision: no implicit mode, signed needs a certificate, source refuses one, `process.info` and the start log report it | `test_start.py`, `MetadataTrustTest`; `test_protocol.py`, `LogTest` |

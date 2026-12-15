@@ -1,13 +1,10 @@
 #include "metadata.hpp"
 
-#include <array>
 #include <cstdint>
-#include <cstdio>
-
-#include <sys/stat.h>
 
 #include "files.hpp"
 #include "limits.hpp"
+#include "metadata_file.hpp"
 #include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
@@ -15,31 +12,13 @@
 #include "times.hpp"
 #include "xml/xml.hpp"
 
-std::string metadata_path(const std::string &entity_id) {
-    return process_state().metadata_dir + "/" + sha1_hex(entity_id) + ".xml";
+// The name of the metadata file of an entity: the SHA-1 of the entity ID and ".xml".
+static std::string metadata_file_name(const std::string &entity_id) {
+    return sha1_hex(entity_id) + ".xml";
 }
 
-// Reads a metadata file. Returns false if the file cannot be opened. Sets `too_large` if
-// it has more than MAX_METADATA_BYTES.
-static bool read_metadata_file(const std::string &path, std::string &bytes, bool &too_large) {
-    std::FILE *file = std::fopen(path.c_str(), "rb");
-    if (file == nullptr) {
-        return false;
-    }
-    std::array<char, 65536> buffer = {};
-    for (;;) {
-        size_t count = std::fread(buffer.data(), 1, buffer.size(), file);
-        bytes.append(buffer.data(), count);
-        if (bytes.size() > MAX_METADATA_BYTES) {
-            too_large = true;
-            break;
-        }
-        if (count < buffer.size() || std::feof(file) != 0 || std::ferror(file) != 0) {
-            break;
-        }
-    }
-    std::fclose(file);
-    return true;
+std::string metadata_path(const std::string &entity_id) {
+    return process_state().metadata_dir + "/" + metadata_file_name(entity_id);
 }
 
 // The coverage of the value prefixes of the metadata document: unrestricted in source mode,
@@ -95,23 +74,46 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     const ProcessState &state = process_state();
     PeerDocument result;
     PeerMetadata &metadata = result.metadata;
-    metadata.path = metadata_path(entity_id);
+    const std::string name = metadata_file_name(entity_id);
+    metadata.path = state.metadata_dir + "/" + name;
 
-    struct stat status;
-    std::string bytes;
-    bool too_large = false;
-    if (stat(metadata.path.c_str(), &status) != 0 || !S_ISREG(status.st_mode) ||
-        !read_metadata_file(metadata.path, bytes, too_large)) {
+    MetadataFile file =
+        read_metadata_file(state.metadata_directory.value, name, MAX_METADATA_BYTES);
+    switch (file.status) {
+    case MetadataFileStatus::OK:
+        break;
+    case MetadataFileStatus::MISSING:
         throw metadata_error({
             .cause = "missing",
             .message = "the metadata directory has no file for the entity",
             .entity = entity_id,
             .path = metadata.path,
         });
+    case MetadataFileStatus::TOO_LARGE:
+        throw metadata_error({
+            .cause = "invalid",
+            .message = "the metadata file of the entity is too large",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
+    case MetadataFileStatus::UNREADABLE:
+        throw metadata_error({
+            .cause = "invalid",
+            .message = "the metadata file of the entity cannot be read",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
+    case MetadataFileStatus::READ_ERROR:
+        throw metadata_error({
+            .cause = "invalid",
+            .message = "the metadata file of the entity cannot be read to the end",
+            .entity = entity_id,
+            .path = metadata.path,
+        });
     }
 
     int64_t now = now_seconds();
-    metadata.age_seconds = now - static_cast<int64_t>(status.st_mtime);
+    metadata.age_seconds = now - file.modified_seconds;
     if (metadata.age_seconds < 0) {
         metadata.age_seconds = 0;
     }
@@ -124,19 +126,10 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
             .path = metadata.path,
         });
     }
-    if (too_large) {
-        throw metadata_error({
-            .cause = "invalid",
-            .message = "the metadata file of the entity is too large",
-            .entity = entity_id,
-            .path = metadata.path,
-        });
-    }
-
     RoleDescriptor role;
     std::optional<ValuePrefixCoverage> value_prefix_coverage;
     try {
-        result.document = xml::parse(bytes, MAX_METADATA_BYTES);
+        result.document = xml::parse(file.bytes, MAX_METADATA_BYTES);
         xml::Node root = xml::root_of(result.document.get());
         role = read_role_descriptor(root, peer);
         metadata.valid_until =
