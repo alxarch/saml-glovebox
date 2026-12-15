@@ -1528,6 +1528,57 @@ class SignatureRulesTest(ResponseTestCase):
             result["signatures"][0]["algorithm"], saml.RSA_PSS_SHA256
         )
 
+    def test_rsa_pss_parameters(self):
+        signer = key("pss-parameter-signer", "rsa:3072")
+        saml.write_metadata([signer])
+        base = self.signed_root(signature_template("_r1"), signer=signer)
+        minimal = (
+            '<dsig11:RSAPSSParams xmlns:dsig11="http://www.w3.org/2007/05/xmldsig-more#">'
+            f'<ds:DigestMethod Algorithm="{saml.SHA256}"/>'
+            "</dsig11:RSAPSSParams>"
+        )
+        for name, params in [
+            ("explicit default parameters", saml.pss_params()),
+            ("minimal parameters", minimal),
+        ]:
+            with self.subTest(name=name):
+                result = self.result(saml.sign_pss(base, signer, params=params))
+                self.assertEqual(
+                    result["signatures"][0]["algorithm"], saml.RSA_PSS_SHA256
+                )
+        invalid = [
+            ("salt length", saml.pss_params(salt_length=20)),
+            ("trailer field", saml.pss_params(trailer=2)),
+            (
+                "MGF1-SHA1",
+                saml.pss_params(
+                    mgf="http://www.w3.org/2009/xmlenc11#mgf1sha1"
+                ),
+            ),
+            (
+                "SHA-512 digest",
+                saml.pss_params(
+                    digest="http://www.w3.org/2001/04/xmlenc#sha512"
+                ),
+            ),
+            (
+                "explicit MGF1-SHA256",
+                saml.pss_params(
+                    mgf="http://www.w3.org/2009/xmlenc11#mgf1sha256"
+                ),
+            ),
+            (
+                "unknown mask generation function",
+                '<dsig11:RSAPSSParams xmlns:dsig11="http://www.w3.org/2007/05/xmldsig-more#">'
+                "<dsig11:MaskGenerationFunction><ds:Other/></dsig11:MaskGenerationFunction>"
+                "</dsig11:RSAPSSParams>",
+            ),
+        ]
+        for name, params in invalid:
+            with self.subTest(name=name):
+                document = saml.sign_pss(base, signer, params=params)
+                check_error(self, self.verify(document), -32003, "not_permitted", 1)
+
     def test_signer_that_the_metadata_does_not_have(self):
         other = key("response-other-signer")
         document = self.signed_root(signature_template("_r1"), signer=other)
@@ -1582,6 +1633,225 @@ class SignatureRulesTest(ResponseTestCase):
                     login_assertion(), signature=signature
                 )
                 check_error(self, self.verify(document), -32003, detail, 1)
+
+    def test_canonicalization_of_signed_info(self):
+        prefixes = (
+            '<ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" '
+            'PrefixList="saml x #default"/>'
+        )
+        for method in [saml.EXCLUSIVE, saml.EXCLUSIVE + "WithComments"]:
+            for content in ["", prefixes]:
+                with self.subTest(method=method, prefixes=bool(content)):
+                    template = signature_template("_r1", canonicalization=method)
+                    template = template.replace(
+                        f'<ds:CanonicalizationMethod Algorithm="{method}"/>',
+                        f'<ds:CanonicalizationMethod Algorithm="{method}">'
+                        f"{content}</ds:CanonicalizationMethod>",
+                    ).replace(
+                        "<ds:SignatureMethod",
+                        "<!-- a comment --><ds:SignatureMethod",
+                    )
+                    document = login_response(
+                        login_assertion(), signature=template
+                    ).replace(
+                        "<samlp:Response ",
+                        '<samlp:Response xmlns:x="urn:x" ',
+                    )
+                    signed = sign(document, self.idp, "_r1")
+                    self.assertIn("result", self.verify(signed))
+                    changed = signed.replace(
+                        "<!-- a comment -->", "<!-- a  comment -->"
+                    )
+                    if method == saml.EXCLUSIVE:
+                        self.assertIn("result", self.verify(changed))
+                    else:
+                        check_error(
+                            self, self.verify(changed), -32003, "not_verified", 1
+                        )
+
+    def test_signature_and_certificate_limits(self):
+        extension = (
+            '<samlp:Extensions><Signed ID="_s1">'
+            + saml.fake_signature("_s1")
+            + "</Signed></samlp:Extensions>"
+        )
+        document = login_response(
+            login_assertion(),
+            signature=signature_template("_r1"),
+            extensions=extension,
+        )
+        document = sign(document, self.idp, "_r1")
+        self.assertIn("result", self.verify(document))
+        check_error(
+            self,
+            self.verify(document, "--limits-signatures", "1"),
+            -32001,
+            "too_many_signatures",
+            1,
+        )
+
+        other = key("response-certificate-limit")
+        saml.write_metadata([other, self.idp])
+        document = self.signed_root(signature_template("_r1"))
+        check_error(
+            self,
+            self.verify(document, "--limits-certificates", "1"),
+            -32003,
+            "not_verified",
+            1,
+        )
+
+
+class WrappingRulesTest(ResponseTestCase):
+    """Signature wrapping forms as response.verify reports them."""
+
+    def test_evil_assertion_before_and_after_the_signed_assertion(self):
+        document = self.signed()
+        evil = login_assertion("_evil", name_id="evil@example.org")
+        for name, wrapped in [
+            ("before", document.replace("<saml:Assertion", evil + "<saml:Assertion", 1)),
+            (
+                "after",
+                document.replace(
+                    "</samlp:Response>", evil + "</samlp:Response>", 1
+                ),
+            ),
+        ]:
+            with self.subTest(name=name):
+                result = self.result(wrapped)
+                self.assertEqual(
+                    [item["id"] for item in result["assertions"]], ["_a1"]
+                )
+                self.assertNotIn("evil@example.org", json.dumps(result))
+
+    def test_evil_assertion_with_the_id_of_the_signed_assertion(self):
+        document = self.signed()
+        evil = login_assertion("_a1", name_id="evil@example.org")
+        wrapped = document.replace(
+            "<saml:Assertion", evil + "<saml:Assertion", 1
+        )
+        check_error(self, self.verify(wrapped), -32002, "duplicate_id", 1)
+
+    def test_evil_assertion_inserted_into_a_signed_assertion(self):
+        document = self.signed()
+        evil = login_assertion("_evil", name_id="evil@example.org")
+        changed = document.replace(
+            "</saml:Assertion>",
+            "<saml:Advice>" + evil + "</saml:Advice></saml:Assertion>",
+            1,
+        )
+        check_error(self, self.verify(changed), -32003, "not_verified", 1)
+
+
+class IssuerRulesTest(ResponseTestCase):
+    def test_assertion_with_a_different_issuer(self):
+        document = login_response(
+            login_assertion(
+                issuer="https://other.example.org/idp",
+                signature=signature_template("_a1"),
+            )
+        )
+        document = sign(document, self.idp, "_a1")
+        check_error(self, self.verify(document), -32006, "assertion_issuer", 1)
+
+
+class SignedMetadataTest(ResponseTestCase):
+    """Signed metadata trust through response.verify."""
+
+    def setUp(self):
+        super().setUp()
+        self.federation = key("response-federation")
+        self.other = key("response-federation-other")
+
+    def signed_metadata(self, signer, with_id=True):
+        content = entity_descriptor(
+            idp_role(key_descriptor(self.idp.certificate, "signing")), IDP
+        ).decode()
+        if with_id:
+            content = content.replace(" entityID=", ' ID="_md1" entityID=', 1)
+            content = content.replace(
+                "<md:Extensions>",
+                signature_template("_md1") + "<md:Extensions>",
+                1,
+            )
+            return sign(content, signer, "_md1").encode()
+        content = content.replace(
+            "<md:Extensions>",
+            signature_template("_md1", uri="") + "<md:Extensions>",
+            1,
+        )
+        return saml.sign_node(
+            content,
+            signer,
+            "urn:oasis:names:tc:SAML:2.0:metadata:EntityDescriptor",
+        ).encode()
+
+    def trust(self, *certificates):
+        options = ["--metadata-trust", "signed"]
+        for certificate in certificates:
+            options += [
+                "--metadata-trust-certificate",
+                certificate.certificate_path,
+            ]
+        return options
+
+    def write_metadata(self, content):
+        saml.write_metadata([], content=content)
+
+    def test_signed_metadata_is_trusted(self):
+        self.write_metadata(self.signed_metadata(self.federation))
+        self.assertIn(
+            "result",
+            self.verify(self.signed(), *self.trust(self.federation)),
+        )
+
+    def test_signed_metadata_without_id_is_trusted(self):
+        self.write_metadata(
+            self.signed_metadata(self.federation, with_id=False)
+        )
+        self.assertIn(
+            "result",
+            self.verify(self.signed(), *self.trust(self.federation)),
+        )
+
+    def test_unsigned_metadata_is_refused_with_a_trust_certificate(self):
+        check_error(
+            self,
+            self.verify(self.signed(), *self.trust(self.federation)),
+            -32004,
+            "signature",
+            1,
+        )
+
+    def test_metadata_of_a_different_signer_is_refused(self):
+        self.write_metadata(self.signed_metadata(self.other))
+        check_error(
+            self,
+            self.verify(self.signed(), *self.trust(self.federation)),
+            -32004,
+            "signature",
+            1,
+        )
+
+    def test_metadata_changed_after_the_signature_is_refused(self):
+        content = self.signed_metadata(self.federation).replace(
+            self.idp.certificate.encode(), self.other.certificate.encode()
+        )
+        self.write_metadata(content)
+        check_error(
+            self,
+            self.verify(self.signed(), *self.trust(self.federation)),
+            -32004,
+            "signature",
+            1,
+        )
+
+    def test_one_of_two_trust_certificates(self):
+        self.write_metadata(self.signed_metadata(self.federation))
+        self.assertIn(
+            "result",
+            self.verify(self.signed(), *self.trust(self.other, self.federation)),
+        )
 
 
 if __name__ == "__main__":
