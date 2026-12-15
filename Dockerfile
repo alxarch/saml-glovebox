@@ -88,7 +88,12 @@ RUN --mount=type=cache,target=/var/cache/filc,sharing=locked \
 
 # OpenSSL, libxml2, zlib, yyjson and xmlsec, compiled with Fil-C as static libraries in
 # /static. The versions and checksums are build arguments.
-FROM toolchain AS libraries
+#
+# Each library has its own stage, which starts from `library-base`. BuildKit builds the
+# stages at the same time, and a new version of one library builds only its stage and the
+# stages that copy from it: xmlsec copies OpenSSL and libxml2. The stage `libraries` copies
+# the results together. The sources and the objects of a library stay in its stage.
+FROM toolchain AS library-base
 ENV CC=/usr/local/bin/filcc CXX=/usr/local/bin/fil++ CFLAGS="-O2 -g0" \
     PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
 RUN for tool in ar nm ranlib strip ld; do \
@@ -102,8 +107,10 @@ RUN printf '%s\n' '#!/bin/sh' 'set -eu' \
       'tar --extract --strip-components=1 --directory "/src/$1" --file "/tmp/$1.tar"' \
       'rm "/tmp/$1.tar"' >/usr/local/bin/fetch \
     && chmod +x /usr/local/bin/fetch
+
 # OpenSSL without assembly code: the toolchain has no OpenSSL. The executable uses only
 # libcrypto.
+FROM library-base AS openssl
 ARG OPENSSL_VERSION=4.1.1
 ARG OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
 RUN fetch openssl \
@@ -114,6 +121,7 @@ RUN fetch openssl \
       --prefix=/static --libdir=lib \
     && make -j"$(nproc)" \
     && make install_sw
+
 # libxml2 with only the parts that saml-glovebox and xmlsec use: the tree, the push parser, the
 # reader (saml-glovebox publish), XPath, XPointer (the XPointer transform of xmlsec calls
 # xmlXPtrEval), canonicalization and output. The parts that can load a resource or read a
@@ -121,6 +129,7 @@ RUN fetch openssl \
 # Schematron (with their regular expressions and patterns). HTML, SAX1 and the xmlWriter
 # are not used. Without ICU and iconv it reads UTF-8, UTF-16, the ISO-8859 encodings and
 # ASCII, which is sufficient for SAML.
+FROM library-base AS libxml2
 ARG LIBXML2_VERSION=2.15.4
 ARG LIBXML2_SHA256=98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821
 RUN fetch libxml2 \
@@ -155,7 +164,9 @@ RUN fetch libxml2 \
       --without-writer \
     && make -j"$(nproc)" \
     && make install
+
 # zlib, for the HTTP-Redirect binding: the message is deflated.
+FROM library-base AS zlib
 ARG ZLIB_VERSION=1.4
 ARG ZLIB_SHA256=4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c
 RUN fetch zlib \
@@ -165,8 +176,10 @@ RUN fetch zlib \
     && CHOST="$(cat /etc/filc-triple)" ./configure --static --prefix=/static \
     && make -j"$(nproc)" libz.a \
     && make install
+
 # yyjson, the JSON library: one C file. YYJSON_FLAGS removes the parts that the executable
 # does not use: JSON that is not standard, JSON Pointer and JSON Patch, and files.
+FROM library-base AS yyjson
 ARG YYJSON_VERSION=0.13.0
 ARG YYJSON_SHA256=34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae
 ENV YYJSON_FLAGS="-DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_FILE=1"
@@ -174,19 +187,24 @@ RUN fetch yyjson \
       "https://github.com/ibireme/yyjson/archive/refs/tags/${YYJSON_VERSION}.tar.gz" \
       "${YYJSON_SHA256}" \
     && cd /src/yyjson \
+    && mkdir -p /static/lib /static/include \
     && $CC $CFLAGS $YYJSON_FLAGS -c src/yyjson.c -o yyjson.o \
     && ar rcs /static/lib/libyyjson.a yyjson.o \
     && cp src/yyjson.h /static/include/ \
     && rm yyjson.o
+
 # reflect-cpp: the headers and the C++ files that read and write the JSON of the descriptor.
-# The sources stay in /src/reflect-cpp: the Makefile compiles the two C++ files of the JSON
+# The stage only downloads it. `libraries` copies the sources to /src/reflect-cpp: the Makefile compiles the two C++ files of the JSON
 # part. reflect-cpp uses the yyjson of the executable, so its own copy of yyjson is not built.
+FROM library-base AS reflect-cpp
 ARG REFLECTCPP_VERSION=0.27.1
 ARG REFLECTCPP_SHA256=c50b221080687b42f852b58e651441d8130107ece17312218e5d31ce081206ea
 RUN fetch reflect-cpp \
       "https://github.com/munich-data-engineering/reflect-cpp/archive/refs/tags/v${REFLECTCPP_VERSION}.tar.gz" \
       "${REFLECTCPP_SHA256}"
-# xmlsec as a library only: the xmlsec1 command is not built.
+
+# xmlsec as a library only: the xmlsec1 command is not built. It reads the headers and the
+# pkg-config files of OpenSSL and libxml2, so its /static has also these two libraries.
 # - OpenSSL is the only crypto backend, linked in directly: --disable-crypto-dl removes the
 #   run-time loading of backends, and with it libltdl.
 # - libxslt is disabled: SAML does not use XSLT transforms.
@@ -202,6 +220,9 @@ RUN fetch reflect-cpp \
 #   permits only RSA and ECDSA. A message that uses either is refused. The flags are the
 #   prerequisite for adding that support; the URIs are experimental in xmlsec 1.3.13 and
 #   are not yet an OASIS/W3C SAML profile.
+FROM library-base AS xmlsec
+COPY --from=openssl /static /static
+COPY --from=libxml2 /static /static
 ARG XMLSEC1_VERSION=1.3.13
 ARG XMLSEC1_SHA256=7e500061eed734c55d74c786998e7562e55b1aaa72a2dff8ce3130b4c5b832d5
 # patches/xmlsec1-*.patch are changes of xmlsec that are not in a release. The start of each
@@ -236,6 +257,14 @@ RUN fetch xmlsec1 \
     && make -j"$(nproc)" \
     && make install
 
+# All the libraries in /static, and the sources of reflect-cpp. `xmlsec` has also OpenSSL
+# and libxml2.
+FROM library-base AS libraries
+COPY --from=xmlsec /static /static
+COPY --from=zlib /static /static
+COPY --from=yyjson /static /static
+COPY --from=reflect-cpp /src/reflect-cpp /src/reflect-cpp
+
 # The executable: the sources of src/, compiled with the Fil-C C++ compiler and linked
 # statically with the libraries.
 #
@@ -261,9 +290,9 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
 # libraries and compile nothing that runs. The build does not need this stage: the CI job
 # `lint` builds it.
 #
-# The stage has the compiler and only the headers of the libraries, not their sources and
-# objects (500 MB): a machine that has the layers of this stage in a cache does not get the
-# layers of `libraries`. The tools are installed first, so a new version of a library keeps
+# The stage has the compiler and only the headers of the libraries, not the libraries: a
+# machine that has the layers of this stage in a cache does not get the layers of
+# `libraries`. The tools are installed first, so a new version of a library keeps
 # that layer.
 #
 # clang-tidy-22, and not the clang-tidy of Debian (19): from version 22 it does not run its
