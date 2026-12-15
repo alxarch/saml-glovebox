@@ -438,56 +438,11 @@ class IdTest(SignatureTestCase):
 class SignatureRuleTest(SignatureTestCase):
     """SPECIFICATION.md, section 6.4.1: the examination before xmlsec."""
 
-    def refused_template(self, detail, **options):
-        document = sign(
-            response(signature=signature_template("_r1", **options)), self.idp, "_r1"
-        )
-        self.assert_refused(verify(document), -32003, detail)
 
-    def test_inclusive_canonicalization_of_signed_info(self):
-        self.refused_template("not_permitted", canonicalization=saml.INCLUSIVE)
 
-    def test_inclusive_canonicalization_transform(self):
-        self.refused_template(
-            "not_permitted",
-            transforms=transform(saml.ENVELOPED) + transform(saml.INCLUSIVE),
-        )
 
-    def test_xpath_transform(self):
-        xpath = transform(
-            "http://www.w3.org/TR/1999/REC-xpath-19991116",
-            "<ds:XPath>not(ancestor-or-self::saml:AttributeStatement)</ds:XPath>",
-        )
-        document = response(
-            assertion(),
-            signature=signature_template(
-                "_r1", transforms=transform(saml.ENVELOPED) + xpath
-            ),
-        )
-        document = sign(document, self.idp, "_r1")
-        # The signature is not for the attribute statement: a change there keeps it valid for
-        # xmlsec. The process does not give this signature to xmlsec.
-        self.assert_refused(
-            verify(document.replace("user@example.org", "evil@example.org")),
-            -32003,
-            "not_permitted",
-        )
 
-    def test_three_transforms(self):
-        transforms = (
-            transform(saml.ENVELOPED)
-            + transform(saml.EXCLUSIVE)
-            + transform(saml.EXCLUSIVE)
-        )
-        self.refused_template("not_permitted", transforms=transforms)
 
-    def test_no_transforms_element_is_permitted_by_the_examination(self):
-        # With no enveloped signature transform the digest is also for the signature: xmlsec
-        # cannot verify it, and the answer is "not_verified", not "not_permitted".
-        document = response(
-            signature=fake_signature("_r1", transforms=transform(saml.EXCLUSIVE))
-        )
-        self.assert_refused(verify(document), -32003, "not_verified")
 
     def test_inclusive_namespaces_in_a_transform_is_permitted(self):
         prefixes = '<ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="saml"/>'
@@ -499,70 +454,10 @@ class SignatureRuleTest(SignatureTestCase):
         )
         self.assertEqual(self.result(document)["root_signed"], True)
 
-    def test_prefix_list_of_inclusive_namespaces_has_a_limit(self):
-        def prefixes(count):
-            words = " ".join(f"p{number}" for number in range(count))
-            return f'<ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="{words}"/>'
 
-        def in_transform(count):
-            transforms = transform(saml.ENVELOPED) + transform(
-                saml.EXCLUSIVE, prefixes(count)
-            )
-            return response(signature=fake_signature("_r1", transforms=transforms))
 
-        # 64 prefixes pass the examination: xmlsec gets the signature, which is not valid.
-        self.assert_refused(verify(in_transform(64)), -32003, "not_verified")
-        self.assert_refused(verify(in_transform(65)), -32003, "not_permitted")
 
-        # The same for the canonicalization method of ds:SignedInfo.
-        def in_method(count):
-            method = f'<ds:CanonicalizationMethod Algorithm="{saml.EXCLUSIVE}">{prefixes(count)}</ds:CanonicalizationMethod>'
-            return response(signature=fake_signature("_r1")).replace(
-                f'<ds:CanonicalizationMethod Algorithm="{saml.EXCLUSIVE}"/>', method
-            )
 
-        self.assert_refused(verify(in_method(64)), -32003, "not_verified")
-        self.assert_refused(verify(in_method(65)), -32003, "not_permitted")
-        two = prefixes(1) + prefixes(1)
-        document = response(
-            signature=fake_signature(
-                "_r1",
-                transforms=transform(saml.ENVELOPED) + transform(saml.EXCLUSIVE, two),
-            )
-        )
-        self.assert_refused(verify(document), -32003, "not_permitted")
-
-    def test_method_elements_with_content(self):
-        document = response(signature=fake_signature("_r1"))
-        for name in ["SignatureMethod", "DigestMethod", "CanonicalizationMethod"]:
-            start = document.index(f"<ds:{name} ")
-            end = document.index("/>", start)
-            changed = document[:end] + f"><ds:Other/></ds:{name}>" + document[end + 2 :]
-            self.assert_refused(verify(changed), -32003, "not_permitted")
-
-    def test_other_element_in_a_transform(self):
-        transforms = transform(saml.ENVELOPED) + transform(
-            saml.EXCLUSIVE, "<ds:Other/>"
-        )
-        self.assert_refused(
-            verify(response(signature=fake_signature("_r1", transforms=transforms))),
-            -32003,
-            "not_permitted",
-        )
-
-    def test_hmac(self):
-        document = self.signed_response().replace(
-            "xmldsig-more#rsa-sha256", "xmldsig-more#hmac-sha256"
-        )
-        self.assert_refused(verify(document), -32003, "not_permitted")
-
-    def test_md5_digest(self):
-        document = response(
-            signature=fake_signature(
-                "_r1", digest="http://www.w3.org/2001/04/xmldsig-more#md5"
-            )
-        )
-        self.assert_refused(verify(document), -32003, "not_permitted")
 
     def pss_signed_response(self):
         # The eIDAS cryptographic profile needs an RSA key of 3072 bits at least.
@@ -642,52 +537,10 @@ class SignatureRuleTest(SignatureTestCase):
                 self.result(document)["signatures"][0]["algorithm"], method
             )
 
-    def test_object_in_the_signature(self):
-        template = fake_signature(
-            "_r1", more='<ds:Object><saml:Assertion ID="_evil"/></ds:Object>'
-        )
-        self.assert_refused(
-            verify(response(signature=template)), -32003, "not_permitted"
-        )
 
-    def test_two_references(self):
-        more = (
-            '<ds:Reference URI="#_r1"><ds:DigestMethod Algorithm="'
-            + saml.SHA256
-            + '"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference>'
-        )
-        self.assert_refused(
-            verify(response(signature=fake_signature("_r1", more_references=more))),
-            -32003,
-            "wrong_reference",
-        )
 
-    def test_reference_to_a_different_element(self):
-        document = response(
-            assertion("_a1"), signature=fake_signature("_r1", uri="#_a1")
-        )
-        self.assert_refused(verify(document), -32003, "wrong_reference")
 
-    def test_reference_to_a_url_or_a_file(self):
-        # A ds:Reference URI must be "#" and the ID of the signed element. A URL or a file
-        # would make the signature library read it, and a relative URI could reach a
-        # second document (CVE-2013-6440, OpenSAML).
-        for uri in ["file:///etc/passwd", "http://127.0.0.1:1/x", "x", "urn:example"]:
-            start = time.monotonic()
-            self.assert_refused(
-                verify(response(signature=fake_signature("_r1", uri=uri))),
-                -32003,
-                "wrong_reference",
-            )
-            self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
 
-    def test_reference_with_an_xpointer_expression(self):
-        document = response(
-            signature=fake_signature("_r1", uri="#xpointer(//*[count(//*)&gt;0])")
-        )
-        start = time.monotonic()
-        self.assert_refused(verify(document), -32003, "wrong_reference")
-        self.assertLess(time.monotonic() - start, QUICK_REFUSAL_SECONDS)
 
     def test_empty_reference_uri_is_for_the_root_only(self):
         document = sign(

@@ -2730,15 +2730,15 @@ The `test-runtime` stage has only the executable, Python 3 (standard library onl
 Debian `xmlsec1` package. The stage has no network. The `test` target has the stages
 `test-core`, `test-saml`, `test-metadata`, `test-mutation` and `test-limits`. The stages
 without limits run at the same time; `test-limits` waits for the others because it measures
-time. The `test-unit` stage builds the C++ tests from `src/testing/unit_tests.cpp` against
-the objects of the executable and runs them directly. The final image copies the executable
+time. The `test-unit` stage builds the C++ tests from `src/testing/` against the objects of
+the executable and runs them directly. The final image copies the executable
 from the `test` stage, so a build of the default target runs the tests and fails if one
 fails. The `untested` target has the executable without the tests. The CI job `test` and
 the release build the `test` target, and take the executable only after it passes.
 
 | Test set | Content |
 | --- | --- |
-| Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them and through the C++ tests of `src/testing/unit_tests.cpp`, which call the functions directly |
+| Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them and through the C++ tests of `src/testing/`, which call the functions directly. The C++ tests also cover the signature examination rules |
 | Protocol tests | Python sends lines to the process: each JSON-RPC error, a line of 4 MiB and one byte more, a line at each buffer boundary (the earlier work had a defect there), a field that the schema does not have, deep JSON, text that is not UTF-8, end of stdin in a line, a closed stdout, a stdin read error, and a blocked stdout write that the watchdog must stop |
 | Rule tests | One test at least for each row of the tables in sections 6, 8 and 9 and each limit in section 11: a message at the limit passes, a message one over the limit is refused with the correct `detail` |
 | Worst messages | The 42 messages of `test/verify-message.sh` of the earlier work, as JSON-RPC requests, each with a limit for time (500 ms) and for resident memory. New ones for inflate, the redirect signature, metadata and the JSON result |

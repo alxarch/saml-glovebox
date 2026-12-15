@@ -151,8 +151,9 @@ without limits run at the same time when BuildKit has the CPUs for them; `test-l
 waits for the others, because it measures time. BuildKit builds a single group with
 `docker build --target test-core .` and the other group names. The `test-runtime` stage
 has only the executable and Python 3, no Fil-C files and no network. The `test-unit` stage
-builds the C++ tests of `src/testing/unit_tests.cpp` against the objects of the executable
-and runs them in an image without the Fil-C files. Those tests call the functions directly.
+builds the C++ tests of `src/testing/` against the objects of the executable and runs them
+in an image without the Fil-C files. Those tests call the functions directly, including the
+signature examination that `test_signatures.py` also checks.
 `test/run_tests.py` runs each module in its own process, and the modules that measure time
 after the others; an argument names a group or a module. The tests are for:
 

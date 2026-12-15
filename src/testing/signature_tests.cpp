@@ -1,0 +1,223 @@
+// The C++ tests of the signature examination: SignatureRuleTest of test/test_signatures.py.
+// They call verify_signature directly, not through JSON-RPC.
+#include <chrono>
+#include <optional>
+#include <string>
+
+#include "../limits.hpp"
+#include "../process.hpp"
+#include "../signature.hpp"
+#include "../words.hpp"
+#include "../xml/names.hpp"
+#include "../xml/xml.hpp"
+#include "unit_tests.hpp"
+
+namespace {
+const std::string NAMESPACES = "xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" "
+                               "xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
+                               "xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"";
+const std::string EXCLUSIVE = "http://www.w3.org/2001/10/xml-exc-c14n#";
+const std::string INCLUSIVE = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+const std::string ENVELOPED = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
+const std::string RSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
+const std::string HMAC_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256";
+const std::string DIGEST_SHA256 = "http://www.w3.org/2001/04/xmlenc#sha256";
+const std::string DIGEST_MD5 = "http://www.w3.org/2001/04/xmldsig-more#md5";
+const std::string XPATH = "http://www.w3.org/TR/1999/REC-xpath-19991116";
+
+std::string transform(const std::string &algorithm, const std::string &content = "") {
+    return "<ds:Transform Algorithm=\"" + algorithm + "\">" + content + "</ds:Transform>";
+}
+
+std::string signature_template(const std::string &reference_id,
+                               const std::string &canonicalization = EXCLUSIVE,
+                               const std::string &method = RSA_SHA256,
+                               const std::string &digest = DIGEST_SHA256,
+                               const std::optional<std::string> &transforms = std::nullopt,
+                               const std::optional<std::string> &uri = std::nullopt,
+                               const std::string &more_references = "",
+                               const std::string &more = "") {
+    const std::string effective_uri = uri.has_value() ? uri.value() : "#" + reference_id;
+    const std::string effective_transforms =
+        transforms.has_value() ? transforms.value() : transform(ENVELOPED) + transform(EXCLUSIVE);
+    return "<ds:Signature><ds:SignedInfo>"
+           "<ds:CanonicalizationMethod Algorithm=\"" +
+           canonicalization + "\"/><ds:SignatureMethod Algorithm=\"" + method +
+           "\"/><ds:Reference URI=\"" + effective_uri + "\"><ds:Transforms>" +
+           effective_transforms + "</ds:Transforms><ds:DigestMethod Algorithm=\"" + digest +
+           "\"/><ds:DigestValue/></ds:Reference>" + more_references +
+           "</ds:SignedInfo><ds:SignatureValue/><ds:KeyInfo><ds:X509Data/></ds:KeyInfo>" + more +
+           "</ds:Signature>";
+}
+
+std::string fake_signature(const std::string &reference_id,
+                           const std::string &canonicalization = EXCLUSIVE,
+                           const std::string &method = RSA_SHA256,
+                           const std::string &digest = DIGEST_SHA256,
+                           const std::optional<std::string> &transforms = std::nullopt,
+                           const std::optional<std::string> &uri = std::nullopt,
+                           const std::string &more_references = "", const std::string &more = "") {
+    std::string signature = signature_template(reference_id, canonicalization, method, digest,
+                                               transforms, uri, more_references, more);
+    const std::string digest_value = "<ds:DigestValue>AAAA</ds:DigestValue>";
+    const std::string signature_value = "<ds:SignatureValue>AAAA</ds:SignatureValue>";
+    signature.replace(signature.find("<ds:DigestValue/>"), std::string("<ds:DigestValue/>").size(),
+                      digest_value);
+    signature.replace(signature.find("<ds:SignatureValue/>"),
+                      std::string("<ds:SignatureValue/>").size(), signature_value);
+    return signature;
+}
+
+std::string response(const std::string &signature) {
+    return "<samlp:Response " + NAMESPACES +
+           " ID=\"_r1\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
+           "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>" +
+           signature +
+           "<samlp:Status><samlp:StatusCode "
+           "Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status>"
+           "</samlp:Response>";
+}
+
+std::string prefixes(int count) {
+    std::string words;
+    for (int number = 0; number < count; number++) {
+        if (number != 0) {
+            words += " ";
+        }
+        words += "p" + std::to_string(number);
+    }
+    return "<ec:InclusiveNamespaces "
+           "xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" PrefixList=\"" +
+           words + "\"/>";
+}
+
+std::optional<SignatureReason> invalid_reason(const std::string &xml) {
+    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES);
+    xml::register_ids(document.get());
+    xml::Node root = xml::root_of(document.get());
+    std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
+    if (!signature.has_value()) {
+        return std::nullopt;
+    }
+    SigningCertificates certificates;
+    SignatureResult result = verify_signature(SignatureCheck{
+        .element = root,
+        .signature = signature.value(),
+        .position = ElementPosition::ROOT,
+        .certificates = certificates,
+        .profile = profiles::WEB_SSO,
+    });
+    const InvalidSignature *invalid = invalid_signature(result);
+    if (invalid == nullptr) {
+        return std::nullopt;
+    }
+    return invalid->reason;
+}
+
+void expect_invalid(const std::string &xml, SignatureReason reason) {
+    std::optional<SignatureReason> actual = invalid_reason(xml);
+    CHECK(actual.has_value());
+    if (actual.has_value()) {
+        CHECK(actual.value() == reason);
+    }
+}
+} // namespace
+
+void run_signature_tests() {
+    use_default_limits();
+
+    // SignatureRuleTest: the examination before xmlsec.
+    expect_invalid(response(fake_signature("_r1", INCLUSIVE)), SignatureReason::NOT_PERMITTED);
+    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                           transform(ENVELOPED) + transform(INCLUSIVE))),
+                   SignatureReason::NOT_PERMITTED);
+    expect_invalid(
+        response(fake_signature(
+            "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+            transform(ENVELOPED) +
+                transform(XPATH, "<ds:XPath>not(ancestor-or-self::saml:AttributeStatement)"
+                                 "</ds:XPath>"))),
+        SignatureReason::NOT_PERMITTED);
+    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                           transform(ENVELOPED) + transform(EXCLUSIVE) +
+                                               transform(EXCLUSIVE))),
+                   SignatureReason::NOT_PERMITTED);
+    expect_invalid(
+        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transform(EXCLUSIVE))),
+        SignatureReason::NOT_VERIFIED);
+    expect_invalid(
+        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(64)))),
+        SignatureReason::NOT_VERIFIED);
+    expect_invalid(
+        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(65)))),
+        SignatureReason::NOT_PERMITTED);
+    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                           transform(ENVELOPED) +
+                                               transform(EXCLUSIVE, prefixes(1) + prefixes(1)))),
+                   SignatureReason::NOT_PERMITTED);
+    const std::string canonicalization_uri =
+        "<ds:CanonicalizationMethod Algorithm=\"" + EXCLUSIVE + "\"/>";
+    const std::string document_with_signature = response(fake_signature("_r1"));
+    for (int count : {64, 65}) {
+        const std::string replacement = "<ds:CanonicalizationMethod Algorithm=\"" + EXCLUSIVE +
+                                        "\">" + prefixes(count) + "</ds:CanonicalizationMethod>";
+        std::string changed = document_with_signature;
+        const size_t position = changed.find(canonicalization_uri);
+        CHECK(position != std::string::npos);
+        if (position != std::string::npos) {
+            changed.replace(position, canonicalization_uri.size(), replacement);
+            expect_invalid(changed, count == 64 ? SignatureReason::NOT_VERIFIED
+                                                : SignatureReason::NOT_PERMITTED);
+        }
+    }
+
+    std::string document = response(fake_signature("_r1"));
+    for (const char *name : {"SignatureMethod", "DigestMethod", "CanonicalizationMethod"}) {
+        const std::string start = std::string("<ds:") + name + " ";
+        const size_t begin = document.find(start);
+        const size_t end = document.find("/>", begin);
+        CHECK(begin != std::string::npos);
+        CHECK(end != std::string::npos);
+        if (begin != std::string::npos && end != std::string::npos) {
+            const std::string changed = document.substr(0, end) + "><ds:Other/></ds:" + name + ">" +
+                                        document.substr(end + 2);
+            expect_invalid(changed, SignatureReason::NOT_PERMITTED);
+        }
+    }
+    expect_invalid(
+        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                transform(ENVELOPED) + transform(EXCLUSIVE, "<ds:Other/>"))),
+        SignatureReason::NOT_PERMITTED);
+    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, HMAC_SHA256)),
+                   SignatureReason::NOT_PERMITTED);
+    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_MD5)),
+                   SignatureReason::NOT_PERMITTED);
+    expect_invalid(response(fake_signature(
+                       "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, std::nullopt, "",
+                       "<ds:Object><saml:Assertion ID=\"_evil\"/></ds:Object>")),
+                   SignatureReason::NOT_PERMITTED);
+    expect_invalid(response(fake_signature(
+                       "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, std::nullopt,
+                       "<ds:Reference URI=\"#_r1\"><ds:DigestMethod Algorithm=\"" + DIGEST_SHA256 +
+                           "\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference>")),
+                   SignatureReason::WRONG_REFERENCE);
+    expect_invalid(
+        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, "#_a1")),
+        SignatureReason::WRONG_REFERENCE);
+    const auto start = std::chrono::steady_clock::now();
+    for (const std::string &uri :
+         {std::string("file:///etc/passwd"), std::string("http://127.0.0.1:1/x"), std::string("x"),
+          std::string("urn:example")}) {
+        expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                               std::nullopt, uri)),
+                       SignatureReason::WRONG_REFERENCE);
+    }
+    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                           std::nullopt, "#xpointer(//*[count(//*)&gt;0])")),
+                   SignatureReason::WRONG_REFERENCE);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    CHECK(seconds < 2.0);
+}

@@ -7,9 +7,9 @@
 
 #include "../base64.hpp"
 #include "../times.hpp"
+#include "unit_tests.hpp"
 
-namespace {
-int failures = 0;
+static int failures = 0;
 
 void check(bool condition, const char *expression, int line) {
     if (!condition) {
@@ -17,9 +17,6 @@ void check(bool condition, const char *expression, int line) {
         failures = failures + 1;
     }
 }
-} // namespace
-
-#define CHECK(expression) check((expression), #expression, __LINE__)
 
 int main() {
     CHECK(!decode_base64("").has_value());
@@ -31,6 +28,8 @@ int main() {
     CHECK(parse_utc_time("2030-01-01T00:00:00Z") == 1893456000);
     CHECK(!parse_utc_time("2030-01-01T00:00:00+00:00").has_value());
     CHECK(utc_seconds_text(1893456000) == "2030-01-01T00:00:00Z");
+
+    run_signature_tests();
 
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";
