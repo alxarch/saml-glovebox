@@ -1,6 +1,6 @@
 """Makes SAML messages and metadata files for the tests.
 
-The signatures are made with the xmlsec1 command of Debian, which is a different build
+The signatures are made with the xmlsec1 command of the test image, which is a different build
 than the libraries of saml-glovebox. Thus the two must agree.
 """
 
@@ -32,6 +32,29 @@ MGF1_SHA256 = "http://www.w3.org/2009/xmlenc11#mgf1sha256"
 PSS_MGF1 = "http://www.w3.org/2007/05/xmldsig-more#MGF1"
 
 _counter = 0
+
+
+_xmlsec_options = None
+
+
+def xmlsec1(action: str, *arguments: str) -> list[str]:
+    """The xmlsec1 command for `action`, with the options of this version of xmlsec1.
+
+    xmlsec1 1.3 finds a private key only through the ds:KeyInfo of the message unless
+    --lax-key-search is given. xmlsec1 1.2.41 (Debian 13) searches by key type and has
+    no such option. The options are read when xmlsec1 first runs, so a test that does
+    not sign with xmlsec1 does not need the command.
+    """
+    global _xmlsec_options
+    if _xmlsec_options is None:
+        result = subprocess.run(
+            ["xmlsec1", "--help-sign"], capture_output=True, text=True, check=False
+        )
+        if "--lax-key-search" in result.stdout + result.stderr:
+            _xmlsec_options = ["--lax-key-search"]
+        else:
+            _xmlsec_options = []
+    return ["xmlsec1", action, *_xmlsec_options, *arguments]
 
 
 def transform(algorithm, content=""):
@@ -119,7 +142,10 @@ def sign(document, key, node_id, certificate=False):
     key_option = key.path
     if certificate:
         key_option += "," + key.path.replace(".key", ".crt")
-    command = ["xmlsec1", "--sign", "--privkey-pem", key_option]
+    command = xmlsec1("--sign")
+    if "<ds:KeyValue" in document:
+        command += ["--enabled-key-data", "key-value"]
+    command += ["--privkey-pem", key_option]
     for name in [
         "urn:oasis:names:tc:SAML:2.0:protocol:Response",
         "urn:oasis:names:tc:SAML:2.0:protocol:AuthnRequest",
@@ -158,9 +184,10 @@ def sign_node(document, key, node_name, certificate=False):
     key_option = key.path
     if certificate:
         key_option += "," + key.path.replace(".key", ".crt")
-    command = [
-        "xmlsec1",
-        "--sign",
+    command = xmlsec1("--sign")
+    if "<ds:KeyValue" in document:
+        command += ["--enabled-key-data", "key-value"]
+    command += [
         "--privkey-pem",
         key_option,
         "--node-name",
@@ -490,12 +517,9 @@ def encrypt(document, key, node_id, data=AES128_CBC, transport=RSA_OAEP):
         file.write(template)
     with open(paths[1], "w") as file:
         file.write(document)
-    command = [
-        "xmlsec1",
-        "--encrypt",
-        "--pubkey-cert-pem",
-        key.path.replace(".key", ".crt"),
-    ]
+    command = xmlsec1(
+        "--encrypt", "--pubkey-cert-pem", key.path.replace(".key", ".crt")
+    )
     command += ["--session-key", SESSION_KEYS[data], "--xml-data", paths[1]]
     command += ["--node-xpath", f"//*[@ID='{node_id}']", "--output", paths[2], paths[0]]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -534,12 +558,9 @@ def encrypt_bytes(plain, key, data=AES128_CBC, transport=RSA_OAEP):
         file.write(template)
     with open(paths[1], "wb") as file:
         file.write(plain.encode() if isinstance(plain, str) else plain)
-    command = [
-        "xmlsec1",
-        "--encrypt",
-        "--pubkey-cert-pem",
-        key.path.replace(".key", ".crt"),
-    ]
+    command = xmlsec1(
+        "--encrypt", "--pubkey-cert-pem", key.path.replace(".key", ".crt")
+    )
     command += ["--session-key", SESSION_KEYS[data], "--binary-data", paths[1]]
     command += ["--output", paths[2], paths[0]]
     result = subprocess.run(command, capture_output=True, text=True, check=False)

@@ -1,6 +1,6 @@
 """Tests of the decryption of an incoming message: SPECIFICATION.md, section 6.7.
 
-The messages are encrypted with the xmlsec1 command of Debian. The local entity of the tests
+The messages are encrypted with the xmlsec1 command of the test image. The local entity of the tests
 is a service provider with the key "main".
 """
 

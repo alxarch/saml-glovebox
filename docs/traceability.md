@@ -139,7 +139,7 @@ Each limit has a test at the limit and one over it; the default rows are in
 | `test_mutation.py` request mutation | Random JSON-RPC lines: the process answers each with a correct shape and keeps serving |
 | `test_mutation.py` message mutation | Random changes to valid responses: refusal or only signed content, no crash |
 | `test_advisories.py` | The hostile message of each published SAML advisory |
-| Debian `xmlsec1` signing/encryption | Independence: a different build must verify and decrypt what the process makes, and the reverse |
+| Alpine `xmlsec1` signing/encryption | Independence: a different build must verify and decrypt what the process makes, and the reverse |
 | `test_worst.py` | Worst message of each shape, time and resident memory |
 
 The mutation run is longer in the CI job `fuzz`. The CI job `test` runs the tests on the

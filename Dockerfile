@@ -18,6 +18,12 @@
 # emulation. The `untested` target does not: it has the executable without the tests.
 
 ARG DEBIAN_IMAGE=debian:trixie-slim
+ARG ALPINE_IMAGE=alpine:3.25
+
+# The Fil-C toolchain and its static libraries run on glibc: the compiler is a glibc
+# executable (the Alpine gcompat package lacks its symbols). The stages that compile or
+# analyze C++ stay on Debian. The stages that only run the finished executable and its
+# Python tests do not use Fil-C, and are Alpine.
 
 # The standalone Fil-C toolchain (filc-<version>): the C and C++ compilers of the build machine, with
 # the static Fil-C runtime and the Fil-C musl libc (pizfix) of the target. Thus an x86_64
@@ -380,12 +386,10 @@ COPY --from=build /project/build/saml-glovebox /saml-glovebox
 
 # The tests, with only the executable, in an image without the build tools and without
 # Fil-C files. The stage has no network. The tests make their keys and certificates with
-# the openssl command, and sign their messages with the xmlsec1 command of Debian: a
+# the openssl command, and sign their messages with the xmlsec1 command of Alpine: a
 # different build than the libraries of the executable.
-FROM ${DEBIAN_IMAGE} AS test
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends openssl python3 xmlsec1 \
-    && rm -rf /var/lib/apt/lists/*
+FROM ${ALPINE_IMAGE} AS test
+RUN apk add --no-cache openssl python3 xmlsec
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 # The executable with the test methods. It is not in the final image.
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
@@ -406,10 +410,8 @@ RUN --network=none test ! -e /opt/filc \
 #   docker run --rm --network saml-glovebox-pg-net \
 #     -e SAML_GLOVEBOX_POSTGRES_URL=postgresql://saml_glovebox:saml_glovebox@saml-glovebox-pg:5432/saml_glovebox \
 #     saml-glovebox-test-postgres
-FROM ${DEBIAN_IMAGE} AS test-postgres
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends postgresql-client python3 \
-    && rm -rf /var/lib/apt/lists/*
+FROM ${ALPINE_IMAGE} AS test-postgres
+RUN apk add --no-cache postgresql-client python3
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY test/postgres /test/postgres
 COPY sql /test/sql
@@ -419,10 +421,8 @@ CMD ["python3", "-I", "/test/postgres/test_replay_postgres.py"]
 
 # A smoke run for a target that the build machine cannot execute, for example arm64 under
 # QEMU: the protocol and start/self-test modules only, not the timing tests.
-FROM ${DEBIAN_IMAGE} AS smoke
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends openssl python3 \
-    && rm -rf /var/lib/apt/lists/*
+FROM ${ALPINE_IMAGE} AS smoke
+RUN apk add --no-cache openssl python3
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test

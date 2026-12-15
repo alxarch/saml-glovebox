@@ -205,19 +205,20 @@ def read_back(xml, conforms_to):
 
 
 def xmlsec1_verifies(certificate_path, xml):
-    """True if the xmlsec1 command of Debian verifies the signature of the XML."""
+    """True if the xmlsec1 command of the test image verifies the signature of the XML."""
     path = os.path.join(DIRECTORY, unique("metadata-verify") + ".xml")
     with open(path, "w") as file:
         file.write(xml)
-    command = ["xmlsec1", "--verify", "--pubkey-cert-pem", certificate_path, path]
+    command = saml.xmlsec1(
+        "--verify", "--pubkey-cert-pem", certificate_path, path
+    )
     return subprocess.run(command, capture_output=True, check=False).returncode == 0
 
 
 def verifies(method, xml, key_item):
     """True if the signature of the XML verifies with the key of `key_item`."""
     if method == saml.RSA_PSS_SHA256:
-        # The xmlsec1 command of Debian has no RSA-PSS: the openssl command verifies the
-        # signature value of ds:SignedInfo.
+        # The openssl command verifies the signature value of ds:SignedInfo.
         return saml.verify_pss(xml, key_item)
     return xmlsec1_verifies(key_item.certificate_path, xml)
 

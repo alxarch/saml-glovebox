@@ -28,7 +28,7 @@ from test_metadata_sign import until
 from test_publish import Workspace
 
 MAX_KEY_BYTES = 64 * 1024
-# The user `nobody` of Debian.
+# The user `nobody` (65534).
 NOBODY = 65534
 
 

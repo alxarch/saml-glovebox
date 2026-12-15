@@ -175,7 +175,7 @@ docker run --rm --network saml-glovebox-pg-net \
 
 The CI job `postgres` runs the same test against PostgreSQL 16, 17 and 18.
 
-The tests sign and encrypt their messages with the `xmlsec1` command of Debian, which is a
+The tests sign and encrypt their messages with the `xmlsec1` command of Alpine, which is a
 different build than the libraries of the executable. A second executable, `saml-glovebox-test`,
 has methods that only the tests use (`src/testing/`). It is not in the image. The final
 image copies the executable from the test stage, so a build fails if a test fails.

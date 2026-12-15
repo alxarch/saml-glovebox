@@ -1,7 +1,7 @@
 """Tests of the method metadata.self: SPECIFICATION.md, section 13.1.6.
 
 The XML is the write of the descriptor with validUntil and a signature. The signature
-verifies with the signing certificate (the xmlsec1 command of Debian), has the method of
+verifies with the signing certificate (the xmlsec1 command of the test image), has the method of
 the messages of the process, and has `xs` in its PrefixList. validUntil is the time of the
 call and the period, and not after the end of a certificate. Two calls give the same
 document but for validUntil, DigestValue and SignatureValue.
@@ -77,17 +77,16 @@ def certificate_with_dates(name, not_before, not_after):
 
 
 def xmlsec1_verifies(key_item, document):
-    """True if the xmlsec1 command of Debian verifies the signature of the document."""
+    """True if the xmlsec1 command of the test image verifies the signature of the document."""
     path = os.path.join(DIRECTORY, "self-verify.xml")
     with open(path, "wb") as file:
         file.write(document)
-    command = [
-        "xmlsec1",
+    command = saml.xmlsec1(
         "--verify",
         "--pubkey-cert-pem",
         key_item.path.replace(".key", ".crt"),
         path,
-    ]
+    )
     return subprocess.run(command, capture_output=True, check=False).returncode == 0
 
 
@@ -218,8 +217,7 @@ class MetadataSelfTest(unittest.TestCase):
                 result = self.result(*options, "--limits-request-ms", "5000")
                 document = result["xml"].encode()
                 if method == saml.RSA_PSS_SHA256:
-                    # The xmlsec1 command of Debian has no RSA-PSS: the openssl command
-                    # verifies the signature value of ds:SignedInfo.
+                    # The openssl command verifies the signature value of ds:SignedInfo.
                     self.assertTrue(saml.verify_pss(result["xml"], signer))
                     self.assertFalse(
                         saml.verify_pss(result["xml"], key("pss", "rsa:3072"))

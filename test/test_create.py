@@ -1,7 +1,7 @@
 """Tests of the methods that build a message: SPECIFICATION.md, section 8.
 
 A message that the process makes is examined in three ways: the tests read its XML, the
-openssl and xmlsec1 commands of Debian verify its signature, and a second saml-glovebox
+openssl and xmlsec1 commands of the test image verify its signature, and a second saml-glovebox
 process with the other role verifies it as an incoming message.
 """
 
@@ -116,17 +116,16 @@ def openssl_verifies(key_item, signed_text, signature):
 
 
 def xmlsec1_verifies(key_item, document, name):
-    """True if the xmlsec1 command of Debian verifies the signature of the root element."""
+    """True if the xmlsec1 command of the test image verifies the signature of the root element."""
     path = os.path.join(DIRECTORY, "verify.xml")
     with open(path, "wb") as file:
         file.write(document)
     root_id = ElementTree.fromstring(document).get("ID")
-    command = [
-        "xmlsec1",
+    command = saml.xmlsec1(
         "--verify",
         "--pubkey-cert-pem",
         key_item.path.replace(".key", ".crt"),
-    ]
+    )
     command += [
         "--id-attr:ID",
         f"urn:oasis:names:tc:SAML:2.0:protocol:{name}",
@@ -268,7 +267,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
             "ds:Signature/ds:KeyInfo/ds:X509Data/ds:X509Certificate", NAMESPACES
         ).text
         self.assertEqual("".join(certificate.split()), self.main.certificate)
-        # The xmlsec1 command of Debian verifies the signature, and not after a change.
+        # The xmlsec1 command verifies the signature, and not after a change.
         self.assertTrue(xmlsec1_verifies(self.main, document, "AuthnRequest"))
         self.assertFalse(
             xmlsec1_verifies(
@@ -852,7 +851,7 @@ class ResponseCreateTest(IdpTestCase):
         with open(path, "wb") as file:
             file.write(ElementTree.tostring(data))
         decrypted = subprocess.run(
-            ["xmlsec1", "--decrypt", "--privkey-pem", self.sp.path, path],
+            saml.xmlsec1("--decrypt", "--privkey-pem", self.sp.path, path),
             capture_output=True,
             check=False,
         )
@@ -864,8 +863,7 @@ class ResponseCreateTest(IdpTestCase):
         path = os.path.join(DIRECTORY, "decrypted-assertion.xml")
         with open(path, "wb") as file:
             file.write(decrypted.stdout)
-        command = [
-            "xmlsec1",
+        command = saml.xmlsec1(
             "--verify",
             "--pubkey-cert-pem",
             self.main.path.replace(".key", ".crt"),
@@ -874,7 +872,7 @@ class ResponseCreateTest(IdpTestCase):
             "--node-id",
             assertion.get("ID"),
             path,
-        ]
+        )
         verified = subprocess.run(command, capture_output=True, check=False)
         self.assertEqual(verified.returncode, 0, verified.stderr)
 

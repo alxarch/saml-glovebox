@@ -2,6 +2,7 @@
 
 import json
 import os
+import struct
 import subprocess
 import unittest
 
@@ -59,13 +60,29 @@ class VersionTest(unittest.TestCase):
         with open(EXECUTABLE, "rb") as file:
             header = file.read(64)
         self.assertEqual(header[:4], b"\x7fELF")
-        # A static executable has no program interpreter: ldd reports that.
-        result = subprocess.run(
-            ["ldd", EXECUTABLE], capture_output=True, text=True, check=False
-        )
-        self.assertRegex(
-            result.stdout + result.stderr, "statically linked|not a dynamic executable"
-        )
+        # A static executable has no program interpreter (PT_INTERP). The ldd command
+        # of glibc reports that a dynamic executable has an interpreter, and that a
+        # static one has none. The ldd command of musl reports its loader for a static
+        # PIE too, so read the ELF header and the program headers.
+        with open(EXECUTABLE, "rb") as file:
+            elf_class = header[4]
+            unpack = "<" if header[5] == 1 else ">"
+            if elf_class == 2:
+                offset = struct.unpack_from(unpack + "Q", header, 32)[0]
+                size = struct.unpack_from(unpack + "H", header, 54)[0]
+                count = struct.unpack_from(unpack + "H", header, 56)[0]
+            else:
+                offset = struct.unpack_from(unpack + "I", header, 28)[0]
+                size = struct.unpack_from(unpack + "H", header, 42)[0]
+                count = struct.unpack_from(unpack + "H", header, 44)[0]
+            file.seek(offset)
+            program_headers = file.read(size * count)
+        kinds = [
+            struct.unpack_from(unpack + "I", program_headers, index * size)[0]
+            for index in range(count)
+        ]
+        # PT_INTERP = 3.
+        self.assertNotIn(3, kinds)
 
 
 if __name__ == "__main__":

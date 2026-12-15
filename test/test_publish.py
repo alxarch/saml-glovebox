@@ -1,6 +1,6 @@
 """Tests of `saml-glovebox feed verify` and `saml-glovebox publish`: SPECIFICATION.md, section 13.5.
 
-The feeds are signed with the xmlsec1 command of Debian, a different build than the
+The feeds are signed with the xmlsec1 command of the test image, a different build than the
 libraries of saml-glovebox. Each published file is read back by a saml-glovebox process with
 `metadata.trust: signed` and the publisher certificate.
 """
