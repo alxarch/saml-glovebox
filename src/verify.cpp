@@ -197,6 +197,14 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     // An encrypted element. The signature of an element around it was verified before
     // this point, because the signature is for the encrypted data.
     if (is_encrypted_element(element.raw)) {
+        // An unsigned AuthnRequest has no encrypted content that it can use. Refuse it
+        // before a private key operation: fake encrypted data must not make an
+        // unauthenticated caller spend the work of a decryption.
+        if (walk.expectation.encrypted_elements == EncryptedElementPolicy::SIGNED_REQUEST &&
+            !walk.message.root_signed) {
+            throw signature_error(std::string(signature_reason_text(SignatureReason::NOT_SIGNED)),
+                                  "an encrypted element needs a signed request");
+        }
         // An encrypted element has exactly one EncryptedData. Without it there is no
         // content that the process decrypted, so the element stays encrypted and none of
         // its children is read.

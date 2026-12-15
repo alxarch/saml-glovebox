@@ -188,6 +188,7 @@ Expectation Expectation::for_authn_request() {
         // requests, or if the metadata of the requester says that it signs its requests.
         .policy = policy,
         .require_root_signature_if_peer_signs = true,
+        .encrypted_elements = EncryptedElementPolicy::SIGNED_REQUEST,
     };
     return expectation;
 }

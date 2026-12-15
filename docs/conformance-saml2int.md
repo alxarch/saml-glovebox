@@ -50,3 +50,12 @@ are enforced on outgoing messages only.
 `SDP-SP13`/`SP14` (the SP does not require a NameID), `SDP-IDP19`/`IDP20` (one text node and
 one value), and `SIA-3.5.1` (the `subject-id:req` entity attribute) are operator or caller
 duties. They have no process check and are not in the rule table.
+
+## Local restriction
+
+An `AuthnRequest` without a verified signature that contains an encrypted element is
+refused before decryption (`signature`/`not_signed`). This is a local rule against
+uncontrolled private-key work, not a rule of SAML2int 2.0. It is stricter than
+`SDP-IDP04` for an unsigned request whose SP metadata does not set `AuthnRequestsSigned`.
+`test_requests.AuthnRequestPostTest.test_unsigned_encrypted_subject_is_refused` and
+`test_unsigned_encrypted_element_outside_subject_is_refused` prove the behaviour.

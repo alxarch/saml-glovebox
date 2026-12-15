@@ -138,7 +138,8 @@ rules of 4.1.6 / the binding.
 **Notes.** `authn_request.decode` is stricter than the base profile in several places:
 issuer format, entity-format check, `Destination` endpoint matching, message age,
 `SPNameQualifier`, duplicate-element rejection, and refusal of any unknown/invalid shape
-rather than ignoring it.
+rather than ignoring it. An encrypted element in an unsigned request is also refused
+before decryption (section 12).
 
 ---
 
@@ -327,6 +328,7 @@ them for missing rules.
 | LogoutResponse `InResponseTo` | Required and checked; the profile only implies the correlation | 6.6 | `test_requests.LogoutTest.test_logout_response` |
 | Logout signature | Always required, not only when a particular binding is used | 6.4.4 | `test_requests.LogoutTest.test_logout_message_needs_a_signature` |
 | `SPNameQualifier` | Must equal the requester (SAML Core 3.4.1.1) | 6.6 | `test_requests.AuthnRequestPostTest.test_sp_name_qualifier_must_be_the_requester` |
+| Unsigned AuthnRequest encryption | An unsigned AuthnRequest refuses an encrypted element before decryption; the profile permits unsigned requests and does not forbid encrypted content | 6.7 | `test_requests.AuthnRequestPostTest.test_unsigned_encrypted_subject_is_refused`, `test_requests.AuthnRequestPostTest.test_unsigned_encrypted_element_outside_subject_is_refused` |
 | XML/signature/encryption hardening | Wrapping, duplicate ID, canonicalization, transform, algorithm, decryption-oracle and limit rules | 6.3, 6.4, 6.7, 11 | `test_signatures.*`, `test_decrypt.*`, `test_advisories.py` |
 
 ---

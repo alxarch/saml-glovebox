@@ -66,6 +66,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Uniform answer for each decryption failure | `test_decrypt.py`, `test_each_cause_of_a_failed_decryption_has_one_answer` |
 | Encrypted element with no `EncryptedData` is not read | `test_signatures.py`, `test_encrypted_element_with_no_encrypted_data` |
 | Decrypted data re-checked before insertion; IDs not duplicated | `test_decrypt.py`; `test_advisories.py` |
+| An unsigned `AuthnRequest` refuses an encrypted element before decryption | `test_requests.py`, `AuthnRequestPostTest.test_unsigned_encrypted_subject_is_refused`, `test_unsigned_encrypted_element_outside_subject_is_refused` |
 
 ## SAML checks
 

@@ -730,6 +730,14 @@ between "bad padding" and "bad content" can decrypt data.
   decrypts only elements that a verified signature covers. Then an attacker cannot send a
   changed ciphertext. It is off by default because many identity providers sign the
   assertion in the encrypted data and not the response.
+- An `AuthnRequest` with no verified signature (of the root, or of the query string of the
+  redirect binding) does not decrypt: an encrypted element in it is refused with
+  `signature` and the detail `not_signed` before the process tries a key. The element can
+  be an `EncryptedID` in a `Subject` or in an extension. This is a local rule: the
+  profiles permit an unsigned request and do not forbid encrypted content, but the result
+  of an unsigned request has no field that needs decrypted content. Thus an unauthenticated
+  caller cannot make the process use its private keys. An unsigned request with a plaintext
+  `Subject` is still accepted, and its result has no identity field.
 - AES-GCM has authentication and no padding oracle. The permitted lists are fixed in this
   version (section 10.3): a setting that removes AES-CBC and RSA PKCS #1 v1.5 is not in it.
 - An `xmlenc11#rsa-oaep` key transport has one digest and one MGF, both SHA-256 or a longer
