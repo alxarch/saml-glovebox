@@ -96,6 +96,11 @@ own watchdog.
 A call that gets no reply raises `GloveboxUnavailable`. The client does not send a request
 again: a message that stops a process must not stop a second one.
 
+Local caller errors raise `UsageError`, which is a `GloveboxError`: invalid parameters,
+a value that cannot be serialized as JSON, an invalid client timeout, or a local
+transport/operating-system failure. A parameter error is detected before the request is
+sent. A `GloveboxRefusal` is different: it is an error reply from saml-glovebox.
+
 ## Tests
 
 ```sh

@@ -25,6 +25,7 @@ from .client import (
     SignatureRefused,
     UnexpectedResult,
     Unsupported,
+    UsageError,
 )
 from .transport import NoReply, NoSlot, ProcessTransport, RpcError, RpcTransport
 
@@ -54,4 +55,5 @@ __all__ = [
     "SignatureRefused",
     "UnexpectedResult",
     "Unsupported",
+    "UsageError",
 ]

@@ -30,6 +30,7 @@ from saml_glovebox.client import (
     SignatureRefused,
     UnexpectedResult,
     Unsupported,
+    UsageError,
 )
 from saml_glovebox.models import (
     Assertion,
@@ -644,11 +645,11 @@ def test_a_deadline_reports_the_remaining_time(monkeypatch):
     assert deadline.expired()
 
 
-@pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
+@pytest.mark.parametrize("timeout", [0, -1, True, "5", float("inf"), float("nan")])
 def test_the_client_time_limit_must_be_a_positive_number(timeout):
-    with pytest.raises(ValueError):
+    with pytest.raises(UsageError):
         GloveboxClient(FakeTransport(), timeout)
-    with pytest.raises(ValueError):
+    with pytest.raises(UsageError):
         Deadline.after(timeout)
 
 
@@ -876,9 +877,40 @@ def test_rpc_discover_needs_an_object():
 
 def test_invalid_parameters_are_refused_before_the_call():
     client, transport = client_with()
-    with pytest.raises(ValueError):
+    with pytest.raises(UsageError):
         client.create_authn_request(idp="https://idp", binding="artifact")
     assert transport.calls == []
+
+
+def test_invalid_sequences_are_usage_errors_before_the_call():
+    client, transport = client_with()
+    with pytest.raises(UsageError):
+        client.create_response(sp="https://sp", assertions=5)
+    with pytest.raises(UsageError):
+        client.describe_metadata(entity="https://idp", extension_names=5)
+    assert transport.calls == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TypeError("the params are not JSON"),
+        ValueError("a circular reference"),
+        OSError("the slots directory is not usable"),
+    ],
+)
+def test_local_transport_errors_are_usage_errors(error):
+    client, _ = client_with(error)
+    with pytest.raises(UsageError) as raised:
+        client.get_process_info()
+    assert raised.value.__cause__ is error
+    assert isinstance(raised.value, GloveboxError)
+
+
+def test_usage_error_is_exported_from_the_package():
+    from saml_glovebox import UsageError as exported
+
+    assert exported is UsageError
 
 
 # The tests with the real executable. They run only if SAML_GLOVEBOX names it.

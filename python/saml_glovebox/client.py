@@ -14,6 +14,8 @@ A result with a member that its model does not have raises `UnexpectedResult`.
 
 `timeout` is a best-effort deadline for the whole Python call. `Deadline` carries the
 remaining time from the client to the replay guard.
+
+A local parameter or transport failure raises `UsageError`.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from typing import Any, Optional, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from .errors import GloveboxError, UsageError
 from .models import (
     AssertionInput,
     AuthnRequestCreateParams,
@@ -63,10 +66,31 @@ from .models import (
 from .transport import NoReply, NoSlot, RpcError, RpcTransport
 
 ResultModel = TypeVar("ResultModel", bound=BaseModel)
+ParamsModel = TypeVar("ParamsModel", bound=BaseModel)
 
 
-class GloveboxError(Exception):
-    """The base class of the errors of the client."""
+def _positive_timeout(value: Any, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise UsageError(f"the {name} is not a positive number: {value}")
+    if not math.isfinite(value) or value <= 0:
+        raise UsageError(f"the {name} is not a positive number: {value}")
+    return float(value)
+
+
+def _params(model: type[ParamsModel], /, **values: Any) -> ParamsModel:
+    try:
+        return model(**values)
+    except ValidationError as error:
+        raise UsageError(f"{model.__name__}: {error}") from error
+
+
+def _sequence(name: str, values: Any) -> list[Any] | None:
+    if values is None:
+        return None
+    try:
+        return list(values)
+    except TypeError as error:
+        raise UsageError(f"{name} is not a sequence") from error
 
 
 class Deadline:
@@ -84,9 +108,7 @@ class Deadline:
 
     @classmethod
     def after(cls, seconds: float) -> Deadline:
-        if not math.isfinite(seconds) or seconds <= 0:
-            raise ValueError(f"the time limit is not a positive number: {seconds}")
-        return cls(monotonic() + seconds)
+        return cls(monotonic() + _positive_timeout(seconds, "time limit"))
 
     def remaining(self) -> float:
         """Returns the seconds left, or 0 when the deadline has passed."""
@@ -272,8 +294,7 @@ class GloveboxClient:
         transport: RpcTransport,
         timeout: float = 5.0,
     ) -> None:
-        if not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError(f"the time limit is not a positive number: {timeout}")
+        timeout = _positive_timeout(timeout, "time limit")
         self.transport = transport
         self.timeout = timeout
 
@@ -284,6 +305,7 @@ class GloveboxClient:
         `GloveboxRefusal`. No reply raises `GloveboxUnavailable`: the client does not send the
         request again, because a message that stops a process must not stop a second one.
         `NoSlot` means that the wait for a slot ended and no process was started.
+        A local serialization or transport failure raises `UsageError`.
 
         This is the raw path. It does not validate the result and does not reserve replay
         entries.
@@ -293,14 +315,14 @@ class GloveboxClient:
             raise GloveboxUnavailable(
                 f"{method}: the time limit is over before the call"
             )
-        values = (
-            None
-            if params is None
-            else params.model_dump(mode="json", exclude_none=True, by_alias=True)
-        )
-        if not values:
-            values = None
         try:
+            values = (
+                None
+                if params is None
+                else params.model_dump(mode="json", exclude_none=True, by_alias=True)
+            )
+            if not values:
+                values = None
             result = self.transport.call(method, values, remaining)
         except NoSlot:
             raise
@@ -308,6 +330,8 @@ class GloveboxClient:
             raise refusal(e) from e
         except NoReply as e:
             raise GloveboxUnavailable(f"{method}: no reply: {e}") from e
+        except (TypeError, ValueError, OSError) as e:
+            raise UsageError(f"{method}: {e}") from e
         if deadline.expired():
             raise GloveboxUnavailable(
                 f"{method}: the time limit is over after the reply"
@@ -352,7 +376,7 @@ class GloveboxClient:
         require: Requirement,
         deadline: Deadline,
     ) -> VerifiedResponse:
-        params = ResponseVerifyParams(message=message, require=require)
+        params = _params(ResponseVerifyParams, message=message, require=require)
         return self._typed("response.verify", params, VerifiedResponse, deadline)
 
     def verify_response(
@@ -374,7 +398,7 @@ class GloveboxClient:
     def decode_authn_request(self, *, message: IncomingMessage) -> DecodedAuthnRequest:
         """Decodes an authentication request (`authn_request.decode`)."""
         deadline = Deadline.after(self.timeout)
-        params = AuthnRequestDecodeParams(message=message)
+        params = _params(AuthnRequestDecodeParams, message=message)
         return self._typed(
             "authn_request.decode", params, DecodedAuthnRequest, deadline
         )
@@ -384,7 +408,7 @@ class GloveboxClient:
     ) -> VerifiedLogoutRequest:
         """Verifies a logout request (`logout_request.verify`)."""
         deadline = Deadline.after(self.timeout)
-        params = LogoutRequestVerifyParams(message=message, issuer=issuer)
+        params = _params(LogoutRequestVerifyParams, message=message, issuer=issuer)
         return self._typed(
             "logout_request.verify", params, VerifiedLogoutRequest, deadline
         )
@@ -394,8 +418,11 @@ class GloveboxClient:
     ) -> VerifiedLogoutResponse:
         """Verifies a logout response (`logout_response.verify`)."""
         deadline = Deadline.after(self.timeout)
-        params = LogoutResponseVerifyParams(
-            message=message, request_id=request_id, issuer=issuer
+        params = _params(
+            LogoutResponseVerifyParams,
+            message=message,
+            request_id=request_id,
+            issuer=issuer,
         )
         return self._typed(
             "logout_response.verify", params, VerifiedLogoutResponse, deadline
@@ -411,8 +438,12 @@ class GloveboxClient:
     ) -> EncodedPostMessage | EncodedRedirectMessage:
         """Creates an authentication request (`authn_request.create`)."""
         deadline = Deadline.after(self.timeout)
-        params = AuthnRequestCreateParams(
-            idp=idp, binding=binding, relay_state=relay_state, options=options
+        params = _params(
+            AuthnRequestCreateParams,
+            idp=idp,
+            binding=binding,
+            relay_state=relay_state,
+            options=options,
         )
         return self._typed(
             "authn_request.create", params, EncodedMessage, deadline
@@ -430,13 +461,14 @@ class GloveboxClient:
     ) -> EncodedPostMessage | EncodedRedirectMessage:
         """Creates a response (`response.create`)."""
         deadline = Deadline.after(self.timeout)
-        params = ResponseCreateParams(
+        params = _params(
+            ResponseCreateParams,
             sp=sp,
             destination=destination,
             in_response_to=in_response_to,
             status=status,
-            assertions=None if assertions is None else list(assertions),
-            extensions=None if extensions is None else list(extensions),
+            assertions=_sequence("assertions", assertions),
+            extensions=_sequence("extensions", extensions),
         )
         return self._typed("response.create", params, EncodedMessage, deadline).root
 
@@ -452,10 +484,11 @@ class GloveboxClient:
     ) -> EncodedPostMessage | EncodedRedirectMessage:
         """Creates a logout request (`logout_request.create`)."""
         deadline = Deadline.after(self.timeout)
-        params = LogoutRequestCreateParams(
+        params = _params(
+            LogoutRequestCreateParams,
             peer=peer,
             name_id=name_id,
-            session_indexes=None if session_indexes is None else list(session_indexes),
+            session_indexes=_sequence("session_indexes", session_indexes),
             reason=reason,
             binding=binding,
             relay_state=relay_state,
@@ -475,7 +508,8 @@ class GloveboxClient:
     ) -> EncodedPostMessage | EncodedRedirectMessage:
         """Creates a logout response (`logout_response.create`)."""
         deadline = Deadline.after(self.timeout)
-        params = LogoutResponseCreateParams(
+        params = _params(
+            LogoutResponseCreateParams,
             peer=peer,
             in_response_to=in_response_to,
             status=status,
@@ -495,10 +529,11 @@ class GloveboxClient:
     ) -> MetadataDescription:
         """Describes the metadata of a peer for one role (`metadata.describe`)."""
         deadline = Deadline.after(self.timeout)
-        params = MetadataDescribeParams(
+        params = _params(
+            MetadataDescribeParams,
             entity=entity,
             role=role,
-            extension_names=None if extension_names is None else list(extension_names),
+            extension_names=_sequence("extension_names", extension_names),
         )
         return self._typed("metadata.describe", params, MetadataDescription, deadline)
 
