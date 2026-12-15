@@ -196,6 +196,9 @@ that make a test name, its probe and its rule IDs visible in one table.
   second argument is the list of rule IDs that the test proves: the C++ counterpart of
   the `@rule(...)` decorators of the Python profile tests. For example:
   `run_test("eidas-RESP-02: a response assertion needs a NameID", {"eidas-RESP-02"}, ...)`.
+- An assertion is `CHECK(expression)`, or `CHECK_EQ(actual, expected)` when the two values
+  can be printed. The runner reports the file, line, test name and, for `CHECK_EQ`, both
+  values.
 - Data cases are rows of a plain struct with a `name` field. The loop passes each row to
   `run_test`, so a failure names the row. The content tests in
   `src/testing/content_tests.cpp` are the example.

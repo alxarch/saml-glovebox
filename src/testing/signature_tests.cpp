@@ -32,74 +32,14 @@
 #include "../xml/names.hpp"
 #include "../xml/xml.hpp"
 #include "signature_fixtures.hpp"
+#include "signature_support.hpp"
 #include "unit_tests.hpp"
 
 namespace {
-const std::string NAMESPACES = "xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" "
-                               "xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
-                               "xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"";
-const std::string EXCLUSIVE = "http://www.w3.org/2001/10/xml-exc-c14n#";
 const std::string INCLUSIVE = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
-const std::string ENVELOPED = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
-const std::string RSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
 const std::string HMAC_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256";
-const std::string DIGEST_SHA256 = "http://www.w3.org/2001/04/xmlenc#sha256";
 const std::string DIGEST_MD5 = "http://www.w3.org/2001/04/xmldsig-more#md5";
 const std::string XPATH = "http://www.w3.org/TR/1999/REC-xpath-19991116";
-
-std::string transform(const std::string &algorithm, const std::string &content = "") {
-    return "<ds:Transform Algorithm=\"" + algorithm + "\">" + content + "</ds:Transform>";
-}
-
-std::string signature_template(const std::string &reference_id,
-                               const std::string &canonicalization = EXCLUSIVE,
-                               const std::string &method = RSA_SHA256,
-                               const std::string &digest = DIGEST_SHA256,
-                               const std::optional<std::string> &transforms = std::nullopt,
-                               const std::optional<std::string> &uri = std::nullopt,
-                               const std::string &more_references = "",
-                               const std::string &more = "") {
-    const std::string effective_uri = uri.has_value() ? uri.value() : "#" + reference_id;
-    const std::string effective_transforms =
-        transforms.has_value() ? transforms.value() : transform(ENVELOPED) + transform(EXCLUSIVE);
-    return "<ds:Signature><ds:SignedInfo>"
-           "<ds:CanonicalizationMethod Algorithm=\"" +
-           canonicalization + "\"/><ds:SignatureMethod Algorithm=\"" + method +
-           "\"/><ds:Reference URI=\"" + effective_uri + "\"><ds:Transforms>" +
-           effective_transforms + "</ds:Transforms><ds:DigestMethod Algorithm=\"" + digest +
-           "\"/><ds:DigestValue/></ds:Reference>" + more_references +
-           "</ds:SignedInfo><ds:SignatureValue/><ds:KeyInfo><ds:X509Data/></ds:KeyInfo>" + more +
-           "</ds:Signature>";
-}
-
-std::string fake_signature(const std::string &reference_id,
-                           const std::string &canonicalization = EXCLUSIVE,
-                           const std::string &method = RSA_SHA256,
-                           const std::string &digest = DIGEST_SHA256,
-                           const std::optional<std::string> &transforms = std::nullopt,
-                           const std::optional<std::string> &uri = std::nullopt,
-                           const std::string &more_references = "", const std::string &more = "") {
-    std::string signature = signature_template(reference_id, canonicalization, method, digest,
-                                               transforms, uri, more_references, more);
-    const std::string digest_value = "<ds:DigestValue>AAAA</ds:DigestValue>";
-    const std::string signature_value = "<ds:SignatureValue>AAAA</ds:SignatureValue>";
-    signature.replace(signature.find("<ds:DigestValue/>"), std::string("<ds:DigestValue/>").size(),
-                      digest_value);
-    signature.replace(signature.find("<ds:SignatureValue/>"),
-                      std::string("<ds:SignatureValue/>").size(), signature_value);
-    return signature;
-}
-
-std::string response(const std::string &signature, const std::string &content = "",
-                     const std::string &response_id = "_r1") {
-    return "<samlp:Response " + NAMESPACES + " ID=\"" + response_id +
-           "\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
-           "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>" +
-           signature +
-           "<samlp:Status><samlp:StatusCode "
-           "Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status>" +
-           content + "</samlp:Response>";
-}
 
 std::string prefixes(int count) {
     std::string words;
@@ -141,7 +81,7 @@ void expect_invalid(const std::string &xml, SignatureReason reason) {
     std::optional<SignatureReason> actual = invalid_reason(xml);
     CHECK(actual.has_value());
     if (actual.has_value()) {
-        CHECK(actual.value() == reason);
+        CHECK_EQ(actual.value(), reason);
     }
 }
 
@@ -183,53 +123,6 @@ std::string assertion(const std::string &assertion_id, const std::string &conten
            signature + content +
            "<saml:AttributeStatement><saml:Attribute Name=\"mail\"><saml:AttributeValue>" + text +
            "</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>";
-}
-
-void write_file(const std::string &path, const std::string &content) {
-    std::FILE *file = std::fopen(path.c_str(), "wb");
-    if (file == nullptr) {
-        throw std::runtime_error("cannot open " + path);
-    }
-    if (std::fwrite(content.data(), 1, content.size(), file) != content.size()) {
-        std::fclose(file);
-        throw std::runtime_error("cannot write " + path);
-    }
-    std::fclose(file);
-}
-
-std::string temporary_directory() {
-    char directory[] = "/tmp/saml-glovebox-unit-XXXXXX";
-    if (mkdtemp(directory) == nullptr) {
-        throw std::runtime_error("cannot make a temporary directory");
-    }
-    return directory;
-}
-
-Expectation response_expectation() {
-    return Expectation{.root_names = {"Response"}};
-}
-
-void expect_verify_refused_with(const std::string &encoded, const Expectation &expectation,
-                                int32_t code, const std::string &detail);
-
-void expect_verify_refused(const std::string &encoded, int32_t code, const std::string &detail) {
-    expect_verify_refused_with(encoded, response_expectation(), code, detail);
-}
-
-void expect_verify_refused_with(const std::string &encoded, const Expectation &expectation,
-                                int32_t code, const std::string &detail) {
-    bool refused = false;
-    try {
-        (void)verify_post_message(encoded, expectation);
-    } catch (const Refusal &refusal) {
-        refused = true;
-        CHECK(refusal.code == code);
-        CHECK(refusal.detail == detail);
-    } catch (...) {
-        refused = true;
-        CHECK(false);
-    }
-    CHECK(refused);
 }
 
 std::string fixture_directory;
@@ -447,7 +340,7 @@ void run_issuer_signature_tests() {
     CHECK(expected_result.issuer == IDP_ENTITY_ID);
     Expectation other{.root_names = {"Response"},
                       .expected_issuer = "https://other.example.org/idp"};
-    expect_verify_refused_with(encode_base64(SIGNED_RESPONSE), other, CODE_ISSUER, "not_expected");
+    expect_verify_refused(encode_base64(SIGNED_RESPONSE), other, CODE_ISSUER, "not_expected");
 
     expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_ASSERTION), CODE_ISSUER,
                           "assertion_issuer");
@@ -488,9 +381,9 @@ void run_policy_signature_tests() {
         CHECK(none.removed[0].reason == SignatureReason::NOT_SIGNED);
     }
 
-    expect_verify_refused_with(encode_base64(SIGNED_ASSERTION),
-                               policy_expectation(SignaturePolicy::RESPONSE), CODE_SIGNATURE,
-                               "not_signed");
+    expect_verify_refused(encode_base64(SIGNED_ASSERTION),
+                          policy_expectation(SignaturePolicy::RESPONSE), CODE_SIGNATURE,
+                          "not_signed");
     VerifiedMessage response_policy = verify_post_message(
         encode_base64(SIGNED_RESPONSE), policy_expectation(SignaturePolicy::RESPONSE));
     CHECK(response_policy.root_signed);
@@ -1029,64 +922,67 @@ struct RefusalCase {
 
 void run_verify_tests() {
     Settings base = fixture_settings();
-    start_process(base);
+    run_test("verification result", {}, [&] {
+        start_process(base);
 
-    VerifiedMessage encrypted =
-        verify_post_message(encode_base64(SIGNED_RESPONSE_ENCRYPTED_PLAIN), response_expectation());
-    CHECK(encrypted.not_decrypted == 1);
-    CHECK(encrypted.decrypted == 0);
-    CHECK(top_assertions(encrypted).empty());
+        VerifiedMessage encrypted =
+            verify_post_message(encode_base64(SIGNED_RESPONSE_ENCRYPTED_PLAIN),
+                                response_expectation());
+        CHECK(encrypted.not_decrypted == 1);
+        CHECK(encrypted.decrypted == 0);
+        CHECK(top_assertions(encrypted).empty());
 
-    VerifiedMessage both = verify_post_message(encode_base64(SIGNED_RESPONSE_SIGNED_ASSERTION),
-                                               policy_expectation(SignaturePolicy::BOTH));
-    CHECK(both.signatures.size() == 2);
-    if (both.signatures.size() == 2) {
-        CHECK(both.signatures[0].id == "_r1");
-        CHECK(both.signatures[1].id == "_a1");
-    }
-
-    expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER), CODE_SIGNATURE,
-                          "not_verified");
-    CHECK(std::string(SIGNED_RESPONSE_OTHER_SIGNER_CERT).find("<ds:X509Certificate>") !=
-          std::string::npos);
-    expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER_CERT), CODE_SIGNATURE,
-                          "not_verified");
-
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
-    start_process(base);
-    VerifiedMessage certificates =
-        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-    const std::optional<std::string> certificate_bytes = decode_base64(CERTIFICATE);
-    CHECK(certificate_bytes.has_value());
-    if (certificate_bytes.has_value()) {
-        Certificate certificate = certificate_from_der(certificate_bytes.value());
-        CHECK(certificates.signatures.size() == 1);
-        if (certificates.signatures.size() == 1) {
-            CHECK(certificates.signatures[0].certificate_sha256 == certificate.sha256);
+        VerifiedMessage both = verify_post_message(encode_base64(SIGNED_RESPONSE_SIGNED_ASSERTION),
+                                                   policy_expectation(SignaturePolicy::BOTH));
+        CHECK(both.signatures.size() == 2);
+        if (both.signatures.size() == 2) {
+            CHECK(both.signatures[0].id == "_r1");
+            CHECK(both.signatures[1].id == "_a1");
         }
-    }
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EC);
-    start_process(base);
-    VerifiedMessage ec =
-        verify_post_message(encode_base64(SIGNED_RESPONSE_EC), response_expectation());
-    CHECK(ec.root_signed);
+        expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER), CODE_SIGNATURE,
+                              "not_verified");
+        CHECK(std::string(SIGNED_RESPONSE_OTHER_SIGNER_CERT).find("<ds:X509Certificate>") !=
+              std::string::npos);
+        expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER_CERT), CODE_SIGNATURE,
+                              "not_verified");
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IDP_LAST);
-    start_process(base);
-    VerifiedMessage eight =
-        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-    CHECK(eight.metadata.certificates_ignored == 0);
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IGNORED);
-    start_process(base);
-    VerifiedMessage ignored =
-        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-    CHECK(ignored.metadata.certificates_ignored == 1);
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_NINE_IDP_IGNORED);
-    start_process(base);
-    expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
-    start_process(base);
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
+        start_process(base);
+        VerifiedMessage certificates =
+            verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+        const std::optional<std::string> certificate_bytes = decode_base64(CERTIFICATE);
+        CHECK(certificate_bytes.has_value());
+        if (certificate_bytes.has_value()) {
+            Certificate certificate = certificate_from_der(certificate_bytes.value());
+            CHECK(certificates.signatures.size() == 1);
+            if (certificates.signatures.size() == 1) {
+                CHECK(certificates.signatures[0].certificate_sha256 == certificate.sha256);
+            }
+        }
+
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EC);
+        start_process(base);
+        VerifiedMessage ec =
+            verify_post_message(encode_base64(SIGNED_RESPONSE_EC), response_expectation());
+        CHECK(ec.root_signed);
+
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IDP_LAST);
+        start_process(base);
+        VerifiedMessage eight =
+            verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+        CHECK(eight.metadata.certificates_ignored == 0);
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IGNORED);
+        start_process(base);
+        VerifiedMessage ignored =
+            verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+        CHECK(ignored.metadata.certificates_ignored == 1);
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_NINE_IDP_IGNORED);
+        start_process(base);
+        expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        start_process(base);
+    });
 
     run_test("message size limit", {}, [&] {
         const size_t message_limit = size_t{2} * 1024 * 1024;
@@ -1139,25 +1035,26 @@ void run_verify_tests() {
 
 void check_signature_algorithm(const VerifiedMessage &message, SignatureMethod method,
                                DigestMethod digest) {
-    CHECK(message.signatures.size() == 1);
+    CHECK_EQ(message.signatures.size(), 1);
     if (message.signatures.size() == 1) {
         const VerifiedSignature &signature = message.signatures[0];
-        CHECK(signature.algorithm == method);
+        CHECK_EQ(signature.algorithm, method);
         const std::optional<DigestMethod> &actual = signature.digest;
         CHECK(actual.has_value());
         if (actual.has_value()) {
-            CHECK(actual.value() == digest);
+            CHECK_EQ(actual.value(), digest);
         }
     }
 }
 
 void run_signature_rule_tests() {
     Settings base = fixture_settings();
-    start_process(base);
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
-    start_process(base);
 
-    run_test("whole document signature without an ID covers a prefix", {}, [] {
+    run_test("whole document signature without an ID covers a prefix", {}, [&] {
+        start_process(base);
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        start_process(base);
+
         VerifiedMessage message;
         message.document =
             xml::parse("<saml:AttributeValue xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
@@ -1173,8 +1070,9 @@ void run_signature_rule_tests() {
         CHECK(signature_covers_value_prefix(message, root, "xs"));
         CHECK(!signature_covers_value_prefix(message, root, "other"));
     });
-    CHECK(verify_post_message(encode_base64(SIGNED_INCLUSIVE), response_expectation()).root_signed);
     run_test("InclusiveNamespaces belongs only to canonicalization", {}, [] {
+        CHECK(verify_post_message(encode_base64(SIGNED_INCLUSIVE), response_expectation())
+                  .root_signed);
         const std::string prefixes =
             "<ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" "
             "PrefixList=\"xs\"/>";
@@ -1184,17 +1082,19 @@ void run_signature_rule_tests() {
         expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_permitted");
     });
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_PSS);
-    start_process(base);
-    check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_PSS_DEFAULT), response_expectation()),
-        SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
-    check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_PSS_EXPLICIT), response_expectation()),
-        SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
-    check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_PSS_MINIMAL), response_expectation()),
-        SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
+    run_test("RSA-PSS signature parameters are reported", {}, [&] {
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_PSS);
+        start_process(base);
+        check_signature_algorithm(
+            verify_post_message(encode_base64(SIGNED_PSS_DEFAULT), response_expectation()),
+            SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
+        check_signature_algorithm(
+            verify_post_message(encode_base64(SIGNED_PSS_EXPLICIT), response_expectation()),
+            SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
+        check_signature_algorithm(
+            verify_post_message(encode_base64(SIGNED_PSS_MINIMAL), response_expectation()),
+            SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
+    });
     struct PssParameterCase {
         std::string_view name;
         const char *document;
@@ -1213,102 +1113,112 @@ void run_signature_rule_tests() {
         });
     }
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
-    start_process(base);
-    for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
-                            "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {
-        expect_verify_refused(encode_base64(replace_once(SIGNED_RESPONSE, RSA_SHA256, uri)),
-                              CODE_SIGNATURE, "not_permitted");
-    }
-
-    check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_SHA1), response_expectation()),
-        SignatureMethod::RSA_SHA1, DigestMethod::SHA1);
-    check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_SHA512), response_expectation()),
-        SignatureMethod::RSA_SHA512, DigestMethod::SHA512);
-
-    CHECK(verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation()).root_signed);
-    VerifiedMessage empty_uri =
-        verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation());
-    CHECK(empty_uri.signatures.size() == 1);
-    if (empty_uri.signatures.size() == 1) {
-        CHECK(empty_uri.signatures[0].coverage.target == SignatureTarget::WHOLE_DOCUMENT);
-    }
-    expect_verify_refused(
-        encode_base64(response("", assertion("_a1", "", "user@example.org",
-                                             fake_signature("_a1", EXCLUSIVE, RSA_SHA256,
-                                                            DIGEST_SHA256, std::nullopt, "")))),
-        CODE_SIGNATURE, "wrong_reference");
-
-    for (int length : {256, 257}) {
-        const std::string long_id(static_cast<size_t>(length), 'i');
-        const std::string extension = "<samlp:Extensions><Signed ID=\"" + long_id + "\">" +
-                                      fake_signature(long_id) + "</Signed></samlp:Extensions>";
-        VerifiedMessage result =
-            verify_post_message(encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
-                                                           extension + "<samlp:Status>")),
-                                response_expectation());
-        CHECK(result.removed.size() == 1);
-        if (result.removed.size() == 1) {
-            CHECK(result.removed[0].reason ==
-                  (length == 256 ? SignatureReason::NOT_VERIFIED : SignatureReason::NOT_PERMITTED));
+    run_test("signature algorithms and references", {}, [&] {
+        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        start_process(base);
+        for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
+                                "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {
+            expect_verify_refused(encode_base64(replace_once(SIGNED_RESPONSE, RSA_SHA256, uri)),
+                                  CODE_SIGNATURE, "not_permitted");
         }
-    }
 
-    std::string many;
-    for (int number = 0; number < 60; number++) {
-        many += "<Signed ID=\"_s" + std::to_string(number) + "\">" +
-                fake_signature("_s" + std::to_string(number)) + "</Signed>";
-    }
-    VerifiedMessage many_result =
-        verify_post_message(encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
-                                                       "<samlp:Extensions>" + many +
-                                                           "</samlp:Extensions><samlp:Status>")),
-                            response_expectation());
-    CHECK(many_result.removed.size() == 60);
-    for (const RemovedElement &element : many_result.removed) {
-        CHECK(element.reason == SignatureReason::NOT_VERIFIED);
-    }
-    CHECK(top_assertions(many_result).size() == 1);
+        check_signature_algorithm(
+            verify_post_message(encode_base64(SIGNED_SHA1), response_expectation()),
+            SignatureMethod::RSA_SHA1, DigestMethod::SHA1);
+        check_signature_algorithm(
+            verify_post_message(encode_base64(SIGNED_SHA512), response_expectation()),
+            SignatureMethod::RSA_SHA512, DigestMethod::SHA512);
 
-    for (const char *document : {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX,
-                                 SIGNED_CANONICAL_COMMENTS, SIGNED_CANONICAL_COMMENTS_PREFIX}) {
-        CHECK(verify_post_message(encode_base64(document), response_expectation()).removed.empty());
-    }
-    for (const char *document : {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX}) {
-        CHECK(verify_post_message(encode_base64(replace_once(document, "<!-- a comment -->",
-                                                             "<!-- a  comment -->")),
-                                  response_expectation())
-                  .removed.empty());
-    }
-    for (const char *document : {SIGNED_CANONICAL_COMMENTS, SIGNED_CANONICAL_COMMENTS_PREFIX}) {
+        CHECK(verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation())
+                  .root_signed);
+        VerifiedMessage empty_uri =
+            verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation());
+        CHECK(empty_uri.signatures.size() == 1);
+        if (empty_uri.signatures.size() == 1) {
+            CHECK(empty_uri.signatures[0].coverage.target == SignatureTarget::WHOLE_DOCUMENT);
+        }
         expect_verify_refused(
-            encode_base64(replace_once(document, "<!-- a comment -->", "<!-- a  comment -->")),
-            CODE_SIGNATURE, "not_verified");
-    }
+            encode_base64(response("", assertion("_a1", "", "user@example.org",
+                                                 fake_signature("_a1", EXCLUSIVE, RSA_SHA256,
+                                                                DIGEST_SHA256, std::nullopt, "")))),
+            CODE_SIGNATURE, "wrong_reference");
+    });
 
-    const std::string signed_response = SIGNED_RESPONSE;
-    const size_t signature_start = signed_response.find("<ds:Signature");
-    const size_t signature_end =
-        signed_response.find("</ds:Signature>") + std::string("</ds:Signature>").size();
-    const std::string duplicated =
-        signed_response.substr(0, signature_end) +
-        signed_response.substr(signature_start, signature_end - signature_start) +
-        signed_response.substr(signature_end);
-    expect_verify_refused(encode_base64(duplicated), CODE_SIGNATURE, "two_signatures");
+    run_test("signed element limits and canonicalization", {}, [&] {
+        for (int length : {256, 257}) {
+            const std::string long_id(static_cast<size_t>(length), 'i');
+            const std::string extension = "<samlp:Extensions><Signed ID=\"" + long_id + "\">" +
+                                          fake_signature(long_id) + "</Signed></samlp:Extensions>";
+            VerifiedMessage result =
+                verify_post_message(encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
+                                                               extension + "<samlp:Status>")),
+                                    response_expectation());
+            CHECK(result.removed.size() == 1);
+            if (result.removed.size() == 1) {
+                CHECK(result.removed[0].reason ==
+                      (length == 256 ? SignatureReason::NOT_VERIFIED
+                                     : SignatureReason::NOT_PERMITTED));
+            }
+        }
 
-    const std::string signed_assertion = SIGNED_ASSERTION;
-    const size_t assertion_signature_start = signed_assertion.find("<ds:Signature");
-    const size_t assertion_signature_end =
-        signed_assertion.find("</ds:Signature>") + std::string("</ds:Signature>").size();
-    const std::string signature_block = signed_assertion.substr(
-        assertion_signature_start, assertion_signature_end - assertion_signature_start);
-    const std::string evil = assertion("_evil", "", "evil@example.org", signature_block);
-    std::string moved = signed_assertion.substr(0, assertion_signature_start) +
-                        signed_assertion.substr(assertion_signature_end);
-    moved = replace_once(moved, "</samlp:Response>", evil + "</samlp:Response>");
-    expect_verify_refused(encode_base64(moved), CODE_SIGNATURE, "wrong_reference");
+        std::string many;
+        for (int number = 0; number < 60; number++) {
+            many += "<Signed ID=\"_s" + std::to_string(number) + "\">" +
+                    fake_signature("_s" + std::to_string(number)) + "</Signed>";
+        }
+        VerifiedMessage many_result =
+            verify_post_message(
+                encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
+                                           "<samlp:Extensions>" + many +
+                                               "</samlp:Extensions><samlp:Status>")),
+                response_expectation());
+        CHECK(many_result.removed.size() == 60);
+        for (const RemovedElement &element : many_result.removed) {
+            CHECK(element.reason == SignatureReason::NOT_VERIFIED);
+        }
+        CHECK(top_assertions(many_result).size() == 1);
+
+        for (const char *document : {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX,
+                                     SIGNED_CANONICAL_COMMENTS,
+                                     SIGNED_CANONICAL_COMMENTS_PREFIX}) {
+            CHECK(verify_post_message(encode_base64(document), response_expectation())
+                      .removed.empty());
+        }
+        for (const char *document :
+             {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX}) {
+            CHECK(verify_post_message(encode_base64(replace_once(document, "<!-- a comment -->",
+                                                                 "<!-- a  comment -->")),
+                                      response_expectation())
+                      .removed.empty());
+        }
+        for (const char *document : {SIGNED_CANONICAL_COMMENTS, SIGNED_CANONICAL_COMMENTS_PREFIX}) {
+            expect_verify_refused(
+                encode_base64(replace_once(document, "<!-- a comment -->", "<!-- a  comment -->")),
+                CODE_SIGNATURE, "not_verified");
+        }
+
+        const std::string signed_response = SIGNED_RESPONSE;
+        const size_t signature_start = signed_response.find("<ds:Signature");
+        const size_t signature_end =
+            signed_response.find("</ds:Signature>") + std::string("</ds:Signature>").size();
+        const std::string duplicated =
+            signed_response.substr(0, signature_end) +
+            signed_response.substr(signature_start, signature_end - signature_start) +
+            signed_response.substr(signature_end);
+        expect_verify_refused(encode_base64(duplicated), CODE_SIGNATURE, "two_signatures");
+
+        const std::string signed_assertion = SIGNED_ASSERTION;
+        const size_t assertion_signature_start = signed_assertion.find("<ds:Signature");
+        const size_t assertion_signature_end =
+            signed_assertion.find("</ds:Signature>") + std::string("</ds:Signature>").size();
+        const std::string signature_block = signed_assertion.substr(
+            assertion_signature_start, assertion_signature_end - assertion_signature_start);
+        const std::string evil = assertion("_evil", "", "evil@example.org", signature_block);
+        std::string moved = signed_assertion.substr(0, assertion_signature_start) +
+                            signed_assertion.substr(assertion_signature_end);
+        moved = replace_once(moved, "</samlp:Response>", evil + "</samlp:Response>");
+        expect_verify_refused(encode_base64(moved), CODE_SIGNATURE, "wrong_reference");
+    });
 
     struct SignedElementCase {
         std::string_view name;
@@ -1456,6 +1366,6 @@ void run_signature_tests() {
     run_test("signature limit settings", {}, [] { run_limit_setting_signature_tests(); });
     run_test("signed metadata", {}, [] { run_metadata_signature_tests(); });
     run_test("metadata file rules", {}, [] { run_metadata_tests(); });
-    run_test("verification result", {}, [] { run_verify_tests(); });
-    run_test("signature algorithms and references", {}, [] { run_signature_rule_tests(); });
+    run_verify_tests();
+    run_signature_rule_tests();
 }

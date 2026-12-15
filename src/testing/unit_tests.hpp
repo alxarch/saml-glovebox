@@ -2,7 +2,11 @@
 #pragma once
 
 #include <functional>
+#include <source_location>
+#include <sstream>
+#include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 // The rule IDs that a test proves. The second argument of run_test is the C++ form of
@@ -10,7 +14,31 @@
 // and the runner can report the union for a coverage check.
 using RuleIds = std::vector<std::string_view>;
 
-void check(bool condition, const char *expression, int line);
+void check(bool condition, const char *expression, const std::source_location &location);
+void report_check_failure(const std::string &message, const std::source_location &location);
+
+template <typename T>
+std::string value_text(const T &value) {
+    if constexpr (std::is_enum_v<T>) {
+        return std::to_string(static_cast<std::underlying_type_t<T>>(value));
+    } else {
+        std::ostringstream text;
+        text << value;
+        return text.str();
+    }
+}
+
+template <typename Actual, typename Expected>
+void check_equal(const Actual &actual, const Expected &expected, const char *actual_expression,
+                 const char *expected_expression, const std::source_location &location) {
+    if (actual == expected) {
+        return;
+    }
+    report_check_failure(std::string("check failed: ") + actual_expression + " == " +
+                             expected_expression + " (actual: " + value_text(actual) +
+                             ", expected: " + value_text(expected) + ")",
+                         location);
+}
 void run_test(std::string_view name, const RuleIds &rules, const std::function<void()> &body);
 void run_signature_tests();
 void run_content_tests();
@@ -20,4 +48,6 @@ void run_descriptor_tests();
 void run_worst_tests();
 const std::vector<std::string_view> &tested_rules();
 
-#define CHECK(expression) check((expression), #expression, __LINE__)
+#define CHECK(expression) check((expression), #expression, std::source_location::current())
+#define CHECK_EQ(actual, expected) \
+    check_equal((actual), (expected), #actual, #expected, std::source_location::current())

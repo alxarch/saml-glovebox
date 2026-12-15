@@ -19,22 +19,25 @@ static RuleIds current_rules;
 static std::vector<std::string_view> all_rules;
 
 static void report(const std::string &message) {
-    if (current_test.empty()) {
-        std::cerr << "unit_tests.cpp: " << message << "\n";
-    } else {
-        std::cerr << current_test << ": " << message;
-        for (std::string_view rule : current_rules) {
-            std::cerr << " [" << rule << "]";
-        }
-        std::cerr << "\n";
+    if (!current_test.empty()) {
+        std::cerr << current_test << ": ";
     }
+    std::cerr << message;
+    for (std::string_view rule : current_rules) {
+        std::cerr << " [" << rule << "]";
+    }
+    std::cerr << "\n";
 }
 
-void check(bool condition, const char *expression, int line) {
+void report_check_failure(const std::string &message, const std::source_location &location) {
+    report(std::string(location.file_name()) + ":" + std::to_string(location.line()) + ": " +
+           message);
+    failures = failures + 1;
+}
+
+void check(bool condition, const char *expression, const std::source_location &location) {
     if (!condition) {
-        report(std::string("unit_tests.cpp:") + std::to_string(line) +
-               ": check failed: " + expression);
-        failures = failures + 1;
+        report_check_failure(std::string("check failed: ") + expression, location);
     }
 }
 

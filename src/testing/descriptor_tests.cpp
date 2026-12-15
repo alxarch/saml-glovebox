@@ -1725,7 +1725,7 @@ void expect_decode_error(const std::string &text, const std::string &code) {
         (void)json::decode_descriptor(text);
     } catch (const DescriptorError &error) {
         refused = true;
-        CHECK(error.problem.code == code);
+        CHECK_EQ(error.problem.code, code);
     } catch (...) {
         refused = true;
         CHECK(false);
@@ -1759,7 +1759,7 @@ void expect_xml_error(const std::string &text, const std::string &code,
         (void)read_xml(text, profiles);
     } catch (const DescriptorError &error) {
         refused = true;
-        CHECK(error.problem.code == code);
+        CHECK_EQ(error.problem.code, code);
     } catch (...) {
         refused = true;
         CHECK(false);

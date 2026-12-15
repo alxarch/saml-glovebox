@@ -90,8 +90,8 @@ void expect_refused(Action action, int32_t code, const std::string &detail) {
         (void)action();
     } catch (const Refusal &refusal) {
         refused = true;
-        CHECK(refusal.code == code);
-        CHECK(refusal.detail == detail);
+        CHECK_EQ(refusal.code, code);
+        CHECK_EQ(refusal.detail, detail);
     } catch (...) {
         refused = true;
         CHECK(false);

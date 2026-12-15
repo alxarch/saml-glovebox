@@ -68,6 +68,7 @@ build/saml-glovebox: $(OBJECTS) build/testing/no_test_methods.o
 UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/unit_test_methods.o build/testing/unit_tests.o \
   build/testing/signature_tests.o build/testing/signature_fixtures.o \
+  build/testing/signature_support.o \
   build/testing/content_tests.o build/testing/watchdog_tests.o \
   build/testing/rpc_tests.o build/testing/descriptor_tests.o \
   build/testing/worst_tests.o
