@@ -2738,7 +2738,7 @@ the release build the `test` target, and take the executable only after it passe
 
 | Test set | Content |
 | --- | --- |
-| Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them and through the C++ tests of `src/testing/`, which call the functions directly. The C++ tests also cover the signature examination rules |
+| Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them and through the C++ tests of `src/testing/`, which call the functions directly. The C++ tests also cover the signature examination rules and the verification of the signed fixture messages |
 | Protocol tests | Python sends lines to the process: each JSON-RPC error, a line of 4 MiB and one byte more, a line at each buffer boundary (the earlier work had a defect there), a field that the schema does not have, deep JSON, text that is not UTF-8, end of stdin in a line, a closed stdout, a stdin read error, and a blocked stdout write that the watchdog must stop |
 | Rule tests | One test at least for each row of the tables in sections 6, 8 and 9 and each limit in section 11: a message at the limit passes, a message one over the limit is refused with the correct `detail` |
 | Worst messages | The 42 messages of `test/verify-message.sh` of the earlier work, as JSON-RPC requests, each with a limit for time (500 ms) and for resident memory. New ones for inflate, the redirect signature, metadata and the JSON result |

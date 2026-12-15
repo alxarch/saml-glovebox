@@ -1,15 +1,30 @@
 // The C++ tests of the signature examination: SignatureRuleTest of test/test_signatures.py.
 // They call verify_signature directly, not through JSON-RPC.
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <sys/stat.h>
+#include <vector>
 
+#include "../algorithms.hpp"
+#include "../base64.hpp"
+#include "../descriptor.hpp"
+#include "../files.hpp"
+#include "../libraries.hpp"
 #include "../limits.hpp"
+#include "../metadata.hpp"
 #include "../process.hpp"
+#include "../refusal.hpp"
+#include "../settings.hpp"
 #include "../signature.hpp"
+#include "../verify.hpp"
 #include "../words.hpp"
 #include "../xml/names.hpp"
 #include "../xml/xml.hpp"
+#include "signature_fixture.hpp"
 #include "unit_tests.hpp"
 
 namespace {
@@ -121,6 +136,146 @@ void expect_invalid(const std::string &xml, SignatureReason reason) {
         CHECK(actual.value() == reason);
     }
 }
+
+std::string replace_all(std::string text, const std::string &from, const std::string &to) {
+    if (from.empty()) {
+        return text;
+    }
+    size_t position = 0;
+    while ((position = text.find(from, position)) != std::string::npos) {
+        text.replace(position, from.size(), to);
+        position = position + to.size();
+    }
+    return text;
+}
+
+std::string whitespace_base64(std::string text) {
+    std::string result;
+    for (size_t position = 0; position < text.size(); position += 76) {
+        result += text.substr(position, 76);
+        result += "\r\n";
+    }
+    return result;
+}
+
+void write_file(const std::string &path, const std::string &content) {
+    std::FILE *file = std::fopen(path.c_str(), "wb");
+    if (file == nullptr) {
+        throw std::runtime_error("cannot open " + path);
+    }
+    if (std::fwrite(content.data(), 1, content.size(), file) != content.size()) {
+        std::fclose(file);
+        throw std::runtime_error("cannot write " + path);
+    }
+    std::fclose(file);
+}
+
+std::string temporary_directory() {
+    char directory[] = "/tmp/saml-glovebox-unit-XXXXXX";
+    if (mkdtemp(directory) == nullptr) {
+        throw std::runtime_error("cannot make a temporary directory");
+    }
+    return directory;
+}
+
+Expectation response_expectation() {
+    return Expectation{
+        .root_names = {"Response"},
+        .expected_issuer = IDP_ENTITY_ID,
+    };
+}
+
+void expect_verify_refused(const std::string &encoded, int32_t code, const std::string &detail) {
+    bool refused = false;
+    try {
+        (void)verify_post_message(encoded, response_expectation());
+    } catch (const Refusal &refusal) {
+        refused = true;
+        CHECK(refusal.code == code);
+        CHECK(refusal.detail == detail);
+    } catch (...) {
+        refused = true;
+        CHECK(false);
+    }
+    CHECK(refused);
+}
+
+void run_process_signature_tests() {
+    start_libraries();
+    const std::string directory = temporary_directory();
+    write_file(directory + "/descriptor.json", LOCAL_DESCRIPTOR);
+    write_file(directory + "/key.pem", LOCAL_KEY);
+    if (chmod((directory + "/key.pem").c_str(), 0600) != 0) {
+        throw std::runtime_error("cannot set the key permissions");
+    }
+    const std::string metadata_directory = directory + "/metadata";
+    if (mkdir(metadata_directory.c_str(), 0700) != 0) {
+        throw std::runtime_error("cannot make the metadata directory");
+    }
+    Settings settings;
+    settings.descriptor = directory + "/descriptor.json";
+    settings.keys = {directory + "/key.pem"};
+    settings.metadata_dir = metadata_directory;
+    settings.metadata_trust = MetadataTrust::SOURCE;
+    start_process(settings);
+    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+
+    const std::string encoded = encode_base64(SIGNED_RESPONSE);
+    const std::string encoded_assertion = encode_base64(SIGNED_ASSERTION);
+
+    VerifiedMessage result = verify_post_message(encoded, response_expectation());
+    CHECK(result.issuer == IDP_ENTITY_ID);
+    CHECK(result.root_signed);
+    CHECK(result.removed.empty());
+    CHECK(result.signatures.size() == 1);
+    if (result.signatures.size() == 1) {
+        const VerifiedSignature &signature = result.signatures[0];
+        CHECK(signature.element == "Response");
+        CHECK(signature.id == "_r1");
+        CHECK(signature.algorithm == SignatureMethod::RSA_SHA256);
+        CHECK(signature.digest.has_value());
+        if (signature.digest.has_value()) {
+            CHECK(signature.digest.value() == DigestMethod::SHA256);
+        }
+        Certificate certificate = certificate_from_der(decode_base64(CERTIFICATE).value());
+        CHECK(signature.certificate_sha256 == certificate.sha256);
+    }
+    CHECK(result.metadata.path == metadata_path(IDP_ENTITY_ID));
+    std::vector<xml::Node> assertions = top_assertions(result);
+    CHECK(assertions.size() == 1);
+    if (assertions.size() == 1) {
+        CHECK(!has_verified_signature(result, assertions[0]));
+    }
+
+    VerifiedMessage assertion_result =
+        verify_post_message(encoded_assertion, response_expectation());
+    CHECK(!assertion_result.root_signed);
+    CHECK(assertion_result.signatures.size() == 1);
+    if (assertion_result.signatures.size() == 1) {
+        CHECK(assertion_result.signatures[0].element == "Assertion");
+        CHECK(assertion_result.signatures[0].id == "_a1");
+    }
+    std::vector<xml::Node> signed_assertions = top_assertions(assertion_result);
+    CHECK(signed_assertions.size() == 1);
+    if (signed_assertions.size() == 1) {
+        CHECK(has_verified_signature(assertion_result, signed_assertions[0]));
+    }
+
+    VerifiedMessage spaced =
+        verify_post_message(whitespace_base64(encoded), response_expectation());
+    CHECK(spaced.root_signed);
+    for (const char *text : {"", "!!!!", "AAA", "AA=A", "<samlp:Response/>"}) {
+        expect_verify_refused(text, CODE_MALFORMED, "base64");
+    }
+    expect_verify_refused(
+        encode_base64(replace_all(SIGNED_RESPONSE, "user@example.org", "evil@example.org")),
+        CODE_SIGNATURE, "not_verified");
+    expect_verify_refused(
+        encode_base64(replace_all(SIGNED_ASSERTION, "user@example.org", "evil@example.org")),
+        CODE_SIGNATURE, "not_verified");
+    expect_verify_refused(encode_base64(replace_all(SIGNED_RESPONSE, "_r1", "a b")), CODE_SIGNATURE,
+                          "not_permitted");
+}
 } // namespace
 
 void run_signature_tests() {
@@ -220,4 +375,6 @@ void run_signature_tests() {
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     CHECK(seconds < 2.0);
+
+    run_process_signature_tests();
 }

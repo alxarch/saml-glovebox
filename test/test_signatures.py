@@ -74,23 +74,6 @@ class SignatureTestCase(unittest.TestCase):
 
 
 class VerifyTest(SignatureTestCase):
-    def test_signed_response(self):
-        result = self.result(self.signed_response(assertion()))
-        self.assertEqual(result["issuer"], IDP)
-        self.assertEqual(result["root_signed"], True)
-        self.assertEqual(result["removed"], [])
-        self.assertEqual(len(result["signatures"]), 1)
-        signature = result["signatures"][0]
-        self.assertEqual((signature["element"], signature["id"]), ("Response", "_r1"))
-        self.assertEqual(signature["algorithm"], saml.RSA_SHA256)
-        self.assertEqual(signature["digest"], saml.SHA256)
-        self.assertRegex(signature["certificate_sha256"], "^[0-9a-f]{64}$")
-        # An assertion with no signature in a signed response is acceptable.
-        self.assertEqual(
-            [(item["id"], item["signed"]) for item in result["assertions"]],
-            [("_a1", False)],
-        )
-        self.assertEqual(result["metadata_path"], saml.metadata_file_path())
 
     def test_encrypted_element_with_no_encrypted_data(self):
         # An EncryptedAssertion with no EncryptedData is not decrypted, and its plain
@@ -105,16 +88,6 @@ class VerifyTest(SignatureTestCase):
         self.assertEqual(result["decrypted"], 0)
         self.assertEqual(result["assertions"], [])
 
-    def test_signed_assertion_in_a_response_with_no_signature(self):
-        result = self.result(self.signed_assertion())
-        self.assertEqual(result["root_signed"], False)
-        self.assertEqual(
-            [item["element"] for item in result["signatures"]], ["Assertion"]
-        )
-        self.assertEqual(
-            [(item["id"], item["signed"]) for item in result["assertions"]],
-            [("_a1", True)],
-        )
 
     def test_signed_response_with_a_signed_assertion(self):
         inner = sign(
@@ -129,24 +102,8 @@ class VerifyTest(SignatureTestCase):
         result = self.result(document, policy="both")
         self.assertEqual([item["id"] for item in result["signatures"]], ["_r1", "_a1"])
 
-    def test_signed_id_must_be_an_ncname(self):
-        # An ID with a space is not an xs:ID. A URI resolver could normalize it, so the
-        # signed element's ID must be an NCName.
-        document = self.signed_response(assertion()).replace("_r1", "a b")
-        self.assertIn('ID="a b"', document)
-        self.assert_refused(verify(document), -32003, "not_permitted")
 
-    def test_changed_response(self):
-        document = self.signed_response(assertion()).replace(
-            "user@example.org", "evil@example.org"
-        )
-        self.assert_refused(verify(document), -32003, "not_verified")
 
-    def test_changed_assertion(self):
-        document = self.signed_assertion().replace(
-            "user@example.org", "evil@example.org"
-        )
-        self.assert_refused(verify(document), -32003, "not_verified")
 
     def test_signer_that_the_metadata_does_not_have(self):
         document = sign(
@@ -194,24 +151,7 @@ class VerifyTest(SignatureTestCase):
         saml.write_metadata(others + [self.idp])
         self.assert_refused(verify(self.signed_response()), -32003, "not_verified")
 
-    def test_base64_with_white_space(self):
-        encoded = encode(self.signed_response())
-        spaced = (
-            "\r\n".join(encoded[i : i + 76] for i in range(0, len(encoded), 76)) + "\n"
-        )
-        with Process(executable=TEST_EXECUTABLE) as process:
-            result = process.request(
-                "test.verify_signatures", {"saml_response": spaced}
-            )
-        self.assertEqual(result["result"]["root_signed"], True)
 
-    def test_not_base64(self):
-        for text in ["", "!!!!", "AAA", "AA=A", "<samlp:Response/>"]:
-            with Process(executable=TEST_EXECUTABLE) as process:
-                result = process.request(
-                    "test.verify_signatures", {"saml_response": text}
-                )
-            self.assert_refused(result, -32002, "base64")
 
     def test_message_size(self):
         def padded(size):
