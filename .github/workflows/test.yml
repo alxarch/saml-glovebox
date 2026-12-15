@@ -21,7 +21,7 @@ env:
 
 jobs:
   # Builds the executable with Fil-C and runs its tests (the `test` stage of the
-  # Dockerfile), on a machine of each architecture. The test stage runs each time; the
+  # Dockerfile), once for each architecture. The test stage runs each time; the
   # libraries come from the cache.
   test:
     strategy:
@@ -29,10 +29,8 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-24.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: [self-hosted, apple-container, docker, rosetta]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -51,6 +49,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           target: cache-load
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -59,6 +58,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           target: test
           no-cache-filters: test
           provenance: false
@@ -68,6 +68,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           provenance: false
           outputs: type=local,dest=out
           cache-from: type=gha,scope=${{ matrix.arch }}
@@ -82,6 +83,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           target: cache-save
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -101,6 +103,8 @@ jobs:
       fail-fast: false
       matrix:
         version: ["16", "17", "18"]
+    # Keep this on GitHub-hosted: `services.postgres` publishes 5432 on the host,
+    # and the self-hosted runner lives in its own Apple container VM.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -134,7 +138,7 @@ jobs:
   # The tests of the Python SDK, with the executable of the job `test`.
   python:
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container, rosetta]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -165,7 +169,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container, docker, rosetta]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -200,6 +204,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64
           target: cache-load
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -207,6 +212,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64
           target: lint
           provenance: false
           build-args: |
@@ -225,6 +231,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           context: .
+          platforms: linux/amd64
           target: cache-save
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -239,7 +246,7 @@ jobs:
 
   # The references, the descriptions and the examples of the JSON documents.
   schema:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -254,7 +261,7 @@ jobs:
   report:
     if: always() && github.event_name == 'workflow_dispatch'
     needs: [test, postgres, python, lint, schema]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container]
     timeout-minutes: 5
     permissions:
       statuses: write

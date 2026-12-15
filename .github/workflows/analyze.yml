@@ -17,7 +17,7 @@ env:
 
 jobs:
   analyze:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container, docker, rosetta]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +25,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64
           target: analyze
           provenance: false
           # `lint` has the layers with the tools and the headers, from the job `lint` of the

@@ -15,16 +15,14 @@ env:
   DOCKER_BUILD_SUMMARY: "false"
 
 jobs:
-  # The default target runs the tests, on a machine of each architecture.
+  # The default target runs the tests, once for each architecture.
   build:
     strategy:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-24.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: [self-hosted, apple-container, docker, rosetta]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -41,6 +39,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           target: test
           no-cache-filters: test
           provenance: false
@@ -49,6 +48,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           provenance: false
           build-args: VERSION=${{ env.VERSION }}
           outputs: type=local,dest=out
@@ -65,7 +65,7 @@ jobs:
 
   release:
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container]
     permissions:
       contents: write
     steps:

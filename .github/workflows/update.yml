@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         library: [openssl, libxml2, xmlsec1, zlib, yyjson, filc]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container]
     timeout-minutes: 15
     permissions:
       contents: write
