@@ -1,12 +1,17 @@
 // The C++ tests of the signature examination: SignatureRuleTest of test/test_signatures.py.
 // They call verify_signature directly, not through JSON-RPC.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <dirent.h>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
+#include <utime.h>
+#include <variant>
 #include <vector>
 
 #include "../algorithms.hpp"
@@ -233,6 +238,7 @@ Settings fixture_settings() {
     settings.keys = {fixture_directory + "/key.pem"};
     settings.metadata_dir = fixture_directory + "/metadata";
     settings.metadata_trust = MetadataTrust::SOURCE;
+    settings.metadata_max_age_seconds = 3600;
     return settings;
 }
 
@@ -716,6 +722,97 @@ void run_limit_setting_signature_tests() {
     expect_invalid_setting("--limits-certificates", "0");
 }
 
+void expect_metadata_refused(const std::string &encoded, const std::string &cause,
+                             const std::string &entity) {
+    bool caught = false;
+    try {
+        (void)verify_post_message(encoded, response_expectation());
+    } catch (const Refusal &refusal) {
+        caught = true;
+        CHECK(refusal.code == CODE_METADATA);
+        CHECK(refusal.detail == cause);
+        const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
+        CHECK(data != nullptr);
+        if (data != nullptr) {
+            CHECK(data->cause == cause);
+            CHECK(data->entity == entity);
+            CHECK(data->path == metadata_path(entity));
+        }
+    } catch (...) {
+        caught = true;
+        CHECK(false);
+    }
+    CHECK(caught);
+}
+
+std::string read_text_file(const std::string &path) {
+    std::FILE *file = std::fopen(path.c_str(), "rb");
+    if (file == nullptr) {
+        throw std::runtime_error("cannot read " + path);
+    }
+    std::string content;
+    char buffer[65536];
+    for (;;) {
+        const size_t count = std::fread(buffer, 1, sizeof(buffer), file);
+        content.append(buffer, count);
+        if (count < sizeof(buffer)) {
+            break;
+        }
+    }
+    std::fclose(file);
+    return content;
+}
+
+std::vector<std::string> directory_entries(const std::string &path) {
+    DIR *directory = opendir(path.c_str());
+    if (directory == nullptr) {
+        throw std::runtime_error("cannot list " + path);
+    }
+    std::vector<std::string> entries;
+    while (dirent *entry = readdir(directory)) {
+        const std::string name = entry->d_name;
+        if (name != "." && name != "..") {
+            entries.push_back(name);
+        }
+    }
+    closedir(directory);
+    std::sort(entries.begin(), entries.end());
+    return entries;
+}
+
+std::string metadata_role(const std::string &metadata) {
+    const size_t start = metadata.find("<md:IDPSSODescriptor");
+    const size_t end =
+        metadata.find("</md:IDPSSODescriptor>") + std::string("</md:IDPSSODescriptor>").size();
+    return metadata.substr(start, end - start);
+}
+
+std::string metadata_without_role(const std::string &metadata) {
+    const size_t start = metadata.find("<md:IDPSSODescriptor");
+    const size_t end =
+        metadata.find("</md:IDPSSODescriptor>") + std::string("</md:IDPSSODescriptor>").size();
+    return metadata.substr(0, start) + metadata.substr(end);
+}
+
+std::string metadata_with_two_roles(const std::string &metadata) {
+    const std::string role = metadata_role(metadata);
+    const size_t start = metadata.find("<md:IDPSSODescriptor");
+    const size_t end =
+        metadata.find("</md:IDPSSODescriptor>") + std::string("</md:IDPSSODescriptor>").size();
+    return metadata.substr(0, start) + role + role + metadata.substr(end);
+}
+
+std::string metadata_with_valid_until(const std::string &metadata, const std::string &value) {
+    return replace_once(metadata, " entityID=", " validUntil=\"" + value + "\" entityID=");
+}
+
+void set_metadata_age(const std::string &path, time_t time) {
+    utimbuf times{.actime = time, .modtime = time};
+    if (utime(path.c_str(), &times) != 0) {
+        throw std::runtime_error("cannot set the time of " + path);
+    }
+}
+
 Settings signed_metadata_settings(const std::vector<std::string> &certificates) {
     Settings settings = fixture_settings();
     settings.metadata_trust = MetadataTrust::SIGNED;
@@ -777,6 +874,135 @@ void run_metadata_signature_tests() {
     CHECK(threw);
 
     write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    start_process(base);
+}
+
+void run_metadata_tests() {
+    Settings base = fixture_settings();
+    const std::string metadata_file = metadata_path(IDP_ENTITY_ID);
+    start_process(base);
+    write_file(metadata_file, IDP_METADATA);
+
+    std::remove(metadata_file.c_str());
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "missing", IDP_ENTITY_ID);
+    write_file(metadata_file, IDP_METADATA);
+    VerifiedMessage recovered =
+        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+    CHECK(recovered.root_signed);
+
+    std::remove(metadata_file.c_str());
+    const std::string issuer = "../../../etc/passwd";
+    expect_metadata_refused(encode_base64(response_with_issuer(issuer)), "missing", issuer);
+    const std::string issuer_path = metadata_path(issuer);
+    CHECK(issuer_path.find(issuer) == std::string::npos);
+    const std::string basename = issuer_path.substr(issuer_path.rfind('/') + 1);
+    CHECK(basename.size() == 44);
+    CHECK(std::all_of(basename.begin(), basename.end() - 4, [](char character) {
+        return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
+    }));
+    write_file(metadata_file, IDP_METADATA);
+
+    set_metadata_age(metadata_file, std::time(nullptr) - 3700);
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "stale", IDP_ENTITY_ID);
+    set_metadata_age(metadata_file, std::time(nullptr) - 3500);
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+    set_metadata_age(metadata_file, std::time(nullptr) - 3700);
+    Settings no_age = base;
+    no_age.metadata_max_age_seconds = 0;
+    start_process(no_age);
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+    Settings age_sixty = base;
+    age_sixty.metadata_max_age_seconds = 60;
+    start_process(age_sixty);
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "stale", IDP_ENTITY_ID);
+    start_process(base);
+
+    write_file(metadata_file, metadata_with_valid_until(IDP_METADATA, "2099-01-01T00:00:00Z"));
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+    write_file(metadata_file, metadata_with_valid_until(IDP_METADATA, "2020-01-01T00:00:00.5Z"));
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "expired", IDP_ENTITY_ID);
+    write_file(metadata_file, metadata_with_valid_until(IDP_METADATA, "2096-02-29T00:00:00Z"));
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+    for (const char *value : {"2099-01-01", "2099-01-01T00:00:00", "2099-01-01T00:00:00+01:00",
+                              "soon", "2099-13-01T00:00:00Z", "2099-02-30T00:00:00Z",
+                              "2099-04-31T00:00:00Z", "2100-02-29T00:00:00Z"}) {
+        write_file(metadata_file, metadata_with_valid_until(IDP_METADATA, value));
+        expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "invalid", IDP_ENTITY_ID);
+    }
+
+    write_file(metadata_file, IDP_METADATA);
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+    Settings require_valid_until = base;
+    require_valid_until.metadata_require_valid_until = true;
+    start_process(require_valid_until);
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "invalid", IDP_ENTITY_ID);
+    write_file(metadata_file, metadata_with_valid_until(IDP_METADATA, "2099-01-01T00:00:00Z"));
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+    start_process(base);
+
+    write_file(metadata_file, replace_once(IDP_METADATA, "entityID=\"https://idp.example.org/idp\"",
+                                           "entityID=\"https://evil.example.org/idp\""));
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "invalid", IDP_ENTITY_ID);
+
+    for (const std::string &content :
+         {std::string(), std::string("not xml"), std::string("<a/>"),
+          std::string("<!DOCTYPE a [<!ENTITY e \"x\">]><a/>"), std::string(1024 * 1024 + 1, 'x')}) {
+        write_file(metadata_file, content);
+        expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "invalid", IDP_ENTITY_ID);
+    }
+
+    write_file(metadata_file, metadata_without_role(IDP_METADATA));
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "no_role", IDP_ENTITY_ID);
+    write_file(metadata_file, metadata_with_two_roles(IDP_METADATA));
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "invalid", IDP_ENTITY_ID);
+    write_file(metadata_file, replace_once(IDP_METADATA, "use=\"signing\"", "use=\"encryption\""));
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "no_certificate", IDP_ENTITY_ID);
+
+    std::remove(metadata_file.c_str());
+    const std::vector<std::string> wrong_names = {
+        metadata_file + ".tmp",
+        metadata_file.substr(0, metadata_file.size() - 4),
+        fixture_directory + "/metadata/idp.xml",
+    };
+    for (const std::string &wrong_name : wrong_names) {
+        write_file(wrong_name, IDP_METADATA);
+    }
+    expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "missing", IDP_ENTITY_ID);
+    for (const std::string &wrong_name : wrong_names) {
+        std::remove(wrong_name.c_str());
+    }
+
+    write_file(metadata_file, IDP_METADATA);
+    const std::vector<std::string> entries_before =
+        directory_entries(fixture_directory + "/metadata");
+    const std::string content_before = read_text_file(metadata_file);
+    struct stat stat_before{};
+    if (stat(metadata_file.c_str(), &stat_before) != 0) {
+        throw std::runtime_error("cannot stat the metadata file");
+    }
+    expect_verify_ok(encode_base64(SIGNED_RESPONSE));
+    try {
+        (void)verify_post_message(
+            encode_base64(response_with_issuer("https://unknown.example.org/idp")),
+            response_expectation());
+        CHECK(false);
+    } catch (const Refusal &) {
+    }
+    const std::vector<std::string> entries_after =
+        directory_entries(fixture_directory + "/metadata");
+    const std::string content_after = read_text_file(metadata_file);
+    struct stat stat_after{};
+    if (stat(metadata_file.c_str(), &stat_after) != 0) {
+        throw std::runtime_error("cannot stat the metadata file");
+    }
+    CHECK(entries_before == entries_after);
+    CHECK(content_before == content_after);
+    CHECK(stat_before.st_mtim.tv_sec == stat_after.st_mtim.tv_sec);
+    CHECK(stat_before.st_mtim.tv_nsec == stat_after.st_mtim.tv_nsec);
+
+    std::remove(metadata_file.c_str());
+    expect_metadata_refused(encode_base64(response("")), "missing", IDP_ENTITY_ID);
+    write_file(metadata_file, IDP_METADATA);
     start_process(base);
 }
 } // namespace
@@ -886,4 +1112,5 @@ void run_signature_tests() {
     run_namespace_and_id_signature_tests();
     run_limit_setting_signature_tests();
     run_metadata_signature_tests();
+    run_metadata_tests();
 }
