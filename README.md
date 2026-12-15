@@ -153,8 +153,7 @@ waits for the others, because it measures time. BuildKit builds a single group w
 has only the executable and Python 3, no Fil-C files and no network. The `test-unit` stage
 builds the C++ tests of `src/testing/` against the objects of the executable and runs them
 in an image without the Fil-C files. Those tests call the functions directly, including the
-signature examination and the signed-message verification that `test_signatures.py` also
-checks.
+signature examination and the signed-message verification.
 `test/run_tests.py` runs each module in its own process, and the modules that measure time
 after the others; an argument names a group or a module. The tests are for:
 

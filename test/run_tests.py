@@ -41,7 +41,6 @@ GROUPS = {
     "saml": [
         "test_requests.py",
         "test_response.py",
-        "test_signatures.py",
         "test_decrypt.py",
         "test_create.py",
         "test_advisories.py",
