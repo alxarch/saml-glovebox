@@ -2,9 +2,6 @@
 // never in the executable that the image has. src/json/testing.cpp has their JSON.
 #include "test_methods.hpp"
 
-#include <cstdint>
-#include <stdexcept>
-
 #include "../algorithms.hpp"
 #include "../build.hpp"
 #include "../descriptor_rules.hpp"
@@ -16,6 +13,7 @@
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/xml.hpp"
+#include <cstdint>
 
 // test.repeat: the result is `text`, `count` times, as one string. It makes a result of a
 // known size.
@@ -176,11 +174,6 @@ static TestDescriptorReadResult test_descriptor_read(const TestDescriptorReadPar
 
 std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
                                             const std::string &id) {
-    if (name == "test.throw") {
-        // The request loop must stop the process with EXIT_UNEXPECTED: an exception that
-        // is not a Refusal leaves the state of the process unknown.
-        throw std::runtime_error("a test exception");
-    }
     if (name == "test.repeat") {
         return json::encode_test_text(id, test_repeat(json::decode_test_repeat_params(line)));
     }

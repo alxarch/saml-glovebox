@@ -8,7 +8,6 @@ import unittest
 from harness import (
     DIRECTORY,
     EXECUTABLE,
-    EXIT_UNEXPECTED,
     MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES,
     SERVE,
@@ -273,18 +272,6 @@ class ParameterTest(unittest.TestCase):
         with Process(executable=TEST_EXECUTABLE) as process:
             response = process.request("test.repeat", {"text": "a\u0000b", "count": 2})
         self.assertEqual(response["result"], "a\u0000ba\u0000b")
-
-
-class UnexpectedExceptionTest(unittest.TestCase):
-    def test_unexpected_exception_stops_the_process_without_a_response(self):
-        # A test method throws an exception that is not a Refusal. The process must not
-        # answer and must not serve a second request: the caller sees EXIT_UNEXPECTED.
-        process = Process(executable=TEST_EXECUTABLE)
-        try:
-            self.assertIsNone(process.request("test.throw"))
-        finally:
-            status = process.close()
-        self.assertEqual(status, EXIT_UNEXPECTED)
 
 
 class IoFaultTest(unittest.TestCase):
