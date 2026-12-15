@@ -22,7 +22,7 @@ std::string read_file(const std::string &path, size_t max_bytes, const std::stri
             std::fclose(file);
             throw StartError{what + " is too large: " + path};
         }
-        if (count < buffer.size()) {
+        if (count < buffer.size() || std::feof(file) != 0 || std::ferror(file) != 0) {
             break;
         }
     }

@@ -204,6 +204,11 @@ Fil-C compiler (`fil++ --analyze`), `clang-tidy` 22 with the checks of `.clang-t
 `cppcheck`. They read `src/` with the headers of the libraries and compile nothing that
 runs. A finding stops the build.
 
+In `make lint` the analyzer does not go into the code of the templates, which takes about
+half of the time. The `analyze` stage (`docker build --target analyze .`, `make analyze`)
+runs the analyzer on all the files without this limit and with no records. The workflow
+`analyze` builds it each night.
+
 A file that passed the analyzer and `clang-tidy` is not checked again while nothing that
 they read has changed: the source, each header and `#embed` file that it includes, the
 options and the versions of the tools (`tools/lint-file.sh`). `--build-arg LINT_CACHE=`
@@ -251,6 +256,7 @@ Run the script again when the version of a library or of Fil-C changes.
 | `test`, `schema` | The same | `docs/check-schema.py` |
 | `test`, `python` | The same | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
+| `analyze` | Each night, or by hand | The `analyze` stage: the analyzer on all the files, with the code of the templates |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
 | `tag` | After `test` passes on `main` | The tag of the next patch version, if the version of one of these libraries is not the one of the last release |
 | `release` | A `v*` tag, or the workflow `tag` | The tested executables for Linux amd64 and arm64 and `SHA256SUMS`, as a GitHub release |

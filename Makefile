@@ -110,6 +110,7 @@ ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"
 # into the code of a template, for example of the standard library, when a function of this
 # project calls it. It examines the functions of this project in about half of the time. It
 # knows less about the result of such a call: it can report a problem that is not there.
+# `make analyze` runs the analyzer without this option.
 ANALYZER_CONFIG := -Xclang -analyzer-config -Xclang c++-template-inlining=false
 # The include directories that the compiler prints, each one as an -isystem option.
 COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
@@ -163,10 +164,18 @@ lint-changed: $(LINT_STAMPS)
 
 build/lint/%.stamp: src/%.cpp .clang-tidy Makefile
 	@mkdir -p $(@D)
-	$(CXX) --analyze --analyzer-output text -Werror $(ANALYZER_CONFIG) $(ANALYZE_FLAGS) \
+	$(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZER_CONFIG) \
+	  $(ANALYZE_FLAGS) \
 	  -MMD -MP -MF build/lint/$*.d -MT $@ $< -o /dev/null
 	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
 	touch $@
+
+# The analyzer on all the files, with no records and with its default options: it goes into
+# the code of the templates (ANALYZER_CONFIG does not apply). It takes about two times the
+# time of the analyzer in `lint`, so the CI runs it each night and not for each pull request.
+analyze:
+	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I '{}' \
+	  $(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZE_FLAGS) '{}' -o /dev/null
 
 # The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to the
 # editor of a developer, with the headers that the Dockerfile target `headers` copies.
@@ -176,4 +185,4 @@ editor-flags:
 clean:
 	rm -rf build
 
-.PHONY: all clean editor-flags lint lint-changed
+.PHONY: all analyze clean editor-flags lint lint-changed

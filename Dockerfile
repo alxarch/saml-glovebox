@@ -269,7 +269,7 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
 # clang-tidy-22, and not the clang-tidy of Debian (19): from version 22 it does not run its
 # checks on the declarations of the system headers. clang-format stays the one of Debian: a
 # new version can change the format.
-FROM toolchain AS lint
+FROM toolchain AS lint-sources
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends clang-format clang-tidy-22 cppcheck \
     && rm -rf /var/lib/apt/lists/*
@@ -282,6 +282,13 @@ COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-r
 COPY tools/lint-file.sh /project/tools/
 COPY src /project/src
 COPY sql /project/sql
+
+# The analyzer on all the files, with the analysis of the code of the templates and with no
+# records (Makefile, `analyze`). The workflow `analyze` builds this stage each night.
+FROM lint-sources AS analyze
+RUN --network=none make analyze && touch /analyze-passed
+
+FROM lint-sources AS lint
 # The cache of BuildKit (id saml-glovebox-lint) has a record of each file that passed, so a
 # build checks only the files that changed. `--build-arg LINT_CACHE=` checks all the files.
 ARG LINT_CACHE=/var/cache/lint

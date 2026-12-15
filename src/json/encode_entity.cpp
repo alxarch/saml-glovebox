@@ -120,9 +120,10 @@ std::string encode_entity_file(const EntityFacts &facts) {
         idp = &only_idp->idp;
     } else if (const EntitySpOnly *only_sp = std::get_if<EntitySpOnly>(&facts.roles)) {
         sp = &only_sp->sp;
-    } else if (const EntityIdpAndSp *both = std::get_if<EntityIdpAndSp>(&facts.roles)) {
-        idp = &both->idp;
-        sp = &both->sp;
+    } else {
+        const EntityIdpAndSp &both = std::get<EntityIdpAndSp>(facts.roles);
+        idp = &both.idp;
+        sp = &both.sp;
     }
     const PublishedRole *first = idp;
     if (first == nullptr) {
