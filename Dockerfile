@@ -15,10 +15,11 @@
 #   docker build --target test .
 #
 # The default target copies the executable from the `test` stage, so a build runs the tests.
-# The workflow `test` builds the executables with the `binaries` target and runs the tests in
-# the image `test-image`; the release builds the default target. Fil-C supports Linux on
-# x86_64 and aarch64; --platform selects the target. The compiler runs on the build machine,
-# so only the `test` stage of the other architecture needs emulation.
+# The `untested` target has the executable without the tests, for a target that the build
+# machine cannot run. The workflow `test` builds the executables with the `binaries` target
+# and runs the tests in the image `test-image`; the release builds the default target. Fil-C
+# supports Linux on x86_64 and aarch64; --platform selects the target. The compiler runs on
+# the build machine, so only the `test` stage of the other architecture needs emulation.
 
 ARG DEBIAN_IMAGE=debian:trixie-slim
 
@@ -286,12 +287,15 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
     && ccache --show-stats \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
 
+# The executable without the test stage, for a target that the build machine cannot run.
+FROM scratch AS untested
+COPY --from=build /project/build/saml-glovebox /saml-glovebox
+
 # The two executables as files, with no build tools and no libraries. The job `build` writes
 # them to the directory `bin`, as the artifact `saml-glovebox-$arch`: the jobs `test`,
 # `postgres` and `python` take them from it. The `test` stage below has its own copies for
 # local and release runs.
-FROM scratch AS binaries
-COPY --from=build /project/build/saml-glovebox /saml-glovebox
+FROM untested AS binaries
 COPY --from=build /project/build/saml-glovebox-test /saml-glovebox-test
 
 # The checks of the sources: `make lint`. They read the code with the headers of the

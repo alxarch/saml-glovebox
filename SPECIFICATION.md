@@ -2729,9 +2729,10 @@ of the owner. Section 15.6 has the question.
 The `test` stage has only the executable, Python 3 (standard library only) and the Debian
 `xmlsec1` package. The stage has no network. The final image copies the executable from the
 `test` stage, so a build of the default target runs the tests and fails if one fails. The
-workflow `test` builds the executables in the job `build`, and its jobs `test` run the test
-groups below in the image `test-image`, made from the artifacts of that job. Each group is
-a separate RUN in the `test` stage and a separate container in the job `test`.
+`untested` target has the executable without the tests. The workflow `test` builds the
+executables in the job `build`, and its jobs `test` run the test groups below in the image
+`test-image`, made from the artifacts of that job. Each group is a separate RUN in the
+`test` stage and a separate container in the job `test`.
 
 | Test set | Content |
 | --- | --- |
