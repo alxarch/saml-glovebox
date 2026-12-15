@@ -2781,7 +2781,7 @@ The workflows are in `.github/workflows/`.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
-| `test`, `build` | A pull request, and a push to `main` | The two executables for amd64 and arm64, as artifacts |
+| `test`, `build` | A pull request, or by hand | The two executables for amd64 and arm64, as artifacts |
 | `test`, `test` | The same | The tests in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, each on amd64 and arm64, with the artifacts of the job `build` |
 | `test`, `lint` | The same | The `lint` stage: 15.4. Four parts at the same time, each with a quarter of the files |
 | `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |

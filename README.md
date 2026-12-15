@@ -261,7 +261,7 @@ Run the script again when the version of a library or of Fil-C changes.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
-| `test`, `build` | A pull request, and a push to `main` | The two executables for amd64 and arm64, as artifacts |
+| `test`, `build` | A pull request, or by hand | The two executables for amd64 and arm64, as artifacts |
 | `test`, `test` | The same | The C++ tests in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, each on amd64 and arm64 |
 | `test`, `lint` | The same | The `lint` stage, in four parts at the same time |
 | `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |

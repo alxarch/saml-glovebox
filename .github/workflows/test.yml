@@ -1,11 +1,17 @@
 name: test
 
 on:
+  pull_request:
   # The workflow `update` starts the tests of its pull requests.
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to a pull request stops the run of the old push.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
