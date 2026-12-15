@@ -83,14 +83,15 @@ std::string fake_signature(const std::string &reference_id,
     return signature;
 }
 
-std::string response(const std::string &signature) {
-    return "<samlp:Response " + NAMESPACES +
-           " ID=\"_r1\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
+std::string response(const std::string &signature, const std::string &content = "",
+                     const std::string &response_id = "_r1") {
+    return "<samlp:Response " + NAMESPACES + " ID=\"" + response_id +
+           "\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
            "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>" +
            signature +
            "<samlp:Status><samlp:StatusCode "
-           "Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status>"
-           "</samlp:Response>";
+           "Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status>" +
+           content + "</samlp:Response>";
 }
 
 std::string prefixes(int count) {
@@ -156,6 +157,24 @@ std::string whitespace_base64(std::string text) {
         result += "\r\n";
     }
     return result;
+}
+
+std::string replace_once(std::string text, const std::string &from, const std::string &to) {
+    const size_t position = text.find(from);
+    if (position != std::string::npos) {
+        text.replace(position, from.size(), to);
+    }
+    return text;
+}
+
+std::string assertion(const std::string &assertion_id, const std::string &content = "",
+                      const std::string &text = "user@example.org") {
+    return "<saml:Assertion ID=\"" + assertion_id +
+           "\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
+           "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>" +
+           content +
+           "<saml:AttributeStatement><saml:Attribute Name=\"mail\"><saml:AttributeValue>" + text +
+           "</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>";
 }
 
 void write_file(const std::string &path, const std::string &content) {
@@ -276,6 +295,102 @@ void run_process_signature_tests() {
     expect_verify_refused(encode_base64(replace_all(SIGNED_RESPONSE, "_r1", "a b")), CODE_SIGNATURE,
                           "not_permitted");
 }
+
+struct WrappingOutcome {
+    bool refused = false;
+    std::string detail;
+    bool root_signed = false;
+    std::vector<std::string> assertions;
+};
+
+WrappingOutcome wrapping_outcome(const std::string &xml) {
+    WrappingOutcome outcome;
+    try {
+        VerifiedMessage result = verify_post_message(encode_base64(xml), response_expectation());
+        outcome.root_signed = result.root_signed;
+        for (xml::Node assertion : top_assertions(result)) {
+            CHECK(assertion.all_text().find("evil") == std::string::npos);
+            outcome.assertions.push_back(std::string(assertion.attr("ID").value_or("")));
+        }
+    } catch (const Refusal &refusal) {
+        outcome.refused = true;
+        outcome.detail = refusal.detail;
+    } catch (...) {
+        outcome.refused = true;
+        outcome.detail = "unknown";
+    }
+    return outcome;
+}
+
+void check_wrapping_ok(const std::string &xml, const std::vector<std::string> &assertion_ids) {
+    WrappingOutcome outcome = wrapping_outcome(xml);
+    CHECK(!outcome.refused);
+    if (!outcome.refused) {
+        CHECK(outcome.assertions == assertion_ids);
+    }
+}
+
+void check_wrapping_refused(const std::string &xml, const std::string &detail) {
+    WrappingOutcome outcome = wrapping_outcome(xml);
+    CHECK(outcome.refused);
+    if (outcome.refused) {
+        CHECK(outcome.detail == detail);
+    }
+}
+
+void run_wrapping_signature_tests() {
+    const std::string signed_document = SIGNED_ASSERTION;
+    const size_t start = signed_document.find("<saml:Assertion");
+    const size_t end =
+        signed_document.find("</saml:Assertion>") + std::string("</saml:Assertion>").size();
+    const std::string original = signed_document.substr(start, end - start);
+    const std::string before = signed_document.substr(0, start);
+    const std::string after = signed_document.substr(end);
+    const std::string evil = assertion("_evil", "", "evil@example.org");
+
+    check_wrapping_ok(before + evil + original + after, {"_a1"});
+    check_wrapping_ok(before + original + evil + after, {"_a1"});
+    check_wrapping_refused(before + assertion("_a1", "", "evil@example.org") + original + after,
+                           "duplicate_id");
+
+    const std::string extensions = "<samlp:Extensions>" + original + "</samlp:Extensions>";
+    const std::string moved =
+        replace_once(before, "<samlp:Status>", extensions + "<samlp:Status>") + evil + after;
+    check_wrapping_ok(moved, {});
+
+    const std::string advice_evil =
+        assertion("_evil", "<saml:Advice>" + original + "</saml:Advice>", "evil@example.org");
+    check_wrapping_ok(before + advice_evil + after, {});
+
+    const std::string changed_advice =
+        replace_once(original, "<saml:AttributeStatement>",
+                     "<saml:Advice>" + evil + "</saml:Advice><saml:AttributeStatement>");
+    check_wrapping_refused(before + changed_advice + after, "not_verified");
+
+    const std::string with_object = replace_once(
+        original, "</ds:Signature>", "<ds:Object>" + evil + "</ds:Object></ds:Signature>");
+    check_wrapping_refused(before + with_object + after, "not_permitted");
+
+    const std::string signed_response = SIGNED_RESPONSE;
+    const std::string inner = signed_response.substr(signed_response.find("<samlp:Response"));
+    const std::string evil_response =
+        response("", "<samlp:Extensions>" + inner + "</samlp:Extensions>" + evil, "_evil_response");
+    std::string no_status = replace_once(evil_response, "<samlp:Status>", "");
+    no_status =
+        replace_once(no_status,
+                     "<samlp:StatusCode Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/>"
+                     "</samlp:Status>",
+                     "");
+    WrappingOutcome wrapped = wrapping_outcome(no_status);
+    if (!wrapped.refused) {
+        CHECK(!wrapped.root_signed);
+        CHECK(wrapped.assertions.empty());
+    }
+
+    const std::string with_comment =
+        replace_once(original, "user@example.org", "user@example.org<!-- x -->.evil.example");
+    CHECK(wrapping_outcome(before + with_comment + after).refused);
+}
 } // namespace
 
 void run_signature_tests() {
@@ -377,4 +492,5 @@ void run_signature_tests() {
     CHECK(seconds < 2.0);
 
     run_process_signature_tests();
+    run_wrapping_signature_tests();
 }
