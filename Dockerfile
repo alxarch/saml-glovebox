@@ -286,6 +286,10 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
     && ccache --show-stats \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
 
+# The C++ tests call the functions of the executable directly, not through JSON-RPC.
+FROM build AS unit-test-build
+RUN --network=none make -C /project -j"$(nproc)" build/saml-glovebox-unit-test
+
 # The executable without the test stage, for a target that the build machine cannot run.
 FROM scratch AS untested
 COPY --from=build /project/build/saml-glovebox /saml-glovebox
@@ -386,6 +390,13 @@ RUN apt-get update \
       openssl postgresql-client python3 xmlsec1 \
     && rm -rf /var/lib/apt/lists/*
 
+# The C++ unit tests, in the image with only the executable and no Fil-C files.
+FROM test-base AS test-unit
+COPY --from=unit-test-build /project/build/saml-glovebox-unit-test /test-bin/saml-glovebox-unit-test
+RUN --network=none test ! -e /opt/filc \
+    && /test-bin/saml-glovebox-unit-test \
+    && touch /test-unit-passed
+
 # The test environment, with only the executable, in an image without the build tools and
 # without Fil-C files. The stage has no network. The tests make their keys and certificates
 # with the openssl command, and sign their messages with the xmlsec1 command of Debian: a
@@ -428,8 +439,10 @@ COPY --from=test-metadata /test-metadata-passed /test-metadata-passed
 COPY --from=test-mutation /test-mutation-passed /test-mutation-passed
 RUN --network=none python3 -I /test/run_tests.py limits && touch /test-limits-passed
 
-# The test target: every group has passed. The final image copies the executable from it.
+# The test target: the C++ unit tests and every group have passed. The final image copies
+# the executable from it.
 FROM test-limits AS test
+COPY --from=test-unit /test-unit-passed /test-unit-passed
 
 # The PostgreSQL replay integration tests. They need a running server, so this image has
 # the client, the executable and the test. Run it on a network with a
