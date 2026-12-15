@@ -330,6 +330,58 @@ class AuthnRequestPostTest(RequestTestCase):
         )
         check_error(self, self.post(document), -32002, "subject", 1)
 
+    def test_subject_with_a_base_id_is_refused(self):
+        subject = f"<saml:Subject>{BASE_ID}</saml:Subject>"
+        document = sign(
+            authn_request(content=subject, signature=signature_template("_q1")),
+            self.sp,
+            "_q1",
+        )
+        check_error(self, self.post(document), -32002, "subject", 1)
+        # An unsigned request with a BaseID subject is also malformed.
+        check_error(
+            self,
+            self.post(authn_request(content=subject)),
+            -32002,
+            "subject",
+            1,
+        )
+
+    def test_subject_without_identifier_or_confirmation_is_refused(self):
+        check_error(
+            self,
+            self.post(authn_request(content="<saml:Subject/>")),
+            -32002,
+            "subject",
+            1,
+        )
+
+    def test_subject_with_an_unknown_attribute_is_refused(self):
+        subject = (
+            '<saml:Subject extra="x"><saml:NameID>alice</saml:NameID></saml:Subject>'
+        )
+        check_error(
+            self, self.post(authn_request(content=subject)), -32002, "subject", 1
+        )
+
+    def test_authn_request_with_an_unknown_attribute_is_refused(self):
+        check_error(
+            self,
+            self.post(authn_request(attributes=' extra="x"')),
+            -32002,
+            "authn_request",
+            1,
+        )
+
+    def test_authn_request_with_conditions_is_refused(self):
+        check_error(
+            self,
+            self.post(authn_request(content="<saml:Conditions/>")),
+            -32007,
+            "conditions",
+            1,
+        )
+
     def test_signed_subject_with_two_identifiers_is_refused(self):
         encrypted = saml.encrypt_bytes("<saml:NameID>alice</saml:NameID>", self.main)
         for second in (
@@ -1007,6 +1059,17 @@ class LogoutTest(unittest.TestCase):
     def test_logout_request_with_no_name_id(self):
         document = sign(
             logout_request(content="", signature=signature_template("_l1")),
+            self.idp,
+            "_l1",
+        )
+        check_error(self, self.post(document), -32002, "name_id", 1)
+
+    def test_logout_request_with_a_base_id_is_refused(self):
+        document = sign(
+            logout_request(
+                content=BASE_ID,
+                signature=signature_template("_l1"),
+            ),
             self.idp,
             "_l1",
         )

@@ -4,6 +4,8 @@ SPECIFICATION.md, sections 6.6 and 7.
 """
 
 import json
+import os
+import time
 import unittest
 
 import saml
@@ -35,6 +37,12 @@ from saml import (
     signature_template,
     utc,
 )
+
+BASE_ID = (
+    '<saml:BaseID xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+    ' xmlns:ex="urn:example" xsi:type="ex:SomeIDType" NameQualifier="q"/>'
+)
+
 
 def requirement(request_id, issuer, recipient=ACS):
     """The parameter `require`: the mode solicited, or unsolicited if `request_id` is None."""
@@ -269,6 +277,17 @@ class ContentTest(ResponseTestCase):
         subject = self.subject(f"<saml:EncryptedID>{data}</saml:EncryptedID>")
         check_error(
             self, self.verify(self.signed({"subject": subject})), -32002, "subject", 1
+        )
+
+    def test_base_id_subject_is_refused(self):
+        subject = self.subject(BASE_ID)
+        check_error(
+            self, self.verify(self.signed({"subject": subject})), -32002, "subject", 1
+        )
+        # A BaseID and a NameID are two identifiers.
+        two = self.subject(f"{BASE_ID}<saml:NameID>x</saml:NameID>")
+        check_error(
+            self, self.verify(self.signed({"subject": two})), -32002, "subject", 1
         )
 
     def test_attribute_values(self):
@@ -579,6 +598,31 @@ class ContentTest(ResponseTestCase):
         document = sign(sign(document, self.idp, "_a1"), self.idp, "_r1")
         check_error(self, self.verify(document), -32002, "extensions", 1)
 
+    def test_advice_with_an_unsupported_assertion_is_omitted(self):
+        statement = (
+            '<saml:AuthzDecisionStatement Resource="r" Decision="Permit">'
+            '<saml:Action Namespace="n">a</saml:Action>'
+            "</saml:AuthzDecisionStatement>"
+        )
+        advice = (
+            "<saml:Advice>"
+            + login_assertion("_advice", name_id="inner", more=statement)
+            + "</saml:Advice>"
+        )
+        result = self.result(self.signed({"more": advice}))
+        assertion = result["assertions"][0]
+        self.assertNotIn("advice", assertion)
+        self.assertEqual(assertion["subject"]["name_id"]["value"], "u7x2k")
+
+    def test_advice_with_an_unrepresentable_element_is_omitted(self):
+        advice = (
+            "<saml:Advice>"
+            '<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/>'
+            "</saml:Advice>"
+        )
+        result = self.result(self.signed({"more": advice}))
+        self.assertNotIn("advice", result["assertions"][0])
+
     def test_content_of_a_root_with_no_signature_is_not_returned(self):
         # An attacker puts a signed assertion of a different response in a response of its
         # own. The assertion is covered by its signature. The extensions, the status message
@@ -656,6 +700,104 @@ class ContentTest(ResponseTestCase):
         check_error(
             self, self.verify(sign(document, self.idp, "_r1")), -32002, "subject", 1
         )
+
+    def test_assertion_with_an_authz_decision_statement_is_refused(self):
+        more = (
+            '<saml:AuthzDecisionStatement Resource="r" Decision="Permit">'
+            '<saml:Action Namespace="n">a</saml:Action>'
+            "</saml:AuthzDecisionStatement>"
+        )
+        check_error(
+            self, self.verify(self.signed({"more": more})), -32007, "assertion", 1
+        )
+
+    def test_assertion_with_an_unknown_child_is_refused(self):
+        more = '<x:Unknown xmlns:x="urn:example"/>'
+        check_error(
+            self, self.verify(self.signed({"more": more})), -32002, "assertion", 1
+        )
+
+    def test_subject_with_an_unknown_child_is_refused(self):
+        subject = self.subject(
+            '<saml:NameID>x</saml:NameID><x:Unknown xmlns:x="urn:example"/>'
+        )
+        check_error(
+            self, self.verify(self.signed({"subject": subject})), -32002, "subject", 1
+        )
+
+    def test_assertion_with_an_unknown_attribute_is_refused(self):
+        assertion = login_assertion(signature=signature_template("_a1")).replace(
+            '<saml:Assertion ID="_a1"', '<saml:Assertion ID="_a1" extra="x"', 1
+        )
+        document = sign(login_response(assertion), self.idp, "_a1")
+        check_error(self, self.verify(document), -32002, "assertion", 1)
+
+    def test_attribute_with_an_unknown_attribute_is_refused(self):
+        attributes = (
+            '<saml:Attribute Name="a" extra="x">'
+            "<saml:AttributeValue>v</saml:AttributeValue></saml:Attribute>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"attributes": attributes})),
+            -32002,
+            "attribute",
+            1,
+        )
+
+    def test_attribute_statement_with_an_unknown_child_is_refused(self):
+        check_error(
+            self,
+            self.verify(
+                self.signed({"attributes": '<x:Unknown xmlns:x="urn:example"/>'})
+            ),
+            -32002,
+            "attribute_statement",
+            1,
+        )
+
+    def test_authn_statement_with_an_unknown_child_is_refused(self):
+        statement = (
+            f'<saml:AuthnStatement AuthnInstant="{utc(-5)}">'
+            '<x:Unknown xmlns:x="urn:example"/>'
+            "<saml:AuthnContext><saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>"
+            "</saml:AuthnContext></saml:AuthnStatement>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"statements": statement, "attributes": ""})),
+            -32002,
+            "authn_statement",
+            1,
+        )
+
+    def test_authn_context_decl_is_refused(self):
+        statement = (
+            f'<saml:AuthnStatement AuthnInstant="{utc(-5)}">'
+            "<saml:AuthnContext><saml:AuthnContextDecl>x</saml:AuthnContextDecl>"
+            "</saml:AuthnContext></saml:AuthnStatement>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"statements": statement, "attributes": ""})),
+            -32007,
+            "authn_context",
+            1,
+        )
+
+    def test_attribute_value_with_an_unknown_attribute_is_refused(self):
+        attributes = (
+            '<saml:Attribute Name="a">'
+            '<saml:AttributeValue extra="x">v</saml:AttributeValue></saml:Attribute>'
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"attributes": attributes})),
+            -32002,
+            "attribute_value",
+            1,
+        )
+
 
 class CheckTest(ResponseTestCase):
     """SPECIFICATION.md, section 6.6: each check passes at its limit and fails over it."""
@@ -1229,6 +1371,217 @@ class AuthnContextRequirementTest(ResponseTestCase):
         )
         check_error(self, response, -32602, "authn_context", 1)
         self.assertNotIn("rule", response["error"]["data"])
+
+
+class InputRulesTest(ResponseTestCase):
+    """The message type, version and XML rules that response.verify applies."""
+
+    def test_message_type_and_version_are_refused(self):
+        document = login_response(login_assertion())
+        logout = document.replace(
+            "<samlp:Response", "<samlp:LogoutResponse"
+        ).replace("</samlp:Response>", "</samlp:LogoutResponse>")
+        check_error(self, self.verify(logout), -32007, "message_type", 1)
+        other_namespace = document.replace(
+            "urn:oasis:names:tc:SAML:2.0:protocol", "urn:other"
+        )
+        check_error(self, self.verify(other_namespace), -32007, "message_type", 1)
+        version = document.replace('Version="2.0"', 'Version="1.1"', 1)
+        check_error(self, self.verify(version), -32007, "version", 1)
+        no_version = document.replace(' Version="2.0"', "", 1)
+        check_error(self, self.verify(no_version), -32007, "version", 1)
+
+    def test_xml_rules_are_refused(self):
+        deep = "<a>" * 70 + "</a>" * 70
+        cases = [
+            ("not XML", "not xml", -32002, "not_xml"),
+            (
+                "doctype",
+                '<!DOCTYPE a [<!ENTITY e "x">]>' + login_response(login_assertion()),
+                -32002,
+                "doctype",
+            ),
+            (
+                "too deep",
+                login_response(login_assertion(), extensions=deep),
+                -32001,
+                "too_deep",
+            ),
+            (
+                "undeclared element prefix",
+                login_response(
+                    login_assertion(), extensions="<undeclared:a/>"
+                ),
+                -32002,
+                "not_xml",
+            ),
+            (
+                "undeclared attribute prefix",
+                login_response(
+                    login_assertion(), extensions='<a undeclared:b="c"/>'
+                ),
+                -32002,
+                "not_xml",
+            ),
+        ]
+        for name, document, code, detail in cases:
+            with self.subTest(name=name):
+                check_error(self, self.verify(document), code, detail, 1)
+        check_error(
+            self,
+            self.verify(login_response(login_assertion()).encode("utf-16")),
+            -32002,
+            "not_xml",
+            1,
+        )
+
+
+class MetadataFileTest(ResponseTestCase):
+    """The metadata file errors that response.verify reports."""
+
+    def test_missing_metadata(self):
+        saml.clear_metadata()
+        check_error(self, self.verify(self.signed()), -32004, "missing", 1)
+
+    def test_stale_metadata(self):
+        path = saml.write_metadata([self.idp])
+        old = time.time() - 3700
+        os.utime(path, (old, old))
+        check_error(self, self.verify(self.signed()), -32004, "stale", 1)
+
+    def test_expired_valid_until(self):
+        saml.write_metadata(
+            [self.idp], attributes=' validUntil="2020-01-01T00:00:00Z"'
+        )
+        check_error(self, self.verify(self.signed()), -32004, "expired", 1)
+
+    def test_require_valid_until(self):
+        check_error(
+            self,
+            self.verify(
+                self.signed(), "--metadata-require-valid-until", "true"
+            ),
+            -32004,
+            "invalid",
+            1,
+        )
+        saml.write_metadata(
+            [self.idp], attributes=' validUntil="2099-01-01T00:00:00Z"'
+        )
+        self.assertIn(
+            "result",
+            self.verify(
+                self.signed(), "--metadata-require-valid-until", "true"
+            ),
+        )
+
+    def test_no_signing_certificate(self):
+        saml.write_metadata(
+            [],
+            role=idp_role(key_descriptor(self.idp.certificate, "encryption")),
+        )
+        check_error(
+            self, self.verify(self.signed()), -32004, "no_certificate", 1
+        )
+
+
+class SignatureRulesTest(ResponseTestCase):
+    """The signature rules that are visible through response.verify."""
+
+    def signed_root(self, signature, signer=None, certificate=False):
+        document = login_response(login_assertion(), signature=signature)
+        return sign(document, signer or self.idp, "_r1", certificate=certificate)
+
+    def test_sha1_and_sha512_are_permitted(self):
+        for method, digest in [
+            (saml.RSA_SHA1, saml.SHA1),
+            (
+                "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512",
+                "http://www.w3.org/2001/04/xmlenc#sha512",
+            ),
+        ]:
+            with self.subTest(method=method):
+                document = self.signed_root(
+                    signature_template("_r1", method=method, digest=digest)
+                )
+                result = self.result(document)
+                self.assertEqual(
+                    (result["signatures"][0]["algorithm"], result["signatures"][0]["digest"]),
+                    (method, digest),
+                )
+
+    def test_ecdsa_signature_is_permitted(self):
+        signer = key("ec-response-signer", "ec:P-256")
+        saml.write_metadata([signer])
+        document = self.signed_root(
+            signature_template("_r1", method=saml.ECDSA_SHA256), signer=signer
+        )
+        self.assertIn("signed_response", self.result(document))
+
+    def test_rsa_pss_signature_is_permitted(self):
+        signer = key("pss-response-signer", "rsa:3072")
+        saml.write_metadata([signer])
+        document = self.signed_root(signature_template("_r1"), signer=signer)
+        document = saml.sign_pss(document, signer)
+        result = self.result(document)
+        self.assertEqual(
+            result["signatures"][0]["algorithm"], saml.RSA_PSS_SHA256
+        )
+
+    def test_signer_that_the_metadata_does_not_have(self):
+        other = key("response-other-signer")
+        document = self.signed_root(signature_template("_r1"), signer=other)
+        check_error(self, self.verify(document), -32003, "not_verified", 1)
+
+    def test_key_info_of_the_message_is_not_used(self):
+        other = key("response-key-info-signer")
+        document = self.signed_root(
+            signature_template("_r1"), signer=other, certificate=True
+        )
+        self.assertIn("<ds:X509Certificate>", document)
+        check_error(self, self.verify(document), -32003, "not_verified", 1)
+
+    def test_empty_reference_uri_is_for_the_root_only(self):
+        document = self.signed_root(signature_template("_r1", uri=""))
+        self.assertIn("signed_response", self.result(document))
+
+    def test_forbidden_signature_rules_are_refused(self):
+        cases = [
+            (
+                "inclusive canonicalization",
+                saml.fake_signature("_r1", canonicalization=saml.INCLUSIVE),
+                "not_permitted",
+            ),
+            (
+                "HMAC signature method",
+                saml.fake_signature(
+                    "_r1",
+                    method="http://www.w3.org/2001/04/xmldsig-more#hmac-sha256",
+                ),
+                "not_permitted",
+            ),
+            (
+                "MD5 digest",
+                saml.fake_signature(
+                    "_r1",
+                    digest="http://www.w3.org/2001/04/xmldsig-more#md5",
+                ),
+                "not_permitted",
+            ),
+            (
+                "ds:Object in the signature",
+                saml.fake_signature(
+                    "_r1", more='<ds:Object><saml:Assertion ID="_evil"/></ds:Object>'
+                ),
+                "not_permitted",
+            ),
+        ]
+        for name, signature, detail in cases:
+            with self.subTest(name=name):
+                document = login_response(
+                    login_assertion(), signature=signature
+                )
+                check_error(self, self.verify(document), -32003, detail, 1)
 
 
 if __name__ == "__main__":
