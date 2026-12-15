@@ -42,15 +42,17 @@ static bool read_metadata_file(const std::string &path, std::string &bytes, bool
     return true;
 }
 
-// True in source mode, which the settings accept only when they name no trust certificate,
-// or if the root of the metadata document has a signature that is valid with one of the
-// trust certificates. The signature rules of a message apply: one reference to the root,
-// the permitted transforms and algorithms.
-static bool metadata_signature_valid(xmlDoc *document) {
+// The coverage of the value prefixes of the metadata document: unrestricted in source mode,
+// which the settings accept only when they name no trust certificate, or the effective
+// PrefixList of the root signature if it is valid with one of the trust certificates. The
+// signature rules of a message apply: one reference to the root, the permitted transforms
+// and algorithms. The signature covers the whole document, so its PrefixList applies to every
+// descendant. Nothing if the signature is absent or not valid.
+static std::optional<ValuePrefixCoverage> metadata_signature_coverage(xmlDoc *document) {
     const ProcessState &state = process_state();
     switch (state.settings.metadata_trust) {
     case MetadataTrust::SOURCE:
-        return true;
+        return ValuePrefixCoverage::unrestricted();
     case MetadataTrust::SIGNED:
         break;
     }
@@ -58,7 +60,7 @@ static bool metadata_signature_valid(xmlDoc *document) {
     xml::Node root = xml::root_of(document);
     std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
     if (!signature.has_value()) {
-        return false;
+        return std::nullopt;
     }
     SigningCertificates certificates = prepare_certificates(state.metadata_trust);
     SignatureResult result = verify_signature({
@@ -67,7 +69,11 @@ static bool metadata_signature_valid(xmlDoc *document) {
         .position = ElementPosition::ROOT,
         .certificates = certificates,
     });
-    return is_valid_signature(result);
+    const ValidSignature *valid = valid_signature(result);
+    if (valid == nullptr) {
+        return std::nullopt;
+    }
+    return ValuePrefixCoverage::from_prefixes(valid->value_prefixes);
 }
 
 Role peer_role() {
@@ -128,14 +134,14 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     }
 
     RoleDescriptor role;
-    bool signature_valid = false;
+    std::optional<ValuePrefixCoverage> value_prefix_coverage;
     try {
         result.document = xml::parse(bytes, MAX_METADATA_BYTES);
         xml::Node root = xml::root_of(result.document.get());
         role = read_role_descriptor(root, peer);
         metadata.valid_until =
             root.attr("validUntil").transform(trim).transform(copy_text).value_or("");
-        signature_valid = metadata_signature_valid(result.document.get());
+        value_prefix_coverage = metadata_signature_coverage(result.document.get());
     } catch (const Refusal &refusal) {
         // A file without the role of the method is not a bad file: the method selects the
         // role and the message selects the entity. Thus a message can cause `no_role`, and
@@ -167,7 +173,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
         .path = metadata.path,
     });
 
-    if (!signature_valid) {
+    if (!value_prefix_coverage.has_value()) {
         throw metadata_error({
             .cause = "signature",
             .message = "the metadata file has no valid signature of a trust certificate",
@@ -175,6 +181,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
             .path = metadata.path,
         });
     }
+    result.value_prefix_coverage = value_prefix_coverage.value();
     // A source that gives the document of a different entity cannot put it in the place of
     // this one: the entity ID of the file must be the entity that was asked for.
     if (role.entity_id != entity_id) {

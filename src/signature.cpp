@@ -318,22 +318,34 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
     if (transform_list.count() > MAX_TRANSFORMS) {
         return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
     }
+    // Only the effective exclusive canonicalization transform determines the PrefixList
+    // that covers a namespace declaration used only by an attribute value. A transform that
+    // does not canonicalize (the enveloped-signature transform) never covers a prefix, even
+    // if it has an InclusiveNamespaces child. The last canonicalization transform is the one
+    // whose output the digest is for.
     std::vector<std::string> value_prefixes;
     for (xml::Node transform : transform_list.children()) {
         if (transform.name() != xml::DSIG.Transform) {
             return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
         }
-        if (!reference_transform_from_uri(algorithm_of(transform)).has_value()) {
+        std::optional<ReferenceTransform> kind =
+            reference_transform_from_uri(algorithm_of(transform));
+        if (!kind.has_value()) {
             return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
         }
         if (!only_inclusive_namespaces(transform)) {
             return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
         }
+        if (kind.value() == ReferenceTransform::ENVELOPED_SIGNATURE) {
+            continue;
+        }
+        std::vector<std::string> prefixes;
         for (xml::Node inclusive : transform.children(xml::EXC_C14N.InclusiveNamespaces)) {
             for (const std::string &word : split_words(inclusive.attr("PrefixList").value_or(""))) {
-                value_prefixes.push_back(word);
+                prefixes.push_back(word);
             }
         }
+        value_prefixes = std::move(prefixes);
     }
     return ExaminedSignature{
         .method = method.value(),

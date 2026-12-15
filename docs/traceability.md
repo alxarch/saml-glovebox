@@ -47,6 +47,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | --- | --- |
 | One `SignedInfo`, one `Reference`, the URI is `#ID` or empty for the root | `test_signatures.py`, `test_advisories.py` |
 | Only enveloped signature and exclusive canonicalization; no XSLT/XPath | `test_advisories.py`, `TransformTest` |
+| Only the effective exclusive canonicalization `PrefixList` covers a value prefix; a child of the enveloped transform does not | `test_response.py`, `ContentTest.test_type_of_a_value_with_a_prefix_only_in_the_enveloped_transform_prefix_list`; `test_metadata_describe.py`, `SignedMetadataTypeTest` |
 | Permitted signature and digest algorithms; HMAC/MD5 refused | `test_signatures.py`; `test_advisories.py`, `AlgorithmTest` |
 | `KeyInfo` from the message is not used | `test_advisories.py`, `KeyTest`; `test_signatures.py` |
 | The signed ID is an NCName and resolves to the signed element | `test_signatures.py`, `test_signed_id_must_be_an_ncname`; `test_advisories.py` |
@@ -94,6 +95,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Entity ID, age, `validUntil`, role, endpoints, certificates | `test_start.py`; `test_metadata_describe.py`; `test_signatures.py`, `MetadataSignatureTest` |
 | Missing/stale/expired/invalid/signature/role/certificate/endpoint errors | `test_signatures.py`, `MetadataSignatureTest`; `test_advisories.py` |
 | Signed metadata with `trust_certificate`, including a whole-document signature without ID | `test_signatures.py`, `MetadataSignatureTest.test_signed_metadata_without_id`, `test_signed_metadata` |
+| Signed metadata `xsi:type`: only the effective `PrefixList` of the verified root signature covers a prefix, otherwise the value is text; `#default`; source trust unchanged; `InclusiveNamespaces` on the enveloped transform does not cover | `test_metadata_describe.py`, `SignedMetadataTypeTest`; `test_metadata_self.py`, `MetadataSelfTest.test_metadata_self_is_described_with_the_types_its_signature_covers` |
 | Explicit trust decision: no implicit mode, signed needs a certificate, source refuses one, `process.info` and the start log report it | `test_start.py`, `MetadataTrustTest`; `test_protocol.py`, `LogTest` |
 | `metadata.describe` facts and extension selection | `test_metadata_describe.py` |
 

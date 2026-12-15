@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "descriptor.hpp"
+#include "value_prefix.hpp"
 #include "xml/doc.hpp"
 
 struct PeerMetadata {
@@ -44,6 +45,9 @@ Role peer_role();
 struct PeerDocument {
     PeerMetadata metadata;
     xml::Doc document;
+    // The namespace prefixes that the verified metadata signature covers for the QNames of
+    // attribute values (xsi:type). Unrestricted with metadata.trust: source. Not in a result.
+    ValuePrefixCoverage value_prefix_coverage;
 };
 
 // Reads the metadata file of the peer `entity_id` for the role `peer`, with the rules and

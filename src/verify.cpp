@@ -434,14 +434,13 @@ std::vector<xml::Node> top_assertions(const VerifiedMessage &message) {
 
 bool signature_covers_value_prefix(const VerifiedMessage &message, xml::Node element,
                                    const std::string &prefix) {
-    std::string word = prefix.empty() ? "#default" : prefix;
     for (xml::Node current = element; current.exists(); current = current.parent()) {
         std::string id = current.attr("ID").transform(copy_text).value_or("");
         if (id.empty()) {
             continue;
         }
         for (const VerifiedSignature &signature : message.signatures) {
-            if (signature.id == id && std::ranges::contains(signature.value_prefixes, word)) {
+            if (signature.id == id && prefix_list_covers(signature.value_prefixes, prefix)) {
                 return true;
             }
         }
