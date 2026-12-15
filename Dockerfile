@@ -9,16 +9,16 @@
 #   FROM python:3.13-slim-trixie
 #   COPY --from=saml-glovebox / /
 #
-# Build, or write the executable to dist/usr/bin/saml-glovebox, or run the tests:
+# Build the tested image, write the executable to dist/usr/bin/saml-glovebox, or run the tests:
 #   docker build .
 #   docker build --output type=local,dest=dist .
 #   docker build --target test .
 #
-# The default target does not run the tests: the release builds the `test` target first, and
-# the workflow `test` builds the executables in the job `build` and runs the tests in the
-# jobs `test`. Fil-C supports Linux on x86_64 and aarch64; --platform selects the target.
-# The compiler runs on the build machine, so only the `test` stage of the other architecture
-# needs emulation.
+# The default target copies the executable from the `test` stage, so a build runs the tests.
+# The workflow `test` builds the executables with the `binaries` target and runs the tests in
+# the image `test-image`; the release builds the default target. Fil-C supports Linux on
+# x86_64 and aarch64; --platform selects the target. The compiler runs on the build machine,
+# so only the `test` stage of the other architecture needs emulation.
 
 ARG DEBIAN_IMAGE=debian:trixie-slim
 
@@ -405,14 +405,21 @@ ARG VERSION=0.0.0
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
 ARG MUTATION_ROUNDS=4000
 ARG MESSAGE_MUTATION_ROUNDS=1500
-ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}"
+ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" \
+    SAML_GLOVEBOX_VERSION="${VERSION}"
+# Each group is its own layer: a failure names the group, and a later build reuses the
+# groups that passed.
 RUN --network=none test ! -e /opt/filc \
-    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I /test/run_tests.py
+    && python3 -I /test/run_tests.py core
+RUN --network=none python3 -I /test/run_tests.py saml
+RUN --network=none python3 -I /test/run_tests.py metadata
+RUN --network=none python3 -I /test/run_tests.py limits
+RUN --network=none python3 -I /test/run_tests.py mutation
 
 # The test image of the job `test`, with the executables of the job `build`. That job downloads
-# the artifact `saml-glovebox-$arch` to `artifacts/`, builds this stage, and runs all the tests
+# the artifact `saml-glovebox-$arch` to `artifacts/`, builds this stage, and runs each group
 # with `docker run`. There is no test at build time: the entrypoint is `test/run_tests.py`,
-# and its arguments are the modules.
+# and its arguments are the groups or the modules.
 FROM test-base AS test-image
 COPY artifacts/saml-glovebox /usr/bin/saml-glovebox
 COPY artifacts/saml-glovebox-test /test-bin/saml-glovebox-test
@@ -456,8 +463,8 @@ RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
 
-# The executable, with no other file. This target does not run the tests: the workflow
-# `release` builds the `test` target before it takes the executable, and the workflow `test`
-# uses the artifact of the job `build`.
+# The executable, with no other file, from the test stage: BuildKit runs the tests before it
+# gives the executable. The workflow `test` does not build this target; its job `build` uses
+# the `binaries` target.
 FROM scratch AS saml-glovebox
-COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
+COPY --from=test /usr/bin/saml-glovebox /usr/bin/saml-glovebox

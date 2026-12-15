@@ -99,8 +99,9 @@ jobs:
           key: compile-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The C++ tests, with the executables of the job `build`, on a native machine of each
-  # architecture. The image `test-image` runs all the modules of test/run_tests.py, which
-  # runs the modules in parallel and the modules that measure time after the others.
+  # architecture. The image `test-image` runs each group of test/run_tests.py in its own
+  # container, in order. Within a group, the modules run in parallel, and the modules that
+  # measure time run after the others.
   test:
     needs: build
     name: "test:${{ matrix.arch }}"
@@ -133,8 +134,14 @@ jobs:
           cache-from: type=gha,scope=test-${{ matrix.arch }}
       - name: Test
         run: |
-          docker run --rm --network none \
-            saml-glovebox-test:${{ matrix.arch }}
+          status=0
+          for group in core saml metadata limits mutation; do
+            echo "::group::$group"
+            docker run --rm --network none \
+              saml-glovebox-test:${{ matrix.arch }} "$group" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
 
   # The PostgreSQL replay tests, with the executable of the job `build`.
   postgres:

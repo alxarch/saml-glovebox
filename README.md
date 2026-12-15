@@ -140,13 +140,15 @@ ccache gives an object again only for the same compiler, flags, sources and path
 each container the libraries at the same paths.
 
 The compiler always runs on the build machine and compiles for `--platform`, without
-emulation. The default target does not run the tests; `--target test` runs them. The
-`test` stage runs the executable, so the tests of another architecture need emulation.
+emulation. The default target runs the tests and copies the executable from the `test`
+stage; `--target binaries` builds the executables without the tests. The `test` stage runs
+the executable, so the tests of another architecture need emulation.
 
 The `test` stage has only the executable and Python 3, no Fil-C files and no network. It
 runs the tests of `test/`. `test/run_tests.py` runs each module in its own process, and
-the modules that measure time after the others. An argument names the modules to run; with
-no argument it runs all of them. The tests are for:
+the modules that measure time after the others. An argument names a group or a module to
+run; with no argument it runs all of them. The groups are `core`, `saml`, `metadata`,
+`limits` and `mutation`. The tests are for:
 
 - the command line, each rule of the transport, the time limit, and the stop after
   `process.max_requests` responses;
@@ -163,8 +165,8 @@ no argument it runs all of them. The tests are for:
 The workflow `test` does not run the tests in the build of the artifact. The job `build`
 builds the two executables for amd64 and arm64 and uploads them as artifacts. The jobs
 `test` download the artifact of their architecture, make the image `test-image` from it,
-and run all the tests of `test/` in that image. Each architecture has one test job, so the
-artifact of that architecture is downloaded one time.
+and run each group in its own container in that image. Each architecture has one test job,
+so the artifact of that architecture is downloaded one time.
 
 The replay DDL and function are tested outside the sealed stage, against a real
 PostgreSQL 16, 17 or 18 server:
@@ -259,7 +261,7 @@ Run the script again when the version of a library or of Fil-C changes.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `test`, `build` | A pull request, or by hand | The two executables for amd64 and arm64, as artifacts |
-| `test`, `test` | The same | The C++ tests, on amd64 and arm64, with the artifacts of the job `build` |
+| `test`, `test` | The same | The C++ tests, in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, on amd64 and arm64, with the artifacts of the job `build` |
 | `test`, `lint` | The same | The `lint` stage, in four parts at the same time |
 | `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | The same | `docs/check-schema.py` |
