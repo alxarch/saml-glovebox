@@ -44,7 +44,7 @@ void run_descriptor_xml_tests() {
             const std::string xml = written_xml(resolved, issuance);
             const ReadDescriptor read = read_xml(xml, example.profiles);
             CHECK(read.descriptor == resolved);
-            CHECK(read.issuance.valid_until == issuance.valid_until);
+            CHECK_EQ(read.issuance.valid_until, issuance.valid_until);
             CHECK(!read.issuance.signed_root);
         }
     });
@@ -97,7 +97,7 @@ void run_descriptor_xml_tests() {
             CHECK(row.xml != base);
             const ReadDescriptor read = read_xml(row.xml, conforms_to);
             const std::string written = written_xml(read.descriptor, read.issuance);
-            CHECK(written == base);
+            CHECK_EQ(written, base);
         });
     }
 

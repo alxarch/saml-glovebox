@@ -138,9 +138,9 @@ void run_worst_tests() {
         const std::string long_id(1000000, 'x');
         VerifiedMessage result = verify_ok(
             response("", "<samlp:Extensions>" + signed_element(long_id) + "</samlp:Extensions>"));
-        CHECK(result.removed.size() == 1);
+        CHECK_EQ(result.removed.size(), 1);
         if (result.removed.size() == 1) {
-            CHECK(result.removed[0].reason == SignatureReason::NOT_PERMITTED);
+            CHECK_EQ(result.removed[0].reason, SignatureReason::NOT_PERMITTED);
         }
     });
 

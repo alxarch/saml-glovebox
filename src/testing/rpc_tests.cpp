@@ -33,17 +33,17 @@ int run_child() {
 
 void run_rpc_tests() {
     run_test("an unexpected exception stops with the unexpected status",
-             [] { CHECK(run_child() == EXIT_UNEXPECTED); });
+             [] { CHECK_EQ(run_child(), EXIT_UNEXPECTED); });
     run_test("a response at the limit is returned", [] {
         const rpc::Handled handled =
             rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.response_at_limit"})");
-        CHECK(handled.code == 0);
-        CHECK(handled.response.size() == MAX_RESPONSE_BYTES);
+        CHECK_EQ(handled.code, 0);
+        CHECK_EQ(handled.response.size(), MAX_RESPONSE_BYTES);
     });
     run_test("a response over the limit is refused", [] {
         const rpc::Handled handled =
             rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.response_over_limit"})");
-        CHECK(handled.code == CODE_LIMIT);
+        CHECK_EQ(handled.code, CODE_LIMIT);
         CHECK(handled.response.find("response_too_large") != std::string::npos);
     });
 }

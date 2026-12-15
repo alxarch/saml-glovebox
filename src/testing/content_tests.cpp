@@ -9,7 +9,6 @@
 #include "../content.hpp"
 #include "../limits.hpp"
 #include "../process.hpp"
-#include "../profiles/profile_rules.hpp"
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/names.hpp"
@@ -211,39 +210,6 @@ void run_advice_content_tests() {
     }
 }
 
-void run_eidas_response_rule_tests() {
-    run_test("eidas-RESP-02: a response assertion needs a NameID", {"eidas-RESP-02"}, [] {
-        const std::string subject =
-            "<saml:Subject><saml:SubjectConfirmation "
-            "Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\">"
-            "<saml:SubjectConfirmationData Recipient=\"https://sp.example.org/acs\" "
-            "NotOnOrAfter=\"2026-01-01T00:05:00Z\" InResponseTo=\"_request1\"/>"
-            "</saml:SubjectConfirmation></saml:Subject>";
-        VerifiedMessage verified = message(response(assertion("_a1", subject)), true);
-        Solicited solicited = {
-            .request_id = "_request1",
-            .issuer = "https://idp.example.org/idp",
-            .recipient = "https://sp.example.org/acs",
-        };
-        Requirement requirement = solicited;
-        bool refused = false;
-        try {
-            profiles::check_response(profiles::EIDAS, verified, requirement);
-        } catch (const Refusal &refusal) {
-            refused = true;
-            CHECK(refusal.code == CODE_CONDITION);
-            CHECK(refusal.detail == "profile");
-            CHECK(refusal.rule.has_value());
-            if (refusal.rule.has_value()) {
-                CHECK(refusal.rule.value() == "eidas-RESP-02");
-            }
-        } catch (...) {
-            refused = true;
-            CHECK(false);
-        }
-        CHECK(refused);
-    });
-}
 } // namespace
 
 void run_content_tests() {
@@ -251,5 +217,4 @@ void run_content_tests() {
     run_authn_request_content_tests();
     run_response_content_tests();
     run_advice_content_tests();
-    run_eidas_response_rule_tests();
 }

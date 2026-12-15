@@ -39,7 +39,7 @@ void run_descriptor_json_tests() {
             const std::string encoded = json::encode_descriptor(descriptor);
             const SamlDescriptor again = saml_of(json::decode_descriptor(encoded));
             CHECK(again == saml);
-            CHECK(json::encode_descriptor(Descriptor{again}) == encoded);
+            CHECK_EQ(json::encode_descriptor(Descriptor{again}), encoded);
             CHECK(descriptor_rule_problems(saml).empty());
             CHECK(descriptor_profile_problems(saml).empty());
         }
@@ -98,10 +98,10 @@ void run_descriptor_json_tests() {
             const std::string xml = written_xml(resolved, issuance);
             const ReadDescriptor read = read_xml(xml, fixture.profiles);
             CHECK(read.descriptor == resolved);
-            CHECK(read.issuance.valid_until == issuance.valid_until);
+            CHECK_EQ(read.issuance.valid_until, issuance.valid_until);
             CHECK(!read.issuance.signed_root);
             CHECK(!descriptor_self_problem(xml, resolved, issuance).has_value());
-            CHECK(written_xml(resolved, issuance) == xml);
+            CHECK_EQ(written_xml(resolved, issuance), xml);
         }
     });
 }

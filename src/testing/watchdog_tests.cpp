@@ -47,6 +47,6 @@ void meet_deadline() {
 
 void run_watchdog_tests() {
     run_test("watchdog exits with the time limit status",
-             [] { CHECK(run_child(miss_deadline) == EXIT_TIME_LIMIT); });
-    run_test("watchdog_end cancels the deadline", [] { CHECK(run_child(meet_deadline) == 0); });
+             [] { CHECK_EQ(run_child(miss_deadline), EXIT_TIME_LIMIT); });
+    run_test("watchdog_end cancels the deadline", [] { CHECK_EQ(run_child(meet_deadline), 0); });
 }

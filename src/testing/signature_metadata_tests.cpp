@@ -32,14 +32,14 @@ void expect_metadata_refused(const std::string &encoded, const std::string &caus
         (void)verify_post_message(encoded, response_expectation());
     } catch (const Refusal &refusal) {
         caught = true;
-        CHECK(refusal.code == CODE_METADATA);
-        CHECK(refusal.detail == cause);
+        CHECK_EQ(refusal.code, CODE_METADATA);
+        CHECK_EQ(refusal.detail, cause);
         const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
         CHECK(data != nullptr);
         if (data != nullptr) {
-            CHECK(data->cause == cause);
-            CHECK(data->entity == entity);
-            CHECK(data->path == metadata_path(entity));
+            CHECK_EQ(data->cause, cause);
+            CHECK_EQ(data->entity, entity);
+            CHECK_EQ(data->path, metadata_path(entity));
         }
     } catch (...) {
         caught = true;
@@ -198,9 +198,9 @@ void run_metadata_tests() {
     const std::string issuer = "../../../etc/passwd";
     expect_metadata_refused(encode_base64(response_with_issuer(issuer)), "missing", issuer);
     const std::string issuer_path = metadata_path(issuer);
-    CHECK(issuer_path.find(issuer) == std::string::npos);
+    CHECK_EQ(issuer_path.find(issuer), std::string::npos);
     const std::string basename = issuer_path.substr(issuer_path.rfind('/') + 1);
-    CHECK(basename.size() == 44);
+    CHECK_EQ(basename.size(), 44);
     CHECK(std::all_of(basename.begin(), basename.end() - 4, [](char character) {
         return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
     }));
@@ -300,10 +300,10 @@ void run_metadata_tests() {
     if (stat(metadata_file.c_str(), &stat_after) != 0) {
         throw std::runtime_error("cannot stat the metadata file");
     }
-    CHECK(entries_before == entries_after);
-    CHECK(content_before == content_after);
-    CHECK(stat_before.st_mtim.tv_sec == stat_after.st_mtim.tv_sec);
-    CHECK(stat_before.st_mtim.tv_nsec == stat_after.st_mtim.tv_nsec);
+    CHECK_EQ(entries_before, entries_after);
+    CHECK_EQ(content_before, content_after);
+    CHECK_EQ(stat_before.st_mtim.tv_sec, stat_after.st_mtim.tv_sec);
+    CHECK_EQ(stat_before.st_mtim.tv_nsec, stat_after.st_mtim.tv_nsec);
 
     std::remove(metadata_file.c_str());
     expect_metadata_refused(encode_base64(response("")), "missing", IDP_ENTITY_ID);

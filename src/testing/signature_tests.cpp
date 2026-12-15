@@ -32,6 +32,7 @@
 #include "../xml/names.hpp"
 #include "../xml/xml.hpp"
 #include "signature_fixtures.hpp"
+#include "signature_test_sections.hpp"
 #include "signature_support.hpp"
 #include "text_test_support.hpp"
 #include "unit_tests.hpp"
@@ -113,29 +114,29 @@ void run_process_signature_tests() {
     const std::string encoded_assertion = encode_base64(SIGNED_ASSERTION);
 
     VerifiedMessage result = verify_post_message(encoded, response_expectation());
-    CHECK(result.issuer == IDP_ENTITY_ID);
+    CHECK_EQ(result.issuer, IDP_ENTITY_ID);
     CHECK(result.root_signed);
     CHECK(result.removed.empty());
-    CHECK(result.signatures.size() == 1);
+    CHECK_EQ(result.signatures.size(), 1);
     if (result.signatures.size() == 1) {
         const VerifiedSignature &signature = result.signatures[0];
-        CHECK(signature.element == "Response");
-        CHECK(signature.id == "_r1");
-        CHECK(signature.algorithm == SignatureMethod::RSA_SHA256);
+        CHECK_EQ(signature.element, "Response");
+        CHECK_EQ(signature.id, "_r1");
+        CHECK_EQ(signature.algorithm, SignatureMethod::RSA_SHA256);
         CHECK(signature.digest.has_value());
         if (signature.digest.has_value()) {
-            CHECK(signature.digest.value() == DigestMethod::SHA256);
+            CHECK_EQ(signature.digest.value(), DigestMethod::SHA256);
         }
         const std::optional<std::string> certificate_bytes = decode_base64(CERTIFICATE);
         CHECK(certificate_bytes.has_value());
         if (certificate_bytes.has_value()) {
             Certificate certificate = certificate_from_der(certificate_bytes.value());
-            CHECK(signature.certificate_sha256 == certificate.sha256);
+            CHECK_EQ(signature.certificate_sha256, certificate.sha256);
         }
     }
-    CHECK(result.metadata.path == metadata_path(IDP_ENTITY_ID));
+    CHECK_EQ(result.metadata.path, metadata_path(IDP_ENTITY_ID));
     std::vector<xml::Node> assertions = top_assertions(result);
-    CHECK(assertions.size() == 1);
+    CHECK_EQ(assertions.size(), 1);
     if (assertions.size() == 1) {
         CHECK(!has_verified_signature(result, assertions[0]));
     }
@@ -143,13 +144,13 @@ void run_process_signature_tests() {
     VerifiedMessage assertion_result =
         verify_post_message(encoded_assertion, response_expectation());
     CHECK(!assertion_result.root_signed);
-    CHECK(assertion_result.signatures.size() == 1);
+    CHECK_EQ(assertion_result.signatures.size(), 1);
     if (assertion_result.signatures.size() == 1) {
-        CHECK(assertion_result.signatures[0].element == "Assertion");
-        CHECK(assertion_result.signatures[0].id == "_a1");
+        CHECK_EQ(assertion_result.signatures[0].element, "Assertion");
+        CHECK_EQ(assertion_result.signatures[0].id, "_a1");
     }
     std::vector<xml::Node> signed_assertions = top_assertions(assertion_result);
-    CHECK(signed_assertions.size() == 1);
+    CHECK_EQ(signed_assertions.size(), 1);
     if (signed_assertions.size() == 1) {
         CHECK(has_verified_signature(assertion_result, signed_assertions[0]));
     }
@@ -183,7 +184,7 @@ WrappingOutcome wrapping_outcome(const std::string &xml) {
         VerifiedMessage result = verify_post_message(encode_base64(xml), response_expectation());
         outcome.root_signed = result.root_signed;
         for (xml::Node assertion : top_assertions(result)) {
-            CHECK(assertion.all_text().find("evil") == std::string::npos);
+            CHECK_EQ(assertion.all_text().find("evil"), std::string::npos);
             outcome.assertions.push_back(std::string(assertion.attr("ID").value_or("")));
         }
     } catch (const Refusal &refusal) {
@@ -200,7 +201,7 @@ void check_wrapping_ok(const std::string &xml, const std::vector<std::string> &a
     WrappingOutcome outcome = wrapping_outcome(xml);
     CHECK(!outcome.refused);
     if (!outcome.refused) {
-        CHECK(outcome.assertions == assertion_ids);
+        CHECK_EQ(outcome.assertions, assertion_ids);
     }
 }
 
@@ -208,7 +209,7 @@ void check_wrapping_refused(const std::string &xml, const std::string &detail) {
     WrappingOutcome outcome = wrapping_outcome(xml);
     CHECK(outcome.refused);
     if (outcome.refused) {
-        CHECK(outcome.detail == detail);
+        CHECK_EQ(outcome.detail, detail);
     }
 }
 
@@ -275,11 +276,11 @@ void run_issuer_signature_tests() {
         SIGNED_ASSERTION, "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>", "");
     VerifiedMessage assertion_result =
         verify_post_message(encode_base64(assertion_only), response_expectation());
-    CHECK(assertion_result.issuer == IDP_ENTITY_ID);
+    CHECK_EQ(assertion_result.issuer, IDP_ENTITY_ID);
 
     Expectation expected{.root_names = {"Response"}, .expected_issuer = IDP_ENTITY_ID};
     VerifiedMessage expected_result = verify_post_message(encode_base64(SIGNED_RESPONSE), expected);
-    CHECK(expected_result.issuer == IDP_ENTITY_ID);
+    CHECK_EQ(expected_result.issuer, IDP_ENTITY_ID);
     Expectation other{.root_names = {"Response"},
                       .expected_issuer = "https://other.example.org/idp"};
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), other, CODE_ISSUER, "not_expected");
@@ -289,7 +290,7 @@ void run_issuer_signature_tests() {
 
     VerifiedMessage format_result =
         verify_post_message(encode_base64(SIGNED_RESPONSE_ISSUER_FORMAT), response_expectation());
-    CHECK(format_result.issuer == IDP_ENTITY_ID);
+    CHECK_EQ(format_result.issuer, IDP_ENTITY_ID);
     const std::string bad_format =
         replace_once(response(""), "<saml:Issuer>", "<saml:Issuer Format=\"urn:other\">");
     expect_verify_refused(encode_base64(bad_format), CODE_ISSUER, "format");
@@ -312,11 +313,11 @@ void run_policy_signature_tests() {
     VerifiedMessage none =
         verify_post_message(encode_base64(response("", assertion("_a1"))), response_expectation());
     CHECK(top_assertions(none).empty());
-    CHECK(none.removed.size() == 1);
+    CHECK_EQ(none.removed.size(), 1);
     if (none.removed.size() == 1) {
-        CHECK(none.removed[0].name == "Assertion");
-        CHECK(none.removed[0].id == "_a1");
-        CHECK(none.removed[0].reason == SignatureReason::NOT_SIGNED);
+        CHECK_EQ(none.removed[0].name, "Assertion");
+        CHECK_EQ(none.removed[0].id, "_a1");
+        CHECK_EQ(none.removed[0].reason, SignatureReason::NOT_SIGNED);
     }
 
     expect_verify_refused(encode_base64(SIGNED_ASSERTION),
@@ -329,17 +330,17 @@ void run_policy_signature_tests() {
     VerifiedMessage assertion_policy = verify_post_message(
         encode_base64(SIGNED_RESPONSE), policy_expectation(SignaturePolicy::ASSERTIONS));
     CHECK(top_assertions(assertion_policy).empty());
-    CHECK(assertion_policy.removed.size() == 1);
+    CHECK_EQ(assertion_policy.removed.size(), 1);
     if (assertion_policy.removed.size() == 1) {
-        CHECK(assertion_policy.removed[0].reason == SignatureReason::NOT_SIGNED);
+        CHECK_EQ(assertion_policy.removed[0].reason, SignatureReason::NOT_SIGNED);
     }
     VerifiedMessage signed_assertion_policy = verify_post_message(
         encode_base64(SIGNED_ASSERTION), policy_expectation(SignaturePolicy::ASSERTIONS));
-    CHECK(top_assertions(signed_assertion_policy).size() == 1);
+    CHECK_EQ(top_assertions(signed_assertion_policy).size(), 1);
 
     VerifiedMessage either =
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-    CHECK(top_assertions(either).size() == 1);
+    CHECK_EQ(top_assertions(either).size(), 1);
 
     const std::string advice =
         "<saml:Advice>" + assertion("_advice", "", "advice@example.org") + "</saml:Advice>";
@@ -347,7 +348,7 @@ void run_policy_signature_tests() {
         verify_post_message(encode_base64(SIGNED_ASSERTION_ADVICE), response_expectation());
     CHECK(signed_advice.removed.empty());
     std::vector<xml::Node> signed_advice_assertions = top_assertions(signed_advice);
-    CHECK(signed_advice_assertions.size() == 1);
+    CHECK_EQ(signed_advice_assertions.size(), 1);
     if (signed_advice_assertions.size() == 1) {
         CHECK(signed_advice_assertions[0].all_text().find("advice@example.org") !=
               std::string::npos);
@@ -356,23 +357,23 @@ void run_policy_signature_tests() {
     VerifiedMessage unsigned_advice = verify_post_message(
         encode_base64(response("", assertion("_a1", advice))), response_expectation());
     CHECK(top_assertions(unsigned_advice).empty());
-    CHECK(unsigned_advice.removed.size() == 1);
+    CHECK_EQ(unsigned_advice.removed.size(), 1);
     if (unsigned_advice.removed.size() == 1) {
-        CHECK(unsigned_advice.removed[0].id == "_a1");
+        CHECK_EQ(unsigned_advice.removed[0].id, "_a1");
     }
 
     VerifiedMessage bad_advice =
         verify_post_message(encode_base64(SIGNED_ASSERTION_BAD_ADVICE), response_expectation());
-    CHECK(bad_advice.removed.size() == 1);
+    CHECK_EQ(bad_advice.removed.size(), 1);
     if (bad_advice.removed.size() == 1) {
-        CHECK(bad_advice.removed[0].name == "Assertion");
-        CHECK(bad_advice.removed[0].id == "_advice");
-        CHECK(bad_advice.removed[0].reason == SignatureReason::NOT_VERIFIED);
+        CHECK_EQ(bad_advice.removed[0].name, "Assertion");
+        CHECK_EQ(bad_advice.removed[0].id, "_advice");
+        CHECK_EQ(bad_advice.removed[0].reason, SignatureReason::NOT_VERIFIED);
     }
     std::vector<xml::Node> bad_advice_assertions = top_assertions(bad_advice);
-    CHECK(bad_advice_assertions.size() == 1);
+    CHECK_EQ(bad_advice_assertions.size(), 1);
     if (bad_advice_assertions.size() == 1) {
-        CHECK(bad_advice_assertions[0].all_text().find("advice@example.org") == std::string::npos);
+        CHECK_EQ(bad_advice_assertions[0].all_text().find("advice@example.org"), std::string::npos);
     }
 }
 
@@ -409,11 +410,11 @@ void run_namespace_and_id_signature_tests() {
                                                                  wrong_namespace_signature))),
                             response_expectation());
     CHECK(top_assertions(wrong_namespace).empty());
-    CHECK(wrong_namespace.removed.size() == 1);
+    CHECK_EQ(wrong_namespace.removed.size(), 1);
     if (wrong_namespace.removed.size() == 1) {
-        CHECK(wrong_namespace.removed[0].name == "Assertion");
-        CHECK(wrong_namespace.removed[0].id == "_a1");
-        CHECK(wrong_namespace.removed[0].reason == SignatureReason::NOT_SIGNED);
+        CHECK_EQ(wrong_namespace.removed[0].name, "Assertion");
+        CHECK_EQ(wrong_namespace.removed[0].id, "_a1");
+        CHECK_EQ(wrong_namespace.removed[0].reason, SignatureReason::NOT_SIGNED);
     }
 
     expect_verify_ok(encode_base64(response("", "<a xmlns:p=\"urn:x\" p:ID=\"_r1\"/>")));
@@ -535,7 +536,7 @@ void run_limit_setting_signature_tests() {
     start_process(base);
     VerifiedMessage nested =
         verify_post_message(encode_base64(SIGNED_NESTED), response_expectation());
-    CHECK(nested.signatures.size() == 2);
+    CHECK_EQ(nested.signatures.size(), 2);
     Settings nested_limit = base;
     nested_limit.limits.nested_levels = 1;
     start_process(nested_limit);
@@ -545,7 +546,7 @@ void run_limit_setting_signature_tests() {
     start_process(base);
     VerifiedMessage certificates =
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-    CHECK(certificates.metadata.certificates_ignored == 0);
+    CHECK_EQ(certificates.metadata.certificates_ignored, 0);
     Settings certificate_limit = base;
     certificate_limit.limits.certificates = 1;
     start_process(certificate_limit);

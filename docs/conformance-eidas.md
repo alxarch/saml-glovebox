@@ -40,7 +40,7 @@ local metadata is a separate offline command, not a profile rule; it is implemen
 | `eidas-REQ-08` | interop | requested attributes are known and include the mandatory natural-person set | `CreateRequestRulesTest.test_req08_requested_attributes` |
 | `eidas-REQ-09` | security | the caller cannot give eIDAS extension elements | `CreateRequestRulesTest.test_req09_caller_eidas_extension` |
 | `eidas-ATTR-01` | interop | no mix of natural-person and legal-person attributes | `CreateRequestRulesTest.test_attr01_natural_and_legal` |
-| `eidas-RESP-02` | security | a response assertion has a `NameID`; create and verify | `ResponseCreateRulesTest.test_valid_response`; `src/testing/content_tests.cpp` |
+| `eidas-RESP-02` | security | a response assertion has a `NameID`; create and verify | `ResponseCreateRulesTest.test_valid_response`, `ResponseRulesTest.test_resp02_response_needs_name_id` |
 | `eidas-RESP-03` | security | every `AuthnContextClassRef` is an eIDAS LoA URI | `ResponseCreateRulesTest.test_resp03_authn_context` |
 | `eidas-ATTR-02` | interop | attributes use `NameFormat` uri, known names and non-empty values | `ResponseCreateRulesTest.test_attr02_attribute_shape` |
 | `eidas-ATTR-03` | interop | the mandatory natural-person set, typed `DateOfBirth` and a valid `PersonIdentifier` | `ResponseCreateRulesTest.test_attr03_mandatory_attributes` |

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <source_location>
 #include <sstream>
 #include <string>
@@ -28,6 +29,28 @@ std::string value_text(const T &value) {
     }
 }
 
+template <typename T>
+std::string value_text(const std::optional<T> &value) {
+    if (!value.has_value()) {
+        return "nullopt";
+    }
+    return value_text(value.value());
+}
+
+template <typename T>
+std::string value_text(const std::vector<T> &value) {
+    std::ostringstream text;
+    text << "[";
+    for (size_t index = 0; index < value.size(); index++) {
+        if (index != 0) {
+            text << ", ";
+        }
+        text << value_text(value[index]);
+    }
+    text << "]";
+    return text.str();
+}
+
 template <typename Actual, typename Expected>
 void check_equal(const Actual &actual, const Expected &expected, const char *actual_expression,
                  const char *expected_expression, const std::source_location &location) {
@@ -43,10 +66,6 @@ void run_test(std::string_view name, const RuleIds &rules, const std::function<v
 void run_test(std::string_view name, const std::function<void()> &body);
 bool listing_rules();
 void run_signature_tests();
-void run_metadata_signature_tests();
-void run_metadata_tests();
-void run_verify_tests();
-void run_signature_rule_tests();
 void run_content_tests();
 void run_watchdog_tests();
 void run_rpc_tests();

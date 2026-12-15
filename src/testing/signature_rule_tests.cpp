@@ -34,16 +34,16 @@ void run_verify_tests() {
         VerifiedMessage encrypted =
             verify_post_message(encode_base64(SIGNED_RESPONSE_ENCRYPTED_PLAIN),
                                 response_expectation());
-        CHECK(encrypted.not_decrypted == 1);
-        CHECK(encrypted.decrypted == 0);
+        CHECK_EQ(encrypted.not_decrypted, 1);
+        CHECK_EQ(encrypted.decrypted, 0);
         CHECK(top_assertions(encrypted).empty());
 
         VerifiedMessage both = verify_post_message(encode_base64(SIGNED_RESPONSE_SIGNED_ASSERTION),
                                                    policy_expectation(SignaturePolicy::BOTH));
-        CHECK(both.signatures.size() == 2);
+        CHECK_EQ(both.signatures.size(), 2);
         if (both.signatures.size() == 2) {
-            CHECK(both.signatures[0].id == "_r1");
-            CHECK(both.signatures[1].id == "_a1");
+            CHECK_EQ(both.signatures[0].id, "_r1");
+            CHECK_EQ(both.signatures[1].id, "_a1");
         }
 
         expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER), CODE_SIGNATURE,
@@ -61,9 +61,9 @@ void run_verify_tests() {
         CHECK(certificate_bytes.has_value());
         if (certificate_bytes.has_value()) {
             Certificate certificate = certificate_from_der(certificate_bytes.value());
-            CHECK(certificates.signatures.size() == 1);
+            CHECK_EQ(certificates.signatures.size(), 1);
             if (certificates.signatures.size() == 1) {
-                CHECK(certificates.signatures[0].certificate_sha256 == certificate.sha256);
+                CHECK_EQ(certificates.signatures[0].certificate_sha256, certificate.sha256);
             }
         }
 
@@ -77,12 +77,12 @@ void run_verify_tests() {
         start_process(base);
         VerifiedMessage eight =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-        CHECK(eight.metadata.certificates_ignored == 0);
+        CHECK_EQ(eight.metadata.certificates_ignored, 0);
         write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IGNORED);
         start_process(base);
         VerifiedMessage ignored =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-        CHECK(ignored.metadata.certificates_ignored == 1);
+        CHECK_EQ(ignored.metadata.certificates_ignored, 1);
         write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_NINE_IDP_IGNORED);
         start_process(base);
         expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
@@ -92,7 +92,7 @@ void run_verify_tests() {
 
     run_test("message size limit", [&] {
         const size_t message_limit = size_t{2} * 1024 * 1024;
-        CHECK(padded_message(message_limit).size() == message_limit);
+        CHECK_EQ(padded_message(message_limit).size(), message_limit);
         expect_verify_ok(encode_base64(padded_message(message_limit)));
         expect_verify_refused(encode_base64(padded_message(message_limit + 1)), CODE_LIMIT,
                               "message_too_large");
@@ -225,9 +225,9 @@ void run_signature_rule_tests() {
                   .root_signed);
         VerifiedMessage empty_uri =
             verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation());
-        CHECK(empty_uri.signatures.size() == 1);
+        CHECK_EQ(empty_uri.signatures.size(), 1);
         if (empty_uri.signatures.size() == 1) {
-            CHECK(empty_uri.signatures[0].coverage.target == SignatureTarget::WHOLE_DOCUMENT);
+            CHECK_EQ(empty_uri.signatures[0].coverage.target, SignatureTarget::WHOLE_DOCUMENT);
         }
         expect_verify_refused(
             encode_base64(response("", assertion("_a1", "", "user@example.org",
@@ -245,11 +245,11 @@ void run_signature_rule_tests() {
                 verify_post_message(encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
                                                                extension + "<samlp:Status>")),
                                     response_expectation());
-            CHECK(result.removed.size() == 1);
+            CHECK_EQ(result.removed.size(), 1);
             if (result.removed.size() == 1) {
-                CHECK(result.removed[0].reason ==
-                      (length == 256 ? SignatureReason::NOT_VERIFIED
-                                     : SignatureReason::NOT_PERMITTED));
+                CHECK_EQ(result.removed[0].reason,
+                         (length == 256 ? SignatureReason::NOT_VERIFIED
+                                        : SignatureReason::NOT_PERMITTED));
             }
         }
 
@@ -264,11 +264,11 @@ void run_signature_rule_tests() {
                                            "<samlp:Extensions>" + many +
                                                "</samlp:Extensions><samlp:Status>")),
                 response_expectation());
-        CHECK(many_result.removed.size() == 60);
+        CHECK_EQ(many_result.removed.size(), 60);
         for (const RemovedElement &element : many_result.removed) {
-            CHECK(element.reason == SignatureReason::NOT_VERIFIED);
+            CHECK_EQ(element.reason, SignatureReason::NOT_VERIFIED);
         }
-        CHECK(top_assertions(many_result).size() == 1);
+        CHECK_EQ(top_assertions(many_result).size(), 1);
 
         for (const char *document : {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX,
                                      SIGNED_CANONICAL_COMMENTS,
@@ -337,12 +337,12 @@ void run_signature_rule_tests() {
                 verify_post_message(encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
                                                                extension + "<samlp:Status>")),
                                     response_expectation());
-            CHECK(result.removed.size() == 1);
+            CHECK_EQ(result.removed.size(), 1);
             if (result.removed.size() == 1) {
-                CHECK(result.removed[0].name == "Signed");
-                CHECK(result.removed[0].reason == row.reason);
+                CHECK_EQ(result.removed[0].name, "Signed");
+                CHECK_EQ(result.removed[0].reason, row.reason);
             }
-            CHECK(top_assertions(result).size() == 1);
+            CHECK_EQ(top_assertions(result).size(), 1);
         });
     }
 }
