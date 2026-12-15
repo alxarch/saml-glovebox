@@ -19,7 +19,7 @@ env:
 # docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
 jobs:
   analyze:
-    runs-on: [self-hosted, apple-container, docker, rosetta]
+    runs-on: [self-hosted, Linux, X64, docker]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7

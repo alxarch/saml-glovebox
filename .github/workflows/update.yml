@@ -1,7 +1,8 @@
 name: update
 
 # Opens a pull request for each new release of a library of tools/update-library.py, and
-# starts its tests. A person reads and merges it. Then the workflow `tag` makes the release.
+# starts its tests. A person reads and merges it. Then the workflow `release` makes the
+# release when the Dockerfile's library versions change.
 #
 # The setting "Allow GitHub Actions to create and approve pull requests" of the repository
 # (Settings, Actions, General) must be on.
