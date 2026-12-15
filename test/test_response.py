@@ -58,6 +58,16 @@ def prefix_list_template(reference_id, words):
     return signature_template(reference_id, transforms=transforms)
 
 
+def enveloped_prefix_list_template(reference_id, words):
+    """A signature template with the PrefixList `words` on the enveloped-signature
+    transform, and none on the exclusive canonicalization transform."""
+    prefixes = f'<ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="{words}"/>'
+    transforms = saml.transform(saml.ENVELOPED, prefixes) + saml.transform(
+        saml.EXCLUSIVE
+    )
+    return signature_template(reference_id, transforms=transforms)
+
+
 class ResponseTestCase(unittest.TestCase):
     def setUp(self):
         self.main = key("main")
@@ -431,6 +441,21 @@ class ContentTest(ResponseTestCase):
     def values(self, document):
         """The values of the first attribute of the first assertion."""
         return self.result(document)["assertions"][0]["attributes"][0]["values"]
+
+    def test_type_of_a_value_with_a_prefix_only_in_the_enveloped_transform_prefix_list(self):
+        # Only the effective exclusive canonicalization transform covers a value prefix. An
+        # InclusiveNamespaces child of the enveloped-signature transform does not.
+        value = (
+            '<saml:Attribute Name="a"><saml:AttributeValue xsi:type="xs:integer">42'
+            "</saml:AttributeValue></saml:Attribute>"
+        )
+        document = login_response(
+            login_assertion(
+                signature=enveloped_prefix_list_template("_a1", "xs"),
+                attributes=value,
+            )
+        )
+        self.assertEqual(self.values(sign(document, self.idp, "_a1")), ["42"])
 
     def test_element_in_an_element_that_can_have_only_text(self):
         # A second reader could take "alice" and not "alice@evil" from such a name ID.
