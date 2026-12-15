@@ -1,9 +1,13 @@
-"""`GloveboxClient`: one Python function with types for each method of saml-glovebox.
+"""Typed JSON-RPC clients for saml-glovebox.
 
-The client talks only to an `RpcTransport`. It does not know processes, and it does not
+`GloveboxClient` has one verb-first Python method for each method of saml-glovebox.
+`ReplayProtectedClient` wraps a `GloveboxClient` with a caller-supplied `ReplayGuard` and
+has only the login verification that reserves replay entries.
+
+The clients talk only to an `RpcTransport`. They do not know processes, and they do not
 parse XML. A refusal of saml-glovebox becomes an exception with a type. `NoReply` becomes
-`GloveboxUnavailable`, and the client does not send the request again: a message that stops a
-process must not stop a second one (SPECIFICATION.md, section 4.4).
+`GloveboxUnavailable`, and the client does not send the request again: a message that stops
+a process must not stop a second one (SPECIFICATION.md, section 4.4).
 
 A result with a member that its model does not have raises `UnexpectedResult`.
 """
@@ -60,7 +64,7 @@ class GloveboxError(Exception):
 
 
 class GloveboxUnavailable(GloveboxError):
-    """Two attempts got no reply: the processes stopped, did not start, or were too slow."""
+    """No reply came: the process stopped, did not start, or was too slow."""
 
 
 class ReplayRefused(GloveboxError):
@@ -72,7 +76,11 @@ class ReplayUnavailable(GloveboxError):
 
 
 class ReplayGuard(Protocol):
-    """Reserves the replay entries of a verified response, or refuses the login."""
+    """Reserves the replay entries of a verified response, or refuses the login.
+
+    The SDK does not provide an implementation: the caller supplies one for its persistence
+    layer, for example a PostgreSQL transaction.
+    """
 
     def lock(self, contract: ReplayContract, entries: Sequence[ReplayEntry]) -> None:
         """Reserves `entries` in one transaction.
@@ -203,26 +211,31 @@ def refusal(error: RpcError) -> GloveboxRefusal:
 class GloveboxClient:
     """The methods of saml-glovebox, with types, through one `RpcTransport`.
 
-    `timeout` is the time limit of one method call in seconds. It covers the two
-    attempts.
+    The Python method names are verb-first, as Python names are; each docstring names the
+    RPC method. `verify_response` does not reserve replay entries: use
+    `ReplayProtectedClient.verify_login_response` to accept a login.
+
+    `timeout` is the time limit of the process of one call in seconds. It does not cover the
+    wait for a slot.
     """
 
     def __init__(
         self,
         transport: RpcTransport,
         timeout: float = 5.0,
-        replay_guard: Optional[ReplayGuard] = None,
     ) -> None:
         self.transport = transport
         self.timeout = timeout
-        self.replay_guard = replay_guard
 
-    def call(self, method: str, params: BaseModel | None) -> Any:
+    def _call(self, method: str, params: BaseModel | None) -> Any:
         """Calls `method` and returns its result as JSON.
 
         The members of `params` that are `None` are not sent. A refusal raises a
         `GloveboxRefusal`. No reply raises `GloveboxUnavailable`: the client does not send the
         request again, because a message that stops a process must not stop a second one.
+
+        This is the raw path. It does not validate the result and does not reserve replay
+        entries.
         """
         values = (
             None
@@ -241,53 +254,59 @@ class GloveboxClient:
     def _typed(
         self, method: str, params: BaseModel | None, model: type[ResultModel]
     ) -> ResultModel:
-        result = self.call(method, params)
+        result = self._call(method, params)
         try:
             return model.model_validate(result)
         except ValidationError as e:
             raise UnexpectedResult(method, str(e)) from e
 
-    def rpc_discover(self) -> dict[str, Any]:
-        """Returns the OpenRPC document of the interface of the process."""
-        result = self.call("rpc.discover", None)
+    def discover_rpc(self) -> dict[str, Any]:
+        """Returns the OpenRPC document of the interface of the process (`rpc.discover`)."""
+        result = self._call("rpc.discover", None)
         if not isinstance(result, dict):
             raise UnexpectedResult("rpc.discover", "not a JSON object")
         return result
 
-    def process_info(self) -> ProcessInfo:
+    def get_process_info(self) -> ProcessInfo:
+        """Returns the facts and settings of the process (`process.info`)."""
         return self._typed("process.info", None, ProcessInfo)
 
-    def response_verify(
+    def verify_response(
         self,
         *,
         message: PostMessage,
         require: Requirement,
     ) -> VerifiedResponse:
-        params = ResponseVerifyParams(message=message, require=require)
-        verified = self._typed("response.verify", params, VerifiedResponse)
-        if self.replay_guard is not None and verified.replay:
-            self.replay_guard.lock(verified.replay_contract, verified.replay)
-        return verified
+        """Verifies a response (`response.verify`).
 
-    def authn_request_decode(self, *, message: IncomingMessage) -> DecodedAuthnRequest:
+        This method does **not** reserve replay entries. To accept a login, use
+        `ReplayProtectedClient.verify_login_response`.
+        """
+        params = ResponseVerifyParams(message=message, require=require)
+        return self._typed("response.verify", params, VerifiedResponse)
+
+    def decode_authn_request(self, *, message: IncomingMessage) -> DecodedAuthnRequest:
+        """Decodes an authentication request (`authn_request.decode`)."""
         params = AuthnRequestDecodeParams(message=message)
         return self._typed("authn_request.decode", params, DecodedAuthnRequest)
 
-    def logout_request_verify(
-        self, *, message: IncomingMessage, issuer: Optional[str] = None
+    def verify_logout_request(
+        self, *, message: IncomingMessage, issuer: str
     ) -> VerifiedLogoutRequest:
+        """Verifies a logout request (`logout_request.verify`)."""
         params = LogoutRequestVerifyParams(message=message, issuer=issuer)
         return self._typed("logout_request.verify", params, VerifiedLogoutRequest)
 
-    def logout_response_verify(
+    def verify_logout_response(
         self, *, message: IncomingMessage, request_id: str, issuer: str
     ) -> VerifiedLogoutResponse:
+        """Verifies a logout response (`logout_response.verify`)."""
         params = LogoutResponseVerifyParams(
             message=message, request_id=request_id, issuer=issuer
         )
         return self._typed("logout_response.verify", params, VerifiedLogoutResponse)
 
-    def authn_request_create(
+    def create_authn_request(
         self,
         *,
         idp: str,
@@ -295,12 +314,13 @@ class GloveboxClient:
         relay_state: Optional[str] = None,
         options: Optional[AuthnRequestOptions] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates an authentication request (`authn_request.create`)."""
         params = AuthnRequestCreateParams(
             idp=idp, binding=binding, relay_state=relay_state, options=options
         )
         return self._typed("authn_request.create", params, EncodedMessage).root
 
-    def response_create(
+    def create_response(
         self,
         *,
         sp: str,
@@ -310,6 +330,7 @@ class GloveboxClient:
         assertions: Optional[Sequence[AssertionInput]] = None,
         extensions: Optional[Sequence[Element]] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates a response (`response.create`)."""
         params = ResponseCreateParams(
             sp=sp,
             destination=destination,
@@ -320,7 +341,7 @@ class GloveboxClient:
         )
         return self._typed("response.create", params, EncodedMessage).root
 
-    def logout_request_create(
+    def create_logout_request(
         self,
         *,
         peer: str,
@@ -330,6 +351,7 @@ class GloveboxClient:
         binding: Optional[Binding] = None,
         relay_state: Optional[str] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates a logout request (`logout_request.create`)."""
         params = LogoutRequestCreateParams(
             peer=peer,
             name_id=name_id,
@@ -340,7 +362,7 @@ class GloveboxClient:
         )
         return self._typed("logout_request.create", params, EncodedMessage).root
 
-    def logout_response_create(
+    def create_logout_response(
         self,
         *,
         peer: str,
@@ -349,6 +371,7 @@ class GloveboxClient:
         binding: Optional[Binding] = None,
         relay_state: Optional[str] = None,
     ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates a logout response (`logout_response.create`)."""
         params = LogoutResponseCreateParams(
             peer=peer,
             in_response_to=in_response_to,
@@ -358,13 +381,14 @@ class GloveboxClient:
         )
         return self._typed("logout_response.create", params, EncodedMessage).root
 
-    def metadata_describe(
+    def describe_metadata(
         self,
         *,
         entity: str,
         role: Optional[Role] = None,
         extension_names: Optional[Sequence[ExtensionName]] = None,
     ) -> MetadataDescription:
+        """Describes the metadata of a peer for one role (`metadata.describe`)."""
         params = MetadataDescribeParams(
             entity=entity,
             role=role,
@@ -372,9 +396,48 @@ class GloveboxClient:
         )
         return self._typed("metadata.describe", params, MetadataDescription)
 
-    def metadata_self(self) -> SelfMetadata:
-        """Returns the signed metadata of the local entity.
+    def get_self_metadata(self) -> SelfMetadata:
+        """Returns the signed metadata of the local entity (`metadata.self`).
 
         saml-glovebox has the method only with the setting `self_metadata.valid_for_seconds`.
         """
         return self._typed("metadata.self", None, SelfMetadata)
+
+
+class ReplayProtectedResponse(VerifiedResponse):
+    """The result of `ReplayProtectedClient.verify_login_response`.
+
+    Only `ReplayProtectedClient.verify_login_response` returns this type. If the response
+    has replay entries, the guard reserved them before the value was returned.
+    """
+
+
+class ReplayProtectedClient:
+    """Reserves replay entries when a response is accepted as a login.
+
+    This client is opt-in because the guard needs a persistence layer that the SDK does not
+    provide. It exposes only `verify_login_response`; use the wrapped `GloveboxClient` for
+    every other method. `GloveboxClient.verify_response` does not reserve replay entries.
+    """
+
+    def __init__(self, client: GloveboxClient, replay_guard: ReplayGuard) -> None:
+        self._client = client
+        self._replay_guard = replay_guard
+
+    def verify_login_response(
+        self,
+        *,
+        message: PostMessage,
+        require: Requirement,
+    ) -> ReplayProtectedResponse:
+        """Verifies a response and reserves its replay entries (`response.verify`).
+
+        The guard reserves each entry before this method returns. The guard raises
+        `ReplayRefused` or `ReplayUnavailable` when it cannot, and then no response is
+        returned.
+        """
+        verified = self._client.verify_response(message=message, require=require)
+        if verified.replay:
+            self._replay_guard.lock(verified.replay_contract, verified.replay)
+        # `verify_response` validated the fields; only the type changes here.
+        return ReplayProtectedResponse.model_construct(**verified.__dict__)

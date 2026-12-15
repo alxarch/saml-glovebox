@@ -22,6 +22,8 @@ from saml_glovebox.client import (
     LimitExceeded,
     MalformedMessage,
     MetadataUnusable,
+    ReplayProtectedClient,
+    ReplayProtectedResponse,
     ReplayRefused,
     ReplayUnavailable,
     SignatureRefused,
@@ -335,10 +337,10 @@ UNSOLICITED = UnsolicitedRequirement(
 POST = PostMessage(binding="post", encoded="PHI=")
 
 CALLS = [
-    ("process_info", {}, "process.info", None, PROCESS_INFO, ProcessInfo),
-    ("rpc_discover", {}, "rpc.discover", None, {"openrpc": "1.3.2"}, dict),
+    ("get_process_info", {}, "process.info", None, PROCESS_INFO, ProcessInfo),
+    ("discover_rpc", {}, "rpc.discover", None, {"openrpc": "1.3.2"}, dict),
     (
-        "metadata_self",
+        "get_self_metadata",
         {},
         "metadata.self",
         None,
@@ -350,7 +352,7 @@ CALLS = [
         SelfMetadata,
     ),
     (
-        "response_verify",
+        "verify_response",
         {
             "message": PostMessage(binding="post", encoded="PHI="),
             "require": SolicitedRequirement(
@@ -374,7 +376,7 @@ CALLS = [
         VerifiedResponse,
     ),
     (
-        "response_verify",
+        "verify_response",
         {
             "message": PostMessage(binding="post", encoded="PHI="),
             "require": UnsolicitedRequirement(
@@ -393,7 +395,7 @@ CALLS = [
         VerifiedResponse,
     ),
     (
-        "authn_request_decode",
+        "decode_authn_request",
         {"message": RedirectMessage(binding="redirect", query="SAMLRequest=x&a=b")},
         "authn_request.decode",
         {"message": {"binding": "redirect", "query": "SAMLRequest=x&a=b"}},
@@ -401,7 +403,7 @@ CALLS = [
         DecodedAuthnRequest,
     ),
     (
-        "authn_request_decode",
+        "decode_authn_request",
         {"message": PostMessage(binding="post", encoded="PHE=")},
         "authn_request.decode",
         {"message": {"binding": "post", "encoded": "PHE="}},
@@ -409,7 +411,7 @@ CALLS = [
         DecodedAuthnRequest,
     ),
     (
-        "logout_request_verify",
+        "verify_logout_request",
         {
             "message": RedirectMessage(binding="redirect", query="SAMLRequest=x"),
             "issuer": "https://idp",
@@ -423,7 +425,7 @@ CALLS = [
         VerifiedLogoutRequest,
     ),
     (
-        "logout_request_verify",
+        "verify_logout_request",
         {
             "message": PostMessage(binding="post", encoded="PHg="),
             "issuer": "https://idp",
@@ -434,7 +436,7 @@ CALLS = [
         VerifiedLogoutRequest,
     ),
     (
-        "logout_response_verify",
+        "verify_logout_response",
         {
             "message": RedirectMessage(binding="redirect", query="SAMLResponse=x"),
             "request_id": "_9c",
@@ -450,7 +452,7 @@ CALLS = [
         VerifiedLogoutResponse,
     ),
     (
-        "authn_request_create",
+        "create_authn_request",
         {
             "idp": "https://idp",
             "binding": "redirect",
@@ -470,7 +472,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
-        "authn_request_create",
+        "create_authn_request",
         {"idp": "https://idp"},
         "authn_request.create",
         {"idp": "https://idp"},
@@ -478,7 +480,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
-        "response_create",
+        "create_response",
         {
             "sp": "https://sp",
             "destination": "https://sp/acs",
@@ -508,7 +510,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
-        "response_create",
+        "create_response",
         {
             "sp": "https://sp",
             "status": Status(code="urn:oasis:names:tc:SAML:2.0:status:Responder"),
@@ -522,7 +524,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
-        "logout_request_create",
+        "create_logout_request",
         {
             "peer": "https://idp",
             "name_id": NameId(value="u", format="urn:f"),
@@ -538,7 +540,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
-        "logout_response_create",
+        "create_logout_response",
         {"peer": "https://idp", "in_response_to": "_l1", "binding": "post"},
         "logout_response.create",
         {"peer": "https://idp", "in_response_to": "_l1", "binding": "post"},
@@ -546,7 +548,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
-        "metadata_describe",
+        "describe_metadata",
         {
             "entity": "https://sp",
             "extension_names": [ExtensionName(namespace="urn:ui", name="UIInfo")],
@@ -560,7 +562,7 @@ CALLS = [
         MetadataDescription,
     ),
     (
-        "metadata_describe",
+        "describe_metadata",
         {"entity": "https://idp", "role": "idp"},
         "metadata.describe",
         {"entity": "https://idp", "role": "idp"},
@@ -585,10 +587,10 @@ def test_request_and_result(function, arguments, method, params, result, model):
 def test_the_eidas_member_has_the_form_of_the_role():
     client, _ = client_with(DESCRIPTION)
     assert isinstance(
-        client.metadata_describe(entity="https://sp").eidas, DescriptorSpEidas
+        client.describe_metadata(entity="https://sp").eidas, DescriptorSpEidas
     )
     client, _ = client_with(IDP_DESCRIPTION)
-    eidas = client.metadata_describe(entity="https://idp").eidas
+    eidas = client.describe_metadata(entity="https://idp").eidas
     assert isinstance(eidas, DescriptorIdpEidas)
     assert eidas.node_country == "DE"
 
@@ -596,12 +598,12 @@ def test_the_eidas_member_has_the_form_of_the_role():
 def test_parameters_are_keyword_only():
     client, _ = client_with(VERIFIED_RESPONSE)
     with pytest.raises(TypeError):
-        client.response_verify("PHI=")
+        client.verify_response("PHI=")
 
 
 def test_result_types():
     client, _ = client_with(VERIFIED_RESPONSE)
-    verified = client.response_verify(message=POST, require=UNSOLICITED)
+    verified = client.verify_response(message=POST, require=UNSOLICITED)
     (assertion,) = verified.assertions
     assert isinstance(assertion, Assertion)
     assert assertion.subject.name_id.value == "u7x2k"
@@ -629,10 +631,15 @@ def verified_with_replay(entries):
 
 def test_the_replay_guard_reserves_the_entries():
     guard = FakeReplayGuard()
-    client = GloveboxClient(
-        FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0, guard
+    client = ReplayProtectedClient(
+        GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        guard,
     )
-    client.response_verify(message=POST, require=UNSOLICITED)
+    verified = client.verify_login_response(message=POST, require=UNSOLICITED)
+    assert isinstance(verified, ReplayProtectedResponse)
+    assert verified.model_dump(mode="json", exclude_none=True) == verified_with_replay(
+        [REPLAY_ENTRY]
+    )
     contract, entries = guard.calls[0]
     assert contract.dialect == "postgres"
     assert [entry.model_dump(mode="json") for entry in entries] == [REPLAY_ENTRY]
@@ -640,8 +647,10 @@ def test_the_replay_guard_reserves_the_entries():
 
 def test_the_replay_guard_is_not_called_for_no_entries():
     guard = FakeReplayGuard()
-    client = GloveboxClient(FakeTransport(VERIFIED_RESPONSE), 4.0, guard)
-    client.response_verify(message=POST, require=UNSOLICITED)
+    client = ReplayProtectedClient(
+        GloveboxClient(FakeTransport(VERIFIED_RESPONSE), 4.0), guard
+    )
+    client.verify_login_response(message=POST, require=UNSOLICITED)
     assert guard.calls == []
 
 
@@ -654,17 +663,37 @@ def test_the_replay_guard_is_not_called_for_no_entries():
 )
 def test_a_replay_error_refuses_the_login(error):
     guard = FakeReplayGuard(error)
-    client = GloveboxClient(
-        FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0, guard
+    client = ReplayProtectedClient(
+        GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        guard,
     )
     with pytest.raises(type(error)) as raised:
-        client.response_verify(message=POST, require=UNSOLICITED)
+        client.verify_login_response(message=POST, require=UNSOLICITED)
     assert raised.value is error
+
+
+def test_verify_response_does_not_reserve_replay_entries():
+    client = GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0)
+    verified = client.verify_response(message=POST, require=UNSOLICITED)
+    assert type(verified) is VerifiedResponse
+
+
+def test_the_protected_client_does_not_expose_verify_response():
+    guard = FakeReplayGuard()
+    base = GloveboxClient(FakeTransport(VERIFIED_RESPONSE), 4.0)
+    client = ReplayProtectedClient(base, guard)
+    assert not hasattr(client, "verify_response")
+
+
+def test_verify_logout_request_requires_the_issuer():
+    client, _ = client_with()
+    with pytest.raises(TypeError):
+        client.verify_logout_request(message=POST)
 
 
 def test_extra_limits_are_kept():
     client, _ = client_with(PROCESS_INFO)
-    assert client.process_info().limits.model_extra == {"other_limit": 14}
+    assert client.get_process_info().limits.model_extra == {"other_limit": 14}
 
 
 @pytest.mark.parametrize(
@@ -688,7 +717,7 @@ def test_error_classes(code, cls, reason):
     data = {"reason": reason, "detail": "some_detail"}
     client, _ = client_with(RpcError(code, "text", data))
     with pytest.raises(cls) as error:
-        client.response_verify(message=POST, require=UNSOLICITED)
+        client.verify_response(message=POST, require=UNSOLICITED)
     assert isinstance(error.value, GloveboxRefusal) and isinstance(
         error.value, GloveboxError
     )
@@ -716,7 +745,7 @@ def test_metadata_missing_has_the_path():
     }
     client, transport = client_with(RpcError(-32004, "no metadata", data))
     with pytest.raises(MetadataUnusable) as error:
-        client.authn_request_create(idp="https://idp")
+        client.create_authn_request(idp="https://idp")
     assert (error.value.cause, error.value.entity, error.value.path) == (
         "missing",
         "https://idp",
@@ -729,7 +758,7 @@ def test_condition_failed_has_the_check():
     data = {"reason": "condition", "detail": "expired", "check": "time"}
     client, _ = client_with(RpcError(-32005, "x", data))
     with pytest.raises(ConditionFailed) as error:
-        client.response_verify(message=POST, require=UNSOLICITED)
+        client.verify_response(message=POST, require=UNSOLICITED)
     assert error.value.check == "time"
 
 
@@ -740,7 +769,7 @@ def test_condition_failed_has_the_check():
 def test_unknown_error_shapes(data):
     client, _ = client_with(RpcError(-32099, "new", data))
     with pytest.raises(GloveboxRefusal) as error:
-        client.process_info()
+        client.get_process_info()
     assert type(error.value) is GloveboxRefusal
     assert error.value.code == -32099
     assert error.value.data == data
@@ -749,7 +778,7 @@ def test_unknown_error_shapes(data):
 def test_no_reply_is_not_sent_again():
     client, transport = client_with(NoReply("timeout"), ENCODED, timeout=4.0)
     with pytest.raises(GloveboxUnavailable) as error:
-        client.authn_request_create(idp="https://idp")
+        client.create_authn_request(idp="https://idp")
     assert isinstance(error.value, GloveboxError)
     assert isinstance(error.value.__cause__, NoReply)
     assert transport.calls == [("authn_request.create", {"idp": "https://idp"}, 4.0)]
@@ -769,19 +798,19 @@ def test_no_reply_is_not_sent_again():
 def test_unexpected_result(result):
     client, _ = client_with(result)
     with pytest.raises(UnexpectedResult):
-        client.authn_request_create(idp="https://idp")
+        client.create_authn_request(idp="https://idp")
 
 
 def test_rpc_discover_needs_an_object():
     client, _ = client_with([])
     with pytest.raises(UnexpectedResult):
-        client.rpc_discover()
+        client.discover_rpc()
 
 
 def test_invalid_parameters_are_refused_before_the_call():
     client, transport = client_with()
     with pytest.raises(ValueError):
-        client.authn_request_create(idp="https://idp", binding="artifact")
+        client.create_authn_request(idp="https://idp", binding="artifact")
     assert transport.calls == []
 
 
@@ -879,13 +908,13 @@ def real_client(tmp_path):
 def test_real_process_info(real_client, caplog):
     client, transport, metadata_dir = real_client
     caplog.set_level(logging.DEBUG, logger="saml-glovebox.test.real")
-    info = client.process_info()
+    info = client.get_process_info()
     assert info.name == "saml-glovebox"
     assert info.entity.entity_id == "https://sp.example.org/sp"
     assert info.entity.role == "sp"
     assert "response.verify" in info.methods
     assert info.metadata_dir == str(metadata_dir)
-    assert client.rpc_discover()["openrpc"]
+    assert client.discover_rpc()["openrpc"]
     # The stderr lines of the process are in the log when the call returns.
     assert any(
         getattr(record, "saml_glovebox_method", None) == "process.info"
@@ -897,20 +926,20 @@ def test_real_process_info(real_client, caplog):
 def test_real_refusals(real_client):
     client, transport, metadata_dir = real_client
     with pytest.raises(GloveboxRefusal) as error:
-        client.response_verify(
+        client.verify_response(
             message=PostMessage(binding="post", encoded="bm90IHhtbA=="),
             require=UNSOLICITED,
         )
     assert error.value.reason and error.value.detail
     with pytest.raises(MetadataUnusable) as missing:
-        client.authn_request_create(idp="https://idp.example.org/idp")
+        client.create_authn_request(idp="https://idp.example.org/idp")
     assert missing.value.cause == "missing"
     assert missing.value.entity == "https://idp.example.org/idp"
     assert missing.value.path.startswith(str(metadata_dir))
     with pytest.raises(MetadataUnusable):
-        client.metadata_describe(entity="https://idp.example.org/idp")
+        client.describe_metadata(entity="https://idp.example.org/idp")
     # A method that is not for the role of the process is a fault of the deployment.
     with pytest.raises(InvalidRequest) as wrong_role:
-        client.authn_request_decode(message=PostMessage(binding="post", encoded="PHg+"))
+        client.decode_authn_request(message=PostMessage(binding="post", encoded="PHg+"))
     assert (wrong_role.value.code, wrong_role.value.detail) == (-32601, "role")
     # A refusal is a reply: each call had its own process, which stopped with status 0.
