@@ -8,6 +8,7 @@
 
 #include "base64.hpp"
 #include "descriptor.hpp"
+#include "descriptor_forms.hpp"
 #include "files.hpp"
 #include "handles.hpp"
 #include "limits.hpp"
@@ -263,6 +264,17 @@ bool has_content(const xml::Element &element) {
     return !element.children.empty() || !element.caller_content.empty();
 }
 
+// The declarations of the root, from the same table that the predicate of an extension
+// value uses.
+static std::vector<xml::Namespace> root_namespaces() {
+    std::vector<xml::Namespace> namespaces;
+    for (const WriterNamespace &item : descriptor_root_namespaces()) {
+        namespaces.push_back(
+            xml::Namespace{.prefix = std::string(item.prefix), .uri = std::string(item.uri)});
+    }
+    return namespaces;
+}
+
 // The decimal text of a key size, or nothing.
 static std::optional<std::string> key_bits_text(const std::optional<KeyBits> &bits) {
     if (!bits.has_value()) {
@@ -386,22 +398,7 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
             },
         // The fixed prefixes. xs is for the value of xsi:type: the signature names it in
         // its PrefixList.
-        .namespaces =
-            {
-                {"md", xml::NS_METADATA},
-                {"ds", xml::NS_DSIG},
-                {"saml", xml::NS_SAML},
-                {"xsi", xml::NS_XSI},
-                {"xs", xml::NS_XS},
-                {"alg", xml::NS_ALG},
-                {"mdattr", xml::NS_MDATTR},
-                {"mdrpi", xml::NS_MDRPI},
-                {"mdui", xml::NS_MDUI},
-                {"shibmd", xml::NS_SHIBMD},
-                {"eidas", xml::NS_EIDAS},
-                {"idpdisc", xml::NS_IDPDISC},
-                {"xenc11", xml::NS_XENC11},
-            },
+        .namespaces = root_namespaces(),
     };
     xml::Element extensions = entity_extensions_element(form);
     if (has_content(extensions)) {

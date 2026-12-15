@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "xml/names.hpp"
+
 // The namespaces that an extension element and the attribute of an extension element
 // cannot have. SPECIFICATION.md, section 13.1.4.
 static const std::vector<std::string_view> RESERVED_NAMESPACES = {
@@ -30,12 +32,32 @@ static const std::vector<std::string_view> RESERVED_NAMESPACES = {
     "http://www.w3.org/2000/xmlns/",
 };
 
-// The prefixes that the XML writer uses. An extension value with the form of a QName with
-// one of these prefixes is refused: the JSON has no prefixes. `x` and digits are the
-// prefixes that libxml2 makes.
-static const std::vector<std::string_view> WRITER_PREFIXES = {
-    "md",    "ds",    "saml",    "samlp", "alg", "mdui", "mdattr", "shibmd",
-    "eidas", "mdrpi", "idpdisc", "xenc",  "xsi", "xs",   "xml",    "xmlns",
+// The declarations of the root of a written descriptor. The XML writer uses this table, so
+// a new prefix of the root is also a prefix that an extension value cannot have.
+static const std::vector<WriterNamespace> ROOT_NAMESPACES = {
+    {"md", xml::NS_METADATA},
+    {"ds", xml::NS_DSIG},
+    {"saml", xml::NS_SAML},
+    {"xsi", xml::NS_XSI},
+    {"xs", xml::NS_XS},
+    {"alg", xml::NS_ALG},
+    {"mdattr", xml::NS_MDATTR},
+    {"mdrpi", xml::NS_MDRPI},
+    {"mdui", xml::NS_MDUI},
+    {"shibmd", xml::NS_SHIBMD},
+    {"eidas", xml::NS_EIDAS},
+    {"idpdisc", xml::NS_IDPDISC},
+    {"xenc11", xml::NS_XENC11},
+};
+
+// The other prefixes that a writer of this process declares, or that XML reserves. An
+// extension value with the form of a QName with one of these prefixes is refused too.
+// `x` and digits are the prefixes that libxml2 makes.
+static const std::vector<std::string_view> OTHER_WRITER_PREFIXES = {
+    "samlp",
+    "xenc",
+    "xml",
+    "xmlns",
 };
 
 // The attribute xml:lang of an extension element: the one attribute of a reserved
@@ -135,6 +157,42 @@ bool is_http_url(std::string_view text) {
 // "mailto:" and a token.
 bool is_mailto(std::string_view text) {
     return text.starts_with("mailto:") && is_token(text.substr(7));
+}
+
+// The base64 text of the schema: whole groups of four, with the padding at the end.
+bool is_der_base64(std::string_view text) {
+    if (text.empty() || text.size() % 4 != 0) {
+        return false;
+    }
+    size_t padding = 0;
+    if (text.ends_with("==")) {
+        padding = 2;
+    } else if (text.ends_with("=")) {
+        padding = 1;
+    }
+    if (padding > 0 && text.size() < 8) {
+        return false;
+    }
+    for (size_t i = 0; i < text.size() - padding; i++) {
+        char character = text[i];
+        bool permitted = is_ascii_letter(character) || is_ascii_digit(character) ||
+                         character == '+' || character == '/';
+        if (!permitted) {
+            return false;
+        }
+    }
+    for (size_t i = text.size() - padding; i < text.size(); i++) {
+        if (text[i] != '=') {
+            return false;
+        }
+    }
+    return true;
+}
+
+// An ISO 3166-1 alpha-2 code: two ASCII capital letters.
+bool is_node_country(std::string_view text) {
+    return text.size() == 2 && text[0] >= 'A' && text[0] <= 'Z' && text[1] >= 'A' &&
+           text[1] <= 'Z';
 }
 
 // The definition `lang`: [A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*.
@@ -249,10 +307,19 @@ bool is_reserved_namespace(std::string_view uri) {
     return false;
 }
 
-// True for a prefix that the XML writer uses: a word of WRITER_PREFIXES, or "x" and
-// digits.
+const std::vector<WriterNamespace> &descriptor_root_namespaces() {
+    return ROOT_NAMESPACES;
+}
+
+// True for a prefix that the XML writer uses: a prefix of ROOT_NAMESPACES, a prefix of
+// OTHER_WRITER_PREFIXES, or "x" and digits.
 static bool is_writer_prefix(std::string_view prefix) {
-    for (std::string_view known : WRITER_PREFIXES) {
+    for (const WriterNamespace &known : ROOT_NAMESPACES) {
+        if (prefix == known.prefix) {
+            return true;
+        }
+    }
+    for (std::string_view known : OTHER_WRITER_PREFIXES) {
         if (prefix == known) {
             return true;
         }
@@ -276,6 +343,11 @@ bool is_extension_value(std::string_view text) {
             return false;
         }
     }
+    std::optional<std::string_view> prefix = qname_prefix(text);
+    return !prefix.has_value() || !is_writer_prefix(prefix.value());
+}
+
+std::optional<std::string_view> qname_prefix(std::string_view text) {
     size_t start = 0;
     size_t end = text.size();
     while (start < end && is_edge_space(text[start])) {
@@ -286,12 +358,14 @@ bool is_extension_value(std::string_view text) {
     }
     std::string_view core = text.substr(start, end - start);
     size_t colon = core.find(':');
-    if (colon == std::string_view::npos) {
-        return true;
+    if (colon == std::string_view::npos || colon == 0) {
+        return std::nullopt;
     }
-    bool qname =
-        is_writer_prefix(core.substr(0, colon)) && is_extension_name(core.substr(colon + 1));
-    return !qname;
+    if (!is_extension_name(core.substr(0, colon)) ||
+        !is_extension_name(core.substr(colon + 1))) {
+        return std::nullopt;
+    }
+    return core.substr(0, colon);
 }
 
 // The name of an attribute of an extension element: the local name, or "{namespace}local"

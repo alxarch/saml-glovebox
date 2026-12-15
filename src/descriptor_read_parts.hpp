@@ -68,10 +68,6 @@ DescriptorError xml_error(const std::string &number, const std::string &message)
 // "{urn:oasis:names:tc:SAML:2.0:metadata}KeyDescriptor".
 std::string name_text(const xml::Name &name);
 
-// True if an element of the namespace `uri` is never an extension element
-// (descriptor-XML-10): the model has types for the namespace, or keeps it.
-bool is_reserved(std::string_view uri);
-
 // ---- The parts of one element ----
 
 // The parts of an element. Throws descriptor-XML-14 for a processing instruction, and

@@ -5,7 +5,20 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
+#include <vector>
+
+// One namespace declaration of the root of a written descriptor.
+struct WriterNamespace {
+    std::string_view prefix;
+    std::string_view uri;
+};
+
+// The namespace declarations of the root of a written descriptor. The predicate of an
+// extension value uses these prefixes: a written descriptor cannot carry a value with the
+// form of a QName prefix, because the JSON has no prefixes.
+const std::vector<WriterNamespace> &descriptor_root_namespaces();
 
 // True if the text has `maximum` bytes at most and no U+FFFE or U+FFFF
 // (descriptor-TEXT-01 and descriptor-TEXT-02).
@@ -27,6 +40,12 @@ bool is_http_url(std::string_view text);
 // "mailto:" and a token.
 bool is_mailto(std::string_view text);
 
+// The base64 text of the schema: whole groups of four, with the padding at the end.
+bool is_der_base64(std::string_view text);
+
+// An ISO 3166-1 alpha-2 code: two ASCII capital letters.
+bool is_node_country(std::string_view text);
+
 // The definition `lang`: [A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*.
 bool is_lang(std::string_view text);
 
@@ -42,6 +61,10 @@ bool is_keyword(std::string_view text);
 
 // The definition `extension_name`: [A-Za-z_][A-Za-z0-9._-]*.
 bool is_extension_name(std::string_view text);
+
+// The prefix of `text` when its form, without white space at the ends, is a QName whose
+// local name is an extension name, or nothing.
+std::optional<std::string_view> qname_prefix(std::string_view text);
 
 // True for a namespace that an extension element and its attributes cannot have.
 // SPECIFICATION.md, section 13.1.4.

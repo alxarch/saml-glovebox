@@ -10,6 +10,7 @@
 #include "descriptor_read_parts.hpp"
 
 #include "descriptor.hpp"
+#include "descriptor_forms.hpp"
 #include "descriptor_rules.hpp"
 #include "descriptor_xml.hpp"
 #include "text.hpp"
@@ -42,6 +43,9 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
     Marked marked = marked_parts(element);
     expect_all_taken(marked);
     expect_no_text(marked);
+    if (marked.parts.elements.empty()) {
+        throw xml_error("01", "md:Extensions of the entity has no child element");
+    }
     size_t count = 0;
     bool registration = false;
     bool entity_attributes = false;
@@ -126,7 +130,7 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             if (!method.parts.elements.empty()) {
                 throw xml_error("01", "an element of algorithm support has a child element");
             }
-        } else if (is_reserved(name.namespace_uri)) {
+        } else if (is_reserved_namespace(name.namespace_uri)) {
             throw xml_error("10", "md:Extensions of the entity has the element " + where +
                                       ", which the descriptor has no type for at that place");
         } else {
@@ -214,6 +218,9 @@ static void expect_valid(const SamlDescriptor &descriptor) {
     try {
         json::decode_descriptor(json::encode_descriptor(Descriptor{descriptor}));
         problems = descriptor_rule_problems(descriptor);
+        for (const DescriptorProblem &problem : descriptor_certificate_problems(descriptor)) {
+            problems.push_back(problem);
+        }
         for (const DescriptorProblem &problem : descriptor_profile_problems(descriptor)) {
             problems.push_back(problem);
         }

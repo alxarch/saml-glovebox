@@ -26,6 +26,15 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Configured metadata directory writable by others | `test_start.py`, `MetadataDirectoryTest.test_configured_directory_must_not_be_writable_by_others` |
 | Self-test of the Fil-C libraries with a fixed signature and the local key | `test_start.py`, `StartTest.test_self_test` |
 
+## Descriptor JSON and XML
+
+| Rule | Test |
+| --- | --- |
+| One form predicate for each text definition in the JSON decoder and the XML reader; reserved namespaces in one table | `src/testing/descriptor_json_tests.cpp`; `src/testing/descriptor_xml_tests.cpp` |
+| Extension values cannot look like a QName with a prefix of the writer, including `xenc11`, while other colon-containing values round-trip | `test_descriptor.py`, `DescriptorTest.test_extension_value_with_a_writer_prefix_is_refused`; `src/testing/descriptor_json_tests.cpp` |
+| The strict reader refuses an empty `md:Extensions` instead of dropping it | `src/testing/descriptor_xml_tests.cpp` |
+| `descriptor-CERT-02` compares the decoded DER of certificates in one check | `test_start.py`, `KeyPairingTest.test_one_certificate_in_two_keys_with_a_use_in_common` |
+
 ## XML rules and limits
 
 | Rule | Test |

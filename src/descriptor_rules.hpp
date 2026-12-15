@@ -15,10 +15,8 @@
 //   descriptor-LANG-01      in a list of ui_info, a language is there one time;
 //   descriptor-ATTR-01      in entity_attributes, a name with its name format is there one time;
 //   descriptor-ALG-02       max_key_bits is not less than min_key_bits;
-//   descriptor-EXT-01       an extensions list has 256 elements at most in all its levels;
-//   descriptor-CERT-02      a certificate source is not in two keys that have a use in common.
-// json::decode_descriptor checks descriptor-JSON-01, -ID-01, -TEXT-01 and -TEXT-02. The start
-// checks descriptor-CERT-02 again on the DER bytes of the certificates.
+//   descriptor-EXT-01       an extensions list has 256 elements at most in all its levels.
+// json::decode_descriptor checks descriptor-JSON-01, -ID-01, -TEXT-01 and -TEXT-02.
 std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &descriptor);
 
 // descriptor-CERT-02 on the DER bytes of the certificates of a resolved descriptor

@@ -4,33 +4,8 @@
 #include "descriptor_read_parts.hpp"
 
 #include "descriptor.hpp"
+#include "descriptor_forms.hpp"
 #include "text.hpp"
-
-// The namespaces that the model has types for, or that are kept: an element of one of them
-// is never an extension element (descriptor-XML-10).
-static const std::vector<std::string_view> RESERVED_NAMESPACES = {
-    "urn:oasis:names:tc:SAML:2.0:metadata",
-    "urn:oasis:names:tc:SAML:2.0:assertion",
-    "urn:oasis:names:tc:SAML:2.0:protocol",
-    "http://www.w3.org/2000/09/xmldsig#",
-    "http://www.w3.org/2009/xmldsig11#",
-    "http://www.w3.org/2007/05/xmldsig-more#",
-    "http://www.w3.org/2001/04/xmlenc#",
-    "http://www.w3.org/2009/xmlenc11#",
-    "urn:oasis:names:tc:SAML:metadata:algsupport",
-    "urn:oasis:names:tc:SAML:metadata:ui",
-    "urn:oasis:names:tc:SAML:metadata:attribute",
-    "urn:oasis:names:tc:SAML:metadata:rpi",
-    "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol",
-    "urn:oasis:names:tc:SAML:profiles:SSO:request-init",
-    "urn:mace:shibboleth:metadata:1.0",
-    "http://eidas.europa.eu/saml-extensions",
-    "http://refeds.org/metadata",
-    "http://www.w3.org/2001/XMLSchema-instance",
-    "http://www.w3.org/2001/XMLSchema",
-    "http://www.w3.org/XML/1998/namespace",
-    "http://www.w3.org/2000/xmlns/",
-};
 
 // ---- Errors ----
 
@@ -43,15 +18,6 @@ std::string name_text(const xml::Name &name) {
         return std::string(name.local_name);
     }
     return "{" + std::string(name.namespace_uri) + "}" + std::string(name.local_name);
-}
-
-bool is_reserved(std::string_view uri) {
-    for (std::string_view reserved : RESERVED_NAMESPACES) {
-        if (uri == reserved) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // ---- The parts of one element ----

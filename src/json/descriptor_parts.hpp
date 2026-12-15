@@ -29,6 +29,7 @@
 #include <rfl/json.hpp>
 
 #include "../algorithms.hpp"
+#include "../descriptor_forms.hpp"
 #include "../items.hpp"
 #include "../profiles/profiles.hpp"
 #include "../words.hpp"
@@ -69,46 +70,40 @@ struct WordParser {
 
 // ---- The values with a form and the lists with a number of items ----
 //
-// The patterns of descriptor.schema.json for ctre: a full match of the bytes, \xHH for a
-// byte, and "-" escaped in a class. A byte of 0x80 or more is a part of a character that is
-// not ASCII, and agrees with a class with "^". A pattern has no lookahead over the full
-// text: ctre goes one level deeper for each byte there, and a long text overflows the
-// stack. Each pattern agrees with the same texts as the pattern of the schema.
+// The form of each text is one predicate of descriptor_forms.cpp. The JSON validator calls
+// the same function that the XML reader, metadata.describe and the extension checks call.
+// It has no second pattern of its own.
 
-using UriPattern =
-    rfl::PatternValidator<R"(^[A-Za-z][A-Za-z0-9+.\-]*:[^\x00-\x20\x7f]+$)", "an absolute URI">;
-using HttpUrlPattern =
-    rfl::PatternValidator<R"(^https?://[^\x00-\x20\x7f]+$)", "an http or https URL">;
-using LangPattern =
-    rfl::PatternValidator<R"(^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$)", "a language tag">;
-// The definition `text`: parts with no white space and no control character, with white
-// space between two parts.
-using TextPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
-                                          "a text with no white space at its ends">;
-using TokenPattern = rfl::PatternValidator<R"(^[^\x00-\x20\x7f]+$)", "a text with no white space">;
-using PathPattern = rfl::PatternValidator<R"(^[^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*$)",
-                                          "a path with no white space at its ends">;
+template <bool (*Validate)(std::string_view), class NameLiteral> struct FormValidator {
+    using Name = NameLiteral;
+
+    static bool validate(const std::string &text) {
+        return Validate(text);
+    }
+};
+
+using UriPattern = FormValidator<is_uri, rfl::Literal<"an absolute URI">>;
+using HttpUrlPattern = FormValidator<is_http_url, rfl::Literal<"an http or https URL">>;
+using LangPattern = FormValidator<is_lang, rfl::Literal<"a language tag">>;
+using TextPattern =
+    FormValidator<is_text, rfl::Literal<"a text with no white space at its ends">>;
+using TokenPattern = FormValidator<is_token, rfl::Literal<"a text with no white space">>;
+using PathPattern = FormValidator<is_text, rfl::Literal<"a path with no white space at its ends">>;
 using DerBase64Pattern =
-    rfl::PatternValidator<R"(^([A-Za-z0-9+/]{4})+([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$)",
-                          "base64 text with no white space">;
-using LogoUrlPattern = rfl::PatternValidator<
-    R"(^(https?://[^\x00-\x20\x7f]+|data:image/(png|jpeg|gif|webp)[;,][^\x00-\x20\x7f]*)$)",
-    "an http or https URL, or a data URL of an image">;
-using KeywordPattern = rfl::PatternValidator<R"(^[^\x00-\x20+]+( [^\x00-\x20+]+)*$)", "a keyword">;
+    FormValidator<is_der_base64, rfl::Literal<"base64 text with no white space">>;
+using LogoUrlPattern = FormValidator<
+    is_logo_url, rfl::Literal<"an http or https URL, or a data URL of an image">>;
+using KeywordPattern = FormValidator<is_keyword, rfl::Literal<"a keyword">>;
 using ExtensionNamePattern =
-    rfl::PatternValidator<R"(^[A-Za-z_][A-Za-z0-9._\-]*$)", "an XML name with no prefix">;
-// The definition `extension_value`: the two forms of the schema, with and without a line
-// feed at the end, are one class of characters.
+    FormValidator<is_extension_name, rfl::Literal<"an XML name with no prefix">>;
 using ExtensionValuePattern =
-    rfl::PatternValidator<R"(^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$)", "a value of an extension">;
+    FormValidator<is_extension_value, rfl::Literal<"a value of an extension">>;
 using AttributeValuePattern =
-    rfl::PatternValidator<R"(^([^\x00-\x20]+([ \t\r\n]+[^\x00-\x20]+)*)?$)",
-                          "a text with no white space at its ends">;
-using NodeCountryPattern = rfl::PatternValidator<R"(^[A-Z]{2}$)", "an ISO 3166-1 alpha-2 code">;
-using EmailPattern = rfl::PatternValidator<R"(^mailto:[^\x00-\x20\x7f]+$)", "a mailto: URI">;
-using UtcTimePattern =
-    rfl::PatternValidator<R"(^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$)",
-                          "a UTC time">;
+    FormValidator<is_text, rfl::Literal<"a text with no white space at its ends">>;
+using NodeCountryPattern =
+    FormValidator<is_node_country, rfl::Literal<"an ISO 3166-1 alpha-2 code">>;
+using EmailPattern = FormValidator<is_mailto, rfl::Literal<"a mailto: URI">>;
+using UtcTimePattern = FormValidator<is_utc_time, rfl::Literal<"a UTC time">>;
 
 // The characters of a text that the schema counts: the code points of UTF-8, not the bytes
 // (descriptor_texts.cpp).

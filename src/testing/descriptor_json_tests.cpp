@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "../descriptor_forms.hpp"
 #include "../descriptor_model.hpp"
 #include "../descriptor_rules.hpp"
 #include "../descriptor_xml.hpp"
@@ -89,6 +90,38 @@ void run_descriptor_json_tests() {
     run_test("descriptor rule default index is in the list", [&] {
         expect_rule_problem(replace_once(base, "\"default_index\": 0", "\"default_index\": 7"),
                             "descriptor-INDEX-02");
+    });
+    run_test("descriptor JSON refuses an extension value with a writer prefix", [&] {
+        std::vector<std::string> prefixes;
+        for (const WriterNamespace &item : descriptor_root_namespaces()) {
+            prefixes.push_back(std::string(item.prefix));
+        }
+        for (std::string_view other : {"samlp", "xenc", "xml", "xmlns", "x9"}) {
+            prefixes.push_back(std::string(other));
+        }
+        for (const std::string &prefix : prefixes) {
+            for (const std::string &value :
+                 {prefix + ":Name", " " + prefix + ":Name "}) {
+                const std::string text = replace_once(
+                    ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
+                    "\"text\": \"" + value + "\"");
+                expect_decode_error(text, "descriptor-JSON-02");
+            }
+        }
+    });
+    run_test("descriptor JSON and XML accept colon-containing values that are not QNames", [&] {
+        DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
+        for (const std::string &value :
+             {"urn:example:value", "otherprefix:Name", "md: Name", "md:", "http://example.org/a"}) {
+            const std::string text = replace_once(
+                ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
+                "\"text\": \"" + value + "\"");
+            const SamlDescriptor descriptor = saml_of(json::decode_descriptor(text));
+            const SamlDescriptor resolved = resolve_descriptor(descriptor, ".");
+            const std::string xml = written_xml(resolved, issuance);
+            const ReadDescriptor read = read_xml(xml, {profiles::WEB_SSO});
+            CHECK(read.descriptor == resolved);
+        }
     });
     run_test("descriptor XML round-trip examples are valid", [&] {
         DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};

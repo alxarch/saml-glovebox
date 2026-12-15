@@ -106,6 +106,12 @@ void run_descriptor_xml_tests() {
         base.find("</md:SPSSODescriptor>") + std::string("</md:SPSSODescriptor>").size();
     const std::string role = base.substr(role_start, role_end - role_start);
     const std::string two_roles = base.substr(0, role_end) + role + base.substr(role_end);
+    const auto empty_extensions = [&](size_t start) {
+        const size_t begin = base.find("<md:Extensions>", start);
+        const size_t end = base.find("</md:Extensions>", begin) +
+                           std::string("</md:Extensions>").size();
+        return base.substr(0, begin) + "<md:Extensions/>" + base.substr(end);
+    };
     struct XmlErrorCase {
         std::string_view name;
         std::string xml;
@@ -164,6 +170,9 @@ void run_descriptor_xml_tests() {
                       "Location=\"https://sp.example.org/acs/2\" index=\"1\" isDefault=\"true\""),
          "descriptor-XML-09"},
         {"a QName in a value", replace_once(base, ">four<", ">md:Name<"), "descriptor-XML-12"},
+        {"an empty md:Extensions of the entity", empty_extensions(0), "descriptor-XML-01"},
+        {"an empty md:Extensions of the role", empty_extensions(role_start),
+         "descriptor-XML-01"},
         {"a processing instruction",
          replace_once(base, "<md:Organization>", "<md:Organization><?target data?>"),
          "descriptor-XML-14"},

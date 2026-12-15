@@ -1082,7 +1082,7 @@
       "maxLength": 4096,
       "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$|^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*\\n$",
       "not": {
-        "pattern": "^[ \\t\\r\\n]*(md|ds|saml|samlp|alg|mdui|mdattr|shibmd|eidas|mdrpi|idpdisc|xenc|xsi|xs|xml|xmlns|x[0-9]+):[A-Za-z_][A-Za-z0-9._-]*[ \\t\\r\\n]*$"
+        "pattern": "^[ \\t\\r\\n]*(md|ds|saml|samlp|alg|mdui|mdattr|shibmd|eidas|mdrpi|idpdisc|xenc|xenc11|xsi|xs|xml|xmlns|x[0-9]+):[A-Za-z_][A-Za-z0-9._-]*[ \\t\\r\\n]*$"
       }
     },
     "extension_attributes": {

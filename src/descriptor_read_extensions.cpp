@@ -3,6 +3,7 @@
 #include "descriptor_read_parts.hpp"
 
 #include "descriptor.hpp"
+#include "descriptor_forms.hpp"
 #include "text.hpp"
 
 static const char DISCOVERY_BINDING[] =
@@ -33,19 +34,14 @@ static size_t character_count(std::string_view text) {
 // Throws descriptor-XML-12 if a value has the form of a QName with a prefix that is in
 // scope at the element: the JSON has no prefixes, so it cannot hold such a value.
 static void expect_no_qname(xml::Node element, const std::string &value) {
-    std::string core(trim(value));
-    size_t colon = core.find(':');
-    if (colon == std::string::npos || colon == 0) {
+    std::optional<std::string_view> prefix = qname_prefix(value);
+    if (!prefix.has_value()) {
         return;
     }
-    std::string prefix = core.substr(0, colon);
-    if (prefix.find_first_of(" \t\r\n") != std::string::npos) {
-        return;
-    }
-    if (xml::prefix_namespace(element, prefix).has_value()) {
+    if (xml::prefix_namespace(element, prefix.value()).has_value()) {
         throw xml_error("12", "a value of an extension element has the form of a QName with "
                               "the prefix " +
-                                  prefix);
+                                  std::string(prefix.value()));
     }
 }
 
@@ -77,7 +73,7 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
     if (name.namespace_uri.empty()) {
         throw xml_error("01", "an extension element has no namespace");
     }
-    if (is_reserved(name.namespace_uri)) {
+    if (is_reserved_namespace(name.namespace_uri)) {
         throw xml_error("10", "the element " + name_text(name) +
                                   " is in a namespace that the descriptor reserves");
     }
@@ -104,7 +100,7 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
             }
             member = name_text(attribute.name);
         } else if (!attribute.name.namespace_uri.empty()) {
-            if (is_reserved(attribute.name.namespace_uri)) {
+            if (is_reserved_namespace(attribute.name.namespace_uri)) {
                 throw xml_error("10", "an extension element has an attribute of a namespace "
                                       "that the descriptor reserves");
             }
@@ -301,7 +297,7 @@ static UiInfo read_ui_info(xml::Node element) {
             information_urls.push_back(localized_url(child));
         } else if (name == xml::MDUI.PrivacyStatementURL) {
             privacy_statement_urls.push_back(localized_url(child));
-        } else if (is_reserved(name.namespace_uri)) {
+        } else if (is_reserved_namespace(name.namespace_uri)) {
             throw xml_error("10", "mdui:UIInfo has the element " + name_text(name) +
                                       ", which the descriptor has no type for");
         } else {
@@ -348,7 +344,7 @@ static DiscoHints read_disco_hints(xml::Node element) {
         } else if (name == xml::MDUI.GeolocationHint) {
             geolocation_hints.items.push_back(
                 {.text = collapsed_text(plain_text_element(child), where)});
-        } else if (is_reserved(name.namespace_uri)) {
+        } else if (is_reserved_namespace(name.namespace_uri)) {
             throw xml_error("10", "mdui:DiscoHints has the element " + where +
                                       ", which the descriptor has no type for");
         } else {
@@ -375,6 +371,9 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
     Marked marked = marked_parts(element);
     expect_all_taken(marked);
     expect_no_text(marked);
+    if (marked.parts.elements.empty()) {
+        throw xml_error("01", "md:Extensions of the role has no child element");
+    }
     RoleExtensions result;
     size_t count = 0;
     for (xml::Node child : marked.parts.elements) {
@@ -416,7 +415,7 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
             result.discovery_responses.push_back(endpoint);
         } else if (name == xml::EIDAS.NodeCountry && !result.node_country.has_value()) {
             result.node_country = exact_text(plain_text_element(child), where);
-        } else if (is_reserved(name.namespace_uri)) {
+        } else if (is_reserved_namespace(name.namespace_uri)) {
             throw xml_error("10", "md:Extensions of the role has the element " + where +
                                       ", which the descriptor has no type for at that place");
         } else {

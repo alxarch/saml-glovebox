@@ -129,16 +129,6 @@ static size_t extension_count(const std::optional<ExtensionList1> &elements) {
     return count;
 }
 
-// The JSON text of a certificate source, for a comparison of two sources.
-static std::string source_text(const DescriptorCertificate &certificate) {
-    switch (source_of(certificate)) {
-    case CertificateFile::source:
-        return "file:" + std::get<CertificateFile>(certificate).path.text;
-    case CertificateInline::source:
-        return "inline:" + std::get<CertificateInline>(certificate).der_base64.text;
-    }
-}
-
 // The rules of the members of a service provider.
 static void check_sp(const SpDescriptor &sp, std::vector<DescriptorProblem> &found) {
     std::vector<int64_t> indexes;
@@ -258,20 +248,6 @@ std::vector<DescriptorProblem> descriptor_rule_problems(const SamlDescriptor &de
                                 "the list has more than 256 elements in all its levels"));
     }
 
-    const std::vector<DescriptorKey> &keys = keys_of(form);
-    for (size_t i = 0; i < keys.size(); i++) {
-        for (size_t j = 0; j < i; j++) {
-            const DescriptorKey &key = keys[i];
-            const DescriptorKey &other = keys[j];
-            bool common_use =
-                (key_signs(key) && key_signs(other)) || (key_encrypts(key) && key_encrypts(other));
-            if (common_use &&
-                source_text(key_certificate(key)) == source_text(key_certificate(other))) {
-                found.push_back(problem("descriptor-CERT-02", "/keys/" + std::to_string(i),
-                                        "the certificate is in two keys with a use in common"));
-            }
-        }
-    }
     return found;
 }
 

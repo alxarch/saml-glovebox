@@ -161,6 +161,45 @@ class DescriptorTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("descriptor-JSON-01", result.stderr)
 
+    def test_extension_value_with_a_writer_prefix_is_refused(self):
+        # Every prefix that the descriptor writer can declare, including xenc11.
+        prefixes = [
+            "md",
+            "ds",
+            "saml",
+            "samlp",
+            "alg",
+            "mdui",
+            "mdattr",
+            "shibmd",
+            "eidas",
+            "mdrpi",
+            "idpdisc",
+            "xenc",
+            "xenc11",
+            "xsi",
+            "xs",
+            "xml",
+            "xmlns",
+            "x9",
+        ]
+        signed = self.valid_signed()
+        for prefix in prefixes:
+            with self.subTest(prefix=prefix):
+                value = copy.deepcopy(signed.value)
+                value["role_extensions"] = [
+                    {
+                        "content": "text",
+                        "namespace": "urn:example:extension",
+                        "name": "Note",
+                        "text": f"{prefix}:Name",
+                    }
+                ]
+                self.assertTrue(self.schema_refuses(value))
+                result = self.sign_text(signed, json.dumps(value, indent=2))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("descriptor-JSON-02", result.stderr)
+
     def test_a_number_with_a_fraction_is_not_an_integer(self):
         for change in [
             lambda value: value.__setitem__("version", 1.0),
