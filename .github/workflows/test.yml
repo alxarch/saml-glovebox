@@ -226,23 +226,23 @@ jobs:
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
-          key: lint-1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: lint-1-
+          key: lint-records-1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-records-1-
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
-          key: lint-2-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: lint-2-
+          key: lint-records-2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-records-2-
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
-          key: lint-3-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: lint-3-
+          key: lint-records-3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-records-3-
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
-          key: lint-4-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: lint-4-
+          key: lint-records-4-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-records-4-
       - run: mkdir -p .build-cache
       - uses: docker/build-push-action@v7
         with:
@@ -275,7 +275,7 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
-          target: cache-save
+          target: cache-save-lint
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=local,dest=.build-cache-new
@@ -285,7 +285,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           path: .build-cache
-          key: lint-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: lint-records-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The references, the descriptions and the examples of the JSON documents.
   schema:

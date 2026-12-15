@@ -345,7 +345,8 @@ RUN --network=none --mount=type=cache,id=saml-glovebox-lint,target=/var/cache/li
 # The two caches of BuildKit (ccache and lint) as files, for a machine that is new for each
 # build, as a machine of GitHub Actions is. BuildKit exports its layers, and not these caches.
 # `cache-load` fills the caches from the directory that the build context `saved-cache` names,
-# and `cache-save` gives the directory for the next build:
+# and `cache-save` gives the directory for the next build. `cache-save-lint` gives only the
+# lint records, for the jobs that run lint:
 #   docker build --target cache-load --build-arg CACHE_RUN=N --build-context saved-cache=DIR .
 #   docker build --target cache-save --build-arg CACHE_RUN=N --output type=local,dest=DIR .
 # N is a new value for each run, so that BuildKit runs the step again. Do not use --no-cache
@@ -364,6 +365,17 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/cache/ccache,sharing=lock
     cp -R --preserve=timestamps /cache /saved && echo "cache run ${CACHE_RUN}"
 FROM scratch AS cache-save
 COPY --from=cache-files /saved /
+
+# The lint records alone. The compiler cache is large and the lint jobs do not compile;
+# saving it in each of the four lint caches makes every lint job download all of it.
+FROM ${DEBIAN_IMAGE} AS cache-files-lint
+ARG CACHE_RUN
+RUN --mount=type=cache,id=saml-glovebox-lint,target=/cache/lint,sharing=locked \
+    mkdir -p /saved \
+    && cp -R --preserve=timestamps /cache/lint /saved/ \
+    && echo "cache run ${CACHE_RUN}"
+FROM scratch AS cache-save-lint
+COPY --from=cache-files-lint /saved /
 
 # The headers that the compiler reads, for the editor of a developer: tools/editor-setup.py
 # writes them to .headers/ and makes compile_commands.json. flags.txt has the compiler
