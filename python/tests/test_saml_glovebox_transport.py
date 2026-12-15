@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+import saml_glovebox.transport as transport_module
 from saml_glovebox.transport import (
     MAX_LOG_LINES,
     NoReply,
@@ -34,7 +35,14 @@ def is_running(pid):
 class Standin:
     """A transport that starts the stand-in, and the file of the pids that started."""
 
-    def __init__(self, tmp_path, slots=2, logger="saml-glovebox.test", command=None):
+    def __init__(
+        self,
+        tmp_path,
+        slots=2,
+        logger="saml-glovebox.test",
+        command=None,
+        slot_timeout=0.5,
+    ):
         self.starts_file = tmp_path / "starts"
         self.slots_dir = str(tmp_path / "slots")
         env = {**os.environ, "STANDIN_STARTS": str(self.starts_file)}
@@ -44,6 +52,7 @@ class Standin:
             slots=slots,
             logger=logger,
             env=env,
+            slot_timeout=slot_timeout,
         )
 
     def call(self, method, params=None, timeout=5):
@@ -225,6 +234,23 @@ def test_a_lot_of_stderr_does_not_block(standin, caplog):
     assert len(logged) == MAX_LOG_LINES
 
 
+def test_a_reply_over_the_limit_is_refused_while_the_process_runs(standin, monkeypatch):
+    monkeypatch.setattr(transport_module, "MAX_REPLY_BYTES", 64)
+    with pytest.raises(NoReply, match="too large"):
+        standin.call("echo", {"x": "a" * 1024})
+    (pid,) = standin.starts()
+    assert not is_running(pid)
+
+
+def test_stderr_over_the_limit_is_drained(standin, monkeypatch, caplog):
+    monkeypatch.setattr(transport_module, "MAX_STDERR_BYTES", 1000)
+    text = "x" * 1000
+    with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
+        result = standin.call("echo", {"stderr": [text] * 2000}, 10)
+    assert result == {"stderr": [text] * 2000}
+    assert any(hasattr(r, "saml_glovebox_pid") for r in caplog.records)
+
+
 @pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
 def test_time_limit_that_is_not_a_positive_number(standin, timeout):
     with pytest.raises(ValueError):
@@ -236,6 +262,16 @@ def test_params_that_cannot_be_written_as_json(standin):
     with pytest.raises((TypeError, ValueError)):
         standin.call("echo", {"x": object()})
     assert standin.starts() == []
+
+
+@pytest.mark.parametrize("slot_timeout", [0, -1, float("inf"), float("nan")])
+def test_slot_time_limit_must_be_a_positive_number(tmp_path, slot_timeout):
+    with pytest.raises(ValueError):
+        ProcessTransport(
+            [sys.executable, STANDIN],
+            slots_dir=str(tmp_path / "slots"),
+            slot_timeout=slot_timeout,
+        )
 
 
 # ---- The slots ----
@@ -263,6 +299,16 @@ def test_a_call_with_no_free_slot_is_not_started(tmp_path):
             standin.call("echo")
     assert standin.starts() == []
     assert standin.call("echo", {"n": 1}) == {"n": 1}
+
+
+def test_the_slot_wait_has_its_own_time_limit(tmp_path):
+    standin = Standin(tmp_path, slots=1, slot_timeout=0.05)
+    with acquire_slot(standin.slots_dir, 1):
+        start = time.monotonic()
+        with pytest.raises(NoSlot):
+            standin.call("echo")
+        assert time.monotonic() - start < 1
+    assert standin.starts() == []
 
 
 def test_the_kernel_releases_the_slot_of_a_process_that_stops(tmp_path):

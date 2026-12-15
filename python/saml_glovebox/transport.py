@@ -9,7 +9,8 @@ At most `slots` processes run at the same time. A slot is a file in `slots_dir` 
 holds with `flock` while its process runs. The lock belongs to the open file, so threads and
 processes (for example the workers of one pod) exclude each other, and the kernel releases
 the lock when its holder stops. All configs that give one directory should give the same
-number of slots. When each slot stays taken, the call is not started (`NoReply`).
+number of slots. A call waits for a slot for at most `slot_timeout` seconds; when each slot
+stays taken, the call is not started (`NoReply`).
 
 The transport knows the envelope of JSON-RPC 2.0, but not the methods of saml-glovebox, their
 parameters or their error codes. Nothing sends a request again: a message that stops a
@@ -17,7 +18,9 @@ process must not stop a second one (SPECIFICATION.md, section 4.4). A process th
 reply in the time limit is killed. The stderr lines of the process go to the Python log
 after it stops, and an exit status that is not 0 is logged with the method. The status 70
 (time limit) and 133 (a Fil-C safety stop, or an exception that no code catches) are
-errors: a message can cause them on purpose.
+errors: a message can cause them on purpose. The reply and stderr of a process are read
+with a byte limit; a larger reply stops the process, and stderr beyond its limit is drained
+and dropped.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import logging
 import math
 import os
 import random
+import selectors
 import subprocess
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -42,8 +46,14 @@ MAX_LOG_LINE_BYTES = 64 * 1024
 # Not more stderr lines than this are logged for one process.
 MAX_LOG_LINES = 100
 
+# Not more stderr bytes than this are kept for one process. The rest is drained and dropped.
+MAX_STDERR_BYTES = 4 * 1024 * 1024
+
 # A reply line longer than this is not read. saml-glovebox limits its own responses to 8 MiB.
 MAX_REPLY_BYTES = 16 * 1024 * 1024
+
+# The size of one read from the pipes of a process.
+READ_CHUNK_BYTES = 64 * 1024
 
 # The log level of each `level` word of a saml-glovebox log line.
 LOG_LEVELS = {
@@ -148,14 +158,23 @@ class NoSlot(NoReply):
 
 @contextmanager
 def acquire_slot(
-    slots_dir: str, slots: int, retries: int = 5, sleep_seconds: float = 0.1
+    slots_dir: str,
+    slots: int,
+    retries: int = 5,
+    sleep_seconds: float = 0.1,
+    timeout: float | None = None,
 ) -> Iterator[int]:
     """Holds one of the `slots` flock slots of `slots_dir` for the duration of the block.
 
     It tries each slot in a random order, and waits a random time up to `sleep_seconds`
-    between the rounds. After `retries` rounds more it raises `NoSlot`.
+    between the rounds. After `retries` rounds more it raises `NoSlot`. If `timeout` is
+    given, it bounds the whole wait in seconds instead of the number of rounds.
     """
-    for attempt in range(retries + 1):
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError(f"the slot time limit is not a positive number: {timeout}")
+    deadline = None if timeout is None else time.monotonic() + timeout
+    attempt = 0
+    while True:
         for index in random.sample(range(slots), slots):
             path = os.path.join(slots_dir, str(index))
             fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
@@ -172,8 +191,18 @@ def acquire_slot(
                 # The close releases the lock.
                 os.close(fd)
             return
-        if attempt < retries:
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(sleep_seconds * random.uniform(0.5, 1.0), remaining))
+        else:
+            if attempt >= retries:
+                break
             time.sleep(sleep_seconds * random.uniform(0.5, 1.0))
+            attempt += 1
+    if timeout is not None:
+        raise NoSlot(f"no free slot of {slots} within {timeout} s")
     raise NoSlot(f"no free slot of {slots} after {retries} retries")
 
 
@@ -181,6 +210,7 @@ class ProcessTransport:
     """Starts one saml-glovebox process for each call, with at most `slots` at the same time.
 
     It implements `RpcTransport`. The constructor makes `slots_dir` and starts no process.
+    `slot_timeout` limits the wait for a slot; `call` limits the process.
     """
 
     def __init__(
@@ -190,12 +220,18 @@ class ProcessTransport:
         slots: int = 4,
         logger: str = "saml-glovebox",
         env: Mapping[str, str] | None = None,
+        slot_timeout: float = 0.5,
     ) -> None:
+        if not math.isfinite(slot_timeout) or slot_timeout <= 0:
+            raise ValueError(
+                f"the slot time limit is not a positive number: {slot_timeout}"
+            )
         self.command = list(command)
         self.slots_dir = slots_dir
         self.slots = slots
         self.env = dict(env) if env is not None else None
         self.logger = logging.getLogger(logger)
+        self.slot_timeout = slot_timeout
         self._ids = itertools.count(1)
         os.makedirs(slots_dir, mode=0o700, exist_ok=True)
 
@@ -205,7 +241,8 @@ class ProcessTransport:
         """Sends one request to a new process and returns the `result` of its reply.
 
         Raises `ValueError` for a time limit that is not a positive number, and for params
-        that cannot be written as JSON.
+        that cannot be written as JSON. `timeout` limits the process; `slot_timeout` limits
+        the wait for a slot.
         """
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError(f"the time limit is not a positive number: {timeout}")
@@ -214,7 +251,7 @@ class ProcessTransport:
         if params is not None:
             request["params"] = params
         line = json.dumps(request, separators=(",", ":")).encode() + b"\n"
-        with acquire_slot(self.slots_dir, self.slots):
+        with acquire_slot(self.slots_dir, self.slots, timeout=self.slot_timeout):
             reply = self._run(method, line, timeout)
         return _result(reply, request_id)
 
@@ -232,11 +269,12 @@ class ProcessTransport:
         except OSError as error:
             raise NoReply(f"saml-glovebox does not start: {error}") from error
         try:
-            out, err = process.communicate(line, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            out, err = process.communicate()
-            self._log_stderr(err, process.pid)
+            out, err, failure = self._communicate(process, line, timeout)
+        except BaseException:
+            self._stop_process(process)
+            raise
+        self._log_stderr(err, process.pid)
+        if failure == "timeout":
             self.logger.warning(
                 "saml-glovebox stopped by the caller in %s: no reply in %s s",
                 method,
@@ -247,7 +285,8 @@ class ProcessTransport:
                 },
             )
             raise NoReply("no reply in the time limit") from None
-        self._log_stderr(err, process.pid)
+        if failure == "too_large":
+            raise NoReply("the reply is too large")
         if process.returncode != 0:
             self._log_exit(process.pid, process.returncode, method)
             meaning = EXIT_ALARMS.get(process.returncode)
@@ -262,6 +301,118 @@ class ProcessTransport:
         if not out.endswith(b"\n") or rest:
             raise NoReply(f"no complete reply (status {process.returncode})")
         return reply
+
+    def _communicate(
+        self, process: subprocess.Popen, line: bytes, timeout: float
+    ) -> tuple[bytes, bytes, str | None]:
+        """Writes `line`, drains both pipes with a limit, and waits for the process.
+
+        Returns the reply bytes, the stderr bytes, and `None`, `"timeout"` or
+        `"too_large"`. The process is stopped before a failure is returned.
+        """
+        stdin = process.stdin
+        stdout = process.stdout
+        stderr = process.stderr
+        if stdin is None or stdout is None or stderr is None:
+            raise NoReply("the process has no pipes")
+        deadline = time.monotonic() + timeout
+        out = bytearray()
+        err = bytearray()
+        selector = selectors.DefaultSelector()
+        fds = {
+            "stdin": stdin.fileno(),
+            "stdout": stdout.fileno(),
+            "stderr": stderr.fileno(),
+        }
+        for fd in fds.values():
+            os.set_blocking(fd, False)
+        selector.register(fds["stdin"], selectors.EVENT_WRITE, "stdin")
+        selector.register(fds["stdout"], selectors.EVENT_READ, "stdout")
+        selector.register(fds["stderr"], selectors.EVENT_READ, "stderr")
+        written = 0
+        try:
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._stop_process(process)
+                    return bytes(out), bytes(err), "timeout"
+                events = selector.select(remaining)
+                for key, _ in events:
+                    if key.data == "stdin":
+                        try:
+                            count = os.write(
+                                fds["stdin"],
+                                line[written : written + READ_CHUNK_BYTES],
+                            )
+                        except BlockingIOError:
+                            continue
+                        except BrokenPipeError:
+                            written = len(line)
+                            selector.unregister(fds["stdin"])
+                            try:
+                                stdin.close()
+                            except OSError:
+                                pass
+                            continue
+                        written += count
+                        if written >= len(line):
+                            selector.unregister(fds["stdin"])
+                            try:
+                                stdin.close()
+                            except OSError:
+                                pass
+                    elif key.data == "stdout":
+                        try:
+                            chunk = os.read(fds["stdout"], READ_CHUNK_BYTES)
+                        except BlockingIOError:
+                            continue
+                        if not chunk:
+                            selector.unregister(fds["stdout"])
+                            stdout.close()
+                            continue
+                        out.extend(chunk)
+                        if len(out) > MAX_REPLY_BYTES:
+                            self._stop_process(process)
+                            return b"", bytes(err), "too_large"
+                    else:
+                        try:
+                            chunk = os.read(fds["stderr"], READ_CHUNK_BYTES)
+                        except BlockingIOError:
+                            continue
+                        if not chunk:
+                            selector.unregister(fds["stderr"])
+                            stderr.close()
+                            continue
+                        room = MAX_STDERR_BYTES - len(err)
+                        if room > 0:
+                            err.extend(chunk[:room])
+        finally:
+            selector.close()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            self._stop_process(process)
+            return bytes(out), bytes(err), "timeout"
+        try:
+            process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            self._stop_process(process)
+            return bytes(out), bytes(err), "timeout"
+        return bytes(out), bytes(err), None
+
+    def _stop_process(self, process: subprocess.Popen) -> None:
+        """Kills the process and releases its pipes."""
+        if process.poll() is None:
+            process.kill()
+        try:
+            process.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            pass
+        for stream in (process.stdin, process.stdout, process.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
 
     def _log_stderr(self, err: bytes, pid: int) -> None:
         for line in err.splitlines()[:MAX_LOG_LINES]:
