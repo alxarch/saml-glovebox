@@ -9,8 +9,9 @@ At most `slots` processes run at the same time. A slot is a file in `slots_dir` 
 holds with `flock` while its process runs. The lock belongs to the open file, so threads and
 processes (for example the workers of one pod) exclude each other, and the kernel releases
 the lock when its holder stops. All configs that give one directory should give the same
-number of slots. A call waits for a slot for at most `slot_timeout` seconds; when each slot
-stays taken, the call is not started (`NoReply`).
+number of slots. A call has one time limit; it waits for a slot for at most `slot_timeout`
+seconds, and within that limit gives the rest to the process. When each slot stays taken,
+the call is not started (`NoReply`).
 
 The transport knows the envelope of JSON-RPC 2.0, but not the methods of saml-glovebox, their
 parameters or their error codes. Nothing sends a request again: a message that stops a
@@ -96,6 +97,8 @@ class RpcTransport(Protocol):
     ) -> Any:
         """Sends one request and returns the `result` member of its reply.
 
+        `timeout` is the whole time available to this call. A transport may split it across
+        its own steps (for example a slot wait and a process).
         The result is the value that `json.loads` gives. An `error` reply raises
         `RpcError`. Each other failure raises `NoReply`.
         """
@@ -210,7 +213,7 @@ class ProcessTransport:
     """Starts one saml-glovebox process for each call, with at most `slots` at the same time.
 
     It implements `RpcTransport`. The constructor makes `slots_dir` and starts no process.
-    `slot_timeout` limits the wait for a slot; `call` limits the process.
+    `slot_timeout` caps the wait for a slot within the `call` time limit.
     """
 
     def __init__(
@@ -241,8 +244,8 @@ class ProcessTransport:
         """Sends one request to a new process and returns the `result` of its reply.
 
         Raises `ValueError` for a time limit that is not a positive number, and for params
-        that cannot be written as JSON. `timeout` limits the process; `slot_timeout` limits
-        the wait for a slot.
+        that cannot be written as JSON. `timeout` limits the whole call: the wait for a slot
+        and the process. `slot_timeout` caps the wait within it.
         """
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError(f"the time limit is not a positive number: {timeout}")
@@ -251,8 +254,13 @@ class ProcessTransport:
         if params is not None:
             request["params"] = params
         line = json.dumps(request, separators=(",", ":")).encode() + b"\n"
-        with acquire_slot(self.slots_dir, self.slots, timeout=self.slot_timeout):
-            reply = self._run(method, line, timeout)
+        deadline = time.monotonic() + timeout
+        wait = min(self.slot_timeout, timeout)
+        with acquire_slot(self.slots_dir, self.slots, timeout=wait):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise NoReply("the time limit is over after the slot wait")
+            reply = self._run(method, line, remaining)
         return _result(reply, request_id)
 
     def _run(self, method: str, line: bytes, timeout: float) -> bytes:

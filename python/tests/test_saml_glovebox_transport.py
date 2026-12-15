@@ -311,6 +311,16 @@ def test_the_slot_wait_has_its_own_time_limit(tmp_path):
     assert standin.starts() == []
 
 
+def test_the_call_time_limit_caps_the_slot_wait(tmp_path):
+    standin = Standin(tmp_path, slots=1, slot_timeout=10)
+    with acquire_slot(standin.slots_dir, 1):
+        start = time.monotonic()
+        with pytest.raises(NoSlot):
+            standin.call("echo", timeout=0.05)
+        assert time.monotonic() - start < 1
+    assert standin.starts() == []
+
+
 def test_the_kernel_releases_the_slot_of_a_process_that_stops(tmp_path):
     # A different process holds the slot, and is killed while it holds it.
     code = (
