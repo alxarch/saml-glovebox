@@ -1,6 +1,6 @@
 // The C++ tests of the functions of the executable. They call the functions directly, not
-// through JSON-RPC. The test stage runs this executable; the production executable and the
-// test-method executable do not contain it.
+// through JSON-RPC. The test stage runs this executable; the production executable does not
+// contain it.
 #include <algorithm>
 #include <exception>
 #include <iostream>
@@ -74,35 +74,43 @@ const std::vector<std::string_view> &tested_rules() {
 }
 
 int main(int argc, char **argv) {
-    const bool list_rules = argc == 2 && std::string_view(argv[1]) == "--list-rules";
+    try {
+        const bool list_rules = argc == 2 && std::string_view(argv[1]) == "--list-rules";
 
-    run_test("base64 and time helpers", {}, [] {
-        CHECK(!decode_base64("").has_value());
-        CHECK(decode_base64("Zm9v") == std::optional<std::string>("foo"));
-        CHECK(decode_base64(" Zm9v\n") == std::optional<std::string>("foo"));
-        CHECK(!decode_base64("!!==").has_value());
-        CHECK(encode_base64("foo") == "Zm9v");
-        CHECK(parse_utc_time("2030-01-01T00:00:00Z") == 1893456000);
-        CHECK(!parse_utc_time("2030-01-01T00:00:00+00:00").has_value());
-        CHECK(utc_seconds_text(1893456000) == "2030-01-01T00:00:00Z");
-    });
-    run_signature_tests();
-    run_content_tests();
-    run_watchdog_tests();
-    run_rpc_tests();
-    run_descriptor_tests();
-    run_worst_tests();
+        run_test("base64 and time helpers", {}, [] {
+            CHECK(!decode_base64("").has_value());
+            CHECK(decode_base64("Zm9v") == std::optional<std::string>("foo"));
+            CHECK(decode_base64(" Zm9v\n") == std::optional<std::string>("foo"));
+            CHECK(!decode_base64("!!==").has_value());
+            CHECK(encode_base64("foo") == "Zm9v");
+            CHECK(parse_utc_time("2030-01-01T00:00:00Z") == 1893456000);
+            CHECK(!parse_utc_time("2030-01-01T00:00:00+00:00").has_value());
+            CHECK(utc_seconds_text(1893456000) == "2030-01-01T00:00:00Z");
+        });
+        run_signature_tests();
+        run_content_tests();
+        run_watchdog_tests();
+        run_rpc_tests();
+        run_descriptor_tests();
+        run_worst_tests();
 
-    if (failures != 0) {
-        std::cerr << failures << " checks failed\n";
+        if (failures != 0) {
+            std::cerr << failures << " checks failed\n";
+            return 1;
+        }
+        if (list_rules) {
+            for (std::string_view rule : tested_rules()) {
+                std::cout << rule << "\n";
+            }
+        } else {
+            std::cout << "unit tests: OK\n";
+        }
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << "unit tests: " << error.what() << "\n";
+        return 1;
+    } catch (...) {
+        std::cerr << "unit tests: an error of a type that is not known\n";
         return 1;
     }
-    if (list_rules) {
-        for (std::string_view rule : tested_rules()) {
-            std::cout << rule << "\n";
-        }
-    } else {
-        std::cout << "unit tests: OK\n";
-    }
-    return 0;
 }

@@ -171,23 +171,28 @@ endif
 # the analyzer) has the headers that the file reads. A change of .clang-tidy or of the
 # Makefile checks all the files again. clang-format and cppcheck are fast, and they check
 # all the files. CI runs `lint`, which checks all the files.
-LINT_STAMPS := $(patsubst src/%.cpp,build/lint/%.stamp,$(ALL_SOURCES))
+LINT_CONFIG ?= .clang-tidy
+LINT_DIR ?= build/lint
+LINT_STAMPS := $(patsubst src/%.cpp,$(LINT_DIR)/%.stamp,$(ALL_SOURCES))
 
 lint-changed: $(LINT_STAMPS)
 	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
 	$(CPPCHECK) src
 
-# The two names for the two modes: fast checks only the files that changed, full checks
-# every file. Keep `lint` and `lint-changed` for the existing callers and the CI.
-lint-fast: lint-changed
+# Fast checks only the files that changed and uses the lighter .clang-tidy-fast profile.
+# Full checks every file with .clang-tidy. Keep `lint` and `lint-changed` for existing
+# callers and the CI.
+lint-fast:
+	$(MAKE) -j$(JOBS) --output-sync lint-changed \
+	  LINT_CONFIG=.clang-tidy-fast LINT_DIR=build/lint-fast
 lint-full: lint
 
-build/lint/%.stamp: src/%.cpp .clang-tidy Makefile
+$(LINT_DIR)/%.stamp: src/%.cpp $(LINT_CONFIG) Makefile
 	@mkdir -p $(@D)
 	$(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZER_CONFIG) \
 	  $(ANALYZE_FLAGS) \
-	  -MMD -MP -MF build/lint/$*.d -MT $@ $< -o /dev/null
-	$(CLANG_TIDY) --quiet $< -- $(TIDY_FLAGS)
+	  -MMD -MP -MF $(LINT_DIR)/$*.d -MT $@ $< -o /dev/null
+	$(CLANG_TIDY) --quiet --config-file=$(LINT_CONFIG) $< -- $(TIDY_FLAGS)
 	touch $@
 
 # The analyzer on all the files, with no records and with its default options: it goes into

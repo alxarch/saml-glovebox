@@ -57,12 +57,11 @@ static bool expect_boolean(std::string_view text) {
 // Refuses an attribute of a SAML core element that the process does not read. The JSON
 // has no field for it: silently dropping it could change the meaning of the message.
 // `allowed` are the unqualified attributes that the schema names and the process uses.
-static void expect_attributes(xml::Node element,
-                              std::initializer_list<std::string_view> allowed,
+static void expect_attributes(xml::Node element, std::initializer_list<std::string_view> allowed,
                               const char *detail) {
     for (const ElementAttribute &attribute : element.attributes()) {
-        const bool unqualified = !attribute.namespace_uri.has_value() ||
-                                  attribute.namespace_uri.value().empty();
+        const bool unqualified =
+            !attribute.namespace_uri.has_value() || attribute.namespace_uri.value().empty();
         bool known = false;
         if (unqualified) {
             for (std::string_view name : allowed) {
@@ -174,8 +173,7 @@ static std::optional<std::vector<CallerElement>> read_extensions(xml::Node root)
 
 // A saml:NameID in the shape `NameId`.
 NameId NameId::from_element(xml::Node element) {
-    expect_attributes(element,
-                      {"Format", "NameQualifier", "SPNameQualifier", "SPProvidedID"},
+    expect_attributes(element, {"Format", "NameQualifier", "SPNameQualifier", "SPProvidedID"},
                       "name_id");
     NameId name_id = {
         // expect_text() gives all the text of the element. A comment in the text does not cut it.
@@ -269,8 +267,8 @@ static Identifier subject_identifier(const VerifiedMessage &message, xml::Node s
 // One saml:AttributeValue in the shape `AttributeValue`.
 static void expect_value_attributes(xml::Node value, bool allow_type) {
     for (const ElementAttribute &attribute : value.attributes()) {
-        const bool xsi = attribute.namespace_uri.has_value() &&
-                         attribute.namespace_uri.value() == xml::NS_XSI;
+        const bool xsi =
+            attribute.namespace_uri.has_value() && attribute.namespace_uri.value() == xml::NS_XSI;
         if (xsi && attribute.name == "nil") {
             continue;
         }
@@ -386,8 +384,7 @@ Subject Subject::from_element(const VerifiedMessage &message, xml::Node subject,
                 confirmation.attr("Method").transform(trim).transform(copy_text).value_or("")};
         for (xml::Node data : confirmation.children(xml::SAML.SubjectConfirmationData)) {
             expect_attributes(data,
-                              {"Recipient", "NotOnOrAfter", "NotBefore", "InResponseTo",
-                               "Address"},
+                              {"Recipient", "NotOnOrAfter", "NotBefore", "InResponseTo", "Address"},
                               "subject_confirmation");
             entry.recipient = data.attr("Recipient").transform(trim).transform(copy_text);
             entry.not_on_or_after =
@@ -422,8 +419,7 @@ ProxyRestriction ProxyRestriction::from_element(xml::Node proxy) {
 Conditions Conditions::from_element(xml::Node conditions) {
     expect_attributes(conditions, {"NotBefore", "NotOnOrAfter"}, "conditions");
     for (xml::Node child : conditions.children()) {
-        if (child.name() != xml::SAML.AudienceRestriction &&
-            child.name() != xml::SAML.OneTimeUse &&
+        if (child.name() != xml::SAML.AudienceRestriction && child.name() != xml::SAML.OneTimeUse &&
             child.name() != xml::SAML.ProxyRestriction) {
             throw malformed("conditions", "a condition is not one that the process reads");
         }
@@ -493,8 +489,7 @@ AuthnStatement AuthnStatement::from_element(xml::Node statement) {
     expect_attributes(statement, {"AuthnInstant", "SessionIndex", "SessionNotOnOrAfter"},
                       "authn_statement");
     for (xml::Node child : statement.children()) {
-        if (child.name() != xml::SAML.AuthnContext &&
-            child.name() != xml::SAML.SubjectLocality) {
+        if (child.name() != xml::SAML.AuthnContext && child.name() != xml::SAML.SubjectLocality) {
             throw malformed("authn_statement",
                             "an authentication statement has an element that the process does "
                             "not read");
@@ -510,9 +505,8 @@ AuthnStatement AuthnStatement::from_element(xml::Node statement) {
         .session_index = statement.attr("SessionIndex").transform(trim).transform(copy_text),
         .session_not_on_or_after =
             statement.attr("SessionNotOnOrAfter").transform(trim).transform(expect_utc_text),
-        .context =
-            statement.expect_at_most_one_child(xml::SAML.AuthnContext, "authn_statement")
-                .transform(AuthnContext::from_element),
+        .context = statement.expect_at_most_one_child(xml::SAML.AuthnContext, "authn_statement")
+                       .transform(AuthnContext::from_element),
         .subject_locality =
             statement.expect_at_most_one_child(xml::SAML.SubjectLocality, "authn_statement")
                 .transform(SubjectLocality::from_element),
@@ -536,8 +530,8 @@ Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
         } else if (child.name() == xml::SAML.EncryptedAssertion) {
             inner = decrypted_child(message, child, xml::SAML.Assertion).value_or(xml::MISSING);
             if (!inner.exists()) {
-                throw unsupported(
-                    "advice", "an encrypted assertion in the advice was not decrypted");
+                throw unsupported("advice",
+                                  "an encrypted assertion in the advice was not decrypted");
             }
         }
         if (inner.exists()) {
@@ -664,8 +658,7 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
 Status Status::from_element(xml::Node status) {
     expect_attributes(status, {}, "status");
     for (xml::Node child : status.children()) {
-        if (child.name() != xml::SAMLP.StatusCode &&
-            child.name() != xml::SAMLP.StatusMessage &&
+        if (child.name() != xml::SAMLP.StatusCode && child.name() != xml::SAMLP.StatusMessage &&
             child.name() != xml::SAMLP.StatusDetail) {
             throw malformed("status", "a status has an element that the process does not read");
         }
@@ -776,8 +769,7 @@ static std::optional<std::string> read_relay_state(const VerifiedMessage &messag
 // ---- The content of each message type ----
 
 ResponseFields ResponseFields::from_element(xml::Node root) {
-    expect_attributes(root,
-                      {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
+    expect_attributes(root, {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
                       "response");
     ResponseFields result = {
         .id = root.attr("ID").transform(trim).transform(copy_text),
@@ -794,17 +786,15 @@ ResponseFields ResponseFields::from_element(xml::Node root) {
 VerifiedResponse response_content(const VerifiedMessage &message,
                                   const std::vector<CheckedAssertion> &checked) {
     xml::Node root = xml::root_of(message.document.get());
-    expect_attributes(root,
-                      {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
+    expect_attributes(root, {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
                       "response");
     for (xml::Node child : root.children()) {
         if (child.name() == xml::SAML.Issuer) {
             expect_attributes(child, {"Format"}, "issuer");
             continue;
         }
-        if (child.name() == xml::DSIG.Signature ||
-            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAMLP.Status ||
-            child.name() == xml::SAML.Assertion ||
+        if (child.name() == xml::DSIG.Signature || child.name() == xml::SAMLP.Extensions ||
+            child.name() == xml::SAMLP.Status || child.name() == xml::SAML.Assertion ||
             child.name() == xml::SAML.EncryptedAssertion) {
             continue;
         }
@@ -907,8 +897,7 @@ RequestedAuthnContext RequestedAuthnContext::from_element(xml::Node context) {
 Scoping Scoping::from_element(xml::Node scoping) {
     expect_attributes(scoping, {"ProxyCount"}, "scoping");
     for (xml::Node child : scoping.children()) {
-        if (child.name() != xml::SAMLP.IDPList &&
-            child.name() != xml::SAMLP.RequesterID) {
+        if (child.name() != xml::SAMLP.IDPList && child.name() != xml::SAMLP.RequesterID) {
             throw malformed("scoping", "a scoping has an element that the process does not read");
         }
     }
@@ -950,7 +939,7 @@ Scoping Scoping::from_element(xml::Node scoping) {
 
 // The content of the AuthnRequest element `root`.
 AuthnRequestDetails AuthnRequestDetails::from_element(const VerifiedMessage &message,
-                                                       xml::Node root) {
+                                                      xml::Node root) {
     expect_attributes(root,
                       {"ID", "Version", "IssueInstant", "Destination", "ForceAuthn", "IsPassive",
                        "ProtocolBinding", "AssertionConsumerServiceIndex",
@@ -962,9 +951,8 @@ AuthnRequestDetails AuthnRequestDetails::from_element(const VerifiedMessage &mes
             expect_attributes(child, {"Format"}, "issuer");
             continue;
         }
-        if (child.name() == xml::DSIG.Signature ||
-            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAML.Subject ||
-            child.name() == xml::SAMLP.NameIDPolicy ||
+        if (child.name() == xml::DSIG.Signature || child.name() == xml::SAMLP.Extensions ||
+            child.name() == xml::SAML.Subject || child.name() == xml::SAMLP.NameIDPolicy ||
             child.name() == xml::SAMLP.RequestedAuthnContext ||
             child.name() == xml::SAMLP.Scoping) {
             continue;
@@ -1064,10 +1052,9 @@ LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &m
             expect_attributes(child, {"Format"}, "issuer");
             continue;
         }
-        if (child.name() == xml::DSIG.Signature ||
-            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAML.NameID ||
-            child.name() == xml::SAML.EncryptedID || child.name() == xml::SAML.BaseID ||
-            child.name() == xml::SAMLP.SessionIndex) {
+        if (child.name() == xml::DSIG.Signature || child.name() == xml::SAMLP.Extensions ||
+            child.name() == xml::SAML.NameID || child.name() == xml::SAML.EncryptedID ||
+            child.name() == xml::SAML.BaseID || child.name() == xml::SAMLP.SessionIndex) {
             if (child.name() == xml::SAMLP.SessionIndex) {
                 expect_attributes(child, {}, "logout_request");
             }
@@ -1103,13 +1090,11 @@ LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &m
 static LogoutFields logout_fields(const VerifiedMessage &message, xml::Node root) {
     if (root.name() == xml::SAMLP.LogoutRequest) {
         expect_attributes(
-            root,
-            {"ID", "Version", "IssueInstant", "Destination", "NotOnOrAfter", "Reason"},
+            root, {"ID", "Version", "IssueInstant", "Destination", "NotOnOrAfter", "Reason"},
             "logout_request");
     } else {
-        expect_attributes(
-            root, {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
-            "logout_response");
+        expect_attributes(root, {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
+                          "logout_response");
     }
     LogoutFields fields = {
         .id = root.attr("ID").transform(trim).transform(copy_text),
@@ -1139,8 +1124,8 @@ VerifiedLogoutResponse logout_response_content(const VerifiedMessage &message) {
             expect_attributes(child, {"Format"}, "issuer");
             continue;
         }
-        if (child.name() == xml::DSIG.Signature ||
-            child.name() == xml::SAMLP.Extensions || child.name() == xml::SAMLP.Status) {
+        if (child.name() == xml::DSIG.Signature || child.name() == xml::SAMLP.Extensions ||
+            child.name() == xml::SAMLP.Status) {
             continue;
         }
         throw malformed("logout_response",

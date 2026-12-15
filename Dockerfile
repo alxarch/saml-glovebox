@@ -315,7 +315,7 @@ COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
 COPY --from=libraries /src/reflect-cpp/include /src/reflect-cpp/include
 WORKDIR /project
-COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy .clang-tidy-fast /project/
 COPY tools/lint-file.sh /project/tools/
 COPY src /project/src
 COPY sql /project/sql

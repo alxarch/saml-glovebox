@@ -157,7 +157,7 @@ std::string replace_all(std::string text, const std::string &from, const std::st
     return text;
 }
 
-std::string whitespace_base64(std::string text) {
+std::string whitespace_base64(const std::string &text) {
     std::string result;
     for (size_t position = 0; position < text.size(); position += 76) {
         result += text.substr(position, 76);
@@ -276,8 +276,12 @@ void run_process_signature_tests() {
         if (signature.digest.has_value()) {
             CHECK(signature.digest.value() == DigestMethod::SHA256);
         }
-        Certificate certificate = certificate_from_der(decode_base64(CERTIFICATE).value());
-        CHECK(signature.certificate_sha256 == certificate.sha256);
+        const std::optional<std::string> certificate_bytes = decode_base64(CERTIFICATE);
+        CHECK(certificate_bytes.has_value());
+        if (certificate_bytes.has_value()) {
+            Certificate certificate = certificate_from_der(certificate_bytes.value());
+            CHECK(signature.certificate_sha256 == certificate.sha256);
+        }
     }
     CHECK(result.metadata.path == metadata_path(IDP_ENTITY_ID));
     std::vector<xml::Node> assertions = top_assertions(result);
@@ -988,7 +992,8 @@ void run_metadata_tests() {
             encode_base64(response_with_issuer("https://unknown.example.org/idp")),
             response_expectation());
         CHECK(false);
-    } catch (const Refusal &) {
+    } catch (const Refusal &refusal) {
+        CHECK(refusal.code != 0);
     }
     const std::vector<std::string> entries_after =
         directory_entries(fixture_directory + "/metadata");
@@ -1051,10 +1056,14 @@ void run_verify_tests() {
     start_process(base);
     VerifiedMessage certificates =
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-    Certificate certificate = certificate_from_der(decode_base64(CERTIFICATE).value());
-    CHECK(certificates.signatures.size() == 1);
-    if (certificates.signatures.size() == 1) {
-        CHECK(certificates.signatures[0].certificate_sha256 == certificate.sha256);
+    const std::optional<std::string> certificate_bytes = decode_base64(CERTIFICATE);
+    CHECK(certificate_bytes.has_value());
+    if (certificate_bytes.has_value()) {
+        Certificate certificate = certificate_from_der(certificate_bytes.value());
+        CHECK(certificates.signatures.size() == 1);
+        if (certificates.signatures.size() == 1) {
+            CHECK(certificates.signatures[0].certificate_sha256 == certificate.sha256);
+        }
     }
 
     write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EC);
@@ -1080,7 +1089,7 @@ void run_verify_tests() {
     start_process(base);
 
     run_test("message size limit", {}, [&] {
-        const size_t message_limit = 2 * 1024 * 1024;
+        const size_t message_limit = size_t{2} * 1024 * 1024;
         CHECK(padded_message(message_limit).size() == message_limit);
         expect_verify_ok(encode_base64(padded_message(message_limit)));
         expect_verify_refused(encode_base64(padded_message(message_limit + 1)), CODE_LIMIT,
@@ -1132,10 +1141,12 @@ void check_signature_algorithm(const VerifiedMessage &message, SignatureMethod m
                                DigestMethod digest) {
     CHECK(message.signatures.size() == 1);
     if (message.signatures.size() == 1) {
-        CHECK(message.signatures[0].algorithm == method);
-        CHECK(message.signatures[0].digest.has_value());
-        if (message.signatures[0].digest.has_value()) {
-            CHECK(message.signatures[0].digest.value() == digest);
+        const VerifiedSignature &signature = message.signatures[0];
+        CHECK(signature.algorithm == method);
+        const std::optional<DigestMethod> &actual = signature.digest;
+        CHECK(actual.has_value());
+        if (actual.has_value()) {
+            CHECK(actual.value() == digest);
         }
     }
 }
