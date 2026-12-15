@@ -1796,7 +1796,8 @@
                 },
                 "name": {
                   "type": "string",
-                  "description": "The local name."
+                  "description": "The local name.",
+                  "minLength": 1
                 },
                 "value": {
                   "type": "string",

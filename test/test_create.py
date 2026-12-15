@@ -6,6 +6,7 @@ process with the other role verifies it as an incoming message.
 """
 
 import base64
+import json
 import os
 import re
 import subprocess
@@ -558,7 +559,6 @@ class AuthnRequestCreateTest(unittest.TestCase):
                 "name": "a",
                 "attributes": [{"namespace": "", "name": "xmlns", "value": "urn:evil"}],
             },
-            {"namespace": "urn:x", "name": "a", "other": 1},
             {"namespace": "http://www.w3.org/2000/xmlns/", "name": "a"},
             {"namespace": "urn:" + "u" * 3000, "name": "a"},
             {
@@ -604,6 +604,145 @@ class AuthnRequestCreateTest(unittest.TestCase):
             "missing_parameter",
             1,
         )
+
+    def test_element_members(self):
+        for element, detail in [
+            ({"name": "a"}, "missing_parameter"),
+            ({"namespace": "urn:x"}, "missing_parameter"),
+            (
+                {
+                    "namespace": "urn:x",
+                    "name": "a",
+                    "attributes": [{"name": "b", "value": "1"}],
+                },
+                "missing_parameter",
+            ),
+            (
+                {
+                    "namespace": "urn:x",
+                    "name": "a",
+                    "attributes": [{"namespace": "", "value": "1"}],
+                },
+                "missing_parameter",
+            ),
+            (
+                {
+                    "namespace": "urn:x",
+                    "name": "a",
+                    "attributes": [{"namespace": "", "name": "b"}],
+                },
+                "missing_parameter",
+            ),
+            (
+                {
+                    "namespace": "urn:x",
+                    "name": "a",
+                    "children": [{"namespace": "urn:x"}],
+                },
+                "missing_parameter",
+            ),
+            ({"namespace": "urn:x", "name": "a", "other": 1}, "unknown_parameter"),
+            (
+                {
+                    "namespace": "urn:x",
+                    "name": "a",
+                    "attributes": [
+                        {"namespace": "", "name": "b", "value": "1", "other": 1}
+                    ],
+                },
+                "unknown_parameter",
+            ),
+            (
+                {
+                    "namespace": "urn:x",
+                    "name": "a",
+                    "children": [
+                        {"namespace": "urn:x", "name": "b", "other": 1}
+                    ],
+                },
+                "unknown_parameter",
+            ),
+            ({"namespace": "urn:x", "name": ""}, "out_of_range"),
+            (
+                {
+                    "namespace": "urn:x",
+                    "name": "a",
+                    "attributes": [{"namespace": "", "name": "", "value": "1"}],
+                },
+                "out_of_range",
+            ),
+        ]:
+            with self.subTest(element=element):
+                check_error(
+                    self,
+                    self.create({"options": {"extensions": [element]}}),
+                    -32602,
+                    detail,
+                    1,
+                )
+
+    def test_duplicate_element_members(self):
+        # A JSON object can name a member two times. Python dictionaries cannot, so the
+        # request is sent as text.
+        options = [
+            "--descriptor",
+            self.unsigned,
+            "--key",
+            self.main.path,
+            "--metadata-dir",
+            metadata_dir(),
+        ]
+        cases = [
+            (
+                {"extensions": [{"namespace": "urn:x", "name": "a"}]},
+                '"name": "a"',
+                '"name": "a", "name": "b"',
+            ),
+            (
+                {
+                    "extensions": [
+                        {
+                            "namespace": "urn:x",
+                            "name": "a",
+                            "attributes": [
+                                {"namespace": "", "name": "b", "value": "1"}
+                            ],
+                        }
+                    ]
+                },
+                '"name": "b"',
+                '"name": "b", "name": "c"',
+            ),
+            (
+                {
+                    "extensions": [
+                        {
+                            "namespace": "urn:x",
+                            "name": "a",
+                            "children": [{"namespace": "urn:x", "name": "b"}],
+                        }
+                    ]
+                },
+                '"name": "b"',
+                '"name": "b", "name": "c"',
+            ),
+        ]
+        with Process(*options, entity=False) as process:
+            for options_value, old, new in cases:
+                with self.subTest(options=options_value):
+                    line = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "method": "authn_request.create",
+                            "params": {"idp": IDP, "options": options_value},
+                        }
+                    )
+                    self.assertIn(old, line)
+                    line = line.replace(old, new, 1).encode()
+                    check_error(
+                        self, process.exchange(line), -32602, "unknown_parameter", 1
+                    )
 
     def test_method_is_for_a_service_provider(self):
         descriptor = descriptor_file(

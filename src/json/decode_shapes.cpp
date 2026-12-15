@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -140,12 +141,20 @@ Status status_of(const std::optional<StatusJson> &status) {
 
 // ---- The members of an object ----
 
-// True if each member of the object has a name of `allowed`.
+static const char UNKNOWN_PARAMETER[] =
+    "unknown_parameter: the method does not have this parameter";
+
+// True if each member of the object has a name of `allowed`, and no name is there two
+// times. A duplicate is refused as reflect-cpp refuses the duplicate of a struct member.
 static bool has_only(const ReflectReader &reader, const ReflectInput &object,
                      const std::vector<std::string> &allowed) {
+    std::set<std::string> names;
     for (const std::pair<std::string, ReflectInput> &member :
          members_of(reader, object).value_or(std::vector<std::pair<std::string, ReflectInput>>{})) {
         const std::string &name = member.first;
+        if (!names.insert(name).second) {
+            return false;
+        }
         bool known = false;
         for (const std::string &other : allowed) {
             if (name == other) {
@@ -172,17 +181,17 @@ static std::optional<ReflectInput> member_of(const ReflectReader &reader,
 
 // ---- The shape `Element` ----
 
-// The text of a member of an element object, or "" if the object does not have the member.
+// The text of a necessary member of an element object.
 static rfl::Result<std::string> element_member(const ReflectReader &reader,
                                                const ReflectReader::InputObjectType &object,
                                                const std::string &name) {
     std::optional<ReflectInput> value = member_of(reader, object, name);
     if (!value.has_value()) {
-        return std::string();
+        return rfl::error("missing_parameter: a necessary parameter is missing: " + name);
     }
     rfl::Result<std::string> text = reader.to_basic_type<std::string>(value.value());
     if (!text) {
-        return rfl::error("wrong_type: a member of an element must be text: " + name);
+        return rfl::error("wrong_type: the parameter must be text: " + name);
     }
     return text;
 }
@@ -194,13 +203,15 @@ static rfl::Result<ElementAttribute> read_element_attribute(const ReflectReader 
     if (!object) {
         return rfl::error("element: an attribute must be a JSON object");
     }
-    // The namespace is necessary, "" for none, as the result gives it.
-    if (!member_of(reader, object.value(), "namespace").has_value()) {
-        return rfl::error("missing_parameter: an attribute of an element must have a namespace");
+    if (!has_only(reader, var, {"namespace", "name", "value"})) {
+        return rfl::error(UNKNOWN_PARAMETER);
     }
     rfl::Result<std::string> name = element_member(reader, object.value(), "name");
     if (!name) {
         return rfl::error(name.error().what());
+    }
+    if (name.value().empty()) {
+        return rfl::error("out_of_range: the length of the parameter is not permitted: name");
     }
     rfl::Result<std::string> value = element_member(reader, object.value(), "value");
     if (!value) {
@@ -226,7 +237,7 @@ static rfl::Result<CallerElement> read_element(const ReflectReader &reader,
         return rfl::error("element: an element must be a JSON object");
     }
     if (!has_only(reader, var, {"namespace", "name", "attributes", "children"})) {
-        return rfl::error("element: an element has a member that is not known");
+        return rfl::error(UNKNOWN_PARAMETER);
     }
     rfl::Result<std::string> namespace_uri = element_member(reader, object.value(), "namespace");
     if (!namespace_uri) {
@@ -235,6 +246,9 @@ static rfl::Result<CallerElement> read_element(const ReflectReader &reader,
     rfl::Result<std::string> name = element_member(reader, object.value(), "name");
     if (!name) {
         return rfl::error(name.error().what());
+    }
+    if (name.value().empty()) {
+        return rfl::error("out_of_range: the length of the parameter is not permitted: name");
     }
     CallerElement element = {.namespace_uri = namespace_uri.value(), .name = name.value()};
 
@@ -319,14 +333,12 @@ static rfl::Result<AttributeValue> read_attribute_value(const ReflectReader &rea
     if (!type) {
         return rfl::error(type.error().what());
     }
-    static const char UNKNOWN_MEMBER[] =
-        "unknown_parameter: the method does not have this parameter";
     const std::optional<ReflectInput> name_id_value = name_id.value();
     const std::optional<ReflectInput> element_value = element.value();
     const std::optional<ReflectInput> type_value = type.value();
     if (name_id_value.has_value()) {
         if (!has_only(reader, var, {"name_id"})) {
-            return rfl::error(UNKNOWN_MEMBER);
+            return rfl::error(UNKNOWN_PARAMETER);
         }
         return ReflectParser<NameIdJson>::read(reader, name_id_value.value())
             .transform([](const NameIdJson &value) {
@@ -335,7 +347,7 @@ static rfl::Result<AttributeValue> read_attribute_value(const ReflectReader &rea
     }
     if (element_value.has_value()) {
         if (!has_only(reader, var, {"element"})) {
-            return rfl::error(UNKNOWN_MEMBER);
+            return rfl::error(UNKNOWN_PARAMETER);
         }
         return read_element(reader, element_value.value())
             .transform([](const CallerElement &value) {
@@ -344,7 +356,7 @@ static rfl::Result<AttributeValue> read_attribute_value(const ReflectReader &rea
     }
     if (type_value.has_value()) {
         if (!has_only(reader, var, {"type", "text"})) {
-            return rfl::error(UNKNOWN_MEMBER);
+            return rfl::error(UNKNOWN_PARAMETER);
         }
         rfl::Result<TypeNameJson> type_name =
             ReflectParser<TypeNameJson>::read(reader, type_value.value());
