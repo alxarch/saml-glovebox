@@ -31,4 +31,8 @@ jobs:
           build-args: |
             MUTATION_ROUNDS=100000
             MESSAGE_MUTATION_ROUNDS=20000
-          cache-from: type=gha,scope=amd64
+          # `amd64` has the libraries and the build; `test-amd64` has the packages of the
+          # test images, from the job `build` of the workflow `test`.
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=test-amd64

@@ -5,10 +5,15 @@ the time of the executable, so they run after the others, one at a time, on a ma
 that does nothing else. The output of each module comes after the module ends, in the
 order of the names.
 
+The arguments are the modules to run, for example `test_protocol.py test_start.py`. With
+no arguments, all the modules run. The CI jobs use this to run each group of modules in
+its own job.
+
 The last lines are "Ran N tests" and "OK", or "FAILED" with the names of the modules that
 failed. The exit status is 0 only if each module passed.
 
     python3 -I test/run_tests.py
+    python3 -I test/run_tests.py test_protocol.py test_start.py
 """
 
 import os
@@ -46,11 +51,19 @@ def run_module(module: str) -> tuple[str, int, str]:
 
 
 def main() -> None:
-    modules = sorted(
+    available = sorted(
         name
         for name in os.listdir(DIRECTORY)
         if name.startswith("test_") and name.endswith(".py")
     )
+    requested = [
+        name if name.endswith(".py") else name + ".py" for name in sys.argv[1:]
+    ]
+    unknown = [name for name in requested if name not in available]
+    if unknown:
+        print("Unknown test modules: " + ", ".join(unknown), file=sys.stderr)
+        sys.exit(2)
+    modules = requested if requested else available
     parallel = [name for name in modules if name not in TIMED]
     timed = [name for name in modules if name in TIMED]
 

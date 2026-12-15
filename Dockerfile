@@ -14,9 +14,10 @@
 #   docker build --output type=local,dest=dist .
 #   docker build --target test .
 #
-# The default target does not run the tests: CI and the release build the `test` target
-# first. Fil-C supports Linux on x86_64 and aarch64; --platform selects the target. The
-# compiler runs on the build machine, so only the `test` stage of the other architecture
+# The default target does not run the tests: the release builds the `test` target first, and
+# the workflow `test` builds the executables in the job `build` and runs the tests in the
+# jobs `test`. Fil-C supports Linux on x86_64 and aarch64; --platform selects the target.
+# The compiler runs on the build machine, so only the `test` stage of the other architecture
 # needs emulation.
 
 ARG DEBIAN_IMAGE=debian:trixie-slim
@@ -285,6 +286,14 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=
     && ccache --show-stats \
     && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
 
+# The two executables as files, with no build tools and no libraries. The job `build` writes
+# them to the directory `bin`, as the artifact `saml-glovebox-$arch`: the jobs `test`,
+# `postgres` and `python` take them from it. The `test` stage below has its own copies for
+# local and release runs.
+FROM scratch AS binaries
+COPY --from=build /project/build/saml-glovebox /saml-glovebox
+COPY --from=build /project/build/saml-glovebox-test /saml-glovebox-test
+
 # The checks of the sources: `make lint`. They read the code with the headers of the
 # libraries and compile nothing that runs. The build does not need this stage: the CI job
 # `lint` builds it.
@@ -373,7 +382,7 @@ RUN set -eu; \
 FROM scratch AS headers
 COPY --from=header-files /headers /
 
-# The packages of the three test images below, in one layer: the openssl and xmlsec1
+# The packages of the test images below, in one layer: the openssl and xmlsec1
 # commands, Python and the PostgreSQL client. No build tools and no Fil-C files.
 FROM ${DEBIAN_IMAGE} AS test-base
 RUN apt-get update \
@@ -399,6 +408,24 @@ ARG MESSAGE_MUTATION_ROUNDS=1500
 ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}"
 RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I /test/run_tests.py
+
+# The image of one group of tests, with the executables of the job `build`. The job `test`
+# downloads the artifact `saml-glovebox-$arch` to `artifacts/`, builds this stage, and runs
+# the modules of its group with `docker run`. There is no test at build time: the entrypoint
+# is `test/run_tests.py`, and its arguments are the modules.
+FROM test-base AS test-image
+COPY artifacts/saml-glovebox /usr/bin/saml-glovebox
+COPY artifacts/saml-glovebox-test /test-bin/saml-glovebox-test
+COPY test /test
+COPY sql /test/sql
+COPY openrpc.json settings.schema.json descriptor.schema.json publish-request.schema.json entity.schema.json /test/
+ARG VERSION=0.0.0
+ARG MUTATION_ROUNDS=4000
+ARG MESSAGE_MUTATION_ROUNDS=1500
+ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" \
+    SAML_GLOVEBOX_VERSION="${VERSION}"
+RUN test ! -e /opt/filc
+ENTRYPOINT ["python3", "-I", "/test/run_tests.py"]
 
 # The PostgreSQL replay integration tests. They need a running server, so this image has
 # the client, the executable and the test. Run it on a network with a
@@ -427,7 +454,8 @@ RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
 
-# The executable, with no other file. This target does not run the tests: the workflows
-# `test` and `release` build the `test` target before they take the executable.
+# The executable, with no other file. This target does not run the tests: the workflow
+# `release` builds the `test` target before it takes the executable, and the workflow `test`
+# uses the artifact of the job `build`.
 FROM scratch AS saml-glovebox
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox

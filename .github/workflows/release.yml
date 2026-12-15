@@ -75,7 +75,9 @@ jobs:
           no-cache-filters: test
           provenance: false
           build-args: VERSION=${{ env.VERSION }}
-          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-from: |
+            type=gha,scope=${{ matrix.arch }}
+            type=gha,scope=test-${{ matrix.arch }}
       - uses: docker/build-push-action@v7
         with:
           context: .

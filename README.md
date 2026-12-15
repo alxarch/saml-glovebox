@@ -145,7 +145,8 @@ emulation. The default target does not run the tests; `--target test` runs them.
 
 The `test` stage has only the executable and Python 3, no Fil-C files and no network. It
 runs the tests of `test/`. `test/run_tests.py` runs each module in its own process, and
-the modules that measure time after the others. The tests are for:
+the modules that measure time after the others. An argument names the modules to run; with
+no argument it runs all of them. The tests are for:
 
 - the command line, each rule of the transport, the time limit, and the stop after
   `process.max_requests` responses;
@@ -158,6 +159,16 @@ the modules that measure time after the others. The tests are for:
   other SAML implementations ([docs/advisories.md](docs/advisories.md) has the table with
   the links);
 - the worst message of each shape, with a limit for its time and memory.
+
+The workflow `test` does not run the tests in the build of the artifact. The job `build`
+builds the two executables for amd64 and arm64 and uploads them as artifacts. The jobs
+`test` download the artifact of their architecture, make the image `test-image` from it,
+and run one group of modules in that image. The groups are `core` (the protocol, start,
+version, request limit, replay contract and key files), `saml` (the signature,
+decryption, request, response, creation, advisory and profile rules), `metadata` (the
+descriptor, metadata, signing and publish commands), `limits` (the time and memory
+bounds) and `mutation` (the changed requests and messages). Each group runs on amd64 and
+on arm64, in its own job.
 
 The replay DDL and function are tested outside the sealed stage, against a real
 PostgreSQL 16, 17 or 18 server:
@@ -250,11 +261,12 @@ Run the script again when the version of a library or of Fil-C changes.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
-| `test`, `test` | A pull request, and a push to `main` | The `test` stage, on amd64 and on arm64 |
+| `test`, `build` | A pull request, and a push to `main` | The two executables for amd64 and arm64, as artifacts |
+| `test`, `test` | The same | The C++ tests in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, each on amd64 and arm64 |
 | `test`, `lint` | The same | The `lint` stage, in four parts at the same time |
 | `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | The same | `docs/check-schema.py` |
-| `test`, `python` | The same | The tests of the Python SDK, with the executable of the job `test` |
+| `test`, `python` | The same | The tests of the Python SDK, with the executable of the job `build` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
 | `analyze` | Each night, or by hand | The `analyze` stage: the analyzer on all the files, with the code of the templates |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |

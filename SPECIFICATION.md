@@ -2724,12 +2724,13 @@ Checks that work on the sources with no second build of the libraries by a diffe
 compiler are the default. A check that needs such a build is not added without a decision
 of the owner. Section 15.6 has the question.
 
-### 15.2 Tests, in the Docker build, with the Fil-C executable
+### 15.2 Tests, in the Docker images, with the Fil-C executable
 
 The `test` stage has only the executable, Python 3 (standard library only) and the Debian
 `xmlsec1` package. The stage has no network. The final image does not depend on it: the
-CI job `test` and the release build the `test` target, and take the executable only after
-it passes.
+release builds the `test` target, and takes the executable only after it passes. The
+workflow `test` builds the executables in the job `build`, and its jobs `test` run the
+groups of the tests below in the image `test-image`, made from the artifacts of that job.
 
 | Test set | Content |
 | --- | --- |
@@ -2757,8 +2758,10 @@ does not speak for the Fil-C artifact.
 
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
 `fuzz` CI job runs it with many more rounds on a schedule or by hand.
-The job `test` runs all the tests on amd64 and on arm64, each on a machine of that
-architecture. `saml-glovebox jsonrpc self-test` is the known-answer check of the Fil-C build.
+The job `test` runs all the tests in five groups (`core`, `saml`, `metadata`, `limits` and
+`mutation`) on amd64 and on arm64, each on a machine of that architecture. The groups are
+separate jobs, with the executables of the job `build`. `saml-glovebox jsonrpc self-test`
+is the known-answer check of the Fil-C build.
 
 ### 15.4 Checks on the sources, with no second build
 
@@ -2778,11 +2781,12 @@ The workflows are in `.github/workflows/`.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
-| `test`, `test` | A pull request, and a push to `main` | The Docker build to the `test` stage, on amd64 and on arm64 |
+| `test`, `build` | A pull request, and a push to `main` | The two executables for amd64 and arm64, as artifacts |
+| `test`, `test` | The same | The tests in the groups `core`, `saml`, `metadata`, `limits` and `mutation`, each on amd64 and arm64, with the artifacts of the job `build` |
 | `test`, `lint` | The same | The `lint` stage: 15.4. Four parts at the same time, each with a quarter of the files |
 | `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `test`, `schema` | The same | `docs/check-schema.py` |
-| `test`, `python` | The same | The tests of the Python SDK (`python/`), with the executable of the job `test` |
+| `test`, `python` | The same | The tests of the Python SDK (`python/`), with the executable of the job `build` |
 | `fuzz` | Each week, or by hand | The test stage with 100000 request mutations and 20000 message mutations |
 | `analyze` | Each night, or by hand | The `analyze` stage: the static analyzer on all the files, with the analysis of the code of the templates. The job `lint` runs the analyzer without it |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none) |
