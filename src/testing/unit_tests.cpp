@@ -30,6 +30,7 @@ int main() {
     CHECK(utc_seconds_text(1893456000) == "2030-01-01T00:00:00Z");
 
     run_signature_tests();
+    run_content_tests();
 
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";

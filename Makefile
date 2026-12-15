@@ -72,7 +72,7 @@ build/saml-glovebox-test: $(OBJECTS) build/testing/test_methods.o
 # executable has its own main in src/testing/unit_tests.cpp.
 UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/no_test_methods.o build/testing/unit_tests.o \
-  build/testing/signature_tests.o
+  build/testing/signature_tests.o build/testing/content_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
