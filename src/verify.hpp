@@ -45,6 +45,16 @@ struct VerifiedMessage {
     std::optional<RedirectMessage> redirect;
 };
 
+// Whether an encrypted element needs a verified signature of the message.
+enum class EncryptedElementPolicy : uint8_t {
+    // The message rules and decryption.signed_only decide, as for each other method.
+    AS_CONFIGURED,
+    // An encrypted element is refused when the message has no verified signature of its
+    // root or of the query string of the redirect binding. A request that is not signed
+    // cannot make the process try its private keys.
+    SIGNED_REQUEST,
+};
+
 // What the caller of verify_message expects.
 struct Expectation {
     // The local names that the root element can have, in the SAML protocol namespace: for
@@ -57,6 +67,8 @@ struct Expectation {
     // For an AuthnRequest: the root must be signed if the metadata of the requester has
     // AuthnRequestsSigned. This changes the policy to RESPONSE after the metadata read.
     bool require_root_signature_if_peer_signs = false;
+    // A rule for encrypted elements in addition to decryption.signed_only.
+    EncryptedElementPolicy encrypted_elements = EncryptedElementPolicy::AS_CONFIGURED;
 
     // What authn_request.decode expects of a message. Throws a Refusal if the local entity
     // does not have the role idp. The body is in methods.cpp.
