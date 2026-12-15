@@ -5,10 +5,14 @@ the time of the executable, so they run after the others, one at a time, on a ma
 that does nothing else. The output of each module comes after the module ends, in the
 order of the names.
 
+The arguments are the modules to run, for example `test_protocol.py test_start.py`, or
+the groups in GROUPS. With no arguments, all the modules run.
+
 The last lines are "Ran N tests" and "OK", or "FAILED" with the names of the modules that
 failed. The exit status is 0 only if each module passed.
 
     python3 -I test/run_tests.py
+    python3 -I test/run_tests.py test_protocol.py test_start.py
 """
 
 import os
@@ -21,6 +25,42 @@ DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 
 # The modules with limits for the time of the executable.
 TIMED = ["test_time_limit.py", "test_worst.py"]
+
+# The groups of the tests. The Dockerfile runs each group as its own stage, and the
+# groups without limits run at the same time when BuildKit has the CPUs for them.
+GROUPS = {
+    "core": [
+        "test_protocol.py",
+        "test_start.py",
+        "test_version.py",
+        "test_max_requests.py",
+        "test_replay.py",
+        "test_key_files.py",
+        "test_schema_checker.py",
+    ],
+    "saml": [
+        "test_requests.py",
+        "test_response.py",
+        "test_signatures.py",
+        "test_decrypt.py",
+        "test_create.py",
+        "test_advisories.py",
+        "test_hostile_xml.py",
+        "test_profile_eidas.py",
+        "test_profile_saml2int.py",
+    ],
+    "metadata": [
+        "test_descriptor.py",
+        "test_descriptor_schema.py",
+        "test_descriptor_xml.py",
+        "test_metadata_describe.py",
+        "test_metadata_self.py",
+        "test_metadata_sign.py",
+        "test_publish.py",
+    ],
+    "limits": ["test_time_limit.py", "test_worst.py"],
+    "mutation": ["test_mutation.py"],
+}
 
 
 def run_module(module: str) -> tuple[str, int, str]:
@@ -46,11 +86,22 @@ def run_module(module: str) -> tuple[str, int, str]:
 
 
 def main() -> None:
-    modules = sorted(
+    available = sorted(
         name
         for name in os.listdir(DIRECTORY)
         if name.startswith("test_") and name.endswith(".py")
     )
+    requested = []
+    for argument in sys.argv[1:]:
+        if argument in GROUPS:
+            requested.extend(GROUPS[argument])
+        else:
+            requested.append(argument if argument.endswith(".py") else argument + ".py")
+    unknown = [name for name in requested if name not in available]
+    if unknown:
+        print("Unknown test modules or groups: " + ", ".join(unknown), file=sys.stderr)
+        sys.exit(2)
+    modules = requested if requested else available
     parallel = [name for name in modules if name not in TIMED]
     timed = [name for name in modules if name in TIMED]
 

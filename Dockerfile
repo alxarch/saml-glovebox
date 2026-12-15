@@ -378,7 +378,7 @@ RUN set -eu; \
 FROM scratch AS headers
 COPY --from=header-files /headers /
 
-# The packages of the three test images below, in one layer: the openssl and xmlsec1
+# The packages of the test images below, in one layer: the openssl and xmlsec1
 # commands, Python and the PostgreSQL client. No build tools and no Fil-C files.
 FROM ${DEBIAN_IMAGE} AS test-base
 RUN apt-get update \
@@ -386,11 +386,11 @@ RUN apt-get update \
       openssl postgresql-client python3 xmlsec1 \
     && rm -rf /var/lib/apt/lists/*
 
-# The tests, with only the executable, in an image without the build tools and without
-# Fil-C files. The stage has no network. The tests make their keys and certificates with
-# the openssl command, and sign their messages with the xmlsec1 command of Debian: a
+# The test environment, with only the executable, in an image without the build tools and
+# without Fil-C files. The stage has no network. The tests make their keys and certificates
+# with the openssl command, and sign their messages with the xmlsec1 command of Debian: a
 # different build than the libraries of the executable.
-FROM test-base AS test
+FROM test-base AS test-runtime
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 # The executable with the test methods. It is not in the final image.
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
@@ -401,9 +401,35 @@ ARG VERSION=0.0.0
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
 ARG MUTATION_ROUNDS=4000
 ARG MESSAGE_MUTATION_ROUNDS=1500
-ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}"
-RUN --network=none test ! -e /opt/filc \
-    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I /test/run_tests.py
+ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" \
+    SAML_GLOVEBOX_VERSION="${VERSION}"
+RUN --network=none test ! -e /opt/filc
+
+# Each group is its own stage, so a failure names the group and the groups that do not
+# measure time can run at the same time. The limits wait for the other groups below.
+FROM test-runtime AS test-core
+RUN --network=none python3 -I /test/run_tests.py core && touch /test-core-passed
+
+FROM test-runtime AS test-saml
+RUN --network=none python3 -I /test/run_tests.py saml && touch /test-saml-passed
+
+FROM test-runtime AS test-metadata
+RUN --network=none python3 -I /test/run_tests.py metadata && touch /test-metadata-passed
+
+FROM test-runtime AS test-mutation
+RUN --network=none python3 -I /test/run_tests.py mutation && touch /test-mutation-passed
+
+# The time and memory limits must run on a machine that does nothing else. Copying a marker
+# from each other group makes this stage wait for them.
+FROM test-runtime AS test-limits
+COPY --from=test-core /test-core-passed /test-core-passed
+COPY --from=test-saml /test-saml-passed /test-saml-passed
+COPY --from=test-metadata /test-metadata-passed /test-metadata-passed
+COPY --from=test-mutation /test-mutation-passed /test-mutation-passed
+RUN --network=none python3 -I /test/run_tests.py limits && touch /test-limits-passed
+
+# The test target: every group has passed. The final image copies the executable from it.
+FROM test-limits AS test
 
 # The PostgreSQL replay integration tests. They need a running server, so this image has
 # the client, the executable and the test. Run it on a network with a

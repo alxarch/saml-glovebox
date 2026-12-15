@@ -145,9 +145,14 @@ emulation. The default target runs the tests and copies the executable from the 
 stage; `--target untested` builds the executable without the tests. The `test` stage runs
 the executable, so the tests of another architecture need emulation.
 
-The `test` stage has only the executable and Python 3, no Fil-C files and no network. It
-runs the tests of `test/`. `test/run_tests.py` runs each module in its own process, and
-the modules that measure time after the others. The tests are for:
+The `test` target has the group stages `test-core`, `test-saml`, `test-metadata`,
+`test-mutation` and `test-limits`. The stages without limits run at the same time when
+BuildKit has the CPUs for them; `test-limits` waits for the others, because it measures
+time. BuildKit builds a single group with `docker build --target test-core .` and the other
+group names. The `test-runtime` stage has only the executable and Python 3, no Fil-C files
+and no network. `test/run_tests.py` runs each module in its own process, and the modules
+that measure time after the others; an argument names a group or a module. The tests are
+for:
 
 - the command line, each rule of the transport, the time limit, and the stop after
   `process.max_requests` responses;
