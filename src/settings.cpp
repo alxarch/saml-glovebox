@@ -395,6 +395,12 @@ static std::string read_options(const std::vector<std::string> &options, GivenVa
         const std::string &value = options[i + 1];
 
         if (name == "--settings") {
+            if (value.empty()) {
+                throw StartError{"--settings must not be empty"};
+            }
+            if (!settings_file.empty()) {
+                throw StartError{"the option is given two times: --settings"};
+            }
             settings_file = value;
             continue;
         }

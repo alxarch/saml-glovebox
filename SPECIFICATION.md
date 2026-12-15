@@ -1732,6 +1732,10 @@ and `_`:
   error. `source` with a trust certificate is a start error. The process refuses an option
   and a field that it does not know, a value of a wrong type, and a value out of its range.
   The error names the option or the field.
+- An option with an empty value, an option that is not a list and is given more than one
+  time, and a field of the file that is given more than one time, including a group object,
+  are start errors. Thus `--settings` is single-valued, its value is not empty, and a
+  repeated setting cannot silently replace an earlier value.
 - One table in the code defines each setting: its name, type, default and range. The
   options, the file and the help come from that table, so they cannot be different.
 - A relative path in the file is relative to the directory of the file.
