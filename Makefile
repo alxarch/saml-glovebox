@@ -177,6 +177,11 @@ lint-changed: $(LINT_STAMPS)
 	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
 	$(CPPCHECK) src
 
+# The two names for the two modes: fast checks only the files that changed, full checks
+# every file. Keep `lint` and `lint-changed` for the existing callers and the CI.
+lint-fast: lint-changed
+lint-full: lint
+
 build/lint/%.stamp: src/%.cpp .clang-tidy Makefile
 	@mkdir -p $(@D)
 	$(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZER_CONFIG) \
@@ -200,4 +205,4 @@ editor-flags:
 clean:
 	rm -rf build
 
-.PHONY: all analyze clean editor-flags lint lint-changed unit-tests
+.PHONY: all analyze clean editor-flags lint lint-changed lint-fast lint-full unit-tests

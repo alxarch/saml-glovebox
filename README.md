@@ -231,10 +231,11 @@ jobs save them for the next run. BuildKit deletes such caches first when the dis
 free space, and a build then compiles and checks all the files again.
 
 In a development container (the `lint` stage with the sources), `make -j"$(nproc)"
---output-sync lint-changed` does the same checks, but the analyzer and `clang-tidy` check
+--output-sync lint-fast` (an alias of `lint-changed`) does the same checks, but the
+analyzer and `clang-tidy` check
 only the files that changed after their last pass, or that read a header that changed. A
 change of one `.cpp` file takes seconds, not minutes. CI runs `make lint`, in four parts at
-the same time.
+the same time. `lint-full` is the other name for the full `lint` check.
 
 Coverage is not measured: the Fil-C distribution has no profile runtime library, so an
 instrumented executable does not link (SPECIFICATION.md, section 15.5).
