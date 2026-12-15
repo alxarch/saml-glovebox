@@ -1315,6 +1315,18 @@ class SettingsTest(unittest.TestCase):
         )
         self.assert_error(result, "the option is given two times")
 
+    def test_settings_option_is_not_empty(self):
+        self.assert_error(
+            check(*self.base, "--settings", ""), "--settings must not be empty"
+        )
+
+    def test_settings_option_given_two_times(self):
+        path = write_file("settings.json", "{}")
+        self.assert_error(
+            check(*self.base, "--settings", path, "--settings", path),
+            "the option is given two times: --settings",
+        )
+
     def test_value_out_of_range(self):
         for value in ["49", "5001", "-1", "abc", "", "1.5"]:
             self.assert_error(
@@ -1343,6 +1355,28 @@ class SettingsTest(unittest.TestCase):
             result = check(*self.base, "--settings", path)
             self.assertEqual(result[0], 2, settings)
             self.assertIn("settings file", result[1])
+
+    def test_repeated_field_in_the_file(self):
+        for content, field in [
+            (
+                '{"limits": {"request_ms": 300}, "limits": {"request_ms": 400}}',
+                "limits",
+            ),
+            (
+                '{"limits": {"request_ms": 300, "request_ms": 400}}',
+                "limits.request_ms",
+            ),
+            (
+                '{"profile": {"default": {"name": "web_sso"}}, '
+                '"profile": {"default": {"name": "saml2int"}}}',
+                "profile",
+            ),
+        ]:
+            path = write_file("settings.json", content)
+            self.assert_error(
+                check(*self.base, "--settings", path),
+                f"the settings file has the field {field} two times",
+            )
 
     def test_wrong_type_in_the_file(self):
         cases = [

@@ -5,6 +5,7 @@
 #include "settings_file.hpp"
 
 #include <cstdint>
+#include <set>
 #include <variant>
 
 #include "../limits.hpp"
@@ -153,16 +154,17 @@ static profiles::Selection read_profile_object(const rfl::Generic &value,
 // Reads one object of the settings file. `prefix` is the path of the object with a dot at
 // its end, or "" for the root. The function calls itself for an object in the object: the
 // table has two levels, and a deeper object is an unknown field. The profile setting is a
-// nested object of its own and is read by read_profile_object.
+// nested object of its own and is read by read_profile_object. `seen` has each path that
+// the file already gave, so that a repeated group or setting is refused.
 static void read_file_object(const rfl::Generic::Object &object, const std::string &prefix,
-                             SettingsFile &file) {
+                             std::set<std::string> &seen, SettingsFile &file) {
     for (const std::pair<std::string, rfl::Generic> &member : object) {
         std::string path = prefix + member.first;
+        if (!seen.insert(path).second) {
+            throw StartError{"the settings file has the field " + path + " two times"};
+        }
 
         if (prefix.empty() && path == "profile") {
-            if (file.profile.has_value()) {
-                throw StartError{"the settings file has the field profile two times"};
-            }
             file.profile =
                 read_profile_object(member.second, "the field profile of the settings file");
             continue;
@@ -181,7 +183,7 @@ static void read_file_object(const rfl::Generic::Object &object, const std::stri
         }
         std::optional<rfl::Generic::Object> group = object_of(member.second);
         if (is_group && group.has_value()) {
-            read_file_object(group.value(), path + ".", file);
+            read_file_object(group.value(), path + ".", seen, file);
         } else if (!is_setting) {
             throw StartError{"the settings file has a field that is not known: " + path};
         }
@@ -198,7 +200,8 @@ SettingsFile read_settings_file(std::string_view bytes, const std::string &path)
         throw StartError{"the settings file must be a JSON object: " + path};
     }
     SettingsFile file;
-    read_file_object(root.value(), "", file);
+    std::set<std::string> seen;
+    read_file_object(root.value(), "", seen, file);
     return file;
 }
 
