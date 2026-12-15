@@ -32,6 +32,15 @@ def is_running(pid):
     return True
 
 
+def wait_not_running(pid, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not is_running(pid):
+            return True
+        time.sleep(0.01)
+    return False
+
+
 class Standin:
     """A transport that starts the stand-in, and the file of the pids that started."""
 
@@ -181,6 +190,17 @@ def test_a_program_in_front_of_saml_glovebox(tmp_path, caplog):
             standin.call("crash", {"status": 133})
     (record,) = [r for r in caplog.records if "saml-glovebox stopped" in r.getMessage()]
     assert record.saml_glovebox_status == 133
+
+
+def test_a_wrapper_that_does_not_exec_stops_its_child(tmp_path):
+    # A supervisor that keeps its own process: the shell waits for the program, and both
+    # are in the process group of the child that the transport started.
+    command = ["sh", "-c", '"$1" "$2"', "sh", sys.executable, STANDIN]
+    standin = Standin(tmp_path, command=command)
+    with pytest.raises(NoReply, match="time limit"):
+        standin.call("sleep", {"seconds": 5}, 0.5)
+    (pid,) = standin.starts()
+    assert wait_not_running(pid)
 
 
 def test_threads_get_their_own_replies(tmp_path):

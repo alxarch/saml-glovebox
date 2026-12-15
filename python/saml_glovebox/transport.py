@@ -22,7 +22,8 @@ after it stops, and an exit status that is not 0 is logged with the method. The 
 (time limit) and 133 (a Fil-C safety stop, or an exception that no code catches) are
 errors: a message can cause them on purpose. The reply and stderr of a process are read
 with a byte limit; a larger reply stops the process, and stderr beyond its limit is drained
-and dropped.
+and dropped. The process runs in its own process group, so a wrapper and its descendants
+are stopped together.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ import math
 import os
 import random
 import selectors
+import signal
 import subprocess
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -222,7 +224,8 @@ class ProcessTransport:
     """Starts one saml-glovebox process for each call, with at most `slots` at the same time.
 
     It implements `RpcTransport`. The constructor makes `slots_dir` and starts no process.
-    `slot_timeout` caps the wait for a slot within the `call` time limit.
+    `slot_timeout` caps the wait for a slot within the `call` time limit. A process starts
+    in its own session, so a wrapper and its descendants are stopped with it.
     """
 
     def __init__(
@@ -296,6 +299,7 @@ class ProcessTransport:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=self.env,
+                start_new_session=True,
             )
         except OSError as error:
             raise NoReply(f"saml-glovebox does not start: {error}") from error
@@ -431,9 +435,11 @@ class ProcessTransport:
         return bytes(out), bytes(err), None
 
     def _stop_process(self, process: subprocess.Popen) -> None:
-        """Kills the process and releases its pipes."""
-        if process.poll() is None:
-            process.kill()
+        """Kills the process group and releases its pipes."""
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
         try:
             process.wait(timeout=1.0)
         except subprocess.TimeoutExpired:
