@@ -12,6 +12,7 @@ import pytest
 from saml_glovebox import client as saml_glovebox_client
 from saml_glovebox.client import (
     ConditionFailed,
+    Deadline,
     GloveboxClient,
     GloveboxError,
     GloveboxRefusal,
@@ -54,7 +55,7 @@ from saml_glovebox.models import (
     VerifiedLogoutResponse,
     VerifiedResponse,
 )
-from saml_glovebox.transport import NoReply, ProcessTransport, RpcError
+from saml_glovebox.transport import NoReply, NoSlot, ProcessTransport, RpcError
 
 METADATA = {
     "path": "/m/5b1c.xml",
@@ -324,8 +325,8 @@ class FakeReplayGuard:
         self.error = error
         self.calls = []
 
-    def lock(self, contract, entries):
-        self.calls.append((contract, entries))
+    def lock(self, contract, entries, deadline):
+        self.calls.append((contract, entries, deadline))
         if self.error is not None:
             raise self.error
 
@@ -578,7 +579,9 @@ CALLS = [
 def test_request_and_result(function, arguments, method, params, result, model):
     client, transport = client_with(result)
     value = getattr(client, function)(**arguments)
-    assert transport.calls == [(method, params, 4.0)]
+    called, sent, timeout = transport.calls[0]
+    assert (called, sent) == (method, params)
+    assert 0 < timeout <= 4.0
     assert isinstance(value, model)
     if model is not dict:
         assert value.model_dump(mode="json", exclude_none=True) == result
@@ -629,6 +632,60 @@ def verified_with_replay(entries):
     return {**VERIFIED_RESPONSE, "replay": entries}
 
 
+def test_a_deadline_reports_the_remaining_time(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(saml_glovebox_client, "monotonic", lambda: now[0])
+    deadline = Deadline.after(2.0)
+    assert deadline.remaining() == pytest.approx(2.0)
+    now[0] += 0.75
+    assert deadline.remaining() == pytest.approx(1.25)
+    now[0] += 5.0
+    assert deadline.remaining() == 0
+    assert deadline.expired()
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
+def test_the_client_time_limit_must_be_a_positive_number(timeout):
+    with pytest.raises(ValueError):
+        GloveboxClient(FakeTransport(), timeout)
+    with pytest.raises(ValueError):
+        Deadline.after(timeout)
+
+
+def test_the_time_limit_covers_the_transport(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(saml_glovebox_client, "monotonic", lambda: now[0])
+
+    class SlowTransport:
+        def call(self, method, params, timeout):
+            now[0] += 5.0
+            return PROCESS_INFO
+
+    client = GloveboxClient(SlowTransport(), 4.0)
+    with pytest.raises(GloveboxUnavailable):
+        client.get_process_info()
+
+
+def test_the_time_limit_covers_the_replay_guard(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(saml_glovebox_client, "monotonic", lambda: now[0])
+
+    class SlowGuard(FakeReplayGuard):
+        def lock(self, contract, entries, deadline):
+            super().lock(contract, entries, deadline)
+            assert deadline.remaining() > 0
+            now[0] += 5.0
+
+    guard = SlowGuard()
+    client = ReplayProtectedClient(
+        GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        guard,
+    )
+    with pytest.raises(ReplayUnavailable):
+        client.verify_login_response(message=POST, require=UNSOLICITED)
+    assert len(guard.calls) == 1
+
+
 def test_the_replay_guard_reserves_the_entries():
     guard = FakeReplayGuard()
     client = ReplayProtectedClient(
@@ -640,9 +697,11 @@ def test_the_replay_guard_reserves_the_entries():
     assert verified.model_dump(mode="json", exclude_none=True) == verified_with_replay(
         [REPLAY_ENTRY]
     )
-    contract, entries = guard.calls[0]
+    contract, entries, deadline = guard.calls[0]
     assert contract.dialect == "postgres"
     assert [entry.model_dump(mode="json") for entry in entries] == [REPLAY_ENTRY]
+    assert isinstance(deadline, Deadline)
+    assert deadline.remaining() > 0
 
 
 def test_the_replay_guard_is_not_called_for_no_entries():
@@ -683,6 +742,12 @@ def test_the_protected_client_does_not_expose_verify_response():
     base = GloveboxClient(FakeTransport(VERIFIED_RESPONSE), 4.0)
     client = ReplayProtectedClient(base, guard)
     assert not hasattr(client, "verify_response")
+
+
+def test_no_slot_means_the_request_was_not_started():
+    client, _ = client_with(NoSlot("no free slot"))
+    with pytest.raises(NoSlot):
+        client.get_process_info()
 
 
 def test_verify_logout_request_requires_the_issuer():
@@ -781,7 +846,9 @@ def test_no_reply_is_not_sent_again():
         client.create_authn_request(idp="https://idp")
     assert isinstance(error.value, GloveboxError)
     assert isinstance(error.value.__cause__, NoReply)
-    assert transport.calls == [("authn_request.create", {"idp": "https://idp"}, 4.0)]
+    called, sent, timeout = transport.calls[0]
+    assert (called, sent) == ("authn_request.create", {"idp": "https://idp"})
+    assert 0 < timeout <= 4.0
 
 
 @pytest.mark.parametrize(

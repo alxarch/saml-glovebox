@@ -76,12 +76,22 @@ except MetadataUnusable as error:
 The SDK does not get metadata and has no replay store. The caller does this work
 ([docs/assumptions-of-use.md](../docs/assumptions-of-use.md)). Replay protection is opt-in:
 `ReplayProtectedClient` takes a `ReplayGuard`. A guard has a
-`lock(contract, entries)` method: it reserves every entry in the transaction that accepts
-the login, raises `ReplayRefused` if an entry was already reserved, and raises
-`ReplayUnavailable` if it cannot reserve them. `verify_login_response` returns a
+`lock(contract, entries, deadline)` method: it reserves every entry in the transaction that
+accepts the login, raises `ReplayRefused` if an entry was already reserved, and raises
+`ReplayUnavailable` if it cannot reserve them. The `deadline` is the deadline of the login
+verification; `deadline.remaining()` gives the time left for the persistence-layer timeout,
+for example PostgreSQL `statement_timeout`. `verify_login_response` returns a
 `ReplayProtectedResponse` only after the guard reserves the response's entries, if it has
-any. The SDK has no persistence layer of its own. Use the wrapped `GloveboxClient` for the
-other methods.
+any, and only if the deadline has not passed. The SDK has no persistence layer of its own.
+Use the wrapped `GloveboxClient` for the other methods.
+
+`GloveboxClient(timeout=...)` is a best-effort deadline for the whole Python call. It covers
+the wait for a slot, the process, validation, and for `ReplayProtectedClient` the replay
+guard. The transport's wait for a slot is a cap inside that deadline. NoSlot means that no
+slot was free and no process was started; GloveboxUnavailable means the request may have
+been sent. The SDK does not start the next blocking phase after the deadline, but Python
+cannot interrupt CPU work or a guard that ignores its deadline: the caller still needs its
+own watchdog.
 
 A call that gets no reply raises `GloveboxUnavailable`. The client does not send a request
 again: a message that stops a process must not stop a second one.
