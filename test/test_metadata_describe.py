@@ -1077,7 +1077,7 @@ class SignedMetadataTypeTest(DescribeTestCase):
         self.assertNotEqual(changed, signed)
         self.assert_metadata_error(self.describe_signed(changed), "signature", IDP)
 
-    def test_inclusive_namespaces_on_the_enveloped_transform_does_not_cover(self):
+    def test_inclusive_namespaces_on_the_enveloped_transform_is_refused(self):
         prefixes = (
             f'<ec:InclusiveNamespaces xmlns:ec="{saml.EXCLUSIVE}" PrefixList="xs"/>'
         )
@@ -1085,20 +1085,7 @@ class SignedMetadataTypeTest(DescribeTestCase):
             saml.EXCLUSIVE
         )
         signed = self.signed_peer(transforms=transforms)
-        result = self.result(self.describe_signed(signed))
-        self.assertEqual(
-            result["entity_attributes"][0]["values"],
-            [{"type": "text", "text": RESEARCH}],
-        )
-        changed = signed.replace(
-            f'xmlns:xs="{XS}"'.encode(), b'xmlns:xs="urn:evil"', 1
-        )
-        self.assertEqual(
-            self.result(self.describe_signed(changed))["entity_attributes"][0][
-                "values"
-            ],
-            [{"type": "text", "text": RESEARCH}],
-        )
+        self.assert_metadata_error(self.describe_signed(signed), "signature", IDP)
 
     def test_unqualified_type_uses_the_default_prefix_word(self):
         extensions = (

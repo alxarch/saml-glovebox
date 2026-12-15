@@ -371,22 +371,44 @@ struct Assertion {
 
 // ---- The results of the methods for incoming messages ----
 
+// What the reference of a verified signature covers.
+enum class SignatureTarget : std::uint8_t {
+    // The element with the ID in the reference.
+    ELEMENT,
+    // The root element, with an empty reference URI.
+    WHOLE_DOCUMENT,
+    // The query string of the HTTP-Redirect binding.
+    QUERY,
+};
+
+// What a verified signature covers for the rules of SPECIFICATION.md, section 6.3.1: the
+// signed bytes of the reference, and the namespace declarations that its canonical form has.
+struct SignatureCoverage {
+    SignatureTarget target = SignatureTarget::ELEMENT;
+    // The exclusive canonicalization transform that made the canonical form of the
+    // reference. Nothing when the reference has no canonicalization transform, and for a
+    // query string.
+    std::optional<ReferenceTransform> canonicalization;
+    // The PrefixList of that transform, with "#default" for the default namespace.
+    // Exclusive canonicalization writes the declaration of a prefix that only an attribute
+    // value uses (as in xsi:type) only if the list has the prefix.
+    std::vector<std::string> value_prefixes;
+};
+
 // One verified signature of a message.
 struct VerifiedSignature {
     // The local name of the signed element, for example "Response" or "Assertion", or
     // "query" for the signature of a query string.
     std::string element;
-    // "" for the signature of a query string.
+    // "" for the signature of a query string, and for a whole-document signature of a root
+    // with no ID.
     std::string id;
     SignatureMethod algorithm = SignatureMethod::RSA_SHA256;
     // Nothing for the signature of a query string.
     std::optional<DigestMethod> digest;
     std::string certificate_sha256;
-    // The prefixes of the PrefixList of the exclusive canonicalization of the reference,
-    // with "#default" for the default namespace. Exclusive canonicalization writes the
-    // declaration of a prefix that only an attribute value uses (as in xsi:type) only if
-    // the list has the prefix. Not in the JSON result.
-    std::vector<std::string> value_prefixes;
+    // What the reference covers. Not in the JSON result.
+    SignatureCoverage coverage;
 };
 
 // One signed element that the process removed from a message.

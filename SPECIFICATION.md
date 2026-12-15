@@ -457,7 +457,7 @@ Each rule has the measured attack that it stops. The measurements are from the e
   element: the canonical form has a declaration only where an element or attribute name
   uses the prefix. The effective `PrefixList` is that of the exclusive canonicalization
   transform that produces the canonical form; an `InclusiveNamespaces` child of a transform
-  that does not canonicalize (the enveloped-signature transform) does not cover a prefix.
+  that does not canonicalize (the enveloped-signature transform) is refused.
   An attacker could change such a declaration and not break the signature. The process
   resolves one such prefix: the `xsi:type` of an attribute value. In a message it gives the
   type only if a verified signature on the value or on an element around it has the prefix
@@ -467,6 +467,9 @@ Each rule has the measured attack that it stops. The measurements are from the e
   prefix; with `metadata.trust: source`, the source is trusted and no signature coverage
   check applies. Then the canonical form has the declaration that is in scope. If not, the
   value is given as text with no type; a metadata file with such a type is not refused.
+- A whole-document signature of the root with an empty URI covers the root and the elements
+  in it, also when the root has no ID. The signature of the query string of a redirect
+  covers the whole XML of the message.
 - The process resolves no other QName in content. The text of an `Element` (section 7) is
   given as it is, and the prefixes of the document are not in the result: a caller cannot
   resolve a QName in that text and must not try.
@@ -492,7 +495,7 @@ process examines each `ds:Signature` before xmlsec gets it:
 | Exactly one `ds:SignedInfo`. Beside it only `ds:SignatureValue` and `ds:KeyInfo`. No `ds:Object` | Manifests and data in the signature that no reader expects |
 | Exactly one `ds:Reference` | A signature for a different element |
 | The reference URI is `#` and the ID of the signed element. An empty URI is permitted for the root only | A reference with an XPointer expression of 2.4 KB: more than 60 s |
-| Not more than 2 transforms. Only enveloped-signature and exclusive canonicalization (with or without comments). A transform and `CanonicalizationMethod` can have only one `InclusiveNamespaces` child, with not more than 64 prefixes in its `PrefixList`. `SignatureMethod` and `DigestMethod` have no child element | 200 transforms in 50 KB: 1 s and 804 MB. XPath transforms that select a part of the element |
+| Not more than 2 transforms. Only enveloped-signature and exclusive canonicalization (with or without comments). Only an exclusive canonicalization transform and `CanonicalizationMethod` can have one `InclusiveNamespaces` child, with not more than 64 prefixes in its `PrefixList`; of more than one canonicalization transform, the last gives the bytes of the digest and the `PrefixList` that covers declarations. `SignatureMethod` and `DigestMethod` have no child element | 200 transforms in 50 KB: 1 s and 804 MB. XPath transforms that select a part of the element, and a `PrefixList` under a transform that does not canonicalize |
 | The canonicalization of `SignedInfo` is exclusive | Inclusive canonicalization: 9.6 s. A `PrefixList` is examined for each element: 10000 prefixes and 9000 elements took more than 5 s |
 | The signature algorithm and the digest algorithm are in the permitted lists (section 10) | Weak algorithms. HMAC, where the "key" would be public data |
 | An RSA-PSS signature method has no child, or one `pss:RSAPSSParams` (RFC 9231 namespace) whose present parameters are the ones that its URI means: the same digest, MGF1 with that digest, the salt length of the digest, and the trailer field 1. Every parameter is optional and takes that default when absent. Another method has no child | A PSS parameter set that differs from the one that the algorithm URI describes, and a parameter that makes xmlsec do more work |
@@ -500,8 +503,7 @@ process examines each `ds:Signature` before xmlsec gets it:
 
 Only the `InclusiveNamespaces` of the effective exclusive canonicalization transform of the
 reference covers a namespace prefix that only an attribute value uses. A child of another
-transform, such as the enveloped-signature transform, is examined but does not cover a
-prefix (section 6.3.1).
+transform, such as the enveloped-signature transform, is refused (section 6.3.1).
 
 #### 6.4.2 Verification with xmlsec
 
@@ -524,9 +526,9 @@ prefix (section 6.3.1).
   the issuer can make the process calculate a digest.
 - After xmlsec says that the signature is valid, the process checks again that xmlsec used
   one reference, to the signed element.
-- Not more than 4 levels of signed elements in signed elements. Not more than 64 signatures
-  and encrypted elements in one message. (Signed elements in signed elements with many
-  certificates: 14 s.)
+- Not more than 4 levels of signed elements in signed elements, also when the content
+  between them was decrypted. Not more than 64 signatures and encrypted elements in one
+  message. (Signed elements in signed elements with many certificates: 14 s.)
 - The certificates are not checked against a certificate authority, and their validity
   dates are not checked. In SAML the metadata is the trust: a certificate is trusted
   because the verified metadata has it. This is the practice of SAML federations.
@@ -712,7 +714,7 @@ The elements that can be decrypted are `EncryptedAssertion`, `EncryptedID`,
 | --- | --- |
 | The element has only the XML Encryption and XML Signature element names of an allow-list (`EncryptedData`, `EncryptedKey`, `EncryptionMethod`, `CipherData`, `CipherValue`, `KeyInfo` and the names in it, `ReferenceList`, `DataReference`, `KeyReference`, `RetrievalMethod`, `MGF`, `DigestMethod`, `OAEPparams`, `KeySize`, `CarriedKeyName`) | `xenc:CipherReference` with XPointer: 19 s. Transforms |
 | `RetrievalMethod`, `DataReference` and `KeyReference` have a URI that is `#` and an ID of letters, digits, `_`, `-`, `.`, and no children. The ID must be the ID of an `EncryptedKey` (for `DataReference`: of the `EncryptedData`) in the same encrypted element. The process then puts each encrypted key in the `KeyInfo` of the encrypted data and removes the `RetrievalMethod`, so xmlsec follows no reference | References that make xmlsec look in other parts of the document or outside it |
-| The `KeyInfo` of the `EncryptedData` has only `EncryptedKey` elements or one `RetrievalMethod` to one. The encrypted element has one `EncryptedData`, encrypted keys, and no other child. Encrypted data with no encrypted key is not decrypted. The content of the `KeyInfo` of an `EncryptedKey` is not used to select a key | This closes the gap "KeyInfo of encrypted data is not restricted to an encrypted key for our key" |
+| The `KeyInfo` of the `EncryptedData` has only `EncryptedKey` elements or one `RetrievalMethod` to one. The encrypted element has one `EncryptedData`, encrypted keys, and no other child: a direct `ds:Signature` is not part of the SAML shape. Encrypted data with no encrypted key is not decrypted. The content of the `KeyInfo` of an `EncryptedKey` is not used to select a key | This closes the gap "KeyInfo of encrypted data is not restricted to an encrypted key for our key", and content beside the encrypted data is not read |
 | Not more than 8 `EncryptedKey` elements in one encrypted element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s |
 | Not more than 64 private key operations for one message. Each key that is tried counts one operation for each encrypted key of the element. The count is for each try, not for each element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s. One operation takes 2 to 3 ms with Fil-C, so 64 operations take 0.2 s. The earlier limit of 512 gave 1.1 s. The earlier work also had a defect here: the count was repeated in a wrong way and hid the ninth key |
 | The algorithms of the data and of the key transport are in the permitted lists | Weak algorithms |
@@ -740,7 +742,9 @@ between "bad padding" and "bad content" can decrypt data.
 - OpenSSL 3.2 and later do implicit rejection for RSA PKCS #1 v1.5: a bad padding gives
   random key bytes and not an error.
 - `decryption.signed_only` in the settings, default false: if true, the process
-  decrypts only elements that a verified signature covers. Then an attacker cannot send a
+  decrypts only elements that a verified signature covers. A verified signature of the
+  query string of a redirect covers the whole XML of the message. A signature of an element
+  covers the elements in it, also after its decryption. Then an attacker cannot send a
   changed ciphertext. It is off by default because many identity providers sign the
   assertion in the encrypted data and not the response.
 - An `AuthnRequest` with no verified signature (of the root, or of the query string of the

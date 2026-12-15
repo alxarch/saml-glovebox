@@ -201,6 +201,24 @@ class DecryptTest(DecryptTestCase):
             [("_a1", "response_signature")],
         )
 
+    def test_signed_depth_through_an_encrypted_assertion(self):
+        # A signed assertion inside an encrypted assertion is a second signed element in
+        # the signed response, also after the decryption.
+        document = response(
+            encrypted(assertion("_a1", signature=signature_template("_a1"))),
+            signature=signature_template("_r1"),
+        )
+        document = sign(document, self.idp, "_a1")
+        document = encrypt(document, self.main, "_a1")
+        document = sign(document, self.idp, "_r1")
+        check_error(
+            self,
+            self.verify(document, "--limits-nested-levels", "1"),
+            -32001,
+            "signed_depth",
+            1,
+        )
+
     def test_assertion_with_no_signature_in_encrypted_data(self):
         self.assert_not_decrypted(self.encrypted_response(signed=False))
 
@@ -460,6 +478,31 @@ class EncryptedShapeTest(DecryptTestCase):
         ]:
             answer = self.verify(document)
             self.assertNotIn("_evil", json.dumps(answer), document[:200])
+
+    def test_signed_encrypted_wrapper_is_not_decrypted(self):
+        # A ds:Signature direct child of an encrypted element is not the shape that SAML
+        # defines; the encrypted element stays encrypted though its signature is examined.
+        document = login_response(
+            encrypted(login_assertion("_a1")),
+            status=REQUESTER,
+            signature=signature_template("_r1"),
+        )
+        document = encrypt(document, self.main, "_a1")
+        document = document.replace(
+            "<saml:EncryptedAssertion>",
+            '<saml:EncryptedAssertion ID="_e1">'
+            + signature_template("_e1"),
+            1,
+        )
+        document = sign(document, self.idp, "_e1")
+        document = sign(document, self.idp, "_r1")
+        result = self.result(document)
+        self.assertEqual(result["not_decrypted"], 1)
+        self.assertEqual(result["assertions"], [])
+        self.assertEqual(
+            [item["element"] for item in result["signatures"]],
+            ["Response", "EncryptedAssertion"],
+        )
 
     def fake_data(self):
         return f"<xenc:EncryptedData {saml.XENC}><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"

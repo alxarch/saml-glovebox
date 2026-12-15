@@ -446,9 +446,9 @@ class ContentTest(ResponseTestCase):
         """The values of the first attribute of the first assertion."""
         return self.result(document)["assertions"][0]["attributes"][0]["values"]
 
-    def test_type_of_a_value_with_a_prefix_only_in_the_enveloped_transform_prefix_list(self):
-        # Only the effective exclusive canonicalization transform covers a value prefix. An
-        # InclusiveNamespaces child of the enveloped-signature transform does not.
+    def test_prefix_list_on_the_enveloped_transform_is_refused(self):
+        # The PrefixList is a parameter of exclusive canonicalization. A transform that does
+        # not canonicalize has no such child.
         value = (
             '<saml:Attribute Name="a"><saml:AttributeValue xsi:type="xs:integer">42'
             "</saml:AttributeValue></saml:Attribute>"
@@ -459,7 +459,13 @@ class ContentTest(ResponseTestCase):
                 attributes=value,
             )
         )
-        self.assertEqual(self.values(sign(document, self.idp, "_a1")), ["42"])
+        check_error(
+            self,
+            self.verify(sign(document, self.idp, "_a1")),
+            -32003,
+            "not_permitted",
+            1,
+        )
 
     def test_element_in_an_element_that_can_have_only_text(self):
         # A second reader could take "alice" and not "alice@evil" from such a name ID.

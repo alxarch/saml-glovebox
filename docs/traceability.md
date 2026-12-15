@@ -46,8 +46,9 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Rule | Test |
 | --- | --- |
 | One `SignedInfo`, one `Reference`, the URI is `#ID` or empty for the root | `test_signatures.py`, `test_advisories.py` |
-| Only enveloped signature and exclusive canonicalization; no XSLT/XPath | `test_advisories.py`, `TransformTest` |
-| Only the effective exclusive canonicalization `PrefixList` covers a value prefix; a child of the enveloped transform does not | `test_response.py`, `ContentTest.test_type_of_a_value_with_a_prefix_only_in_the_enveloped_transform_prefix_list`; `test_metadata_describe.py`, `SignedMetadataTypeTest` |
+| Only enveloped signature and exclusive canonicalization; no XSLT/XPath; `InclusiveNamespaces` belongs only to canonicalization | `test_advisories.py`, `TransformTest`; `src/testing/signature_tests.cpp`, `InclusiveNamespaces belongs only to canonicalization` |
+| Only the effective exclusive canonicalization `PrefixList` covers a value prefix; a child of the enveloped transform is refused | `test_response.py`, `ContentTest.test_prefix_list_on_the_enveloped_transform_is_refused`; `test_metadata_describe.py`, `SignedMetadataTypeTest.test_inclusive_namespaces_on_the_enveloped_transform_is_refused`; `src/testing/signature_tests.cpp`, `InclusiveNamespaces belongs only to canonicalization` |
+| Signature coverage: a whole-document root signature without ID, a redirect query signature, and signed depth through decryption | `src/testing/signature_tests.cpp`, `whole document signature without an ID covers a prefix`; `test_requests.py`, `LogoutTest.test_signed_query_covers_decryption`; `test_decrypt.py`, `DecryptTest.test_signed_depth_through_an_encrypted_assertion` |
 | Permitted signature and digest algorithms; HMAC/MD5 refused | `test_signatures.py`; `test_advisories.py`, `AlgorithmTest` |
 | `KeyInfo` from the message is not used | `test_advisories.py`, `KeyTest`; `test_signatures.py` |
 | The signed ID is an NCName and resolves to the signed element | `test_signatures.py`, `test_signed_id_must_be_an_ncname`; `test_advisories.py` |
@@ -66,6 +67,8 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Encrypted keys, key-operation limit, nested encrypted elements | `test_decrypt.py`; `test_worst.py` |
 | Uniform answer for each decryption failure | `test_decrypt.py`, `test_each_cause_of_a_failed_decryption_has_one_answer` |
 | Encrypted element with no `EncryptedData` is not read | `test_signatures.py`, `test_encrypted_element_with_no_encrypted_data` |
+| Encrypted element has one `EncryptedData` and encrypted keys; a direct `ds:Signature` is not part of the shape | `test_decrypt.py`, `EncryptedShapeTest.test_signed_encrypted_wrapper_is_not_decrypted`, `EncryptedShapeTest.test_plain_assertion_beside_encrypted_data_is_never_read` |
+| `decryption.signed_only`: a query signature and an enclosing signature cover decryption | `test_decrypt.py`, `DecryptTest.test_setting_only_in_signed`; `test_requests.py`, `LogoutTest.test_signed_query_covers_decryption` |
 | Decrypted data re-checked before insertion; IDs not duplicated | `test_decrypt.py`; `test_advisories.py` |
 | An unsigned `AuthnRequest` refuses an encrypted element before decryption | `test_requests.py`, `AuthnRequestPostTest.test_unsigned_encrypted_subject_is_refused`, `test_unsigned_encrypted_element_outside_subject_is_refused` |
 
@@ -100,7 +103,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Entity ID, age, `validUntil`, role, endpoints, certificates | `test_start.py`; `test_metadata_describe.py`; `test_signatures.py`, `MetadataSignatureTest` |
 | Missing/stale/expired/invalid/signature/role/certificate/endpoint errors | `test_signatures.py`, `MetadataSignatureTest`; `test_advisories.py` |
 | Signed metadata with `trust_certificate`, including a whole-document signature without ID | `test_signatures.py`, `MetadataSignatureTest.test_signed_metadata_without_id`, `test_signed_metadata` |
-| Signed metadata `xsi:type`: only the effective `PrefixList` of the verified root signature covers a prefix, otherwise the value is text; `#default`; source trust unchanged; `InclusiveNamespaces` on the enveloped transform does not cover | `test_metadata_describe.py`, `SignedMetadataTypeTest`; `test_metadata_self.py`, `MetadataSelfTest.test_metadata_self_is_described_with_the_types_its_signature_covers` |
+| Signed metadata `xsi:type`: only the effective `PrefixList` of the verified root signature covers a prefix, otherwise the value is text; `#default`; source trust unchanged; `InclusiveNamespaces` on the enveloped transform is refused | `test_metadata_describe.py`, `SignedMetadataTypeTest`; `test_metadata_self.py`, `MetadataSelfTest.test_metadata_self_is_described_with_the_types_its_signature_covers` |
 | Explicit trust decision: no implicit mode, signed needs a certificate, source refuses one, `process.info` and the start log report it | `test_start.py`, `MetadataTrustTest`; `test_protocol.py`, `LogTest` |
 | `metadata.describe` facts and extension selection | `test_metadata_describe.py` |
 

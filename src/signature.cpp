@@ -196,7 +196,7 @@ static bool signature_method_content_permitted(xml::Node signature_method, Signa
 struct ExaminedSignature {
     SignatureMethod method;
     DigestMethod digest;
-    std::vector<std::string> value_prefixes;
+    SignatureCoverage coverage;
 };
 
 using SignatureExamination = std::variant<InvalidSignature, ExaminedSignature>;
@@ -285,10 +285,12 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
     // document", which is permitted only for the root. A URI with an XPointer expression
     // can make xmlsec work for more than a minute.
     std::string uri = reference.attr("URI").transform(copy_text).value_or("");
+    SignatureTarget target = SignatureTarget::ELEMENT;
     if (uri.empty()) {
         if (position != ElementPosition::ROOT) {
             return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
         }
+        target = SignatureTarget::WHOLE_DOCUMENT;
     } else if (id.empty() || uri != "#" + id) {
         return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
     }
@@ -318,11 +320,7 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
     if (transform_list.count() > MAX_TRANSFORMS) {
         return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
     }
-    // Only the effective exclusive canonicalization transform determines the PrefixList
-    // that covers a namespace declaration used only by an attribute value. A transform that
-    // does not canonicalize (the enveloped-signature transform) never covers a prefix, even
-    // if it has an InclusiveNamespaces child. The last canonicalization transform is the one
-    // whose output the digest is for.
+    std::optional<ReferenceTransform> effective_canonicalization;
     std::vector<std::string> value_prefixes;
     for (xml::Node transform : transform_list.children()) {
         if (transform.name() != xml::DSIG.Transform) {
@@ -333,24 +331,41 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
         if (!kind.has_value()) {
             return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
         }
-        if (!only_inclusive_namespaces(transform)) {
-            return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
-        }
-        if (kind.value() == ReferenceTransform::ENVELOPED_SIGNATURE) {
-            continue;
-        }
-        std::vector<std::string> prefixes;
-        for (xml::Node inclusive : transform.children(xml::EXC_C14N.InclusiveNamespaces)) {
-            for (const std::string &word : split_words(inclusive.attr("PrefixList").value_or(""))) {
-                prefixes.push_back(word);
+        switch (kind.value()) {
+        case ReferenceTransform::ENVELOPED_SIGNATURE:
+            // Enveloped-signature has no parameters. InclusiveNamespaces belongs only to
+            // exclusive canonicalization.
+            if (transform.count() != 0) {
+                return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
             }
+            break;
+        case ReferenceTransform::EXCLUSIVE_CANONICALIZATION:
+        case ReferenceTransform::EXCLUSIVE_CANONICALIZATION_WITH_COMMENTS:
+            if (!only_inclusive_namespaces(transform)) {
+                return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
+            }
+            // The last canonicalization transform produces the bytes that the digest
+            // covers. Only its PrefixList describes the declarations that it covers.
+            effective_canonicalization = kind;
+            value_prefixes.clear();
+            for (xml::Node inclusive : transform.children(xml::EXC_C14N.InclusiveNamespaces)) {
+                for (const std::string &word :
+                     split_words(inclusive.attr("PrefixList").value_or(""))) {
+                    value_prefixes.push_back(word);
+                }
+            }
+            break;
         }
-        value_prefixes = std::move(prefixes);
     }
     return ExaminedSignature{
         .method = method.value(),
         .digest = digest.value(),
-        .value_prefixes = std::move(value_prefixes),
+        .coverage =
+            {
+                .target = target,
+                .canonicalization = effective_canonicalization,
+                .value_prefixes = std::move(value_prefixes),
+            },
     };
 }
 
@@ -606,7 +621,7 @@ SignatureResult verify_signature(const SignatureCheck &check) {
             .method = examined.method,
             .digest = examined.digest,
             .certificate_sha256 = entry.certificate.sha256,
-            .value_prefixes = examined.value_prefixes,
+            .coverage = examined.coverage,
         };
     }
     return InvalidSignature{.reason = SignatureReason::NOT_VERIFIED};

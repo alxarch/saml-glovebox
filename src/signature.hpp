@@ -12,6 +12,7 @@
 #include "descriptor.hpp"
 #include "handles.hpp"
 #include "profiles/profiles.hpp"
+#include "types.hpp"
 #include "xml/xml.hpp"
 
 // One certificate of the issuer with the xmlsec keys manager that has its public key.
@@ -44,9 +45,9 @@ struct ValidSignature {
     SignatureMethod method;
     DigestMethod digest;
     std::string certificate_sha256;
-    // The PrefixList of the exclusive canonicalization of the reference, with "#default"
-    // for the default namespace.
-    std::vector<std::string> value_prefixes;
+    // The target of the reference, its effective canonicalization transform and its
+    // PrefixList.
+    SignatureCoverage coverage;
 };
 
 // The signature is either invalid or valid; invalid is first, so a default-constructed

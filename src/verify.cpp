@@ -38,6 +38,9 @@ struct Walk {
     int64_t signatures = 0;
     // The signed elements around the element of the present step.
     int64_t signed_depth = 0;
+    // True if the signature of the query string of the redirect binding verifies. It signs
+    // the whole XML of the message, so every element in it is covered.
+    bool query_signed = false;
     // The decrypted elements around the element of the present step.
     int64_t encrypted_depth = 0;
     // The encrypted elements in the present child of the root.
@@ -157,7 +160,7 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
             .algorithm = valid.method,
             .digest = valid.digest,
             .certificate_sha256 = valid.certificate_sha256,
-            .value_prefixes = valid.value_prefixes,
+            .coverage = valid.coverage,
         };
         walk.message.signatures.push_back(record);
         if (is_root) {
@@ -229,7 +232,7 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
 
         // With the setting decryption.signed_only, only data that a verified signature
         // covers is decrypted: an attacker then cannot send changed encrypted data.
-        bool covered = walk.signed_depth > 0 || is_signed;
+        bool covered = walk.query_signed || walk.signed_depth > 0 || is_signed;
         bool permitted = covered || !process_state().settings.decrypt_signed_only;
         if (!permitted ||
             !decrypt_element(element.raw, walk.counts, walk.key_operations, walk.message.profile)) {
@@ -240,9 +243,16 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
         walk.message.decrypted = walk.message.decrypted + 1;
         walk.message.decrypted_elements.push_back(element.raw);
         walk.encrypted_depth = walk.encrypted_depth + 1;
+        // A signature of the encrypted element covers its decrypted content too.
+        if (is_signed) {
+            walk.signed_depth = walk.signed_depth + 1;
+        }
         // The same rules apply to the decrypted content.
         for (xml::Node child : element.children()) {
             verify_tree(walk, child, assertions_around);
+        }
+        if (is_signed) {
+            walk.signed_depth = walk.signed_depth - 1;
         }
         walk.encrypted_depth = walk.encrypted_depth - 1;
         return;
@@ -351,6 +361,7 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
                         .element = "query",
                         .algorithm = method.value(),
                         .certificate_sha256 = entry.certificate.sha256,
+                        .coverage = {.target = SignatureTarget::QUERY},
                     };
                     message.signatures.push_back(record);
                     valid = true;
@@ -374,6 +385,7 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     Walk walk{message, policy, certificates};
     walk.root = root.raw;
     walk.counts = counts;
+    walk.query_signed = query_signed;
     verify_tree(walk, root, 0);
 
     // 7. Each assertion of the message is of the issuer whose certificates verified it.
@@ -434,14 +446,27 @@ std::vector<xml::Node> top_assertions(const VerifiedMessage &message) {
 
 bool signature_covers_value_prefix(const VerifiedMessage &message, xml::Node element,
                                    const std::string &prefix) {
+    xml::Node root = xml::root_of(message.document.get());
     for (xml::Node current = element; current.exists(); current = current.parent()) {
         std::string id = current.attr("ID").transform(copy_text).value_or("");
-        if (id.empty()) {
-            continue;
-        }
         for (const VerifiedSignature &signature : message.signatures) {
-            if (signature.id == id && prefix_list_covers(signature.value_prefixes, prefix)) {
+            switch (signature.coverage.target) {
+            case SignatureTarget::QUERY:
+                // The query signature is for the exact XML bytes, including every
+                // namespace declaration in them.
                 return true;
+            case SignatureTarget::WHOLE_DOCUMENT:
+                if (current == root &&
+                    prefix_list_covers(signature.coverage.value_prefixes, prefix)) {
+                    return true;
+                }
+                break;
+            case SignatureTarget::ELEMENT:
+                if (!id.empty() && signature.id == id &&
+                    prefix_list_covers(signature.coverage.value_prefixes, prefix)) {
+                    return true;
+                }
+                break;
             }
         }
     }
@@ -450,12 +475,20 @@ bool signature_covers_value_prefix(const VerifiedMessage &message, xml::Node ele
 
 bool has_verified_signature(const VerifiedMessage &message, xml::Node element) {
     std::string id = element.attr("ID").transform(copy_text).value_or("");
-    if (id.empty()) {
-        return false;
-    }
+    xml::Node root = xml::root_of(message.document.get());
     for (const VerifiedSignature &signature : message.signatures) {
-        if (signature.id == id) {
-            return true;
+        switch (signature.coverage.target) {
+        case SignatureTarget::QUERY:
+        case SignatureTarget::WHOLE_DOCUMENT:
+            if (element == root) {
+                return true;
+            }
+            break;
+        case SignatureTarget::ELEMENT:
+            if (!id.empty() && signature.id == id) {
+                return true;
+            }
+            break;
         }
     }
     return false;

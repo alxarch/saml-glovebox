@@ -125,7 +125,11 @@ def sign(document, key, node_id, certificate=False):
         "urn:oasis:names:tc:SAML:2.0:protocol:AuthnRequest",
         "urn:oasis:names:tc:SAML:2.0:protocol:LogoutRequest",
         "urn:oasis:names:tc:SAML:2.0:protocol:LogoutResponse",
+        "urn:oasis:names:tc:SAML:2.0:protocol:NewEncryptedID",
         "urn:oasis:names:tc:SAML:2.0:assertion:Assertion",
+        "urn:oasis:names:tc:SAML:2.0:assertion:EncryptedAssertion",
+        "urn:oasis:names:tc:SAML:2.0:assertion:EncryptedID",
+        "urn:oasis:names:tc:SAML:2.0:assertion:EncryptedAttribute",
         "urn:oasis:names:tc:SAML:2.0:metadata:EntityDescriptor",
         "Signed",
     ]:

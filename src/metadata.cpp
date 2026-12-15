@@ -73,7 +73,7 @@ static std::optional<ValuePrefixCoverage> metadata_signature_coverage(xmlDoc *do
     if (valid == nullptr) {
         return std::nullopt;
     }
-    return ValuePrefixCoverage::from_prefixes(valid->value_prefixes);
+    return ValuePrefixCoverage::from_prefixes(valid->coverage.value_prefixes);
 }
 
 Role peer_role() {

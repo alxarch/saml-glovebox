@@ -966,6 +966,27 @@ class LogoutTest(unittest.TestCase):
         self.assertEqual(result["relay_state"], "s")
         self.assertEqual(result["signatures"][0]["element"], "query")
 
+    def test_signed_query_covers_decryption(self):
+        # The query signature covers the whole XML of the message, so with
+        # decryption.signed_only the encrypted name ID of the message is decrypted.
+        name_id = (
+            '<saml:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">'
+            "u7x2k</saml:NameID>"
+        )
+        content = (
+            "<saml:EncryptedID>"
+            + saml.encrypt_bytes(name_id, key("main"))
+            + "</saml:EncryptedID>"
+        )
+        query = redirect_query(logout_request(content=content), self.idp)
+        with Process("--decryption-signed-only", "true") as process:
+            answer = process.request(
+                "logout_request.verify",
+                {"message": {"binding": "redirect", "query": query}, "issuer": IDP},
+            )
+        result = self.result(answer, "logout_request.verify")
+        self.assertEqual(result["name_id"]["value"], "u7x2k")
+
     def test_logout_message_needs_a_signature(self):
         check_error(self, self.post(logout_request()), -32003, "not_signed", 1)
         check_error(

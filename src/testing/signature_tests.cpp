@@ -1157,7 +1157,32 @@ void run_signature_rule_tests() {
     write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
     start_process(base);
 
+    run_test("whole document signature without an ID covers a prefix", {}, [] {
+        VerifiedMessage message;
+        message.document =
+            xml::parse("<saml:AttributeValue xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
+                       "xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">value</saml:AttributeValue>",
+                       MAX_MESSAGE_BYTES);
+        xml::Node root = xml::root_of(message.document.get());
+        message.root_signed = true;
+        message.signatures.push_back(VerifiedSignature{
+            .element = "Response",
+            .coverage = {.target = SignatureTarget::WHOLE_DOCUMENT, .value_prefixes = {"xs"}},
+        });
+        CHECK(has_verified_signature(message, root));
+        CHECK(signature_covers_value_prefix(message, root, "xs"));
+        CHECK(!signature_covers_value_prefix(message, root, "other"));
+    });
     CHECK(verify_post_message(encode_base64(SIGNED_INCLUSIVE), response_expectation()).root_signed);
+    run_test("InclusiveNamespaces belongs only to canonicalization", {}, [] {
+        const std::string prefixes =
+            "<ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" "
+            "PrefixList=\"xs\"/>";
+        const std::string transforms = transform(ENVELOPED, prefixes) + transform(EXCLUSIVE);
+        const std::string document =
+            response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transforms));
+        expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_permitted");
+    });
 
     write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_PSS);
     start_process(base);
@@ -1204,6 +1229,12 @@ void run_signature_rule_tests() {
         SignatureMethod::RSA_SHA512, DigestMethod::SHA512);
 
     CHECK(verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation()).root_signed);
+    VerifiedMessage empty_uri =
+        verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation());
+    CHECK(empty_uri.signatures.size() == 1);
+    if (empty_uri.signatures.size() == 1) {
+        CHECK(empty_uri.signatures[0].coverage.target == SignatureTarget::WHOLE_DOCUMENT);
+    }
     expect_verify_refused(
         encode_base64(response("", assertion("_a1", "", "user@example.org",
                                              fake_signature("_a1", EXCLUSIVE, RSA_SHA256,
