@@ -55,14 +55,22 @@ jobs:
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
           build-contexts: saved-cache=.build-cache
+      # The tests. The layers of all the stages that they need go to the cache.
       - uses: docker/build-push-action@v7
         with:
           context: .
+          target: test
           no-cache-filters: test
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+      # The executable that the tests ran, from the layers of the step before.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
           provenance: false
           outputs: type=local,dest=out
           cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
       - uses: actions/upload-artifact@v7
         with:
           name: saml-glovebox-${{ matrix.arch }}

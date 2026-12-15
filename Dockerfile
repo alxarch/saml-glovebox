@@ -9,13 +9,15 @@
 #   FROM python:3.13-slim-trixie
 #   COPY --from=saml-glovebox / /
 #
-# Build, or write the executable to dist/usr/bin/saml-glovebox:
+# Build, or write the executable to dist/usr/bin/saml-glovebox, or run the tests:
 #   docker build .
 #   docker build --output type=local,dest=dist .
+#   docker build --target test .
 #
-# Fil-C supports Linux on x86_64 and aarch64; --platform selects the target. The test
-# stage runs the executable, so the final stage for the other architecture needs
-# emulation. The `untested` target does not: it has the executable without the tests.
+# The default target does not run the tests: CI and the release build the `test` target
+# first. Fil-C supports Linux on x86_64 and aarch64; --platform selects the target. The
+# compiler runs on the build machine, so only the `test` stage of the other architecture
+# needs emulation.
 
 ARG DEBIAN_IMAGE=debian:trixie-slim
 
@@ -43,7 +45,7 @@ RUN set -eu; \
     apt-get update; \
     apt-get install --assume-yes --no-install-recommends \
       "binutils-$(echo "${triple}" | tr _ -)" "${headers}" \
-      binutils ca-certificates curl file make patch perl pkgconf xz-utils; \
+      binutils ca-certificates ccache curl file make patch perl pkgconf xz-utils; \
     rm -rf /var/lib/apt/lists/*; \
     echo "${triple}" >/etc/filc-triple; \
     mkdir /opt/os-include; \
@@ -272,9 +274,6 @@ COPY --from=reflect-cpp /src/reflect-cpp /src/reflect-cpp
 # same builder share, so a build compiles again only the files that changed. The cache is
 # outside the image. The Makefile compiles src/embedded.cpp (#embed) with no ccache.
 FROM libraries AS build
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends ccache \
-    && rm -rf /var/lib/apt/lists/*
 ARG VERSION=0.0.0
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json /project/
 COPY src /project/src
@@ -374,18 +373,19 @@ RUN set -eu; \
 FROM scratch AS headers
 COPY --from=header-files /headers /
 
-# The executable without the test stage, for a target that the build machine cannot run.
-FROM scratch AS untested
-COPY --from=build /project/build/saml-glovebox /saml-glovebox
+# The packages of the three test images below, in one layer: the openssl and xmlsec1
+# commands, Python and the PostgreSQL client. No build tools and no Fil-C files.
+FROM ${DEBIAN_IMAGE} AS test-base
+RUN apt-get update \
+    && apt-get install --assume-yes --no-install-recommends \
+      openssl postgresql-client python3 xmlsec1 \
+    && rm -rf /var/lib/apt/lists/*
 
 # The tests, with only the executable, in an image without the build tools and without
 # Fil-C files. The stage has no network. The tests make their keys and certificates with
 # the openssl command, and sign their messages with the xmlsec1 command of Debian: a
 # different build than the libraries of the executable.
-FROM ${DEBIAN_IMAGE} AS test
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends openssl python3 xmlsec1 \
-    && rm -rf /var/lib/apt/lists/*
+FROM test-base AS test
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 # The executable with the test methods. It is not in the final image.
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
@@ -406,10 +406,7 @@ RUN --network=none test ! -e /opt/filc \
 #   docker run --rm --network saml-glovebox-pg-net \
 #     -e SAML_GLOVEBOX_POSTGRES_URL=postgresql://saml_glovebox:saml_glovebox@saml-glovebox-pg:5432/saml_glovebox \
 #     saml-glovebox-test-postgres
-FROM ${DEBIAN_IMAGE} AS test-postgres
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends postgresql-client python3 \
-    && rm -rf /var/lib/apt/lists/*
+FROM test-base AS test-postgres
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY test/postgres /test/postgres
 COPY sql /test/sql
@@ -419,10 +416,7 @@ CMD ["python3", "-I", "/test/postgres/test_replay_postgres.py"]
 
 # A smoke run for a target that the build machine cannot execute, for example arm64 under
 # QEMU: the protocol and start/self-test modules only, not the timing tests.
-FROM ${DEBIAN_IMAGE} AS smoke
-RUN apt-get update \
-    && apt-get install --assume-yes --no-install-recommends openssl python3 \
-    && rm -rf /var/lib/apt/lists/*
+FROM test-base AS smoke
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY --from=build /project/build/saml-glovebox-test /test-bin/saml-glovebox-test
 COPY test /test
@@ -433,6 +427,7 @@ RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
 
-# The executable, from the test stage, so that BuildKit runs the tests.
+# The executable, with no other file. This target does not run the tests: the workflows
+# `test` and `release` build the `test` target before they take the executable.
 FROM scratch AS saml-glovebox
-COPY --from=test /usr/bin/saml-glovebox /usr/bin/saml-glovebox
+COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
