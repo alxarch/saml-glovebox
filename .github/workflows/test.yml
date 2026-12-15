@@ -20,6 +20,8 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
   DOCKER_BUILD_SUMMARY: "false"
 
+# The jobs that build images use the runner's default buildx builder. Do not add
+# docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
 jobs:
   # A pull request that changes only the Python SDK does not need the checks of the C++
   # code: its executable is the one of main, from the cache. Every other event runs them.
@@ -60,19 +62,13 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-24.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: [self-hosted, apple-container, docker, rosetta]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       # The compiler cache (ccache) and the records of `make lint` of an earlier run. A run
-      # reads the caches of its own branch and of main. No garbage collection: BuildKit must
-      # not delete the caches before the job saves them.
-      - uses: docker/setup-buildx-action@v4
-        with:
-          buildkitd-flags: --oci-worker-gc=false
+      # reads the caches of its own branch and of main.
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
@@ -82,6 +78,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           target: cache-load
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -91,6 +88,7 @@ jobs:
         if: needs.changes.outputs.cpp == 'true'
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           target: test
           no-cache-filters: test
           provenance: false
@@ -100,6 +98,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           provenance: false
           outputs: type=local,dest=out
           cache-from: type=gha,scope=${{ matrix.arch }}
@@ -114,6 +113,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
           target: cache-save
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -135,6 +135,8 @@ jobs:
       fail-fast: false
       matrix:
         version: ["16", "17", "18"]
+    # Keep this on GitHub-hosted: `services.postgres` publishes 5432 on the host,
+    # and the self-hosted runner lives in its own Apple container VM.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -168,7 +170,7 @@ jobs:
   # The tests of the Python SDK, with the executable of the job `test`.
   python:
     needs: test
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container, rosetta]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -202,17 +204,13 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container, docker, rosetta]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       # The records of `make lint` of an earlier run. A run reads the caches of its own branch
       # and of main. A new file moves other files to another part, so each part reads the
       # records of all the parts: they are small, and the steps add files to one directory.
-      # No garbage collection: BuildKit must not delete the caches before the job saves them.
-      - uses: docker/setup-buildx-action@v4
-        with:
-          buildkitd-flags: --oci-worker-gc=false
       - uses: actions/cache/restore@v6
         with:
           path: .build-cache
@@ -237,6 +235,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64
           target: cache-load
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -244,6 +243,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          platforms: linux/amd64
           target: lint
           provenance: false
           build-args: |
@@ -262,6 +262,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           context: .
+          platforms: linux/amd64
           target: cache-save
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
@@ -276,7 +277,7 @@ jobs:
 
   # The references, the descriptions and the examples of the JSON documents.
   schema:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -291,7 +292,7 @@ jobs:
   report:
     if: always() && github.event_name == 'workflow_dispatch'
     needs: [test, postgres, python, lint, schema]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, apple-container]
     timeout-minutes: 5
     permissions:
       statuses: write
