@@ -130,7 +130,9 @@ CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
 # (tools/lint-file.sh). It is empty by default: all files are checked. A record that no run
 # used for 30 days is removed.
 # LINT_PART=N LINT_PARTS=M checks each M-th file, from file N: the CI runs the M parts at the
-# same time. Part 1 also runs clang-format and cppcheck, for all the files.
+# same time. The files run from the largest to the smallest, and each part gets every M-th
+# file: the parts have about the same work, and each starts its largest files first. Part 1
+# also runs clang-format and cppcheck, for all the files.
 LINT_CACHE ?=
 LINT_PART ?= 1
 LINT_PARTS ?= 1
@@ -145,7 +147,10 @@ ifeq ($(LINT_PART),1)
 	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
 	$(CPPCHECK) src
 endif
-	printf '%s\n' $(ALL_SOURCES) | awk 'NR % $(LINT_PARTS) == $(LINT_PART) % $(LINT_PARTS)' \
+	for file in $(ALL_SOURCES); do wc -l "$$file"; done \
+	  | sort -b -k1,1nr -k2,2 \
+	  | awk '{print $$2}' \
+	  | awk 'NR % $(LINT_PARTS) == $(LINT_PART) % $(LINT_PARTS)' \
 	  | xargs -P $(JOBS) -n 1 tools/lint-file.sh
 	if [ -n "$(LINT_CACHE)" ]; then find "$(LINT_CACHE)" -type f -mtime +30 -delete; fi
 

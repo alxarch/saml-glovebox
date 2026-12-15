@@ -224,9 +224,10 @@ A file that passed the analyzer and `clang-tidy` is not checked again while noth
 they read has changed: the source, each header and `#embed` file that it includes, the
 options and the versions of the tools (`tools/lint-file.sh`). `--build-arg LINT_CACHE=`
 checks all the files. `--build-arg LINT_PART=1 --build-arg LINT_PARTS=4` checks a quarter of
-the files. These records and the compiler cache (ccache) are caches of BuildKit, and the CI
-jobs save them for the next run. BuildKit deletes such caches first when the disk has little
-free space, and a build then compiles and checks all the files again.
+the files: the files run from the largest to the smallest, so the parts have about the same
+work. These records and the compiler cache (ccache) are caches of BuildKit, and the CI jobs
+save them for the next run. BuildKit deletes such caches first when the disk has little free
+space, and a build then compiles and checks all the files again.
 
 In a development container (the `lint` stage with the sources), `make -j"$(nproc)"
 --output-sync lint-changed` does the same checks, but the analyzer and `clang-tidy` check
