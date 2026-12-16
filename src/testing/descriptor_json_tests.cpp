@@ -24,6 +24,17 @@ static std::string replace_once(std::string text, const std::string &from, const
     return text;
 }
 
+static std::string decode_pointer(const std::string &text) {
+    try {
+        (void)json::decode_descriptor(text);
+    } catch (const DescriptorError &error) {
+        return error.problem.pointer;
+    } catch (...) {
+        return std::string();
+    }
+    return std::string();
+}
+
 TEST_CASE("descriptor JSON and XML") {
     static const char valid_sp_web_sso_json[] = {
 #embed "fixtures/descriptor_web_sso_sp.json" suffix(, '\0')
@@ -138,6 +149,24 @@ TEST_CASE("descriptor JSON and XML") {
         expect_rule_problem(
             replace_once(valid_sp_web_sso_json, "\"default_index\": 0", "\"default_index\": 7"),
             "descriptor-INDEX-02");
+    }
+
+    SUBCASE("descriptor JSON error pointer names the array item and the field") {
+        const std::string base = valid_sp_web_sso_json;
+        const std::string text = replace_once(
+            base, "\"binding\": \"post\",\n        \"location\": \"https://sp.example.org/acs/2\"",
+            "\"binding\": \"other\",\n        \"location\": \"https://sp.example.org/acs/2\"");
+        CHECK(text != base);
+        CHECK_EQ(decode_pointer(text),
+                 std::string("/assertion_consumer_services/endpoints/1/binding"));
+    }
+
+    SUBCASE("descriptor JSON error pointer names the item of a union tag") {
+        const std::string base = valid_sp_web_sso_json;
+        const std::string text =
+            replace_once(base, "\"use\": \"signing_and_encryption\"", "\"use\": \"other\"");
+        CHECK(text != base);
+        CHECK_EQ(decode_pointer(text), std::string("/keys/0"));
     }
 
     SUBCASE("descriptor JSON refuses an extension value with a writer prefix") {
