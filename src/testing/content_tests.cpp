@@ -178,6 +178,12 @@ void run_response_content_tests() {
          "<saml:AuthnContext><saml:AuthnContextDecl>x</saml:AuthnContextDecl>"
          "</saml:AuthnContext></saml:AuthnStatement>",
          "", CODE_UNSUPPORTED, "authn_context"},
+        {"authentication context with a class and a declaration reference",
+         "<saml:AuthnStatement AuthnInstant=\"2026-01-01T00:00:00Z\">"
+         "<saml:AuthnContext><saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>"
+         "<saml:AuthnContextDeclRef>urn:y</saml:AuthnContextDeclRef>"
+         "</saml:AuthnContext></saml:AuthnStatement>",
+         "", CODE_MALFORMED, "authn_context"},
         {"unknown attribute value attribute",
          "<saml:AttributeStatement><saml:Attribute Name=\"a\">"
          "<saml:AttributeValue extra=\"x\">v</saml:AttributeValue>"

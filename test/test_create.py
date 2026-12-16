@@ -1496,9 +1496,21 @@ class ResponseCreateTest(IdpTestCase):
         }
         result = self.result({"status": status})
         self.assertEqual(result["assertion_ids"], [])
+        self.assertFalse(result["encrypted"])
         verified = self.verify(result)["result"]
         self.assertEqual(verified["signed_response"]["status"], status)
         self.assertEqual(verified["assertions"], [])
+
+    def test_context_cannot_have_a_class_and_a_declaration(self):
+        assertion = json.loads(json.dumps(ASSERTION))
+        assertion["authn_statements"][0]["context"]["decl_ref"] = "urn:example:decl"
+        check_error(
+            self,
+            self.create({"assertions": [assertion]}),
+            -32602,
+            "authn_context",
+            1,
+        )
 
     def test_status_and_assertions_must_agree(self):
         # No status is success, and a success has assertions.
@@ -1769,6 +1781,36 @@ class ResponseCreateTest(IdpTestCase):
             "assertions"
         ][0]
         self.assertEqual(second["attributes"], first["attributes"])
+
+    def test_attribute_value_keeps_wrapper_attributes(self):
+        assertion = {
+            "subject": {"name_id": {"value": "u7x2k"}},
+            "authn_statements": [{"authn_instant": "2026-12-01T09:59:58Z"}],
+            "attributes": [
+                {
+                    "name": "urn:oid:1.2.3",
+                    "values": [
+                        {
+                            "element": {
+                                "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
+                                "name": "AttributeValue",
+                                "attributes": [
+                                    {"namespace": "urn:x", "name": "flag", "value": "1"}
+                                ],
+                                "children": [{"namespace": "urn:x", "name": "Item"}],
+                            }
+                        }
+                    ],
+                }
+            ],
+        }
+        result = self.result(
+            {"assertions": [assertion]}, "--response-encryption", "never"
+        )
+        root = ElementTree.fromstring(base64.b64decode(result["encoded"]))
+        value = root.find(".//{urn:oasis:names:tc:SAML:2.0:assertion}AttributeValue")
+        self.assertEqual(value.get("{urn:x}flag"), "1")
+        self.assertIsNotNone(value.find("{urn:x}Item"))
 
 
 class LogoutCreateTest(IdpTestCase):

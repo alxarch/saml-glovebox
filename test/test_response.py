@@ -525,6 +525,34 @@ class ContentTest(ResponseTestCase):
         self.assertEqual(status["detail"], [{"namespace": "", "name": "d"}])
         self.assertEqual(result["assertions"], [])
 
+    def test_nested_status_code_needs_a_value(self):
+        requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
+        for status_content in [
+            "<samlp:StatusCode/>",
+            '<samlp:StatusCode Value=""/>',
+        ]:
+            with self.subTest(status_content=status_content):
+                document = login_response(
+                    "",
+                    status=requester,
+                    status_content=status_content,
+                    signature=signature_template("_r1"),
+                )
+                document = sign(document, self.idp, "_r1")
+                check_error(self, self.verify(document), -32002, "status", 1)
+
+    def test_empty_status_detail_is_absent(self):
+        requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
+        document = login_response(
+            "",
+            status=requester,
+            status_content="<samlp:StatusDetail/>",
+            signature=signature_template("_r1"),
+        )
+        document = sign(document, self.idp, "_r1")
+        status = self.result(document)["signed_response"]["status"]
+        self.assertNotIn("detail", status)
+
     def test_success_with_no_assertion_is_refused(self):
         document = sign(
             login_response("", signature=signature_template("_r1")), self.idp, "_r1"
@@ -594,6 +622,68 @@ class ContentTest(ResponseTestCase):
             [{"namespace": "urn:example", "name": "Thing", "children": ["t"]}],
         )
         self.assertNotIn("unsigned", result)
+
+    def test_empty_entity_ids_are_refused(self):
+        cases = [
+            (
+                {
+                    "conditions": (
+                        "<saml:Conditions><saml:AudienceRestriction>"
+                        f"<saml:Audience>{SP}</saml:Audience><saml:Audience/>"
+                        "</saml:AudienceRestriction></saml:Conditions>"
+                    )
+                },
+                "conditions",
+            ),
+            (
+                {
+                    "conditions": (
+                        f'<saml:Conditions><saml:AudienceRestriction><saml:Audience>{SP}</saml:Audience>'
+                        "</saml:AudienceRestriction><saml:ProxyRestriction>"
+                        "<saml:Audience/></saml:ProxyRestriction></saml:Conditions>"
+                    )
+                },
+                "proxy_restriction",
+            ),
+            (
+                {
+                    "statements": (
+                        f'<saml:AuthnStatement AuthnInstant="{utc(-5)}" SessionIndex="_s1">'
+                        f"<saml:AuthnContext><saml:AuthnContextClassRef>{saml.PASSWORD}</saml:AuthnContextClassRef>"
+                        "<saml:AuthenticatingAuthority/></saml:AuthnContext></saml:AuthnStatement>"
+                    )
+                },
+                "authn_context",
+            ),
+        ]
+        for members, detail in cases:
+            with self.subTest(detail=detail):
+                document = login_response(
+                    login_assertion(signature=signature_template("_a1"), **members),
+                    signature=signature_template("_r1"),
+                )
+                document = sign(sign(document, self.idp, "_a1"), self.idp, "_r1")
+                check_error(self, self.verify(document), -32002, detail, 1)
+
+    def test_duplicate_singleton_conditions_are_refused(self):
+        audience = (
+            f"<saml:AudienceRestriction><saml:Audience>{SP}</saml:Audience>"
+            "</saml:AudienceRestriction>"
+        )
+        for extra in [
+            "<saml:OneTimeUse/><saml:OneTimeUse/>",
+            "<saml:ProxyRestriction/><saml:ProxyRestriction/>",
+        ]:
+            with self.subTest(extra=extra):
+                document = login_response(
+                    login_assertion(
+                        signature=signature_template("_a1"),
+                        conditions=f"<saml:Conditions>{audience}{extra}</saml:Conditions>",
+                    ),
+                    signature=signature_template("_r1"),
+                )
+                document = sign(sign(document, self.idp, "_a1"), self.idp, "_r1")
+                check_error(self, self.verify(document), -32002, "conditions", 1)
 
     def test_two_extensions_are_refused(self):
         document = login_response(
@@ -787,6 +877,21 @@ class ContentTest(ResponseTestCase):
             self,
             self.verify(self.signed({"statements": statement, "attributes": ""})),
             -32007,
+            "authn_context",
+            1,
+        )
+
+    def test_authn_context_with_a_class_and_a_declaration_is_refused(self):
+        statement = (
+            f'<saml:AuthnStatement AuthnInstant="{utc(-5)}">'
+            "<saml:AuthnContext><saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>"
+            "<saml:AuthnContextDeclRef>urn:y</saml:AuthnContextDeclRef>"
+            "</saml:AuthnContext></saml:AuthnStatement>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"statements": statement, "attributes": ""})),
+            -32002,
             "authn_context",
             1,
         )
@@ -1262,6 +1367,7 @@ class PolicyAndRoleTest(ResponseTestCase):
             for message, detail in [
                 ({"binding": "redirect", "query": "SAMLResponse=x"}, "binding"),
                 ({"binding": "post"}, "missing_parameter"),
+                ({"binding": "post", "encoded": ""}, "out_of_range"),
                 (
                     {"binding": "post", "encoded": "AAAA", "query": "x"},
                     "unknown_parameter",

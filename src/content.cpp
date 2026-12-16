@@ -92,6 +92,19 @@ static std::optional<std::string> expect_first_text(xml::Node parent, const xml:
     return std::string(trim(child.value().expect_text()));
 }
 
+// The text of each child with this name, which is an entity ID: not empty and within the
+// limit of openrpc.json.
+static std::vector<std::string> expect_entity_ids(xml::Node parent, const xml::Name &name,
+                                                  const char *reason) {
+    std::vector<std::string> ids = parent.expect_texts(name);
+    for (const std::string &id : ids) {
+        if (id.empty() || id.size() > MAX_ENTITY_ID_BYTES) {
+            throw malformed(reason, "an entity ID is empty or too long");
+        }
+    }
+    return ids;
+}
+
 // ---- The shapes of SAML data ----
 
 // An element that is not SAML core, in the shape `Element` of the API: its namespace and name, its
@@ -410,7 +423,7 @@ ProxyRestriction ProxyRestriction::from_element(xml::Node proxy) {
     }
     ProxyRestriction result = {
         .count = proxy.attr("Count").transform(trim).transform(expect_whole_number),
-        .audiences = proxy.expect_texts(xml::SAML.Audience),
+        .audiences = expect_entity_ids(proxy, xml::SAML.Audience, "proxy_restriction"),
     };
     return result;
 }
@@ -428,7 +441,8 @@ Conditions Conditions::from_element(xml::Node conditions) {
         .not_before = conditions.attr("NotBefore").transform(trim).transform(expect_utc_text),
         .not_on_or_after =
             conditions.attr("NotOnOrAfter").transform(trim).transform(expect_utc_text),
-        .one_time_use = conditions.count(xml::SAML.OneTimeUse) > 0,
+        .one_time_use = conditions.expect_at_most_one_child(xml::SAML.OneTimeUse, "conditions")
+                            .has_value(),
     };
     for (xml::Node restriction : conditions.children(xml::SAML.AudienceRestriction)) {
         expect_attributes(restriction, {}, "conditions");
@@ -439,10 +453,12 @@ Conditions Conditions::from_element(xml::Node conditions) {
             }
             expect_attributes(child, {}, "conditions");
         }
-        result.audiences.push_back(restriction.expect_texts(xml::SAML.Audience));
+        result.audiences.push_back(
+            expect_entity_ids(restriction, xml::SAML.Audience, "conditions"));
     }
     result.proxy_restriction =
-        conditions.find_child(xml::SAML.ProxyRestriction).transform(ProxyRestriction::from_element);
+        conditions.expect_at_most_one_child(xml::SAML.ProxyRestriction, "conditions")
+            .transform(ProxyRestriction::from_element);
     return result;
 }
 
@@ -462,10 +478,20 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
         }
         expect_attributes(child, {}, "authn_context");
     }
+    // SAML gives the context one choice: a class reference or a declaration reference.
+    // The JSON has a field for each, so a message that has both is refused rather than
+    // kept as two alternatives that no peer can order.
+    if (context.count(xml::SAML.AuthnContextClassRef) > 0 &&
+        context.count(xml::SAML.AuthnContextDeclRef) > 0) {
+        throw malformed("authn_context",
+                        "an authentication context has a class reference and a declaration "
+                        "reference");
+    }
     AuthnContext result = {
         .class_ref = expect_first_text(context, xml::SAML.AuthnContextClassRef, "authn_context"),
         .decl_ref = expect_first_text(context, xml::SAML.AuthnContextDeclRef, "authn_context"),
-        .authenticating_authorities = context.expect_texts(xml::SAML.AuthenticatingAuthority),
+        .authenticating_authorities =
+            expect_entity_ids(context, xml::SAML.AuthenticatingAuthority, "authn_context"),
     };
     return result;
 }
@@ -655,6 +681,15 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
 }
 
 // A samlp:Status in the shape `Status`.
+static std::string status_code_value(xml::Node code) {
+    std::optional<std::string> value =
+        code.attr("Value").transform(trim).transform(copy_text);
+    if (!value.has_value() || value.value().empty()) {
+        throw malformed("status", "a status code has no Value");
+    }
+    return value.value();
+}
+
 Status Status::from_element(xml::Node status) {
     expect_attributes(status, {}, "status");
     for (xml::Node child : status.children()) {
@@ -668,14 +703,13 @@ Status Status::from_element(xml::Node status) {
     xml::Node code =
         status.expect_at_most_one_child(xml::SAMLP.StatusCode, "status").value_or(xml::MISSING);
     expect_attributes(code, {"Value"}, "status");
-    Status result = {.code = code.attr("Value").transform(trim).transform(copy_text).value_or("")};
+    Status result = {.code = status_code_value(code)};
     for (xml::Node inner =
              code.expect_at_most_one_child(xml::SAMLP.StatusCode, "status").value_or(xml::MISSING);
          inner.exists(); inner = inner.expect_at_most_one_child(xml::SAMLP.StatusCode, "status")
                                      .value_or(xml::MISSING)) {
         expect_attributes(inner, {"Value"}, "status");
-        result.sub_codes.push_back(
-            inner.attr("Value").transform(trim).transform(copy_text).value_or(""));
+        result.sub_codes.push_back(status_code_value(inner));
     }
     std::optional<xml::Node> message =
         status.expect_at_most_one_child(xml::SAMLP.StatusMessage, "status");
@@ -687,7 +721,10 @@ Status Status::from_element(xml::Node status) {
         status.expect_at_most_one_child(xml::SAMLP.StatusDetail, "status");
     if (detail.has_value()) {
         expect_attributes(detail.value(), {}, "status");
-        result.detail = read_elements(detail.value());
+        std::vector<CallerElement> elements = read_elements(detail.value());
+        if (!elements.empty()) {
+            result.detail = std::move(elements);
+        }
     }
     return result;
 }
@@ -903,7 +940,10 @@ Scoping Scoping::from_element(xml::Node scoping) {
     }
     Scoping result = {
         .proxy_count = scoping.attr("ProxyCount").transform(trim).transform(expect_whole_number)};
-    for (xml::Node list : scoping.children(xml::SAMLP.IDPList)) {
+    std::optional<xml::Node> idp_list =
+        scoping.expect_at_most_one_child(xml::SAMLP.IDPList, "scoping");
+    if (idp_list.has_value()) {
+        xml::Node list = idp_list.value();
         expect_attributes(list, {}, "scoping");
         for (xml::Node child : list.children()) {
             if (child.name() != xml::SAMLP.IDPEntry) {
@@ -922,10 +962,20 @@ Scoping Scoping::from_element(xml::Node scoping) {
             if (!provider_id.has_value()) {
                 throw malformed("idp_entry", "an IDPEntry has no ProviderID");
             }
+            if (provider_id.value().empty() || provider_id.value().size() > MAX_ENTITY_ID_BYTES) {
+                throw malformed("idp_entry",
+                                "an IDPEntry ProviderID is empty or too long");
+            }
+            std::optional<std::string> loc =
+                provider.attr("Loc").transform(trim).transform(copy_text);
+            if (loc.has_value() &&
+                (loc.value().empty() || loc.value().size() > MAX_PARAM_TEXT_BYTES)) {
+                throw malformed("idp_entry", "an IDPEntry Loc is empty or too long");
+            }
             IdpEntry entry = {
                 .provider_id = provider_id.value(),
                 .name = provider.attr("Name").transform(trim).transform(copy_text),
-                .loc = provider.attr("Loc").transform(trim).transform(copy_text),
+                .loc = loc,
             };
             result.idp_list.push_back(entry);
         }
@@ -933,7 +983,7 @@ Scoping Scoping::from_element(xml::Node scoping) {
     for (xml::Node requester : scoping.children(xml::SAMLP.RequesterID)) {
         expect_attributes(requester, {}, "scoping");
     }
-    result.requester_ids = scoping.expect_texts(xml::SAMLP.RequesterID);
+    result.requester_ids = expect_entity_ids(scoping, xml::SAMLP.RequesterID, "scoping");
     return result;
 }
 

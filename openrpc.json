@@ -2085,8 +2085,14 @@
       },
       "AuthnContext": {
         "type": "object",
-        "description": "`AuthnContext`: how the user was authenticated.",
+        "description": "`AuthnContext`: how the user was authenticated. The context has a `class_ref` or a `decl_ref`, or neither on input (the default class), and not the two: SAML gives the context one choice.",
         "additionalProperties": false,
+        "not": {
+          "required": [
+            "class_ref",
+            "decl_ref"
+          ]
+        },
         "properties": {
           "class_ref": {
             "type": "string",
@@ -2711,7 +2717,7 @@
                   "minimum": 1
                 },
                 "context": {
-                  "description": "`AuthnContext`. With no `class_ref` and no `decl_ref` the class is `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified`.",
+                  "description": "`AuthnContext`. With no `class_ref` and no `decl_ref` the class is `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified`. `class_ref` and `decl_ref` cannot both be given.",
                   "allOf": [
                     {
                       "$ref": "#/components/schemas/AuthnContext"
@@ -5343,7 +5349,7 @@
           },
           "encrypted": {
             "type": "boolean",
-            "description": "For `response.create`: true if the assertions were encrypted. false is possible with response.encryption=if_supported when the peer has no encryption certificate."
+            "description": "For `response.create`: true if the assertions were encrypted. false is possible with response.encryption=if_supported when the peer has no encryption certificate, and for a response with no assertion."
           }
         },
         "required": [
@@ -5409,7 +5415,7 @@
           },
           "encrypted": {
             "type": "boolean",
-            "description": "For `response.create`: true if the assertions were encrypted. false is possible with response.encryption=if_supported when the peer has no encryption certificate."
+            "description": "For `response.create`: true if the assertions were encrypted. false is possible with response.encryption=if_supported when the peer has no encryption certificate, and for a response with no assertion."
           }
         },
         "required": [
