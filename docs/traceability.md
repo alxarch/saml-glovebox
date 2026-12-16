@@ -117,6 +117,24 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Explicit trust decision: no implicit mode, signed needs a certificate, source refuses one, `process.info` and the start log report it | `test_start.py`, `MetadataTrustTest`; `test_protocol.py`, `LogTest` |
 | `metadata.describe` facts and extension selection | `test_metadata_describe.py` |
 
+## Publication (§13.5)
+
+`test_publish.py` covers the two publication stages and their shared rules. The tests use
+the real executable, its file interfaces and the request schema.
+
+| Rule | Test |
+| --- | --- |
+| 13.5.2 commands and exit statuses | `test_publish.py`, `CommandLineTest`, `PublishTest` |
+| 13.5.3 request members, duplicate names, trust shapes, and the rules on sources and channels | `test_publish.py`, `RequestTest`, `SchemaTest` |
+| 13.5.4 downloads, verified directories, refused bodies, and the hash chain between the stages | `test_publish.py`, `VerifyTest`, `PublishTest.test_a_body_that_stage_a_did_not_verify_is_not_published`, `RunTest.test_an_entities_file_that_changed_after_stage_a_is_not_used` |
+| 13.5.5 stage A body limits, XML refusal, signature and `validUntil` trust | `test_publish.py`, `RefusalTest`, `VerifyTest` |
+| 13.5.6 body and descriptor selection, priority, and omitted sources | `test_publish.py`, `BodiesTest`, `PublishTest.test_selection_by_priority_and_omit` |
+| 13.5.7 changes of a descriptor, publication info, and asset/logos paths | `test_publish.py`, `PublishTest.test_the_published_file_has_the_changes`, `PublishTest.test_mdrpi_adds_publication_info_and_path` |
+| 13.5.8 `validUntil`, the signature, and reuse of a signature | `test_publish.py`, `RunTest.test_a_new_signature_replaces_a_signed_file_that_is_not_reusable`, `PublishTest.test_publisher_certificate_must_be_valid_at_the_run_time` |
+| 13.5.9 output directory, locks, manifests, and protected reuse of files | `test_publish.py`, `RunTest`, `BodiesTest`, `EntityFileTest` |
+| 13.5.10 failed sources, partial publication, and the generated entity file | `test_publish.py`, `BodiesTest.test_one_failed_source_keeps_its_channel_and_not_the_others`, `EntityFileTest` |
+| 13.5.14 logos and the entity file | `test_publish.py`, `LogoTest`, `EntityFileTest` |
+
 ## Create methods and round trip
 
 | Rule | Test |
