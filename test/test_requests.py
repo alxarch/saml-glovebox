@@ -24,6 +24,7 @@ from harness import (
     key_descriptor,
     metadata_dir,
     signing_and_encryption_key,
+    sp_descriptor,
     sp_role,
     write_file,
 )
@@ -1095,6 +1096,65 @@ class LogoutTest(unittest.TestCase):
             "_l1",
         )
         check_error(self, self.post(document), -32005, "destination", 1)
+
+    def test_request_cannot_target_the_response_location(self):
+        main = key("main")
+        descriptor = descriptor_file(
+            "local-sp-response-location.json",
+            sp_descriptor(
+                [signing_and_encryption_key(main.certificate)],
+                single_logout_services=[
+                    {
+                        "binding": "redirect",
+                        "location": "https://sp.example.org/slo",
+                        "response_location": "https://sp.example.org/slo-response",
+                    }
+                ],
+            ),
+        )
+        options = [
+            "--descriptor",
+            descriptor,
+            "--key",
+            main.path,
+            "--metadata-dir",
+            metadata_dir(),
+        ]
+        request = sign(
+            logout_request(
+                destination="https://sp.example.org/slo-response",
+                signature=signature_template("_l1"),
+            ),
+            self.idp,
+            "_l1",
+        )
+        with Process(*options, entity=False) as process:
+            answer = process.request(
+                "logout_request.verify",
+                {
+                    "message": {"binding": "post", "encoded": encode(request)},
+                    "issuer": IDP,
+                },
+            )
+        check_error(self, answer, -32005, "destination", 1)
+        response_document = sign(
+            logout_response(
+                destination="https://sp.example.org/slo-response",
+                signature=signature_template("_l2"),
+            ),
+            self.idp,
+            "_l2",
+        )
+        with Process(*options, entity=False) as process:
+            answer = process.request(
+                "logout_response.verify",
+                {
+                    "message": {"binding": "post", "encoded": encode(response_document)},
+                    "issuer": IDP,
+                    "request_id": "_out1",
+                },
+            )
+        self.assertIn("result", answer, answer)
 
     def test_logout_request_that_is_too_old(self):
         document = logout_request(
