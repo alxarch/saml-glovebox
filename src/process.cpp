@@ -4,15 +4,21 @@
 #include <stdexcept>
 
 #include "build.hpp"
+#include "checks.hpp"
+#include "content.hpp"
+#include "create.hpp"
 #include "descriptor_file.hpp"
 #include "descriptor_model.hpp"
 #include "descriptor_rules.hpp"
 #include "descriptor_xml.hpp"
 #include "files.hpp"
 #include "limits.hpp"
+#include "metadata.hpp"
 #include "metadata_dir.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
+#include "times.hpp"
+#include "verify.hpp"
 #include "xml/xml.hpp"
 
 static ProcessState state;
@@ -35,8 +41,76 @@ void expect_role(Role role) {
     }
 }
 
-const Limits &limits() {
-    return state.settings.limits;
+MetadataPolicy make_metadata_policy(int64_t now) {
+    return {
+        .limits = state.settings.limits,
+        .profiles = state.settings.profile,
+        .directory = state.metadata_dir,
+        .directory_fd = state.metadata_directory,
+        .trust = state.settings.metadata_trust,
+        .trust_certificates = state.metadata_trust,
+        .max_age_seconds = state.settings.metadata_max_age_seconds,
+        .require_valid_until = state.settings.metadata_require_valid_until,
+        .local_role = state.entity.role,
+        .now = now,
+    };
+}
+
+VerificationPolicy make_verification_policy(int64_t now) {
+    return {
+        .limits = state.settings.limits,
+        .profiles = state.settings.profile,
+        .decrypt_signed_only = state.settings.decrypt_signed_only,
+        .decryption = state.decryption,
+        .metadata = make_metadata_policy(now),
+    };
+}
+
+CheckPolicy make_check_policy(int64_t now) {
+    return {
+        .local_entity = state.entity,
+        .clock_skew_seconds = state.settings.clock_skew_seconds,
+        .max_message_age_seconds = state.settings.max_message_age_seconds,
+        .allow_unsolicited = state.settings.allow_unsolicited,
+        .enforce_audience = state.settings.enforce_audience,
+        .enforce_destination_when_signed = state.settings.enforce_destination_when_signed,
+        .enforce_authn_statement = state.settings.enforce_authn_statement,
+        .now = now,
+    };
+}
+
+ContentPolicy make_content_policy() {
+    return {
+        .profiles = state.settings.profile,
+        .local_role = state.entity.role,
+        .clock_skew_seconds = state.settings.clock_skew_seconds,
+    };
+}
+
+SigningContext make_signing_context(int64_t now) {
+    if (!state.signing.has_value()) {
+        throw internal_error("signing_key", "the local entity has no signing key");
+    }
+    return {
+        .local_entity = state.entity,
+        .keys = state.keys,
+        .signing_pair = state.signing.value(),
+        .rsa_padding = state.settings.signature_rsa_padding,
+        .limits = state.settings.limits,
+        .now = now,
+    };
+}
+
+CreationContext make_creation_context(int64_t now) {
+    return {
+        .profiles = state.settings.profile,
+        .metadata = make_metadata_policy(now),
+        .signing = make_signing_context(now),
+        .response_signing = state.settings.response_signing,
+        .response_encryption = state.settings.response_encryption,
+        .response_encryption_algorithm = state.settings.response_encryption_algorithm,
+        .response_key_transport = state.settings.response_key_transport,
+    };
 }
 
 // descriptor-CONFORM-01: each profile that the settings name, for the default or for a
@@ -85,7 +159,7 @@ static void read_local_descriptor() {
     // elements, as for the elements of a caller.
     std::string xml;
     try {
-        xml = serialize(write_descriptor(local_entity_descriptor, {}).get());
+        xml = serialize(write_descriptor(local_entity_descriptor, {}, state.settings.limits).get());
     } catch (const Refusal &refusal) {
         throw StartError{"the descriptor " + path +
                          " cannot be written as XML: " + refusal.message};
@@ -110,21 +184,6 @@ static void read_local_descriptor() {
     }
 }
 
-void use_default_limits() {
-    state.settings.limits = {
-        .elements = DEFAULT_ELEMENTS,
-        .attributes = DEFAULT_ATTRIBUTES,
-        .namespaces = DEFAULT_NAMESPACES,
-        .namespace_uri_bytes = DEFAULT_NAMESPACE_URI_BYTES,
-        .namespace_prefix_bytes = DEFAULT_NAMESPACE_PREFIX_BYTES,
-        .inclusive_prefixes = DEFAULT_INCLUSIVE_PREFIXES,
-        .signatures = DEFAULT_SIGNATURES,
-        .nested_levels = DEFAULT_NESTED_LEVELS,
-        .encrypted_in_child = DEFAULT_ENCRYPTED_IN_CHILD,
-        .certificates = DEFAULT_CERTIFICATES,
-    };
-}
-
 void start_process(const Settings &settings) {
     state.settings = settings;
     read_local_descriptor();
@@ -136,14 +195,16 @@ void start_process(const Settings &settings) {
     state.keys = load_private_keys(state.settings.keys);
     state.retired_keys = load_private_keys(state.settings.retired_keys);
     state.signing = pair_keys(state.entity, state.keys, state.retired_keys);
+    state.decryption = make_decryption_keys(state.keys, state.retired_keys, state.entity);
     profiles::check_start(state.settings, state.entity);
     if (state.settings.signature_rsa_padding == RsaPadding::PSS &&
         !signing_key_suits_pss(state.entity)) {
         throw StartError{"signature.rsa_padding is pss, but the signing key is not an RSA key "
                          "of 3072 bits at least"};
     }
+    SigningContext signing = make_signing_context(now_seconds());
     std::vector<DescriptorProblem> problems = descriptor_signing_method_problems(
-        local_entity_descriptor, signing_signature_method(), signing_key_bits());
+        local_entity_descriptor, signing_signature_method(signing), signing_key_bits(signing));
     if (!problems.empty()) {
         throw StartError{descriptor_problems_text(state.settings.descriptor, problems)};
     }

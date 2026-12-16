@@ -209,6 +209,11 @@ analyze:
 	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I '{}' \
 	  $(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZE_FLAGS) '{}' -o /dev/null
 
+# The dependency boundaries of src/: the XML layer, the process state, the JSON edge and
+# the low profile policy. It needs Python 3 and reads no compiled code.
+check-dependencies:
+	python3 tools/check-dependencies.py
+
 # The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to the
 # editor of a developer, with the headers that the Dockerfile target `headers` copies.
 editor-flags:
@@ -244,5 +249,5 @@ test:
 	$(MAKE) test-python
 	$(MAKE) test-postgres
 
-.PHONY: all analyze clean editor-flags lint lint-changed lint-fast lint-full unit-tests \
-  image untested-image test-python test-postgres test
+.PHONY: all analyze check-dependencies clean editor-flags lint lint-changed lint-fast lint-full \
+  unit-tests image untested-image test-python test-postgres test

@@ -278,6 +278,16 @@ A value that two layers use is one type below both of them. It is not a copy in 
 layer. A function takes the values that it uses, not a reference to the process state that
 lets it read all values.
 
+`src/xml_shape.hpp` is the low common header of the shapes that XML and the SAML model both
+use: `ElementAttribute`, `CallerText`, `CallerElement` and `CallerElementChild`. The XML
+layer does not include `types.hpp`.
+
+`make check-dependencies` (`tools/check-dependencies.py`) checks the boundaries that the
+layers imply: the XML layer includes only the low headers and `src/xml/`; `process.hpp` and
+`process_state()` are visible only to the edge files; JSON is an edge layer; and the lower
+layers use the low profile policy (`profiles/profiles.hpp`) and not
+`profiles/profile_rules.hpp`.
+
 ## The C libraries
 
 libxml2, xmlsec and OpenSSL are C libraries: they give pointers that the caller must

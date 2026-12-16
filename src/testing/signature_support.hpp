@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../process.hpp"
+#include "../times.hpp"
 #include "../verify.hpp"
 
 extern const std::string NAMESPACES;
@@ -15,6 +16,14 @@ extern const std::string EXCLUSIVE;
 extern const std::string INCLUSIVE;
 extern const std::string RSA_SHA256;
 extern const std::string DIGEST_SHA256;
+
+// The tests start a process and verify with its policy. The production functions take the
+// policy explicitly; this bridge keeps the test calls short until they build the policy
+// themselves.
+inline VerifiedMessage verify_post_message(const std::string &encoded,
+                                           const Expectation &expectation) {
+    return ::verify_post_message(encoded, expectation, make_verification_policy(now_seconds()));
+}
 
 std::string transform(const std::string &algorithm, const std::string &content = "");
 
@@ -42,8 +51,8 @@ void write_file(const std::string &path, const std::string &content);
 std::string temporary_directory();
 Expectation response_expectation();
 
-void expect_verify_refused(const std::string &encoded, const Expectation &expectation,
-                           int32_t code, const std::string &detail);
+void expect_verify_refused(const std::string &encoded, const Expectation &expectation, int32_t code,
+                           const std::string &detail);
 void expect_verify_refused(const std::string &encoded, int32_t code, const std::string &detail);
 
 extern std::string fixture_directory;

@@ -12,7 +12,8 @@
 
 #include <libxml/tree.h>
 
-#include "../types.hpp"
+#include "../limits.hpp"
+#include "../xml_shape.hpp"
 #include "doc.hpp"
 #include "names.hpp"
 
@@ -86,11 +87,11 @@ xmlNs *namespace_in_scope(xmlNode *element, std::string_view uri);
 // a value cannot become markup. Throws the Refusal "invalid_params" if a value has a
 // character that XML cannot have, or if the content of the caller breaks a rule of
 // add_element.
-Doc build_document(const Element &root);
+Doc build_document(const Element &root, const Limits &limits);
 
 // Adds the element that `value` describes as a child of `parent`, with its attributes and
 // its content. Throws the Refusal "invalid_params" for a name that is not an XML name, and
 // for an element in the XML Signature or XML Encryption namespace.
-void add_element(xmlNode *parent, const CallerElement &value);
+void add_element(xmlNode *parent, const CallerElement &value, const Limits &limits);
 
 } // namespace xml

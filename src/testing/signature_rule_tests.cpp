@@ -31,9 +31,8 @@ void run_verify_tests() {
     run_test("verification result", [&] {
         start_process(base);
 
-        VerifiedMessage encrypted =
-            verify_post_message(encode_base64(SIGNED_RESPONSE_ENCRYPTED_PLAIN),
-                                response_expectation());
+        VerifiedMessage encrypted = verify_post_message(
+            encode_base64(SIGNED_RESPONSE_ENCRYPTED_PLAIN), response_expectation());
         CHECK_EQ(encrypted.not_decrypted, 1);
         CHECK_EQ(encrypted.decrypted, 0);
         CHECK(top_assertions(encrypted).empty());
@@ -53,7 +52,8 @@ void run_verify_tests() {
         expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER_CERT), CODE_SIGNATURE,
                               "not_verified");
 
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+                   IDP_METADATA_TWO_CERTS);
         start_process(base);
         VerifiedMessage certificates =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
@@ -67,26 +67,29 @@ void run_verify_tests() {
             }
         }
 
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EC);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_EC);
         start_process(base);
         VerifiedMessage ec =
             verify_post_message(encode_base64(SIGNED_RESPONSE_EC), response_expectation());
         CHECK(ec.root_signed);
 
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IDP_LAST);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+                   IDP_METADATA_EIGHT_IDP_LAST);
         start_process(base);
         VerifiedMessage eight =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
         CHECK_EQ(eight.metadata.certificates_ignored, 0);
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IGNORED);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+                   IDP_METADATA_EIGHT_IGNORED);
         start_process(base);
         VerifiedMessage ignored =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
         CHECK_EQ(ignored.metadata.certificates_ignored, 1);
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_NINE_IDP_IGNORED);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+                   IDP_METADATA_NINE_IDP_IGNORED);
         start_process(base);
         expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
     });
 
@@ -144,14 +147,14 @@ void run_signature_rule_tests() {
 
     run_test("whole document signature without an ID covers a prefix", [&] {
         start_process(base);
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
 
         VerifiedMessage message;
         message.document =
             xml::parse("<saml:AttributeValue xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
                        "xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">value</saml:AttributeValue>",
-                       MAX_MESSAGE_BYTES);
+                       MAX_MESSAGE_BYTES, Limits{});
         xml::Node root = xml::root_of(message.document.get());
         message.root_signed = true;
         message.signatures.push_back(VerifiedSignature{
@@ -175,7 +178,7 @@ void run_signature_rule_tests() {
     });
 
     run_test("RSA-PSS signature parameters are reported", [&] {
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_PSS);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_PSS);
         start_process(base);
         check_signature_algorithm(
             verify_post_message(encode_base64(SIGNED_PSS_DEFAULT), response_expectation()),
@@ -206,7 +209,7 @@ void run_signature_rule_tests() {
     }
 
     run_test("signature algorithms and references", [&] {
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
         for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
                                 "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {
@@ -258,12 +261,11 @@ void run_signature_rule_tests() {
             many += "<Signed ID=\"_s" + std::to_string(number) + "\">" +
                     fake_signature("_s" + std::to_string(number)) + "</Signed>";
         }
-        VerifiedMessage many_result =
-            verify_post_message(
-                encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
-                                           "<samlp:Extensions>" + many +
-                                               "</samlp:Extensions><samlp:Status>")),
-                response_expectation());
+        VerifiedMessage many_result = verify_post_message(
+            encode_base64(
+                replace_once(SIGNED_ASSERTION, "<samlp:Status>",
+                             "<samlp:Extensions>" + many + "</samlp:Extensions><samlp:Status>")),
+            response_expectation());
         CHECK_EQ(many_result.removed.size(), 60);
         for (const RemovedElement &element : many_result.removed) {
             CHECK_EQ(element.reason, SignatureReason::NOT_VERIFIED);
@@ -271,8 +273,7 @@ void run_signature_rule_tests() {
         CHECK_EQ(top_assertions(many_result).size(), 1);
 
         for (const char *document : {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX,
-                                     SIGNED_CANONICAL_COMMENTS,
-                                     SIGNED_CANONICAL_COMMENTS_PREFIX}) {
+                                     SIGNED_CANONICAL_COMMENTS, SIGNED_CANONICAL_COMMENTS_PREFIX}) {
             CHECK(verify_post_message(encode_base64(document), response_expectation())
                       .removed.empty());
         }

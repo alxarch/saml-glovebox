@@ -207,3 +207,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema==4.25.1
           "$RUNNER_TEMP/venv/bin/python" docs/check-schema.py
+
+  # The dependency boundaries of src/ (Makefile, check-dependencies).
+  dependencies:
+    runs-on: [self-hosted, apple-container]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        run: python3 tools/check-dependencies.py

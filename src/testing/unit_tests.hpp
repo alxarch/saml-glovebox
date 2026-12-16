@@ -14,8 +14,7 @@
 void check(bool condition, const char *expression, const std::source_location &location);
 void report_check_failure(const std::string &message, const std::source_location &location);
 
-template <typename T>
-std::string value_text(const T &value) {
+template <typename T> std::string value_text(const T &value) {
     if constexpr (std::is_enum_v<T>) {
         return std::to_string(static_cast<std::underlying_type_t<T>>(value));
     } else {
@@ -25,16 +24,14 @@ std::string value_text(const T &value) {
     }
 }
 
-template <typename T>
-std::string value_text(const std::optional<T> &value) {
+template <typename T> std::string value_text(const std::optional<T> &value) {
     if (!value.has_value()) {
         return "nullopt";
     }
     return value_text(value.value());
 }
 
-template <typename T>
-std::string value_text(const std::vector<T> &value) {
+template <typename T> std::string value_text(const std::vector<T> &value) {
     std::ostringstream text;
     text << "[";
     for (size_t index = 0; index < value.size(); index++) {
@@ -64,8 +61,8 @@ void check_equal(const Actual &actual, const Expected &expected, const char *act
     if (values_equal(actual, expected)) {
         return;
     }
-    report_check_failure(std::string("check failed: ") + actual_expression + " == " +
-                             expected_expression + " (actual: " + value_text(actual) +
+    report_check_failure(std::string("check failed: ") + actual_expression +
+                             " == " + expected_expression + " (actual: " + value_text(actual) +
                              ", expected: " + value_text(expected) + ")",
                          location);
 }
@@ -79,5 +76,5 @@ void run_descriptor_xml_tests();
 void run_worst_tests();
 
 #define CHECK(expression) check((expression), #expression, std::source_location::current())
-#define CHECK_EQ(actual, expected) \
+#define CHECK_EQ(actual, expected)                                                                 \
     check_equal((actual), (expected), #actual, #expected, std::source_location::current())

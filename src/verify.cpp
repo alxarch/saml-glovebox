@@ -8,8 +8,6 @@
 #include "base64.hpp"
 #include "decrypt.hpp"
 #include "limits.hpp"
-#include "process.hpp"
-#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
 #include "xml/xml.hpp"
@@ -32,6 +30,7 @@ std::string status_code(xml::Node root) {
 struct Walk {
     VerifiedMessage &message;
     const Expectation &expectation;
+    const VerificationPolicy &policy;
     SigningCertificates &certificates;
     xmlNode *root = nullptr;
     // The signatures that were examined.
@@ -115,11 +114,11 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     bool is_signed = signature.has_value();
     if (is_signed) {
         // Each signature canonicalizes all that is in its element, for each certificate.
-        if (walk.signed_depth >= limits().nested_levels) {
+        if (walk.signed_depth >= walk.policy.limits.nested_levels) {
             throw limit_error("signed_depth", "too many signed elements in signed elements");
         }
         walk.signatures = walk.signatures + 1;
-        if (walk.signatures > limits().signatures) {
+        if (walk.signatures > walk.policy.limits.signatures) {
             throw limit_error("too_many_signatures", "the message has too many signatures");
         }
 
@@ -133,6 +132,7 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
                 .signature = signature.value(),
                 .position = position_of(element, xml::Node(walk.root)),
                 .certificates = walk.certificates,
+                .limits = walk.policy.limits,
                 .profile = walk.message.profile,
             });
         }
@@ -216,16 +216,16 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
             return;
         }
         walk.signatures = walk.signatures + 1;
-        if (walk.signatures > limits().signatures) {
+        if (walk.signatures > walk.policy.limits.signatures) {
             throw limit_error("too_many_signatures",
                               "the message has too many signatures and encrypted elements");
         }
-        if (walk.encrypted_depth >= limits().nested_levels) {
+        if (walk.encrypted_depth >= walk.policy.limits.nested_levels) {
             throw limit_error("encrypted_depth",
                               "too many encrypted elements in encrypted elements");
         }
         walk.encrypted_in_child = walk.encrypted_in_child + 1;
-        if (walk.encrypted_in_child > limits().encrypted_in_child) {
+        if (walk.encrypted_in_child > walk.policy.limits.encrypted_in_child) {
             throw limit_error("too_many_encrypted",
                               "too many encrypted elements in one child of the root");
         }
@@ -233,9 +233,10 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
         // With the setting decryption.signed_only, only data that a verified signature
         // covers is decrypted: an attacker then cannot send changed encrypted data.
         bool covered = walk.query_signed || walk.signed_depth > 0 || is_signed;
-        bool permitted = covered || !process_state().settings.decrypt_signed_only;
+        bool permitted = covered || !walk.policy.decrypt_signed_only;
         if (!permitted ||
-            !decrypt_element(element.raw, walk.counts, walk.key_operations, walk.message.profile)) {
+            !decrypt_element(element.raw, walk.counts, walk.key_operations, walk.policy.decryption,
+                             walk.policy.limits, walk.message.profile)) {
             // No key decrypts it: it can be for a different recipient. It stays encrypted.
             walk.message.not_decrypted = walk.message.not_decrypted + 1;
             return;
@@ -285,12 +286,13 @@ static bool has_signature(xml::Node element) {
 }
 
 VerifiedMessage verify_message(const std::string &xml, const Expectation &expectation,
-                               const std::optional<RedirectMessage> &redirect) {
+                               const std::optional<RedirectMessage> &redirect,
+                               const VerificationPolicy &verification) {
     // 1. The XML rules, and the IDs.
     VerifiedMessage message;
     message.redirect = redirect;
     xml::Counts counts;
-    message.document = xml::parse_counted(xml, MAX_MESSAGE_BYTES, counts);
+    message.document = xml::parse_counted(xml, MAX_MESSAGE_BYTES, counts, verification.limits);
     xml::register_ids(message.document.get());
     xml::Node root = xml::root_of(message.document.get());
 
@@ -321,11 +323,10 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
 
     // 4. The profile of the issuer selects the stricter incoming rules. It comes from the
     // settings by the issuer ID, never from the message.
-    const ProcessState &state = process_state();
-    message.profile = profiles::for_peer(state.settings.profile, message.issuer);
+    message.profile = profiles::for_peer(verification.profiles, message.issuer);
 
     // 5. The certificates of the issuer, from its metadata file.
-    message.metadata = load_peer_metadata(message.issuer);
+    message.metadata = load_peer_metadata(message.issuer, verification.metadata);
     SigningCertificates certificates = prepare_certificates(message.metadata.role.certificates);
     bool query_signed = redirect.has_value() && redirect.value().is_signed;
     if (certificates.entries.empty() && (query_signed || has_signature(root))) {
@@ -382,7 +383,7 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
         message.metadata.role.authn_requests_signed) {
         policy.policy = SignaturePolicy::RESPONSE;
     }
-    Walk walk{message, policy, certificates};
+    Walk walk{message, policy, verification, certificates};
     walk.root = root.raw;
     walk.counts = counts;
     walk.query_signed = query_signed;
@@ -399,7 +400,8 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     return message;
 }
 
-VerifiedMessage verify_post_message(const std::string &encoded, const Expectation &expectation) {
+VerifiedMessage verify_post_message(const std::string &encoded, const Expectation &expectation,
+                                    const VerificationPolicy &policy) {
     // The size of the decoded message is examined again in xml::parse.
     if (encoded.size() > MAX_MESSAGE_BYTES * 2) {
         throw limit_error("message_too_large", "the message is too large");
@@ -411,12 +413,13 @@ VerifiedMessage verify_post_message(const std::string &encoded, const Expectatio
     if (xml.value().size() > MAX_MESSAGE_BYTES) {
         throw limit_error("message_too_large", "the message is too large");
     }
-    return verify_message(xml.value(), expectation, std::nullopt);
+    return verify_message(xml.value(), expectation, std::nullopt, policy);
 }
 
-VerifiedMessage verify_redirect_message(const std::string &query, const Expectation &expectation) {
+VerifiedMessage verify_redirect_message(const std::string &query, const Expectation &expectation,
+                                        const VerificationPolicy &policy) {
     RedirectMessage redirect = read_redirect_query(query);
-    return verify_message(redirect.xml, expectation, redirect);
+    return verify_message(redirect.xml, expectation, redirect, policy);
 }
 
 std::vector<xml::Node> top_assertions(const VerifiedMessage &message) {

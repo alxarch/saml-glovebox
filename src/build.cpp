@@ -20,7 +20,6 @@
 
 #include "algorithms.hpp"
 #include "limits.hpp"
-#include "process.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
 #include "times.hpp"
@@ -40,41 +39,32 @@ std::string new_id() {
     return id;
 }
 
-std::string utc_text(int64_t offset_seconds) {
-    return utc_seconds_text(now_seconds() + offset_seconds);
+std::string utc_text(int64_t now, int64_t offset_seconds) {
+    return utc_seconds_text(now + offset_seconds);
 }
 
 const std::vector<xml::Namespace> MESSAGE_NAMESPACES = {{"samlp", xml::NS_SAMLP},
                                                         {"saml", xml::NS_SAML}};
 
-// The key and the certificate that pair_keys selected at the start.
-static const SigningPair &signing_pair() {
-    const std::optional<SigningPair> &signing = process_state().signing;
-    if (!signing.has_value()) {
-        throw internal_error("signing_key", "the local entity has no signing key");
-    }
-    return signing.value();
-}
-
 // The signing key of the local entity: the key of signing_certificate.
-static const PrivateKey &signing_key() {
-    return process_state().keys[signing_pair().key];
+static const PrivateKey &signing_key(const SigningContext &context) {
+    return context.keys[context.signing_pair.key];
 }
 
-const Certificate &signing_certificate() {
-    return process_state().entity.certificates[signing_pair().certificate];
+const Certificate &signing_certificate(const SigningContext &context) {
+    return context.local_entity.certificates[context.signing_pair.certificate];
 }
 
 // True if the signing key is an elliptic curve key.
-static bool signing_key_is_elliptic() {
-    return EVP_PKEY_get_base_id(signing_key().pkey.get()) == EVP_PKEY_EC;
+static bool signing_key_is_elliptic(const SigningContext &context) {
+    return EVP_PKEY_get_base_id(signing_key(context).pkey.get()) == EVP_PKEY_EC;
 }
 
-SignatureMethod signing_signature_method() {
-    if (signing_key_is_elliptic()) {
+SignatureMethod signing_signature_method(const SigningContext &context) {
+    if (signing_key_is_elliptic(context)) {
         return SignatureMethod::ECDSA_SHA256;
     }
-    if (process_state().settings.signature_rsa_padding == RsaPadding::PSS) {
+    if (context.rsa_padding == RsaPadding::PSS) {
         return SignatureMethod::RSA_PSS_SHA256;
     }
     return SignatureMethod::RSA_SHA256;
@@ -160,7 +150,7 @@ void sign_template(xmlNode *signature, const PrivateKey &key, const Certificate 
     }
 }
 
-void sign_element(xmlDoc *document, const std::string &id) {
+void sign_element(xmlDoc *document, const std::string &id, const SigningContext &context) {
     // The element with the ID. The ID is registered so that the reference "#id" finds it.
     xml::register_ids(document);
     xmlAttr *id_attribute = xmlGetID(document, BAD_CAST id.c_str());
@@ -174,7 +164,7 @@ void sign_element(xmlDoc *document, const std::string &id) {
     // has it.
     XmlNodeOwner signature_owner(
         signature_template(document, {
-                                         .method = signing_signature_method(),
+                                         .method = signing_signature_method(context),
                                          .uri = "#" + id,
                                          .inclusive_prefixes = "xs",
                                      }));
@@ -186,7 +176,7 @@ void sign_element(xmlDoc *document, const std::string &id) {
     }
     (void)signature_owner.release();
 
-    sign_template(signature, signing_key(), signing_certificate());
+    sign_template(signature, signing_key(context), signing_certificate(context));
 }
 
 void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateKey &key,
@@ -219,12 +209,13 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
     sign_template(signature, key, certificate);
 }
 
-void sign_root(xmlDoc *document) {
-    sign_root_with_key(document, signing_signature_method(), signing_key(), signing_certificate());
+void sign_root(xmlDoc *document, const SigningContext &context) {
+    sign_root_with_key(document, signing_signature_method(context), signing_key(context),
+                       signing_certificate(context));
 }
 
-int64_t signing_key_bits() {
-    return signing_key().bits;
+int64_t signing_key_bits(const SigningContext &context) {
+    return signing_key(context).bits;
 }
 
 std::string serialize(xmlDoc *document) {
@@ -255,21 +246,21 @@ static void check_authn_context_choices(xml::Node element) {
                 (void)AuthnContext::from_element(child);
             } catch (const Refusal &) {
                 throw internal_error(
-                    "own_message",
-                    "the message has an authentication context that breaks a rule");
+                    "own_message", "the message has an authentication context that breaks a rule");
             }
         }
         check_authn_context_choices(child);
     }
 }
 
-void check_own_message(const std::string &xml, RootSignature root_signature) {
+void check_own_message(const std::string &xml, RootSignature root_signature,
+                       const SigningContext &context) {
     try {
-        xml::Doc document = xml::parse(xml, MAX_MESSAGE_BYTES);
+        xml::Doc document = xml::parse(xml, MAX_MESSAGE_BYTES, context.limits);
         xml::register_ids(document.get());
         // The signed element is the root, or an assertion in it: each element with a
         // signature child is verified with the signing certificate of the local entity.
-        std::vector<Certificate> own = {signing_certificate()};
+        std::vector<Certificate> own = {signing_certificate(context)};
         SigningCertificates certificates = prepare_certificates(own);
         xml::Node root = xml::root_of(document.get());
         check_authn_context_choices(root);
@@ -288,6 +279,7 @@ void check_own_message(const std::string &xml, RootSignature root_signature) {
                 .signature = signature.value(),
                 .position = position_of(element, root),
                 .certificates = certificates,
+                .limits = context.limits,
             });
             if (element.count(xml::DSIG.Signature) != 1 || !is_valid_signature(result)) {
                 throw internal_error("own_signature",
@@ -369,8 +361,9 @@ static std::string percent_encode(const std::string &text) {
 // The signature of `text` with the signing key of the local entity and the algorithm
 // `method`. For an elliptic curve key the result is the two numbers r and s, as XML
 // Signature has them.
-static std::string sign_text(const std::string &text, SignatureMethod method) {
-    const Pkey &key = signing_key().pkey;
+static std::string sign_text(const std::string &text, SignatureMethod method,
+                             const SigningContext &signing) {
+    const Pkey &key = signing_key(signing).pkey;
     DigestContext context(EVP_MD_CTX_new());
     if (context == nullptr) {
         throw internal_error("sign", "OpenSSL cannot make a signature context");
@@ -421,7 +414,8 @@ static std::string sign_text(const std::string &text, SignatureMethod method) {
 }
 
 std::string encode_redirect(const std::string &xml, const std::string &field,
-                            const std::string &relay_state, QuerySignature signature) {
+                            const std::string &relay_state, QuerySignature signature,
+                            const SigningContext &context) {
     std::string query = field + "=" + percent_encode(encode_post(deflate_raw(xml)));
     if (!relay_state.empty()) {
         query += "&RelayState=" + percent_encode(relay_state);
@@ -429,10 +423,10 @@ std::string encode_redirect(const std::string &xml, const std::string &field,
     if (signature == QuerySignature::NONE) {
         return query;
     }
-    SignatureMethod method = signing_signature_method();
+    SignatureMethod method = signing_signature_method(context);
     query += "&SigAlg=" + percent_encode(std::string(signature_method_uri(method)));
     // The signature is for the query string to this point.
-    query += "&Signature=" + percent_encode(encode_post(sign_text(query, method)));
+    query += "&Signature=" + percent_encode(encode_post(sign_text(query, method, context)));
     return query;
 }
 

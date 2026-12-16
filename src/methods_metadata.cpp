@@ -6,10 +6,15 @@
 #include "content.hpp"
 #include "metadata.hpp"
 #include "metadata_description.hpp"
+#include "process.hpp"
 #include "refusal.hpp"
+#include "times.hpp"
 
 MetadataDescription metadata_describe(const MetadataDescribeParams &params) {
-    PeerDocument peer = load_peer_document(params.entity, params.role.value_or(peer_role()));
+    const ProcessState &state = process_state();
+    Role role = params.role.value_or(peer_role(state.entity.role));
+    PeerDocument peer =
+        load_peer_document(params.entity, role, make_metadata_policy(now_seconds()));
     try {
         return metadata_description(peer, params.extension_names);
     } catch (const Refusal &refusal) {

@@ -12,6 +12,8 @@
 #include <string>
 #include <string_view>
 
+#include "../algorithms.hpp"
+
 namespace profiles {
 
 // The profiles that the settings can name. Only WEB_SSO is implemented in this version.
@@ -47,5 +49,17 @@ struct Selection {
 // The profile of a peer: the entry of the map, or the default profile. There is always a
 // profile: the selection cannot be empty.
 const Profile &for_peer(const Selection &selection, const std::string &entity_id);
+
+// The permitted algorithms of an incoming message. The base lists are already checked;
+// these are the stricter profile lists.
+bool permits_signature_method(Profile profile, SignatureMethod method);
+bool permits_digest(Profile profile, DigestMethod method);
+bool permits_encryption_method(Profile profile, EncryptionMethod method);
+bool permits_key_transport(Profile profile, KeyTransportMethod method);
+bool permits_key_agreement(Profile profile);
+
+// The rule ID of an algorithm that a profile does not permit. The caller puts it in the
+// signature error.
+std::string algorithm_rule(Profile profile);
 
 } // namespace profiles

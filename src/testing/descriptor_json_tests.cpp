@@ -17,7 +17,6 @@
 #include "unit_tests.hpp"
 
 void run_descriptor_json_tests() {
-    use_default_limits();
     const std::vector<ValidFixture> valid_fixtures = {
         {"web_sso sp", VALID_SP_WEB_SSO_JSON, {profiles::WEB_SSO}},
         {"web_sso idp", VALID_IDP_WEB_SSO_JSON, {profiles::WEB_SSO}},
@@ -100,11 +99,10 @@ void run_descriptor_json_tests() {
             prefixes.push_back(std::string(other));
         }
         for (const std::string &prefix : prefixes) {
-            for (const std::string &value :
-                 {prefix + ":Name", " " + prefix + ":Name "}) {
-                const std::string text = replace_once(
-                    ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
-                    "\"text\": \"" + value + "\"");
+            for (const std::string &value : {prefix + ":Name", " " + prefix + ":Name "}) {
+                const std::string text =
+                    replace_once(ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
+                                 "\"text\": \"" + value + "\"");
                 expect_decode_error(text, "descriptor-JSON-02");
             }
         }
@@ -113,9 +111,9 @@ void run_descriptor_json_tests() {
         DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
         for (const std::string &value :
              {"urn:example:value", "otherprefix:Name", "md: Name", "md:", "http://example.org/a"}) {
-            const std::string text = replace_once(
-                ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
-                "\"text\": \"" + value + "\"");
+            const std::string text =
+                replace_once(ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
+                             "\"text\": \"" + value + "\"");
             const SamlDescriptor descriptor = saml_of(json::decode_descriptor(text));
             const SamlDescriptor resolved = resolve_descriptor(descriptor, ".");
             const std::string xml = written_xml(resolved, issuance);

@@ -39,7 +39,7 @@ void expect_metadata_refused(const std::string &encoded, const std::string &caus
         if (data != nullptr) {
             CHECK_EQ(data->cause, cause);
             CHECK_EQ(data->entity, entity);
-            CHECK_EQ(data->path, metadata_path(entity));
+            CHECK_EQ(data->path, metadata_path(process_state().metadata_dir, entity));
         }
     } catch (...) {
         caught = true;
@@ -132,34 +132,36 @@ void run_metadata_signature_tests() {
     Settings base = fixture_settings();
     Settings signed_settings = signed_metadata_settings({federation_path});
 
-    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), SIGNED_METADATA);
     start_process(signed_settings);
     VerifiedMessage signed_result =
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
     CHECK(signed_result.root_signed);
 
-    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA_WITHOUT_ID);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+               SIGNED_METADATA_WITHOUT_ID);
     start_process(signed_settings);
     VerifiedMessage without_id_result =
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
     CHECK(without_id_result.root_signed);
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
     start_process(signed_settings);
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
     start_process(base);
     expect_verify_ok(encode_base64(SIGNED_RESPONSE));
 
-    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA_OTHER_SIGNER);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+               SIGNED_METADATA_OTHER_SIGNER);
     start_process(signed_settings);
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
 
-    write_file(metadata_path(IDP_ENTITY_ID),
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
                replace_once(SIGNED_METADATA, CERTIFICATE, OTHER_CERTIFICATE));
     start_process(signed_settings);
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
 
-    write_file(metadata_path(IDP_ENTITY_ID), SIGNED_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), SIGNED_METADATA);
     Settings two_trust = signed_metadata_settings({other_path, federation_path});
     start_process(two_trust);
     expect_verify_ok(encode_base64(SIGNED_RESPONSE));
@@ -177,13 +179,13 @@ void run_metadata_signature_tests() {
     }
     CHECK(threw);
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
     start_process(base);
 }
 
 void run_metadata_tests() {
     Settings base = fixture_settings();
-    const std::string metadata_file = metadata_path(IDP_ENTITY_ID);
+    const std::string metadata_file = metadata_path(process_state().metadata_dir, IDP_ENTITY_ID);
     start_process(base);
     write_file(metadata_file, IDP_METADATA);
 
@@ -197,7 +199,7 @@ void run_metadata_tests() {
     std::remove(metadata_file.c_str());
     const std::string issuer = "../../../etc/passwd";
     expect_metadata_refused(encode_base64(response_with_issuer(issuer)), "missing", issuer);
-    const std::string issuer_path = metadata_path(issuer);
+    const std::string issuer_path = metadata_path(process_state().metadata_dir, issuer);
     CHECK_EQ(issuer_path.find(issuer), std::string::npos);
     const std::string basename = issuer_path.substr(issuer_path.rfind('/') + 1);
     CHECK_EQ(basename.size(), 44);

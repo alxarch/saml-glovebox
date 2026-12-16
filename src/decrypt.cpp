@@ -16,33 +16,11 @@
 
 #include "algorithms.hpp"
 #include "base64.hpp"
+#include "decryption_keys.hpp"
 #include "handles.hpp"
 #include "keys.hpp"
 #include "limits.hpp"
-#include "process.hpp"
-#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
-
-// One decryption key with its keys manager.
-struct DecryptionKey {
-    KeysManager manager;
-    // The name of the key in the manager. An ECDH-ES agreement names the recipient key with
-    // a ds:KeyName, which the process replaces with its own name.
-    std::string name;
-    // The size of the key in bits, for the minimum of an eIDAS key transport.
-    int32_t bits = 0;
-};
-
-// The decryption keys of the local entity, ready for xmlsec.
-struct DecryptionKeys {
-    // One keys manager of xmlsec for each key. Each one has one private key.
-    std::vector<DecryptionKey> keys;
-    // The index of the key that decrypted the last element. It is tried first for the next. It
-    // is the one state that a request leaves for the next request. It changes the order of
-    // the work only: the result and the errors do not name the key, but the time, and with many
-    // keys MAX_KEY_OPERATIONS, can depend on it. A process for each request has no such state.
-    size_t last_used = 0;
-};
 
 // Makes the keys manager of one private key, with the name `name`.
 static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
@@ -65,16 +43,14 @@ static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
     return manager;
 }
 
-// The complete decryption-key cache: each key that has an encryption certificate in the
-// descriptor, and each retired key. A local object is built and returned by value, so a
-// failure in key_manager releases the managers already made and leaves the static in
-// decryption_keys uninitialized; the next call retries from the start.
-static DecryptionKeys make_decryption_keys() {
+// Each key that has an encryption certificate in the descriptor, and each retired key.
+DecryptionKeys make_decryption_keys(const std::vector<PrivateKey> &private_keys,
+                                    const std::vector<PrivateKey> &retired_keys,
+                                    const RoleDescriptor &entity) {
     DecryptionKeys keys;
-    const ProcessState &state = process_state();
-    for (const PrivateKey &key : state.keys) {
+    for (const PrivateKey &key : private_keys) {
         bool for_encryption = false;
-        for (const Certificate &certificate : state.entity.certificates) {
+        for (const Certificate &certificate : entity.certificates) {
             if (certificate.for_encryption && key_matches_certificate(key, certificate)) {
                 for_encryption = true;
             }
@@ -85,17 +61,10 @@ static DecryptionKeys make_decryption_keys() {
                 {.manager = key_manager(key, name), .name = name, .bits = key.bits});
         }
     }
-    for (const PrivateKey &key : state.retired_keys) {
+    for (const PrivateKey &key : retired_keys) {
         std::string name = "key" + std::to_string(keys.keys.size());
         keys.keys.push_back({.manager = key_manager(key, name), .name = name, .bits = key.bits});
     }
-    return keys;
-}
-
-// The decryption keys, made at the first call and kept to the end of the process. The
-// function-local static is published only after make_decryption_keys returns.
-static DecryptionKeys &decryption_keys() {
-    static DecryptionKeys keys = make_decryption_keys();
     return keys;
 }
 
@@ -872,7 +841,7 @@ static bool is_one_element(xmlNode *first, const xml::Name &expected) {
 }
 
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
-                     profiles::Profile profile) {
+                     const DecryptionKeys &keys, const Limits &limits, profiles::Profile profile) {
     std::optional<xml::Node> found_data = element.find_one_child(xml::XENC.EncryptedData);
     if (!found_data.has_value()) {
         return false;
@@ -892,7 +861,6 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     collect_encrypted_keys(element, encrypted_key_nodes);
     remove_encrypted_key_key_info(encrypted_key_nodes);
 
-    DecryptionKeys &keys = decryption_keys();
     size_t count = keys.keys.size();
     xml::Name expected = decrypted_name(element);
     xml::DetachedNodes content;
@@ -968,7 +936,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         // each refusal here is the same as no key.
         xml::Counts with_plain = counts;
         try {
-            xml::DetachedNodes parsed = xml::parse_added_content(element.raw, plain, with_plain);
+            xml::DetachedNodes parsed =
+                xml::parse_added_content(element.raw, plain, with_plain, limits);
             if (!is_one_element(parsed.get(), expected)) {
                 continue;
             }

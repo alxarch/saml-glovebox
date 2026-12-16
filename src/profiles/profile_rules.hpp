@@ -31,18 +31,6 @@ std::vector<std::string> rule_ids(Profile profile);
 // MUST name the session; a session authority (IdP) MAY omit it to terminate all sessions.
 bool logout_needs_session_index(Profile profile, Role requester_role);
 
-// The permitted algorithms of an incoming message. The base lists are already checked;
-// these are the stricter profile lists.
-bool permits_signature_method(Profile profile, SignatureMethod method);
-bool permits_digest(Profile profile, DigestMethod method);
-bool permits_encryption_method(Profile profile, EncryptionMethod method);
-bool permits_key_transport(Profile profile, KeyTransportMethod method);
-bool permits_key_agreement(Profile profile);
-
-// The rule ID of an algorithm that a profile does not permit. The caller puts it in the
-// signature error.
-std::string algorithm_rule(Profile profile);
-
 // Start-time rules of the local entity. Throws StartError.
 void check_start(const Settings &settings, const RoleDescriptor &entity);
 
@@ -83,8 +71,9 @@ void check_required_attributes(Profile profile, const VerifiedMessage &message,
 // Rules of an outgoing message of the profile of the peer. `destination_binding` is the
 // binding of the endpoint that the create method selected. Throws invalid_params.
 void check_authn_request_create(const AuthnRequestCreateParams &params, Profile profile,
-                                Binding destination_binding);
-void check_response_create(const ResponseCreateParams &params, Profile profile);
+                                Binding destination_binding, const RoleDescriptor &local_entity);
+void check_response_create(const ResponseCreateParams &params, Profile profile,
+                           const RoleDescriptor &local_entity);
 // `request` is true for logout_request.create and false for logout_response.create.
 // The kind of logout message that a create method makes.
 enum class LogoutMessageKind : std::uint8_t {

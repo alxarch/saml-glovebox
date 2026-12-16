@@ -421,7 +421,7 @@ static void sign_metadata(const MetadataSign &sign) {
     DescriptorIssuance issuance = {.valid_until = utc_seconds_text(valid_until)};
     xml::Doc document;
     try {
-        document = write_descriptor(resolved, issuance);
+        document = write_descriptor(resolved, issuance, Limits{});
     } catch (const Refusal &refusal) {
         throw StartError{"the descriptor " + sign.descriptor +
                          " cannot be written as XML: " + refusal.message};
@@ -433,7 +433,7 @@ static void sign_metadata(const MetadataSign &sign) {
         sign_root_with_key(document.get(), method, key, signing);
         xml = serialize(document.get());
         issuance.signed_root = true;
-        check_own_metadata(xml, resolved, issuance, signing);
+        check_own_metadata(xml, resolved, issuance, signing, Limits{});
     } catch (const Refusal &refusal) {
         // An internal error: the executable has a defect.
         throw std::logic_error(refusal.message);

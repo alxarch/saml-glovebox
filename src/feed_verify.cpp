@@ -17,7 +17,6 @@
 #include "files.hpp"
 #include "limits.hpp"
 #include "log.hpp"
-#include "process.hpp"
 #include "publish.hpp"
 #include "publish_common.hpp"
 #include "refusal.hpp"
@@ -76,6 +75,7 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
             .signature = signature.value(),
             .position = ElementPosition::ROOT,
             .certificates = certificates,
+            .limits = Limits{},
         });
         if (!is_valid_signature(result)) {
             throw signature_error(
@@ -217,7 +217,6 @@ ExitStatus run_feed_verify(const FeedVerify &command) {
     if (!is_directory(directory)) {
         throw StartError{"--verified is not a directory: " + directory};
     }
-    use_default_limits();
     TrustRecord trust = trust_record(source);
 
     // A body that was verified or refused with the same trust settings is not read again.

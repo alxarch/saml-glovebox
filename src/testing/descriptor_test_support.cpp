@@ -63,5 +63,5 @@ void expect_xml_error(const std::string &text, const std::string &code,
 }
 
 std::string written_xml(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance) {
-    return serialize(write_descriptor(descriptor, issuance).get());
+    return serialize(write_descriptor(descriptor, issuance, Limits{}).get());
 }

@@ -8,6 +8,7 @@
 #include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
+#include "times.hpp"
 #include "verify.hpp"
 #include "version.hpp"
 
@@ -170,16 +171,18 @@ VerifiedResponse response_verify(const ResponseVerifyParams &params) {
         .policy = policy,
     };
 
-    VerifiedMessage message = verify_post_message(params.message.encoded, expectation);
-    std::vector<CheckedAssertion> checked = check_response(message, params.requirement);
-    return response_content(message, checked);
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
+    VerifiedMessage message =
+        verify_post_message(params.message.encoded, expectation, verification);
+    std::vector<CheckedAssertion> checked =
+        check_response(message, params.requirement, make_check_policy(now));
+    return response_content(message, checked, make_content_policy());
 }
 
-Expectation Expectation::for_authn_request() {
-    expect_role(Role::IDP);
-    const ProcessState &state = process_state();
+Expectation Expectation::for_authn_request(bool want_authn_requests_signed) {
     SignaturePolicy policy = SignaturePolicy::OPTIONAL;
-    if (state.entity.want_authn_requests_signed) {
+    if (want_authn_requests_signed) {
         policy = SignaturePolicy::RESPONSE;
     }
     Expectation expectation = {
@@ -207,10 +210,10 @@ static const PostInput *post_input(const MessageInput &message) {
 // value of a form field. A redirect must have the message in the parameter `field`, which
 // is SAMLRequest for a request and SAMLResponse for a response.
 static VerifiedMessage verify_message(const MessageInput &message, const Expectation &expectation,
-                                      const std::string &field) {
+                                      const std::string &field, const VerificationPolicy &policy) {
     const RedirectInput *redirect = redirect_input(message);
     if (redirect != nullptr) {
-        VerifiedMessage verified = verify_redirect_message(redirect->query, expectation);
+        VerifiedMessage verified = verify_redirect_message(redirect->query, expectation, policy);
         if (!verified.redirect.has_value()) {
             throw internal_error("redirect", "a message of a redirect has no query string");
         }
@@ -220,13 +223,19 @@ static VerifiedMessage verify_message(const MessageInput &message, const Expecta
         }
         return verified;
     }
-    return verify_post_message(post_input(message)->encoded, expectation);
+    return verify_post_message(post_input(message)->encoded, expectation, policy);
 }
 
 DecodedAuthnRequest authn_request_decode(const AuthnRequestDecodeParams &params) {
-    Expectation expectation = Expectation::for_authn_request();
-    VerifiedMessage message = verify_message(params.message, expectation, "SAMLRequest");
-    Endpoint endpoint = check_authn_request(message);
+    expect_role(Role::IDP);
+    const ProcessState &state = process_state();
+    Expectation expectation =
+        Expectation::for_authn_request(state.entity.want_authn_requests_signed);
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
+    VerifiedMessage message =
+        verify_message(params.message, expectation, "SAMLRequest", verification);
+    Endpoint endpoint = check_authn_request(message, make_check_policy(now));
     return authn_request_content(message, endpoint);
 }
 
@@ -241,14 +250,21 @@ Expectation Expectation::for_logout(const std::string &root_name, const std::str
 
 VerifiedLogoutRequest logout_request_verify(const LogoutRequestVerifyParams &params) {
     Expectation expectation = Expectation::for_logout("LogoutRequest", params.issuer);
-    VerifiedMessage message = verify_message(params.message, expectation, "SAMLRequest");
-    check_logout(message, Unsolicited{.issuer = params.issuer});
-    return logout_request_content(message);
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
+    VerifiedMessage message =
+        verify_message(params.message, expectation, "SAMLRequest", verification);
+    check_logout(message, Unsolicited{.issuer = params.issuer}, make_check_policy(now));
+    return logout_request_content(message, make_content_policy());
 }
 
 VerifiedLogoutResponse logout_response_verify(const LogoutResponseVerifyParams &params) {
     Expectation expectation = Expectation::for_logout("LogoutResponse", params.issuer);
-    VerifiedMessage message = verify_message(params.message, expectation, "SAMLResponse");
-    check_logout(message, Solicited{.request_id = params.request_id, .issuer = params.issuer});
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
+    VerifiedMessage message =
+        verify_message(params.message, expectation, "SAMLResponse", verification);
+    check_logout(message, Solicited{.request_id = params.request_id, .issuer = params.issuer},
+                 make_check_policy(now));
     return logout_response_content(message);
 }

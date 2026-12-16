@@ -48,6 +48,29 @@ const int64_t DEFAULT_ENCRYPTED_IN_CHILD = 8;
 // The certificates of one role and one use that the process uses from a metadata file.
 const int64_t DEFAULT_CERTIFICATES = 8;
 
+// The limits that a setting can change. SPECIFICATION.md, section 11.
+struct Limits {
+    // The defaults are the values that a process uses before it reads a settings file, for
+    // example the offline metadata command. A started process replaces them from the table
+    // of settings (src/settings.cpp).
+    int64_t elements = DEFAULT_ELEMENTS;
+    int64_t attributes = DEFAULT_ATTRIBUTES;
+    // The namespace declarations in scope for one element.
+    int64_t namespaces = DEFAULT_NAMESPACES;
+    int64_t namespace_uri_bytes = DEFAULT_NAMESPACE_URI_BYTES;
+    int64_t namespace_prefix_bytes = DEFAULT_NAMESPACE_PREFIX_BYTES;
+    // The prefixes in one PrefixList.
+    int64_t inclusive_prefixes = DEFAULT_INCLUSIVE_PREFIXES;
+    // The signatures and the encrypted elements of one message, together.
+    int64_t signatures = DEFAULT_SIGNATURES;
+    // The levels of signed in signed elements, and of encrypted in encrypted elements.
+    int64_t nested_levels = DEFAULT_NESTED_LEVELS;
+    // The encrypted elements in one child of the root.
+    int64_t encrypted_in_child = DEFAULT_ENCRYPTED_IN_CHILD;
+    // The signing certificates that the process uses from one metadata file.
+    int64_t certificates = DEFAULT_CERTIFICATES;
+};
+
 // The memory that libxml2 and xmlsec can have at one time. SPECIFICATION.md, section 4.6.
 
 // The limits for the signatures of one message. SPECIFICATION.md, section 6.4.

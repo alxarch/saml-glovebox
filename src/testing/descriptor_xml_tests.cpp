@@ -16,7 +16,6 @@
 #include "unit_tests.hpp"
 
 void run_descriptor_xml_tests() {
-    use_default_limits();
     DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
     const SamlDescriptor descriptor =
         resolve_descriptor(saml_of(json::decode_descriptor(ROUNDTRIP_SP_ALL_MEMBERS_JSON)), ".");
@@ -108,8 +107,8 @@ void run_descriptor_xml_tests() {
     const std::string two_roles = base.substr(0, role_end) + role + base.substr(role_end);
     const auto empty_extensions = [&](size_t start) {
         const size_t begin = base.find("<md:Extensions>", start);
-        const size_t end = base.find("</md:Extensions>", begin) +
-                           std::string("</md:Extensions>").size();
+        const size_t end =
+            base.find("</md:Extensions>", begin) + std::string("</md:Extensions>").size();
         return base.substr(0, begin) + "<md:Extensions/>" + base.substr(end);
     };
     struct XmlErrorCase {
@@ -171,8 +170,7 @@ void run_descriptor_xml_tests() {
          "descriptor-XML-09"},
         {"a QName in a value", replace_once(base, ">four<", ">md:Name<"), "descriptor-XML-12"},
         {"an empty md:Extensions of the entity", empty_extensions(0), "descriptor-XML-01"},
-        {"an empty md:Extensions of the role", empty_extensions(role_start),
-         "descriptor-XML-01"},
+        {"an empty md:Extensions of the role", empty_extensions(role_start), "descriptor-XML-01"},
         {"a processing instruction",
          replace_once(base, "<md:Organization>", "<md:Organization><?target data?>"),
          "descriptor-XML-14"},

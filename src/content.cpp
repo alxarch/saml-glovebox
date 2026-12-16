@@ -9,7 +9,6 @@
 #include "algorithms.hpp"
 #include "checks.hpp"
 #include "limits.hpp"
-#include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "replay.hpp"
@@ -441,8 +440,8 @@ Conditions Conditions::from_element(xml::Node conditions) {
         .not_before = conditions.attr("NotBefore").transform(trim).transform(expect_utc_text),
         .not_on_or_after =
             conditions.attr("NotOnOrAfter").transform(trim).transform(expect_utc_text),
-        .one_time_use = conditions.expect_at_most_one_child(xml::SAML.OneTimeUse, "conditions")
-                            .has_value(),
+        .one_time_use =
+            conditions.expect_at_most_one_child(xml::SAML.OneTimeUse, "conditions").has_value(),
     };
     for (xml::Node restriction : conditions.children(xml::SAML.AudienceRestriction)) {
         expect_attributes(restriction, {}, "conditions");
@@ -682,8 +681,7 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
 
 // A samlp:Status in the shape `Status`.
 static std::string status_code_value(xml::Node code) {
-    std::optional<std::string> value =
-        code.attr("Value").transform(trim).transform(copy_text);
+    std::optional<std::string> value = code.attr("Value").transform(trim).transform(copy_text);
     if (!value.has_value() || value.value().empty()) {
         throw malformed("status", "a status code has no Value");
     }
@@ -821,7 +819,8 @@ ResponseFields ResponseFields::from_element(xml::Node root) {
 }
 
 VerifiedResponse response_content(const VerifiedMessage &message,
-                                  const std::vector<CheckedAssertion> &checked) {
+                                  const std::vector<CheckedAssertion> &checked,
+                                  const ContentPolicy &policy) {
     xml::Node root = xml::root_of(message.document.get());
     expect_attributes(root, {"ID", "Version", "IssueInstant", "Destination", "InResponseTo"},
                       "response");
@@ -874,7 +873,7 @@ VerifiedResponse response_content(const VerifiedMessage &message,
             .assertion_id = assertion.id,
             .conditions_not_on_or_after = conditions_not_on_or_after,
             .confirmation_not_on_or_after = confirmation_not_on_or_after,
-            .clock_skew_seconds = process_state().settings.clock_skew_seconds,
+            .clock_skew_seconds = policy.clock_skew_seconds,
         });
         // The gate refuses a duplicate key as malformed. Two accepted assertions with the
         // same key are a defect of the message or of the process: stop before the array
@@ -963,8 +962,7 @@ Scoping Scoping::from_element(xml::Node scoping) {
                 throw malformed("idp_entry", "an IDPEntry has no ProviderID");
             }
             if (provider_id.value().empty() || provider_id.value().size() > MAX_ENTITY_ID_BYTES) {
-                throw malformed("idp_entry",
-                                "an IDPEntry ProviderID is empty or too long");
+                throw malformed("idp_entry", "an IDPEntry ProviderID is empty or too long");
             }
             std::optional<std::string> loc =
                 provider.attr("Loc").transform(trim).transform(copy_text);
@@ -1096,7 +1094,8 @@ DecodedAuthnRequest authn_request_content(const VerifiedMessage &message,
 
 // The content of the LogoutRequest element `root`.
 LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &message,
-                                                        xml::Node root) {
+                                                        xml::Node root,
+                                                        const ContentPolicy &policy) {
     for (xml::Node child : root.children()) {
         if (child.name() == xml::SAML.Issuer) {
             expect_attributes(child, {"Format"}, "issuer");
@@ -1124,9 +1123,8 @@ LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &m
         .reason = root.attr("Reason").transform(trim).transform(copy_text),
         .not_on_or_after = root.attr("NotOnOrAfter").transform(trim).transform(expect_utc_text),
     };
-    const ProcessState &state = process_state();
-    Role requester = state.entity.role == Role::IDP ? Role::SP : Role::IDP;
-    const profiles::Profile &profile = profiles::for_peer(state.settings.profile, message.issuer);
+    Role requester = policy.local_role == Role::IDP ? Role::SP : Role::IDP;
+    const profiles::Profile &profile = profiles::for_peer(policy.profiles, message.issuer);
     if (profiles::logout_needs_session_index(profile, requester) &&
         request.session_indexes.empty()) {
         throw malformed(
@@ -1157,11 +1155,12 @@ static LogoutFields logout_fields(const VerifiedMessage &message, xml::Node root
     return fields;
 }
 
-VerifiedLogoutRequest logout_request_content(const VerifiedMessage &message) {
+VerifiedLogoutRequest logout_request_content(const VerifiedMessage &message,
+                                             const ContentPolicy &policy) {
     xml::Node root = xml::root_of(message.document.get());
     VerifiedLogoutRequest result = {
         .fields = logout_fields(message, root),
-        .request = LogoutRequestDetails::from_element(message, root),
+        .request = LogoutRequestDetails::from_element(message, root, policy),
         .verification = Verification::from_message(message),
     };
     return result;

@@ -387,7 +387,8 @@ static xml::Element contact_element(const Contact &contact) {
     return element;
 }
 
-xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance) {
+xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance,
+                          const Limits &limits) {
     const SamlForm &form = descriptor.form;
     xml::Element root = {
         .name = xml::MD.EntityDescriptor,
@@ -424,7 +425,7 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
     for (const Contact &contact : contacts_of(form).value_or(Contacts{}).items) {
         root.children.push_back(contact_element(contact));
     }
-    return xml::build_document(root);
+    return xml::build_document(root, limits);
 }
 
 // ---- the check of the start and of metadata.self ----

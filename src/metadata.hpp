@@ -7,8 +7,28 @@
 #include <vector>
 
 #include "descriptor.hpp"
+#include "handles.hpp"
+#include "limits.hpp"
+#include "profiles/profiles.hpp"
 #include "value_prefix.hpp"
 #include "xml/doc.hpp"
+
+// The policy and the data of one read of the metadata of a peer. The caller gives every
+// value: the verification and the metadata layer read no process state.
+struct MetadataPolicy {
+    const Limits &limits;
+    const profiles::Selection &profiles;
+    // The metadata directory and its open descriptor.
+    const std::string &directory;
+    const FileDescriptor &directory_fd;
+    MetadataTrust trust = MetadataTrust::SIGNED;
+    // The certificates that sign the metadata of peers, for trust SIGNED.
+    const std::vector<Certificate> &trust_certificates;
+    int64_t max_age_seconds = 0;
+    bool require_valid_until = false;
+    Role local_role = Role::SP;
+    int64_t now = 0;
+};
 
 struct PeerMetadata {
     // The role of the peer that the file was read for.
@@ -26,7 +46,7 @@ struct PeerMetadata {
 // The absolute path of the metadata file of an entity: the metadata directory, the SHA-1 of
 // the entity ID as 40 hexadecimal digits, and ".xml". The entity ID is text of a message:
 // it is never a part of the path.
-std::string metadata_path(const std::string &entity_id);
+std::string metadata_path(const std::string &directory, const std::string &entity_id);
 
 // Reads the metadata file of the peer `entity_id`, for the role that the local entity does
 // not have. Throws the Refusal "metadata", with the
@@ -36,10 +56,10 @@ std::string metadata_path(const std::string &entity_id);
 // - "invalid": the file breaks an XML rule, or is not the metadata of the entity.
 // A role with no signing certificate is not an error here: a service provider that does not
 // sign its requests has none.
-PeerMetadata load_peer_metadata(const std::string &entity_id);
+PeerMetadata load_peer_metadata(const std::string &entity_id, const MetadataPolicy &policy);
 
 // The role of a peer: the role that the local entity does not have.
-Role peer_role();
+Role peer_role(Role local_role);
 
 // The metadata file of a peer, and its parsed document.
 struct PeerDocument {
@@ -53,7 +73,8 @@ struct PeerDocument {
 // Reads the metadata file of the peer `entity_id` for the role `peer`, with the rules and
 // the errors of load_peer_metadata. A document without that role is "invalid". The result
 // has the parsed document, for the facts that PeerMetadata does not have.
-PeerDocument load_peer_document(const std::string &entity_id, Role peer);
+PeerDocument load_peer_document(const std::string &entity_id, Role peer,
+                                const MetadataPolicy &policy);
 
 // Examines a metadata document with the rules that the process uses for the file of a peer
 // (SPECIFICATION.md, sections 9.4 and 9.6), with the limits of the settings: the XML rules,
@@ -64,4 +85,4 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer);
 // signed (SPECIFICATION.md, section 13.5.8), so that it never publishes a file that the
 // process refuses.
 void check_metadata_document(const std::string &bytes, const std::string &entity_id,
-                             const std::vector<Certificate> &trust);
+                             const std::vector<Certificate> &trust, const Limits &limits);

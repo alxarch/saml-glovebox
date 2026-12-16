@@ -11,6 +11,7 @@
 #include "algorithms.hpp"
 #include "descriptor.hpp"
 #include "handles.hpp"
+#include "limits.hpp"
 #include "profiles/profiles.hpp"
 #include "types.hpp"
 #include "xml/xml.hpp"
@@ -78,6 +79,7 @@ struct SignatureCheck {
     xml::Node signature;
     ElementPosition position;
     SigningCertificates &certificates;
+    const Limits &limits;
     profiles::Profile profile = profiles::WEB_SSO;
 };
 

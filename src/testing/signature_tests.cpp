@@ -32,8 +32,8 @@
 #include "../xml/names.hpp"
 #include "../xml/xml.hpp"
 #include "signature_fixtures.hpp"
-#include "signature_test_sections.hpp"
 #include "signature_support.hpp"
+#include "signature_test_sections.hpp"
 #include "text_test_support.hpp"
 #include "unit_tests.hpp"
 
@@ -56,7 +56,7 @@ std::string prefixes(int count) {
 }
 
 std::optional<SignatureReason> invalid_reason(const std::string &xml) {
-    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES);
+    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES, Limits{});
     xml::register_ids(document.get());
     xml::Node root = xml::root_of(document.get());
     std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
@@ -69,6 +69,7 @@ std::optional<SignatureReason> invalid_reason(const std::string &xml) {
         .signature = signature.value(),
         .position = ElementPosition::ROOT,
         .certificates = certificates,
+        .limits = Limits{},
         .profile = profiles::WEB_SSO,
     });
     const InvalidSignature *invalid = invalid_signature(result);
@@ -108,7 +109,7 @@ void run_process_signature_tests() {
         throw std::runtime_error("cannot make the metadata directory");
     }
     start_process(fixture_settings());
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
 
     const std::string encoded = encode_base64(SIGNED_RESPONSE);
     const std::string encoded_assertion = encode_base64(SIGNED_ASSERTION);
@@ -134,7 +135,7 @@ void run_process_signature_tests() {
             CHECK_EQ(signature.certificate_sha256, certificate.sha256);
         }
     }
-    CHECK_EQ(result.metadata.path, metadata_path(IDP_ENTITY_ID));
+    CHECK_EQ(result.metadata.path, metadata_path(process_state().metadata_dir, IDP_ENTITY_ID));
     std::vector<xml::Node> assertions = top_assertions(result);
     CHECK_EQ(assertions.size(), 1);
     if (assertions.size() == 1) {
@@ -542,7 +543,7 @@ void run_limit_setting_signature_tests() {
     start_process(nested_limit);
     expect_verify_refused(encode_base64(SIGNED_NESTED), CODE_LIMIT, "signed_depth");
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
     start_process(base);
     VerifiedMessage certificates =
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
@@ -552,7 +553,7 @@ void run_limit_setting_signature_tests() {
     start_process(certificate_limit);
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
 
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
     start_process(base);
 
     expect_invalid_setting("--limits-namespace-uri-bytes", "63");
@@ -563,8 +564,6 @@ void run_limit_setting_signature_tests() {
 } // namespace
 
 void run_signature_tests() {
-    use_default_limits();
-
     run_test("signature examination before xmlsec", [&] {
         // SignatureRuleTest: the examination before xmlsec.
         expect_invalid(response(fake_signature("_r1", INCLUSIVE)), SignatureReason::NOT_PERMITTED);
