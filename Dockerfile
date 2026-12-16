@@ -274,14 +274,15 @@ COPY --from=reflect-cpp /src/reflect-cpp /src/reflect-cpp
 FROM libraries AS dev
 RUN apt-get update \
     && apt-get install --assume-yes --no-install-recommends \
-      bash clang-format clang-tidy-22 clangd-22 cppcheck git openssl passwd \
+      bash clang-format clang-tidy-22 clangd-22 cppcheck git openssh-client openssl passwd \
       postgresql-client python3 python3-pip xmlsec1 \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m pip install --no-cache-dir --break-system-packages \
       "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4"
 ENV CLANG_TIDY=clang-tidy-22 CCACHE_COMPILERTYPE=clang
 RUN useradd --create-home --shell /bin/bash --uid 1000 vscode \
-    && install -d -o vscode -g vscode /project
+    && install -d -o vscode -g vscode /project \
+    && install -d -o vscode -g vscode -m 0700 /home/vscode/.ssh
 USER vscode
 WORKDIR /project
 

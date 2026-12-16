@@ -119,6 +119,19 @@ devcontainer up --workspace-folder .
 devcontainer exec --workspace-folder . bash
 ```
 
+The dev image includes the OpenSSH client. The container bind-mounts the host's
+`SSH_AUTH_SOCK` at `/ssh-agent` and sets `SSH_AUTH_SOCK` to that path, so Git can use SSH
+without copying private keys into the container. Start an agent and load a key on the host
+with `SSH_AUTH_SOCK` exported before starting the container:
+
+```sh
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/id_ed25519
+```
+
+In the container, `ssh-add -l` shows the forwarded keys. The first SSH connection creates
+`~/.ssh/known_hosts` after you confirm the host key.
+
 In the shell of the container, and with an editor connected to it, `make` and the tools run
 directly:
 
