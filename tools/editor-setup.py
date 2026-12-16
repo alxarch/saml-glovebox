@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Gives an editor the headers and the compiler options of the build.
 
-The libraries and the Fil-C C++ library are only in the build image, so an editor on the
-machine of a developer cannot find their headers. This script:
-
-1. builds the Dockerfile target `headers` and writes it to `.headers/` (git ignores it):
-   the headers of the libraries and of Fil-C at their paths in the image, and
-   `flags.txt`, the compiler options of `make lint`;
-2. writes `compile_commands.json` (git ignores it) with these options for each source
-   file of `src/`, with each path of the image changed to its path in `.headers/`.
+The libraries and the Fil-C C++ library are in the build image. In the dev container they
+are at their paths, so this script writes `compile_commands.json` (git ignores it) with the
+compiler options of `make editor-flags`. Outside the container, the script builds the
+Dockerfile target `headers` into `.headers/` (git ignores it), with the headers of the
+libraries and of Fil-C at their paths in the image and `flags.txt`, the compiler options of
+`make lint`; it writes `compile_commands.json` with each path of the image changed to its
+path in `.headers/`.
 
 An editor with clangd, or the Microsoft C/C++ extension with the setting
 "compileCommands", reads `compile_commands.json`. Run the script again when the version of
-a library or of Fil-C changes. It needs `docker` and `tar`.
+a library or of Fil-C changes. Outside the dev container it needs `docker` and `tar`.
 
     python3 tools/editor-setup.py
 """
@@ -76,6 +75,21 @@ def local_flags() -> list[str]:
     return flags
 
 
+def project_flags() -> list[str]:
+    """The compiler options of `make editor-flags` in the dev container."""
+    result = subprocess.run(
+        ["make", "--silent", "editor-flags"],
+        cwd=PROJECT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        sys.exit("`make editor-flags` failed")
+    return [line for line in result.stdout.splitlines() if line]
+
+
 def write_commands(flags: list[str]) -> None:
     """Writes one compile command for each source file of src/ and src/testing/."""
     sources = sorted(PROJECT.glob("src/*.cpp")) + sorted(
@@ -94,8 +108,12 @@ def write_commands(flags: list[str]) -> None:
 
 
 def main() -> None:
-    build_headers()
-    write_commands(local_flags())
+    if Path("/etc/filc-triple").exists():
+        flags = project_flags()
+    else:
+        build_headers()
+        flags = local_flags()
+    write_commands(flags)
     print(f"wrote {COMMANDS}")
 
 

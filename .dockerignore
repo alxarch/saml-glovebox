@@ -1,7 +1,9 @@
 build
 .build-cache
 .build-cache-new
+.devcontainer
 dist
+dev
 docs
 *.md
 tools/*

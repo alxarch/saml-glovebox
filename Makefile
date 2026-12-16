@@ -1,5 +1,5 @@
-# Builds build/saml-glovebox from src/*.cpp and the .cpp files of each namespace directory. The Dockerfile runs this with the Fil-C C++
-# compiler (CXX) and the static libraries that pkg-config finds.
+# Builds build/saml-glovebox from src/*.cpp and the .cpp files of each namespace directory.
+# It uses the Fil-C C++ compiler (CXX) and the static libraries that pkg-config finds.
 VERSION ?= 0.0.0
 CXX ?= fil++
 PKG_CONFIG ?= pkg-config
@@ -58,6 +58,9 @@ BUILD_DIRECTORIES := build/testing $(NAMESPACES:%=build/%)
 
 # build/saml-glovebox is the executable.
 all: build/saml-glovebox
+
+# build is the other name for the executable.
+build: all
 
 build/saml-glovebox: $(OBJECTS) build/testing/no_test_methods.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
@@ -119,7 +122,8 @@ $(BUILD_DIRECTORIES):
 	mkdir -p $@
 
 # The checks of the sources: SPECIFICATION.md, section 15.3. They compile nothing that
-# runs. The `lint` stage of the Dockerfile runs them, with the headers of the libraries.
+# runs. The dev container and the `lint` stage of the Dockerfile run them, with the headers
+# of the libraries.
 #   clang-format   the format of .clang-format
 #   $(CXX) --analyze   the static analyzer of the Fil-C compiler (clang)
 #   clang-tidy     the checks of .clang-tidy, with the include directories of the Fil-C compiler
@@ -140,8 +144,12 @@ COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
   | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')
 # The clang-tidy program. From version 22 it does not run its checks on the declarations of
 # the system headers (the libraries, -isystem): a file that includes reflect-cpp takes about
-# 4 seconds, and not 20. The `lint` stage of the Dockerfile gives clang-tidy-22.
+# 4 seconds, and not 20. The dev container and the `lint` stage give clang-tidy-22.
 CLANG_TIDY ?= clang-tidy
+# The target triple of the compiler. The Dockerfile writes it to /etc/filc-triple; outside
+# the image it is empty. clang-tidy needs it to find the headers of the target.
+FILC_TRIPLE ?= $(shell cat /etc/filc-triple 2>/dev/null)
+TIDY_TARGET ?= $(if $(FILC_TRIPLE),--target=$(FILC_TRIPLE))
 # The compiler options of clang-tidy.
 TIDY_FLAGS = $(TIDY_TARGET) -nostdinc -nostdinc++ $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)
 CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
@@ -195,6 +203,13 @@ lint-fast:
 	  LINT_CONFIG=.clang-tidy-fast LINT_DIR=build/lint-fast
 lint-full: lint
 
+# The layout of .clang-format and the fast development check. CI runs `lint` for the full
+# check of all the files.
+format:
+	clang-format -i $(ALL_SOURCES) $(HEADERS)
+
+check: lint-fast
+
 $(LINT_DIR)/%.stamp: src/%.cpp $(LINT_CONFIG) Makefile
 	@mkdir -p $(@D)
 	$(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZER_CONFIG) \
@@ -215,41 +230,14 @@ analyze:
 check-dependencies:
 	python3 tools/check-dependencies.py
 
-# The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to the
-# editor of a developer, with the headers that the Dockerfile target `headers` copies.
+# The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to an
+# editor outside the dev container, with the headers that the Dockerfile target `headers`
+# copies.
 editor-flags:
 	@printf '%s\n' $(TIDY_FLAGS)
 
 clean:
 	rm -rf build
 
-# The Docker tests. `image` builds the tested image (the default target); `untested-image`
-# builds the executable without running the tests. `test` builds the tested image, runs the
-# Python SDK tests (including the ReplayProtectedClient tests and the tests that start the
-# real executable), and runs the PostgreSQL replay tests, including the Python SDK
-# PostgresReplayGuard tests against each PostgreSQL version. `test-python` and
-# `test-postgres` run the parts.
-DOCKER ?= docker
-IMAGE ?= saml-glovebox:latest
-UNTESTED_IMAGE ?= saml-glovebox:untested
-POSTGRES_VERSIONS ?= 16 17 18
-
-image:
-	$(DOCKER) build --load --build-arg VERSION=$(VERSION) -t $(IMAGE) .
-
-untested-image:
-	$(DOCKER) build --load --build-arg VERSION=$(VERSION) --target untested -t $(UNTESTED_IMAGE) .
-
-test-python:
-	$(DOCKER) build --load --target test-python .
-
-test-postgres:
-	VERSION="$(VERSION)" POSTGRES_VERSIONS="$(POSTGRES_VERSIONS)" tools/test-postgres.sh
-
-test:
-	$(MAKE) image
-	$(MAKE) test-python
-	$(MAKE) test-postgres
-
 .PHONY: all analyze check-dependencies clean editor-flags lint lint-changed lint-fast lint-full \
-  unit-tests image untested-image test-python test-postgres test
+  format check unit-tests build

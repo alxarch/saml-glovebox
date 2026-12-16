@@ -268,6 +268,23 @@ COPY --from=zlib /static /static
 COPY --from=yyjson /static /static
 COPY --from=reflect-cpp /src/reflect-cpp /src/reflect-cpp
 
+# The development environment of .devcontainer/devcontainer.json. It has the compiler,
+# the libraries, the lint tools and the packages of the tests. The working tree is
+# mounted at /project, so the stage copies no source. The Makefile runs in it.
+FROM libraries AS dev
+RUN apt-get update \
+    && apt-get install --assume-yes --no-install-recommends \
+      bash clang-format clang-tidy-22 cppcheck git openssl passwd \
+      postgresql-client python3 python3-pip xmlsec1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+      "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4"
+ENV CLANG_TIDY=clang-tidy-22 CCACHE_COMPILERTYPE=clang
+RUN useradd --create-home --shell /bin/bash --uid 1000 vscode \
+    && install -d -o vscode -g vscode /project
+USER vscode
+WORKDIR /project
+
 # The executable: the sources of src/, compiled with the Fil-C C++ compiler and linked
 # statically with the libraries.
 #
@@ -310,7 +327,7 @@ FROM toolchain AS lint-sources
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends clang-format clang-tidy-22 cppcheck \
     && rm -rf /var/lib/apt/lists/*
-ENV CXX=/usr/local/bin/fil++ PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
+ENV CXX=/usr/local/bin/fil++ PKG_CONFIG_LIBDIR=/static/lib/pkgconfig CLANG_TIDY=clang-tidy-22
 COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
 COPY --from=libraries /src/reflect-cpp/include /src/reflect-cpp/include
@@ -334,8 +351,6 @@ ARG LINT_PART=1
 ARG LINT_PARTS=1
 RUN --network=none --mount=type=cache,id=saml-glovebox-lint,target=/var/cache/lint,sharing=locked \
     make lint LINT_CACHE="${LINT_CACHE}" LINT_PART="${LINT_PART}" LINT_PARTS="${LINT_PARTS}" \
-      CLANG_TIDY=clang-tidy-22 \
-      TIDY_TARGET="--target=$(cat /etc/filc-triple)" \
     && touch /lint-passed
 
 # The two caches of BuildKit (ccache and lint) as files, for a machine that is new for each
@@ -369,8 +384,7 @@ COPY --from=cache-files /saved /
 FROM libraries AS header-files
 COPY Makefile /project/
 RUN set -eu; \
-    make --silent -C /project editor-flags TIDY_TARGET="--target=$(cat /etc/filc-triple)" \
-      >/flags.txt; \
+    make --silent -C /project editor-flags >/flags.txt; \
     mkdir /headers; \
     mv /flags.txt /headers/flags.txt; \
     cp -RL --parents /static/include /headers/; \
@@ -487,7 +501,7 @@ ENV SAML_GLOVEBOX=/usr/bin/saml-glovebox PYTHONPATH=/project/python
 WORKDIR /project/python
 
 # The Python SDK tests without a PostgreSQL server. Build this target with
-# `make test-python`, or test it with `make test`.
+# `./dev test-python`, or test it with `./dev test`.
 FROM test-python-base AS test-python
 RUN python -m pytest -q -rs
 

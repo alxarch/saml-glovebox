@@ -134,7 +134,7 @@ installed:
 uv run --extra postgres pytest
 ```
 
-From the repository root, `make test-python` runs this suite in a container with the
-tested executable, including the `ReplayProtectedClient` tests. `make test-postgres` also
+From the repository root, `./dev test-python` runs this suite in a container with the
+tested executable, including the `ReplayProtectedClient` tests. `./dev test-postgres` also
 runs the `PostgresReplayGuard` tests against PostgreSQL 16, 17 and 18 and the SQL replay
 tests.
