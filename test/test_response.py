@@ -653,6 +653,26 @@ class ContentTest(ResponseTestCase):
                 document = sign(sign(document, self.idp, "_a1"), self.idp, "_r1")
                 check_error(self, self.verify(document), -32002, detail, 1)
 
+    def test_duplicate_singleton_conditions_are_refused(self):
+        audience = (
+            f"<saml:AudienceRestriction><saml:Audience>{SP}</saml:Audience>"
+            "</saml:AudienceRestriction>"
+        )
+        for extra in [
+            "<saml:OneTimeUse/><saml:OneTimeUse/>",
+            "<saml:ProxyRestriction/><saml:ProxyRestriction/>",
+        ]:
+            with self.subTest(extra=extra):
+                document = login_response(
+                    login_assertion(
+                        signature=signature_template("_a1"),
+                        conditions=f"<saml:Conditions>{audience}{extra}</saml:Conditions>",
+                    ),
+                    signature=signature_template("_r1"),
+                )
+                document = sign(sign(document, self.idp, "_a1"), self.idp, "_r1")
+                check_error(self, self.verify(document), -32002, "conditions", 1)
+
     def test_two_extensions_are_refused(self):
         document = login_response(
             login_assertion(signature=signature_template("_a1")),

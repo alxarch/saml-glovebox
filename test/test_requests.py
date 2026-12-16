@@ -235,6 +235,16 @@ class AuthnRequestPostTest(RequestTestCase):
                     1,
                 )
 
+    def test_duplicate_idp_lists_are_refused(self):
+        content = "<samlp:Scoping><samlp:IDPList/><samlp:IDPList/></samlp:Scoping>"
+        check_error(
+            self,
+            self.post(authn_request(content=content)),
+            -32002,
+            "scoping",
+            1,
+        )
+
     def test_invalid_boolean_attributes_are_refused(self):
         cases = [
             (' ForceAuthn="yes"', ""),

@@ -441,7 +441,8 @@ Conditions Conditions::from_element(xml::Node conditions) {
         .not_before = conditions.attr("NotBefore").transform(trim).transform(expect_utc_text),
         .not_on_or_after =
             conditions.attr("NotOnOrAfter").transform(trim).transform(expect_utc_text),
-        .one_time_use = conditions.count(xml::SAML.OneTimeUse) > 0,
+        .one_time_use = conditions.expect_at_most_one_child(xml::SAML.OneTimeUse, "conditions")
+                            .has_value(),
     };
     for (xml::Node restriction : conditions.children(xml::SAML.AudienceRestriction)) {
         expect_attributes(restriction, {}, "conditions");
@@ -456,7 +457,8 @@ Conditions Conditions::from_element(xml::Node conditions) {
             expect_entity_ids(restriction, xml::SAML.Audience, "conditions"));
     }
     result.proxy_restriction =
-        conditions.find_child(xml::SAML.ProxyRestriction).transform(ProxyRestriction::from_element);
+        conditions.expect_at_most_one_child(xml::SAML.ProxyRestriction, "conditions")
+            .transform(ProxyRestriction::from_element);
     return result;
 }
 
@@ -926,7 +928,10 @@ Scoping Scoping::from_element(xml::Node scoping) {
     }
     Scoping result = {
         .proxy_count = scoping.attr("ProxyCount").transform(trim).transform(expect_whole_number)};
-    for (xml::Node list : scoping.children(xml::SAMLP.IDPList)) {
+    std::optional<xml::Node> idp_list =
+        scoping.expect_at_most_one_child(xml::SAMLP.IDPList, "scoping");
+    if (idp_list.has_value()) {
+        xml::Node list = idp_list.value();
         expect_attributes(list, {}, "scoping");
         for (xml::Node child : list.children()) {
             if (child.name() != xml::SAMLP.IDPEntry) {
