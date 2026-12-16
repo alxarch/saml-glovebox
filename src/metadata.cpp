@@ -129,7 +129,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     RoleDescriptor role;
     std::optional<ValuePrefixCoverage> value_prefix_coverage;
     try {
-        result.document = xml::parse(file.bytes, MAX_METADATA_BYTES);
+        result.document = xml::parse(file.bytes, MAX_METADATA_BYTES, limits());
         xml::Node root = xml::root_of(result.document.get());
         role = read_role_descriptor(root, peer);
         metadata.valid_until =
@@ -238,7 +238,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
 
 void check_metadata_document(const std::string &bytes, const std::string &entity_id,
                              const std::vector<Certificate> &trust) {
-    xml::Doc document = xml::parse(bytes, MAX_METADATA_BYTES);
+    xml::Doc document = xml::parse(bytes, MAX_METADATA_BYTES, limits());
     xml::Node root = xml::root_of(document.get());
     std::vector<Role> roles;
     for (Role role : {Role::SP, Role::IDP}) {

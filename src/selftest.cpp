@@ -30,7 +30,7 @@ static void verify_fixed_vector() {
         throw StartError{"the self-test certificate cannot be loaded"};
     }
 
-    xml::Doc document = xml::parse(SELFTEST_VECTOR, MAX_MESSAGE_BYTES);
+    xml::Doc document = xml::parse(SELFTEST_VECTOR, MAX_MESSAGE_BYTES, limits());
     xml::register_ids(document.get());
     xml::Node root = xml::root_of(document.get());
     std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
@@ -65,7 +65,7 @@ static void verify_own_signature() {
                 {.name = xml::SAML.Issuer, .text = process_state().entity.entity_id},
             },
     };
-    xml::Doc document = xml::build_document(response);
+    xml::Doc document = xml::build_document(response, limits());
     sign_element(document.get(), "_selftest");
     std::string text = serialize(document.get());
     check_own_message(text, RootSignature::REQUIRED);

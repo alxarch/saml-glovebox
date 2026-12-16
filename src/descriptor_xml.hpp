@@ -20,6 +20,8 @@
 #include "xml/doc.hpp"
 #include "xml/forward.hpp"
 
+struct Limits;
+
 // The data of an XML document that is not in the descriptor: the process makes it when it
 // makes the XML (issuance data).
 struct DescriptorIssuance {
@@ -42,7 +44,8 @@ SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor, const std::s
 // The md:EntityDescriptor of a resolved descriptor, with the validUntil of `issuance`. The
 // caller adds a signature. Throws an internal error for a certificate of a file: the
 // caller resolves the descriptor first.
-xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance);
+xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance,
+                         const Limits &limits);
 
 // The descriptor and the issuance data of an XML document.
 struct ReadDescriptor {

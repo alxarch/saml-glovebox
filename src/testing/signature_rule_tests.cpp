@@ -151,7 +151,7 @@ void run_signature_rule_tests() {
         message.document =
             xml::parse("<saml:AttributeValue xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
                        "xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">value</saml:AttributeValue>",
-                       MAX_MESSAGE_BYTES);
+                       MAX_MESSAGE_BYTES, limits());
         xml::Node root = xml::root_of(message.document.get());
         message.root_signed = true;
         message.signatures.push_back(VerifiedSignature{

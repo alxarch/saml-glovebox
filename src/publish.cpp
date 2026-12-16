@@ -412,7 +412,7 @@ static std::string entity_file(const Selected &selected, const std::string &plac
     if (!bytes.has_value()) {
         throw limit_error("descriptor_too_large", "the signed descriptor is larger than 1 MiB");
     }
-    xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES);
+    xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, limits());
     EntityFacts facts = entity_facts(xml::root_of(document.get()), selected.entity_id);
     write_file_atomically(place, entity_file_name(), json::encode_entity_file(facts));
     return path;
@@ -460,7 +460,7 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     if (sha256_hex(bytes.value()) != selected.hash.hex) {
         throw malformed("descriptor_hash", "the bytes of the descriptor are not those of its name");
     }
-    xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES);
+        xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, limits());
     xml::prepare_descriptor(document.get(), time_text(selected.valid_until));
     // Change 7 (section 13.5.14): each logo with a path gets the URL assets_base_url +
     // path.

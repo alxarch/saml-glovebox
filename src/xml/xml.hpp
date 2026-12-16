@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../handles.hpp"
+#include "../limits.hpp"
 #include "../text.hpp"
 #include "../types.hpp"
 #include "children.hpp"
@@ -33,10 +34,11 @@ struct Counts {
 // too many elements or attributes, too many levels, too many namespace declarations.
 // The checks on the bytes are before the parser, because the parser uses memory for each
 // element. The returned document has a root element.
-Doc parse(const std::string &bytes, size_t max_bytes);
+Doc parse(const std::string &bytes, size_t max_bytes, const Limits &limits);
 
 // The same, and adds the counts of the document to `counts`.
-Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts);
+Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts,
+                  const Limits &limits);
 
 // Parses XML that the process wrote itself, to read it back: the descriptor of the local
 // entity. The rules of parse on the bytes and on the form of the document apply. The limits
@@ -48,7 +50,7 @@ Doc parse_own(const std::string &bytes, size_t max_bytes);
 // adds the `<` and `=` bytes of the text to `counts`. Throws a Refusal ("limit") if the sum
 // is more than 2 times the element limit or the attribute limit. Decrypted data goes
 // through this function before it is put in the document.
-void count_markup(std::string_view text, Counts &counts);
+void count_markup(std::string_view text, Counts &counts, const Limits &limits);
 
 // Parses decrypted data as content of `parent`, with the namespace declarations of `parent`
 // and of the elements around it. The document does not change: the result is not in the
@@ -56,7 +58,8 @@ void count_markup(std::string_view text, Counts &counts);
 // the elements around the new nodes, and the counts of the new data are added to `counts`.
 // An ID of the new elements must not be in the document. Throws a Refusal if a rule is
 // broken.
-DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts &counts);
+DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts &counts,
+                                  const Limits &limits);
 
 // Puts `content` in the place of `replaced`, releases `replaced`, and registers the IDs of
 // the new elements. `content` is the result of parse_added_content for the parent of

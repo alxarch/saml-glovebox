@@ -265,7 +265,7 @@ static void check_authn_context_choices(xml::Node element) {
 
 void check_own_message(const std::string &xml, RootSignature root_signature) {
     try {
-        xml::Doc document = xml::parse(xml, MAX_MESSAGE_BYTES);
+        xml::Doc document = xml::parse(xml, MAX_MESSAGE_BYTES, limits());
         xml::register_ids(document.get());
         // The signed element is the root, or an assertion in it: each element with a
         // signature child is verified with the signing certificate of the local entity.

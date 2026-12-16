@@ -56,7 +56,7 @@ std::string prefixes(int count) {
 }
 
 std::optional<SignatureReason> invalid_reason(const std::string &xml) {
-    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES);
+    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES, limits());
     xml::register_ids(document.get());
     xml::Node root = xml::root_of(document.get());
     std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);

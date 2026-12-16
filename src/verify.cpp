@@ -290,7 +290,7 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     VerifiedMessage message;
     message.redirect = redirect;
     xml::Counts counts;
-    message.document = xml::parse_counted(xml, MAX_MESSAGE_BYTES, counts);
+    message.document = xml::parse_counted(xml, MAX_MESSAGE_BYTES, counts, limits());
     xml::register_ids(message.document.get());
     xml::Node root = xml::root_of(message.document.get());
 

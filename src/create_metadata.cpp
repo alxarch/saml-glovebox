@@ -94,7 +94,7 @@ SelfMetadata metadata_self() {
     int64_t valid_until = self_metadata_valid_until(
         now_seconds(), state.settings.self_metadata_valid_for_seconds.value());
     DescriptorIssuance issuance = {.valid_until = utc_seconds_text(valid_until)};
-    xml::Doc document = write_descriptor(local_descriptor(), issuance);
+    xml::Doc document = write_descriptor(local_descriptor(), issuance, limits());
     sign_root(document.get());
     std::string xml = serialize(document.get());
     issuance.signed_root = true;

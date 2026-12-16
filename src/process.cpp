@@ -85,7 +85,7 @@ static void read_local_descriptor() {
     // elements, as for the elements of a caller.
     std::string xml;
     try {
-        xml = serialize(write_descriptor(local_entity_descriptor, {}).get());
+        xml = serialize(write_descriptor(local_entity_descriptor, {}, state.settings.limits).get());
     } catch (const Refusal &refusal) {
         throw StartError{"the descriptor " + path +
                          " cannot be written as XML: " + refusal.message};

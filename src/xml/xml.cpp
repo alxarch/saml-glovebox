@@ -12,7 +12,6 @@
 
 #include "../algorithms.hpp"
 #include "../limits.hpp"
-#include "../process.hpp"
 #include "../refusal.hpp"
 
 namespace xml {
@@ -75,7 +74,7 @@ static void check_bytes(const std::string &bytes) {
     }
 }
 
-void count_markup(std::string_view text, Counts &counts) {
+void count_markup(std::string_view text, Counts &counts, const Limits &limits) {
     for (char character : text) {
         if (character == '<') {
             counts.tags = counts.tags + 1;
@@ -83,10 +82,10 @@ void count_markup(std::string_view text, Counts &counts) {
             counts.equals = counts.equals + 1;
         }
     }
-    if (counts.tags > 2 * limits().elements) {
+    if (counts.tags > 2 * limits.elements) {
         throw limit_error("too_many_elements", "the document has too many elements");
     }
-    if (counts.equals > 2 * limits().attributes) {
+    if (counts.equals > 2 * limits.attributes) {
         throw limit_error("too_many_attributes", "the document has too many attributes");
     }
 }
@@ -95,13 +94,14 @@ void count_markup(std::string_view text, Counts &counts) {
 // `namespaces_around` is the number of namespace declarations of the elements around it.
 // The function calls itself for each level. It stops at MAX_ELEMENT_DEPTH, so it cannot
 // use more stack than that.
-static void check_tree(xmlNode *element, int64_t depth, int64_t namespaces_around, Counts &counts) {
+static void check_tree(xmlNode *element, int64_t depth, int64_t namespaces_around, Counts &counts,
+                       const Limits &limits) {
     if (depth > MAX_ELEMENT_DEPTH) {
         throw limit_error("too_deep", "the document has too many levels of elements");
     }
 
     counts.elements = counts.elements + 1;
-    if (counts.elements > limits().elements) {
+    if (counts.elements > limits.elements) {
         throw limit_error("too_many_elements", "the document has too many elements");
     }
 
@@ -113,32 +113,32 @@ static void check_tree(xmlNode *element, int64_t depth, int64_t namespaces_aroun
         }
     }
     counts.attributes = counts.attributes + attributes;
-    if (attributes > MAX_ELEMENT_ATTRIBUTES || counts.attributes > limits().attributes) {
+    if (attributes > MAX_ELEMENT_ATTRIBUTES || counts.attributes > limits.attributes) {
         throw limit_error("too_many_attributes", "the document has too many attributes");
     }
 
     int64_t namespaces = namespaces_around;
     for (xmlNs *item = element->nsDef; item != nullptr; item = item->next) {
         namespaces = namespaces + 1;
-        if (xmlStrlen(item->href) > limits().namespace_uri_bytes ||
-            xmlStrlen(item->prefix) > limits().namespace_prefix_bytes) {
+        if (xmlStrlen(item->href) > limits.namespace_uri_bytes ||
+            xmlStrlen(item->prefix) > limits.namespace_prefix_bytes) {
             throw limit_error("namespace_too_long", "a namespace declaration is too long");
         }
     }
-    if (namespaces > limits().namespaces) {
+    if (namespaces > limits.namespaces) {
         throw limit_error("too_many_namespaces", "an element has too many namespace declarations");
     }
 
     for (xmlNode *child = element->children; child != nullptr; child = child->next) {
         if (child->type == XML_ELEMENT_NODE) {
-            check_tree(child, depth + 1, namespaces, counts);
+            check_tree(child, depth + 1, namespaces, counts, limits);
         }
     }
 }
 
-Doc parse(const std::string &bytes, size_t max_bytes) {
+Doc parse(const std::string &bytes, size_t max_bytes, const Limits &limits) {
     Counts counts;
-    return parse_counted(bytes, max_bytes, counts);
+    return parse_counted(bytes, max_bytes, counts, limits);
 }
 
 // Parses the bytes into a document, after the checks of the bytes. Throws a Refusal for
@@ -173,14 +173,15 @@ static Doc parse_bytes(const std::string &bytes) {
     return document;
 }
 
-Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts) {
+Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts,
+                  const Limits &limits) {
     if (bytes.size() > max_bytes) {
         throw limit_error("document_too_large", "the document is too large");
     }
     check_bytes(bytes);
-    count_markup(bytes, counts);
+    count_markup(bytes, counts, limits);
     Doc document = parse_bytes(bytes);
-    check_tree(xmlDocGetRootElement(document.get()), 1, 0, counts);
+    check_tree(xmlDocGetRootElement(document.get()), 1, 0, counts, limits);
     return document;
 }
 
@@ -194,14 +195,15 @@ Doc parse_own(const std::string &bytes, size_t max_bytes) {
 
 static void collect_ids(xmlNode *element, std::vector<xmlAttr *> &ids);
 
-DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts &counts) {
+DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts &counts,
+                                  const Limits &limits) {
     if (text.find('\0') != std::string::npos) {
         throw malformed("encoding", "the encoding of the data is not permitted");
     }
     if (text.find("<!DOCTYPE") != std::string::npos) {
         throw malformed("doctype", "a document type declaration is not permitted");
     }
-    count_markup(text, counts);
+    count_markup(text, counts, limits);
 
     // The parser uses the options that start_libraries set, as for a document.
     xmlNode *first = nullptr;
@@ -233,7 +235,7 @@ DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts
     std::vector<xmlAttr *> ids;
     for (xmlNode *node = content.get(); node != nullptr; node = node->next) {
         if (node->type == XML_ELEMENT_NODE) {
-            check_tree(node, depth, namespaces_around, counts);
+            check_tree(node, depth, namespaces_around, counts, limits);
             collect_ids(node, ids);
         }
     }

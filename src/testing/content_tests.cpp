@@ -56,7 +56,7 @@ std::string logout_request(const std::string &content) {
 
 VerifiedMessage message(const std::string &xml, bool root_signed) {
     VerifiedMessage result;
-    result.document = xml::parse(xml, MAX_MESSAGE_BYTES);
+    result.document = xml::parse(xml, MAX_MESSAGE_BYTES, limits());
     result.root_signed = root_signed;
     return result;
 }

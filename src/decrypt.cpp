@@ -968,7 +968,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         // each refusal here is the same as no key.
         xml::Counts with_plain = counts;
         try {
-            xml::DetachedNodes parsed = xml::parse_added_content(element.raw, plain, with_plain);
+            xml::DetachedNodes parsed =
+                xml::parse_added_content(element.raw, plain, with_plain, limits());
             if (!is_one_element(parsed.get(), expected)) {
                 continue;
             }

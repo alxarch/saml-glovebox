@@ -421,7 +421,7 @@ static void sign_metadata(const MetadataSign &sign) {
     DescriptorIssuance issuance = {.valid_until = utc_seconds_text(valid_until)};
     xml::Doc document;
     try {
-        document = write_descriptor(resolved, issuance);
+        document = write_descriptor(resolved, issuance, Limits{});
     } catch (const Refusal &refusal) {
         throw StartError{"the descriptor " + sign.descriptor +
                          " cannot be written as XML: " + refusal.message};

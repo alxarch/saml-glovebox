@@ -3,7 +3,6 @@
 #include <cstdint>
 
 #include "../limits.hpp"
-#include "../process.hpp"
 #include "../refusal.hpp"
 
 namespace xml {
@@ -88,20 +87,22 @@ static const CallerElement *caller_element(const CallerElementChild &child) {
 }
 
 // Adds each child of a caller element to `element`.
-static void add_caller_children(xmlNode *element, const std::vector<CallerElementChild> &children) {
+static void add_caller_children(xmlNode *element, const std::vector<CallerElementChild> &children,
+                                const Limits &limits) {
     for (const CallerElementChild &child : children) {
         const CallerText *text = caller_text(child);
         if (text != nullptr) {
             add_text(element, text->text);
             continue;
         }
-        add_element(element, *caller_element(child));
+        add_element(element, *caller_element(child), limits);
     }
 }
 
 // Adds attributes with names that the caller gave to `element`.
 static void add_caller_attributes(xmlNode *element,
-                                  const std::vector<ElementAttribute> &attributes) {
+                                  const std::vector<ElementAttribute> &attributes,
+                                  const Limits &limits) {
     for (const ElementAttribute &attribute : attributes) {
         std::string attribute_uri = attribute.namespace_uri.value_or("");
         if (!is_xml_name(attribute.name) || attribute.name == "xmlns") {
@@ -109,7 +110,7 @@ static void add_caller_attributes(xmlNode *element,
         }
         check_xml_text(attribute_uri, "namespace");
         if (attribute_uri == "http://www.w3.org/2000/xmlns/" ||
-            static_cast<int64_t>(attribute_uri.size()) > limits().namespace_uri_bytes) {
+            static_cast<int64_t>(attribute_uri.size()) > limits.namespace_uri_bytes) {
             throw invalid_params("element", "the namespace of an attribute is not permitted");
         }
         check_xml_text(attribute.value, attribute.name);
@@ -125,7 +126,7 @@ static void add_caller_attributes(xmlNode *element,
 }
 
 // The function calls itself for each level: the depth of the JSON of a request has a limit.
-void add_element(xmlNode *parent, const CallerElement &value) {
+void add_element(xmlNode *parent, const CallerElement &value, const Limits &limits) {
     const std::string &name = value.name;
     const std::string &uri = value.namespace_uri;
     if (!is_xml_name(name)) {
@@ -133,7 +134,7 @@ void add_element(xmlNode *parent, const CallerElement &value) {
     }
     // A signature or encrypted data must come only from the process.
     if (uri == "http://www.w3.org/2000/xmlns/" ||
-        static_cast<int64_t>(uri.size()) > limits().namespace_uri_bytes) {
+        static_cast<int64_t>(uri.size()) > limits.namespace_uri_bytes) {
         throw invalid_params("element", "the namespace of an element is not permitted");
     }
     if (uri == NS_DSIG || uri == NS_XENC || uri == NS_XENC11) {
@@ -150,9 +151,9 @@ void add_element(xmlNode *parent, const CallerElement &value) {
         xmlSetNs(element, namespace_for(element, uri));
     }
 
-    add_caller_attributes(element, value.attributes);
+    add_caller_attributes(element, value.attributes, limits);
 
-    add_caller_children(element, value.children);
+    add_caller_children(element, value.children, limits);
 }
 
 // The declaration of the namespace `uri` that is in scope for the element: on the element,
@@ -197,7 +198,7 @@ static const xmlChar *name_for_libxml(std::string_view name, std::string &scratc
 // nullptr, and a child of `parent` if not. The function calls itself for each level: the
 // code of the messages gives the number of levels.
 static void build_element(xmlDoc *document, xmlNode *parent, const Element &value,
-                          std::string &scratch) {
+                          std::string &scratch, const Limits &limits) {
     xmlNode *element =
         xmlNewDocNode(document, nullptr, name_for_libxml(value.name.local_name, scratch), nullptr);
     if (element == nullptr) {
@@ -236,25 +237,25 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
             throw internal_error("out_of_memory", "no memory for the message");
         }
     }
-    add_caller_attributes(element, value.caller_attributes);
+    add_caller_attributes(element, value.caller_attributes, limits);
 
     if (value.text.has_value()) {
         add_text(element, value.text.value());
     }
     for (const Element &child : value.children) {
-        build_element(document, element, child, scratch);
+        build_element(document, element, child, scratch, limits);
     }
-    add_caller_children(element, value.caller_content);
+    add_caller_children(element, value.caller_content, limits);
 }
 
-Doc build_document(const Element &root) {
+Doc build_document(const Element &root, const Limits &limits) {
     Doc document(xmlNewDoc(BAD_CAST "1.0"));
     if (document == nullptr) {
         throw internal_error("out_of_memory", "no memory for the message");
     }
     // The memory for the names: see name_for_libxml.
     std::string scratch;
-    build_element(document.get(), nullptr, root, scratch);
+    build_element(document.get(), nullptr, root, scratch, limits);
     return document;
 }
 

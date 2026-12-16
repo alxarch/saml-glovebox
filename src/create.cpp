@@ -386,7 +386,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
         request.children.push_back(scoping_element(options.scoping.value()));
     }
 
-    xml::Doc document = xml::build_document(request);
+    xml::Doc document = xml::build_document(request, limits());
     return encode_message({
         .document = document.get(),
         .id = id,
@@ -774,7 +774,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
         response.children.push_back(
             assertion_element(input, assertion_id, location, params.in_response_to));
     }
-    xml::Doc document = xml::build_document(response);
+    xml::Doc document = xml::build_document(response, limits());
 
     // Order of the work: sign each assertion, encrypt it, sign the response.
     if (sign_assertions) {
@@ -851,7 +851,7 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
     for (const std::string &session_index : params.session_indexes) {
         request.children.push_back({.name = xml::SAMLP.SessionIndex, .text = session_index});
     }
-    xml::Doc document = xml::build_document(request);
+    xml::Doc document = xml::build_document(request, limits());
     return encode_message({
         .document = document.get(),
         .id = id,
@@ -894,7 +894,7 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
         .namespaces = MESSAGE_NAMESPACES,
         .children = {issuer_element(), status_element(params.status)},
     };
-    xml::Doc document = xml::build_document(response);
+    xml::Doc document = xml::build_document(response, limits());
     return encode_message({
         .document = document.get(),
         .id = id,
