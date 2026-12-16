@@ -86,38 +86,42 @@ TEST_CASE("descriptor JSON and XML") {
             long_entity += "\xC3\xA9";
         }
         const std::string fffe = "\xEF\xBF\xBE";
-        const std::vector<std::pair<std::string, std::string>> invalid_json = {
-            {"trailing data", base + "{}"},
-            {"a comment", replace_once(base, "{", "{/* a comment */")},
-            {"a byte order mark", "\xEF\xBB\xBF" + base},
-            {"a member two times", replace_once(base, "\"document\": \"saml-glovebox-descriptor\",",
-                                                "\"document\": \"saml-glovebox-descriptor\",\n"
-                                                "  \"document\": \"saml-glovebox-descriptor\",")},
-            {"a decimal version", replace_once(base, "\"version\": 1", "\"version\": 1.0")},
+        struct InvalidJsonCase {
+            std::string name;
+            std::string text;
+            std::string code;
+        };
+        const std::vector<InvalidJsonCase> invalid_json = {
+            {"trailing data", base + "{}", "descriptor-JSON-01"},
+            {"a comment", replace_once(base, "{", "{/* a comment */"), "descriptor-JSON-01"},
+            {"a byte order mark", "\xEF\xBB\xBF" + base, "descriptor-JSON-01"},
+            {"a member two times",
+             replace_once(base, "\"document\": \"saml-glovebox-descriptor\",",
+                          "\"document\": \"saml-glovebox-descriptor\",\n"
+                          "  \"document\": \"saml-glovebox-descriptor\","),
+             "descriptor-JSON-01"},
+            {"a decimal version", replace_once(base, "\"version\": 1", "\"version\": 1.0"),
+             "descriptor-JSON-02"},
             {"a decimal default index",
-             replace_once(base, "\"default_index\": 0", "\"default_index\": 0e0")},
-            {"an unknown member", replace_once(base, "\"role\": \"sp\",",
-                                               "\"role\": \"sp\",\n"
-                                               "  \"unknown_member\": 1,")},
+             replace_once(base, "\"default_index\": 0", "\"default_index\": 0e0"),
+             "descriptor-JSON-02"},
+            {"an unknown member",
+             replace_once(base, "\"role\": \"sp\",",
+                          "\"role\": \"sp\",\n"
+                          "  \"unknown_member\": 1,"),
+             "descriptor-JSON-02"},
             {"an entity id over 1024 bytes",
              replace_once(base, "\"entity_id\": \"https://sp.example.org/metadata\"",
-                          "\"entity_id\": \"" + long_entity + "\"")},
+                          "\"entity_id\": \"" + long_entity + "\""),
+             "descriptor-ID-01"},
             {"a character that XML cannot have",
-             replace_once(base, "\"text\": \"Example University\"", "\"text\": \"" + fffe + "\"")},
+             replace_once(base, "\"text\": \"Example University\"", "\"text\": \"" + fffe + "\""),
+             "descriptor-TEXT-02"},
         };
-        for (const auto &[name, text] : invalid_json) {
-            const std::string code =
-                name == "an entity id over 1024 bytes"
-                    ? "descriptor-ID-01"
-                    : (name == "a character that XML cannot have"
-                           ? "descriptor-TEXT-02"
-                           : (name == "a decimal version" || name == "a decimal default index" ||
-                                      name == "an unknown member"
-                                  ? "descriptor-JSON-02"
-                                  : "descriptor-JSON-01"));
-            const std::string case_name = "descriptor JSON refuses " + name;
+        for (const InvalidJsonCase &row : invalid_json) {
+            const std::string case_name = "descriptor JSON refuses " + row.name;
             SUBCASE(case_name.c_str()) {
-                expect_decode_error(text, code);
+                expect_decode_error(row.text, row.code);
             }
         }
     }
