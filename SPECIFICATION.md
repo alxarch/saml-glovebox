@@ -905,6 +905,11 @@ It has no prefixes: each name has its namespace. The limits of section 6.3 bound
 On input, the process makes the prefixes, and it refuses a name that is not an XML name and
 an element in the XML Signature or XML Encryption namespace.
 
+An `AuthnContext` has a `class_ref` or a `decl_ref`, or neither on input (the default
+class), and not the two: SAML gives the authentication context one choice. A message
+with both is refused as `malformed` with the detail `authn_context`; a `response.create`
+parameter with both is refused as `invalid_params` with the detail `authn_context`.
+
 Deliberately not representable:
 
 - Comments, processing instructions, the document type, entity references, CDATA markers
@@ -971,8 +976,10 @@ Deliberately not representable:
   requires. PSS needs an RSA key of 3072 bits at least, at start. An elliptic curve key
   always makes an ECDSA signature. A request cannot select an algorithm.
 - For a POST message, after the signature the process serializes the XML, parses it
-  again, and verifies the XML signatures with its own rules of section 6.4. A POST message
-  that the process would refuse is not given to the caller.
+  again, and verifies the XML signatures with its own rules of section 6.4. It also checks
+  the structural rules that the message of the method must have, including the one choice
+  of each `AuthnContext`. A POST message that the process would refuse is not given to the
+  caller.
 - For a redirect message, the signature is over the query string. The process signs it but
   does not re-verify the produced query at runtime. The tests verify it with an independent
   `xmlsec1`/`openssl` and a second saml-glovebox process.
@@ -994,6 +1001,8 @@ Deliberately not representable:
   `authn_statement`. A caller that supplies `audiences` can omit the local entity; the
   default audience is the service provider, and the strict profiles (`saml2int`, `eidas`)
   enforce the service provider audience.
+- An assertion authentication context has at most one of `class_ref` and `decl_ref`;
+  both is refused with `invalid_params` and the detail `authn_context`.
 - `destination` must be the location of an assertion consumer service in the metadata of
   the service provider. This stops a response that goes to a URL that the service provider
   did not register: the URL of an `AuthnRequest` can come from a request with no signature.
@@ -1011,6 +1020,9 @@ Deliberately not representable:
 - `response.encryption` in the settings: `never`, `required`, or `if_supported`
   (default: encrypt if the metadata of the service provider has an encryption certificate).
   The key is a new random key for each assertion.
+- `encrypted` in the result is true only if the response has an assertion that the process
+  encrypted. A response with no assertion has `encrypted` false, also with encryption
+  enabled.
 - Default encryption: AES-256-GCM for the data, RSA-OAEP with MGF1 and SHA-1 for the key
   (the form that most service providers can read). `response.encryption_algorithm` in the
   settings selects AES with 128 or 256 bits, GCM or CBC. `response.key_transport` selects

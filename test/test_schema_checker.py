@@ -21,6 +21,16 @@ class PatternTest(unittest.TestCase):
         rule = {"type": "string", "pattern": "^[a-z]+"}
         self.assertEqual(schema.problems("abc\n", rule), [])
 
+    def test_authn_context_has_one_choice(self):
+        rule = {"$ref": "#/components/schemas/AuthnContext"}
+        self.assertEqual(schema.problems({}, rule), [])
+        self.assertEqual(schema.problems({"class_ref": "urn:x"}, rule), [])
+        self.assertEqual(schema.problems({"decl_ref": "urn:y"}, rule), [])
+        self.assertNotEqual(
+            schema.problems({"class_ref": "urn:x", "decl_ref": "urn:y"}, rule),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

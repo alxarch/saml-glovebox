@@ -86,6 +86,11 @@ static AuthnContext to_params(const AuthnContextJson &value) {
         .decl_ref = text_of(value.decl_ref),
         .authenticating_authorities = texts_of(value.authenticating_authorities),
     };
+    if (context.class_ref.has_value() && context.decl_ref.has_value()) {
+        throw invalid_params("authn_context",
+                             "an authentication context must have a class_ref or a decl_ref, "
+                             "and not the two");
+    }
     if (!context.class_ref.has_value() && !context.decl_ref.has_value()) {
         context.class_ref = DEFAULT_AUTHN_CONTEXT_CLASS;
     }

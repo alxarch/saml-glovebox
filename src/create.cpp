@@ -555,6 +555,11 @@ static xml::Element authn_statement_element(const AuthnStatementInput &statement
     }
 
     xml::Element context = {.name = xml::SAML.AuthnContext};
+    if (statement.context.class_ref.has_value() == statement.context.decl_ref.has_value()) {
+        throw invalid_params("authn_context",
+                             "an authentication context must have a class_ref or a decl_ref, "
+                             "and not the two");
+    }
     if (statement.context.class_ref.has_value()) {
         context.children.push_back(
             {.name = xml::SAML.AuthnContextClassRef, .text = statement.context.class_ref});
@@ -776,6 +781,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
             sign_element(document.get(), assertion_id);
         }
     }
+    size_t encrypted_count = 0;
     if (encrypt) {
         // The signatures of the assertions cannot be examined after the encryption.
         check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT);
@@ -787,6 +793,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
                 .data_algorithm = state.settings.response_encryption_algorithm,
                 .key_transport = transport,
             });
+            encrypted_count++;
         }
     }
 
@@ -800,7 +807,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
         .sign = sign_response,
     });
     result.assertion_ids = assertion_ids;
-    result.encrypted = encrypt;
+    result.encrypted = encrypted_count > 0;
     return result;
 }
 

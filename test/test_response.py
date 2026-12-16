@@ -791,6 +791,21 @@ class ContentTest(ResponseTestCase):
             1,
         )
 
+    def test_authn_context_with_a_class_and_a_declaration_is_refused(self):
+        statement = (
+            f'<saml:AuthnStatement AuthnInstant="{utc(-5)}">'
+            "<saml:AuthnContext><saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>"
+            "<saml:AuthnContextDeclRef>urn:y</saml:AuthnContextDeclRef>"
+            "</saml:AuthnContext></saml:AuthnStatement>"
+        )
+        check_error(
+            self,
+            self.verify(self.signed({"statements": statement, "attributes": ""})),
+            -32002,
+            "authn_context",
+            1,
+        )
+
     def test_attribute_value_with_an_unknown_attribute_is_refused(self):
         attributes = (
             '<saml:Attribute Name="a">'

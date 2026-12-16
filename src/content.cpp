@@ -462,6 +462,15 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
         }
         expect_attributes(child, {}, "authn_context");
     }
+    // SAML gives the context one choice: a class reference or a declaration reference.
+    // The JSON has a field for each, so a message that has both is refused rather than
+    // kept as two alternatives that no peer can order.
+    if (context.count(xml::SAML.AuthnContextClassRef) > 0 &&
+        context.count(xml::SAML.AuthnContextDeclRef) > 0) {
+        throw malformed("authn_context",
+                        "an authentication context has a class reference and a declaration "
+                        "reference");
+    }
     AuthnContext result = {
         .class_ref = expect_first_text(context, xml::SAML.AuthnContextClassRef, "authn_context"),
         .decl_ref = expect_first_text(context, xml::SAML.AuthnContextDeclRef, "authn_context"),

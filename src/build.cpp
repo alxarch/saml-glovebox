@@ -238,6 +238,31 @@ std::string serialize(xmlDoc *document) {
     return std::string(reinterpret_cast<const char *>(text), static_cast<size_t>(size));
 }
 
+// The outgoing messages have one choice in each saml:AuthnContext: a class reference or a
+// declaration reference, and never both. The check walks the whole tree because the
+// context is in an assertion, not the root of the message.
+static void check_authn_context_choices(xml::Node element) {
+    for (xml::Node child : element.children()) {
+        if (child.name() == xml::SAML.AuthnContext) {
+            size_t alternatives = child.count(xml::SAML.AuthnContextClassRef) +
+                                  child.count(xml::SAML.AuthnContextDeclRef);
+            if (alternatives != 1 || child.count(xml::SAML.AuthnContextDecl) != 0) {
+                throw internal_error(
+                    "own_message",
+                    "the message has an authentication context that is not one choice");
+            }
+            try {
+                (void)AuthnContext::from_element(child);
+            } catch (const Refusal &) {
+                throw internal_error(
+                    "own_message",
+                    "the message has an authentication context that breaks a rule");
+            }
+        }
+        check_authn_context_choices(child);
+    }
+}
+
 void check_own_message(const std::string &xml, RootSignature root_signature) {
     try {
         xml::Doc document = xml::parse(xml, MAX_MESSAGE_BYTES);
@@ -247,6 +272,7 @@ void check_own_message(const std::string &xml, RootSignature root_signature) {
         std::vector<Certificate> own = {signing_certificate()};
         SigningCertificates certificates = prepare_certificates(own);
         xml::Node root = xml::root_of(document.get());
+        check_authn_context_choices(root);
         std::vector<xml::Node> candidates = {root};
         for (xml::Node child : root.children()) {
             candidates.push_back(child);
