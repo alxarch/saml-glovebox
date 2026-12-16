@@ -7,6 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "../json/request.hpp"
 #include "../limits.hpp"
 #include "../refusal.hpp"
 #include "../rpc/rpc.hpp"
@@ -46,5 +47,16 @@ TEST_CASE("rpc request loop") {
             rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.response_over_limit"})");
         CHECK_EQ(handled.code, CODE_LIMIT);
         CHECK(handled.response.find("response_too_large") != std::string::npos);
+    }
+    SUBCASE("an error response that cannot be written is a constant error") {
+        const Refusal refusal = {
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::INVALID,
+            .message = std::string(1, '\xFF'),
+        };
+        const std::string line = json::write_error_response("1", refusal);
+        CHECK(!line.empty());
+        CHECK(line.find("\"code\":-32603") != std::string::npos);
+        CHECK(line.find("\"reason\":\"internal_error\"") != std::string::npos);
     }
 }
