@@ -1415,6 +1415,14 @@ class SettingsTest(unittest.TestCase):
             check(*self.base, "--settings", "/no/such/file"), "cannot be read"
         )
 
+    def test_file_with_too_many_json_levels(self):
+        content = '{"limits":' + "[" * 64 + "]" * 64 + "}"
+        path = write_file("settings.json", content)
+        self.assert_error(
+            check(*self.base, "--settings", path),
+            "the settings file has too many JSON levels",
+        )
+
     def test_help_has_each_setting(self):
         status, error, output = start("help")
         self.assertEqual((status, error), (0, ""))
