@@ -160,7 +160,7 @@ class AuthnRequestPostTest(RequestTestCase):
                     "issuer": SP,
                 },
             ),
-            -32002,
+            -32005,
             "session_index",
             1,
         )
@@ -696,7 +696,7 @@ class AuthnRequestRedirectTest(RequestTestCase):
                     "issuer": SP,
                 },
             ),
-            -32002,
+            -32005,
             "session_index",
             1,
         )

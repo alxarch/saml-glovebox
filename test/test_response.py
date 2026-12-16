@@ -1181,6 +1181,15 @@ class CheckTest(ResponseTestCase):
         )
         self.assert_condition(self.verify(sign(document, self.idp, "_r1")), "version")
 
+    def test_id_of_an_assertion(self):
+        document = login_response(
+            login_assertion(), signature=signature_template("_r1")
+        ).replace(
+            '<saml:Assertion ID="_a1" Version="2.0"',
+            '<saml:Assertion Version="2.0"',
+        )
+        self.assert_condition(self.verify(sign(document, self.idp, "_r1")), "id")
+
     def test_error_has_no_content_of_the_message(self):
         import json
 
