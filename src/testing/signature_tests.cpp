@@ -809,156 +809,230 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
     expect_verify_refused(encode_base64(xml_id), CODE_MALFORMED, "xml_id");
 }
 
-TEST_CASE_FIXTURE(SignatureFixture, "signature limit settings") {
+TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
+    static const char response_minimal[] = {
+#embed "fixtures/response_minimal.xml" suffix(, '\0')
+    };
+    using Action = XmlMutation::Action;
+    prepare_signature_environment();
+    Settings base = fixture_settings();
+    start_process(base);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
+
+    SUBCASE("namespace URI length") {
+        const std::string uri = "urn:" + std::string(92, 'u');
+        const XmlMutation append = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment = xml_element_fragment({.name = {"a", ""}, .namespaces = {{"p", uri}}}),
+        };
+        const std::string document = mutate_test_xml(response_minimal, {append});
+        expect_verify_ok(encode_base64(document));
+        Settings settings = base;
+        settings.limits.namespace_uri_bytes = 64;
+        start_process(settings);
+        expect_verify_refused(encode_base64(document), CODE_LIMIT, "namespace_too_long");
+    }
+
+    SUBCASE("large namespace URI limit") {
+        const std::string uri = "urn:" + std::string(4996, 'u');
+        const XmlMutation append = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment = xml_element_fragment({.name = {"a", ""}, .namespaces = {{"p", uri}}}),
+        };
+        Settings settings = base;
+        settings.limits.namespace_uri_bytes = 8192;
+        start_process(settings);
+        expect_verify_ok(encode_base64(mutate_test_xml(response_minimal, {append})));
+    }
+
+    SUBCASE("namespace prefix length limit") {
+        const XmlMutation append = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment =
+                xml_element_fragment({.name = {"a", ""}, .namespaces = {{"pppppppppp", "urn:x"}}}),
+        };
+        const std::string document = mutate_test_xml(response_minimal, {append});
+        Settings settings = base;
+        settings.limits.namespace_prefix_bytes = 8;
+        start_process(settings);
+        expect_verify_refused(encode_base64(document), CODE_LIMIT, "namespace_too_long");
+    }
+
+    SUBCASE("namespace count limit") {
+        std::vector<xml::Namespace> namespaces;
+        for (int number = 0; number < 9; number++) {
+            const std::string name = "n" + std::to_string(number);
+            namespaces.push_back({name, "urn:" + name});
+        }
+        const XmlMutation append = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment = xml_element_fragment({.name = {"a", ""}, .namespaces = namespaces}),
+        };
+        const std::string document = mutate_test_xml(response_minimal, {append});
+        Settings settings = base;
+        settings.limits.namespaces = 8;
+        start_process(settings);
+        expect_verify_refused(encode_base64(document), CODE_LIMIT, "too_many_namespaces");
+    }
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "signature inclusive prefix limit settings") {
+    static const char signed_response[] = {
+#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
+    };
+    using Action = XmlMutation::Action;
+    prepare_signature_environment();
+    Settings base = fixture_settings();
+    start_process(base);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
+
+    const XmlMutation limited_transforms = {
+        .action = Action::REPLACE_CHILDREN_FRAGMENT,
+        .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+        .fragment = R"XML(
+            <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+            <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
+                <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0 p1"/>
+            </ds:Transform>
+        )XML",
+    };
+    const std::string document = mutate_test_xml(signed_response, {limited_transforms});
+    expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_verified");
+    Settings settings = base;
+    settings.limits.inclusive_prefixes = 1;
+    start_process(settings);
+    expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_permitted");
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "signature element and attribute limit settings") {
+    static const char response_minimal[] = {
+#embed "fixtures/response_minimal.xml" suffix(, '\0')
+    };
+    using Action = XmlMutation::Action;
+    prepare_signature_environment();
+    Settings base = fixture_settings();
+    start_process(base);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
+
+    SUBCASE("element limit") {
+        const std::string element = xml_element_fragment({.name = {"a", ""}});
+        std::string content;
+        for (int number = 0; number < 100; number++) {
+            content += element;
+        }
+        const XmlMutation append = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment = content,
+        };
+        const std::string document = mutate_test_xml(response_minimal, {append});
+        expect_verify_ok(encode_base64(document));
+        Settings settings = base;
+        settings.limits.elements = 100;
+        start_process(settings);
+        expect_verify_refused(encode_base64(document), CODE_LIMIT, "too_many_elements");
+    }
+
+    SUBCASE("attribute limit") {
+        const std::string element =
+            xml_element_fragment({.name = {"a", ""}, .attributes = {{{"b"}, "1"}}});
+        std::string content;
+        for (int number = 0; number < 100; number++) {
+            content += element;
+        }
+        const XmlMutation append = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment = content,
+        };
+        const std::string document = mutate_test_xml(response_minimal, {append});
+        Settings settings = base;
+        settings.limits.attributes = 100;
+        start_process(settings);
+        expect_verify_refused(encode_base64(document), CODE_LIMIT, "too_many_attributes");
+    }
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "signature count limit settings") {
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
     };
     static const char signed_nested[] = {
 #embed "fixtures/signed_nested_elements.xml" suffix(, '\0')
     };
+    static const char response_two_signed_extensions[] = {
+#embed "fixtures/response_two_signed_extensions.xml" suffix(, '\0')
+    };
     static const char idp_metadata_two_certs[] = {
 #embed "fixtures/idp_metadata_other_and_idp_certificates.xml" suffix(, '\0')
     };
-    const auto prefixes = [](int count) {
-        std::string words;
-        for (int number = 0; number < count; number++) {
-            if (number != 0) {
-                words += " ";
-            }
-            words += "p" + std::to_string(number);
-        }
-        return xml::Element{
-            .name = xml::EXC_C14N.InclusiveNamespaces,
-            .attributes = {{{"PrefixList"}, words}},
-            .namespaces = {{"ec", xml::NS_EXC_C14N}},
-        };
-    };
-
-    const auto expect_invalid_setting = [](const std::string &option, const std::string &value) {
-        bool threw = false;
-        try {
-            (void)read_settings({option, value});
-        } catch (const StartError &) {
-            threw = true;
-        } catch (...) {
-            threw = true;
-            CHECK(false);
-        }
-        CHECK(threw);
-    };
     prepare_signature_environment();
-
     Settings base = fixture_settings();
     start_process(base);
-
-    const auto long_uri = [](int length) {
-        return "urn:" + std::string(static_cast<size_t>(length) - 4, 'u');
-    };
-    const auto element_a = [](const std::vector<xml::Namespace> &namespaces) {
-        return xml_element_fragment({.name = {"a", ""}, .namespaces = namespaces});
-    };
-    const std::string namespace_document = response("", element_a({{"p", long_uri(96)}}));
-    expect_verify_ok(encode_base64(namespace_document));
-
-    Settings namespaces = base;
-    namespaces.limits.namespace_uri_bytes = 64;
-    start_process(namespaces);
-    expect_verify_refused(encode_base64(namespace_document), CODE_LIMIT, "namespace_too_long");
-
-    Settings large_namespaces = base;
-    large_namespaces.limits.namespace_uri_bytes = 8192;
-    start_process(large_namespaces);
-    expect_verify_ok(encode_base64(response("", element_a({{"p", long_uri(5000)}}))));
-
-    Settings prefixes_limit = base;
-    prefixes_limit.limits.namespace_prefix_bytes = 8;
-    start_process(prefixes_limit);
-    expect_verify_refused(encode_base64(response("", element_a({{"pppppppppp", "urn:x"}}))),
-                          CODE_LIMIT, "namespace_too_long");
-
-    std::vector<xml::Namespace> namespace_declarations;
-    for (int number = 0; number < 9; number++) {
-        const std::string name = "n" + std::to_string(number);
-        namespace_declarations.push_back({name, "urn:" + name});
-    }
-    Settings namespace_count = base;
-    namespace_count.limits.namespaces = 8;
-    start_process(namespace_count);
-    expect_verify_refused(encode_base64(response("", element_a(namespace_declarations))),
-                          CODE_LIMIT, "too_many_namespaces");
-
-    start_process(base);
-    const xml::Element prefix_list = prefixes(2);
-    const std::string prefix_transforms = transform(ENVELOPED) + transform(EXCLUSIVE, prefix_list);
-    const std::string prefix_document =
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, prefix_transforms));
-    expect_verify_refused(encode_base64(prefix_document), CODE_SIGNATURE, "not_verified");
-    Settings prefix_limit = base;
-    prefix_limit.limits.inclusive_prefixes = 1;
-    start_process(prefix_limit);
-    expect_verify_refused(encode_base64(prefix_document), CODE_SIGNATURE, "not_permitted");
-
-    start_process(base);
-    std::string hundred_elements;
-    const std::string one_element = element_a({});
-    for (int number = 0; number < 100; number++) {
-        hundred_elements += one_element;
-    }
-    expect_verify_ok(encode_base64(response("", hundred_elements)));
-    Settings element_limit = base;
-    element_limit.limits.elements = 100;
-    start_process(element_limit);
-    expect_verify_refused(encode_base64(response("", hundred_elements)), CODE_LIMIT,
-                          "too_many_elements");
-
-    std::string hundred_attributes;
-    const std::string one_attribute =
-        xml_element_fragment({.name = {"a", ""}, .attributes = {{{"b"}, "1"}}});
-    for (int number = 0; number < 100; number++) {
-        hundred_attributes += one_attribute;
-    }
-    Settings attribute_limit = base;
-    attribute_limit.limits.attributes = 100;
-    start_process(attribute_limit);
-    expect_verify_refused(encode_base64(response("", hundred_attributes)), CODE_LIMIT,
-                          "too_many_attributes");
-
-    start_process(base);
-    std::vector<std::string> two_fake;
-    for (int number = 0; number < 2; number++) {
-        const std::string id = "_s" + std::to_string(number);
-        two_fake.push_back(signed_element(id, {fake_signature(id)}));
-    }
-    const std::string two_fake_document = response("", signed_extensions(two_fake));
-    expect_verify_ok(encode_base64(two_fake_document));
-    Settings signature_limit = base;
-    signature_limit.limits.signatures = 1;
-    start_process(signature_limit);
-    expect_verify_refused(encode_base64(two_fake_document), CODE_LIMIT, "too_many_signatures");
-
-    start_process(base);
-    VerifiedMessage nested =
-        verify_post_message(encode_base64(signed_nested), response_expectation());
-    CHECK_EQ(nested.signatures.size(), 2);
-    Settings nested_limit = base;
-    nested_limit.limits.nested_levels = 1;
-    start_process(nested_limit);
-    expect_verify_refused(encode_base64(signed_nested), CODE_LIMIT, "signed_depth");
-
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_two_certs);
-    start_process(base);
-    VerifiedMessage certificates =
-        verify_post_message(encode_base64(signed_response), response_expectation());
-    CHECK_EQ(certificates.metadata.certificates_ignored, 0);
-    Settings certificate_limit = base;
-    certificate_limit.limits.certificates = 1;
-    start_process(certificate_limit);
-    expect_verify_refused(encode_base64(signed_response), CODE_SIGNATURE, "not_verified");
-
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
-    start_process(base);
 
-    expect_invalid_setting("--limits-namespace-uri-bytes", "63");
-    expect_invalid_setting("--limits-elements", "100001");
-    expect_invalid_setting("--limits-certificates", "0");
+    SUBCASE("signature count") {
+        expect_verify_ok(encode_base64(response_two_signed_extensions));
+        Settings settings = base;
+        settings.limits.signatures = 1;
+        start_process(settings);
+        expect_verify_refused(encode_base64(response_two_signed_extensions), CODE_LIMIT,
+                              "too_many_signatures");
+    }
+
+    SUBCASE("nested signature depth") {
+        VerifiedMessage nested =
+            verify_post_message(encode_base64(signed_nested), response_expectation());
+        CHECK_EQ(nested.signatures.size(), 2);
+        Settings settings = base;
+        settings.limits.nested_levels = 1;
+        start_process(settings);
+        expect_verify_refused(encode_base64(signed_nested), CODE_LIMIT, "signed_depth");
+    }
+
+    SUBCASE("certificate count") {
+        write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+                   idp_metadata_two_certs);
+        start_process(base);
+        VerifiedMessage certificates =
+            verify_post_message(encode_base64(signed_response), response_expectation());
+        CHECK_EQ(certificates.metadata.certificates_ignored, 0);
+        Settings settings = base;
+        settings.limits.certificates = 1;
+        start_process(settings);
+        expect_verify_refused(encode_base64(signed_response), CODE_SIGNATURE, "not_verified");
+        write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
+        start_process(base);
+    }
+}
+
+TEST_CASE("signature limit setting ranges") {
+    struct InvalidSettingCase {
+        const char *name;
+        const char *option;
+        const char *value;
+    };
+    const std::vector<InvalidSettingCase> cases = {
+        {"namespace URI bytes below the minimum", "--limits-namespace-uri-bytes", "63"},
+        {"elements above the maximum", "--limits-elements", "100001"},
+        {"certificates below the minimum", "--limits-certificates", "0"},
+    };
+    for (const InvalidSettingCase &row : cases) {
+        SUBCASE(row.name) {
+            bool threw = false;
+            try {
+                (void)read_settings({row.option, row.value});
+            } catch (const StartError &) {
+                threw = true;
+            } catch (...) {
+                threw = true;
+                CHECK(false);
+            }
+            CHECK(threw);
+        }
+    }
 }
