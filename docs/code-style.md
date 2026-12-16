@@ -208,10 +208,11 @@ call of doctest's fatal-signal handler.
 - A test helper does not take a callback. Inline the code in the loop or the test instead.
 - A test does not define a template of its own.
 - An XML message, metadata file, certificate, descriptor or key is a file under
-  `src/testing/fixtures/`. Its file name says what it is, and `signature_fixtures.hpp`
-  gives the C++ name with a one-line comment. `signature_fixtures.cpp` and
-  `descriptor_fixtures.cpp` embed the files with `#embed`; a fixture is not a long string
-  in a test.
+  `src/testing/fixtures/`; its file name says what it is. The test that uses it embeds the
+  file with `#embed` in a local lowercase array inside its `TEST_CASE`:
+  `static const char signed_response[] = { #embed "fixtures/..." suffix(, '\0') };`.
+  A fixture that several tests use is embedded in each of them. A fixture is not a long
+  string in a test and has no global C++ name.
 
 ## Namespaces
 

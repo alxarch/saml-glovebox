@@ -15,10 +15,12 @@
 #include "../verify.hpp"
 #include "../xml/names.hpp"
 #include "../xml/xml.hpp"
-#include "content_fixtures.hpp"
 #include "xml_test_support.hpp"
 
 TEST_CASE("authn request content") {
+    static const char content_authn_request[] = {
+#embed "fixtures/content/authn_request.xml" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
     struct Expectation {
         bool root_signed;
@@ -104,7 +106,7 @@ TEST_CASE("authn request content") {
 
     for (const Case &test_case : cases) {
         SUBCASE(test_case.name) {
-            const std::string xml = mutate_test_xml(CONTENT_AUTHN_REQUEST, test_case.mutations);
+            const std::string xml = mutate_test_xml(content_authn_request, test_case.mutations);
             bool refused = false;
             try {
                 (void)parse(xml, test_case.expectation.root_signed);
@@ -123,6 +125,9 @@ TEST_CASE("authn request content") {
 }
 
 TEST_CASE("response content") {
+    static const char content_response_assertion[] = {
+#embed "fixtures/content/response_assertion.xml" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
     struct Expectation {
         int32_t code;
@@ -298,7 +303,7 @@ TEST_CASE("response content") {
     for (const Case &test_case : cases) {
         SUBCASE(test_case.name) {
             const std::string xml =
-                mutate_test_xml(CONTENT_RESPONSE_ASSERTION, test_case.mutations);
+                mutate_test_xml(content_response_assertion, test_case.mutations);
             bool refused = false;
             try {
                 (void)parse(xml);
@@ -317,6 +322,9 @@ TEST_CASE("response content") {
 }
 
 TEST_CASE("advice content") {
+    static const char content_response_assertion[] = {
+#embed "fixtures/content/response_assertion.xml" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
     struct Case {
         const char *name;
@@ -362,13 +370,16 @@ TEST_CASE("advice content") {
                 .xpath = "/samlp:Response/saml:Assertion",
                 .fragment = test_case.fragment,
             };
-            const std::string xml = mutate_test_xml(CONTENT_RESPONSE_ASSERTION, {mutation});
+            const std::string xml = mutate_test_xml(content_response_assertion, {mutation});
             CHECK(!parse(xml).advice.has_value());
         }
     }
 }
 
 TEST_CASE("LogoutRequest BaseID is refused") {
+    static const char content_logout_request[] = {
+#embed "fixtures/content/logout_request.xml" suffix(, '\0')
+    };
     const XmlMutation mutation = {
         .action = XmlMutation::Action::APPEND_FRAGMENT,
         .xpath = "/samlp:LogoutRequest",
@@ -380,7 +391,7 @@ TEST_CASE("LogoutRequest BaseID is refused") {
                 NameQualifier="q"/>
         )XML",
     };
-    const std::string xml = mutate_test_xml(CONTENT_LOGOUT_REQUEST, {mutation});
+    const std::string xml = mutate_test_xml(content_logout_request, {mutation});
     bool refused = false;
     try {
         VerifiedMessage verified;
@@ -402,8 +413,11 @@ TEST_CASE("LogoutRequest BaseID is refused") {
 }
 
 TEST_CASE("the SessionIndex rule follows the explicit local role") {
+    static const char content_logout_request[] = {
+#embed "fixtures/content/logout_request.xml" suffix(, '\0')
+    };
     const std::string xml = mutate_test_xml(
-        CONTENT_LOGOUT_REQUEST,
+        content_logout_request,
         {{
              .action = XmlMutation::Action::APPEND_FRAGMENT,
              .xpath = "/samlp:LogoutRequest",
