@@ -266,6 +266,7 @@ class IoFaultTest(unittest.TestCase):
             pass
         status = process.wait(timeout=10)
         error = process.stderr.read().decode()
+        process.stderr.close()
         try:
             process.stdin.close()
         except BrokenPipeError:
