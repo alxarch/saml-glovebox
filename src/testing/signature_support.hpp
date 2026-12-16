@@ -28,16 +28,6 @@ inline VerifiedMessage verify_post_message(const std::string &encoded,
 
 std::string transform(const std::string &algorithm,
                       const std::optional<xml::Element> &content = std::nullopt);
-std::string transform(const std::string &algorithm, const std::vector<xml::Element> &contents);
-
-std::string signature_template(const std::string &reference_id,
-                               const std::string &canonicalization = EXCLUSIVE,
-                               const std::string &method = RSA_SHA256,
-                               const std::string &digest = DIGEST_SHA256,
-                               const std::optional<std::string> &transforms = std::nullopt,
-                               const std::optional<std::string> &uri = std::nullopt,
-                               const std::string &more_references = "",
-                               const std::string &more = "");
 
 std::string fake_signature(const std::string &reference_id,
                            const std::string &canonicalization = EXCLUSIVE,
@@ -53,9 +43,6 @@ std::string signed_element(const std::string &id, const std::vector<std::string>
                            const std::string &text = "");
 // The contents of samlp:Extensions from signed element fragments.
 std::string signed_extensions(const std::vector<std::string> &elements);
-
-std::string response(const std::string &signature, const std::string &content = "",
-                     const std::string &response_id = "_r1");
 
 void write_file(const std::string &path, const std::string &content);
 std::string temporary_directory();
@@ -82,10 +69,6 @@ struct SignatureFixture {
     SignatureFixture();
 };
 
-std::string assertion(const std::string &assertion_id, const std::string &content = "",
-                      const std::string &text = "user@example.org",
-                      const std::string &signature = "");
-std::string response_with_issuer(const std::string &issuer);
 void expect_verify_ok(const std::string &encoded);
 Expectation policy_expectation(SignaturePolicy policy);
 std::string padded_message(size_t size);
