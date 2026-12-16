@@ -90,6 +90,11 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             Marked attributes = marked_parts(child);
             expect_all_taken(attributes);
             expect_no_text(attributes);
+            // The model has the attributes and not the empty container: an empty
+            // mdattr:EntityAttributes would be dropped by the write, which rule 1 forbids.
+            if (attributes.parts.elements.empty()) {
+                throw xml_error("01", "mdattr:EntityAttributes has no child element");
+            }
             for (xml::Node item : attributes.parts.elements) {
                 if (item.name() != xml::SAML.Attribute) {
                     throw xml_error("01", "mdattr:EntityAttributes has the element " +

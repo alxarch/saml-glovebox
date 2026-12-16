@@ -269,6 +269,13 @@ TEST_CASE("descriptor XML cases") {
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:Extensions",
          }},
          {.error = "descriptor-XML-01"}},
+        {"SP with all members / an empty mdattr:EntityAttributes",
+         descriptor_sp_all_members,
+         {{
+             .action = Action::CLEAR_CHILDREN,
+             .xpath = "//mdattr:EntityAttributes",
+         }},
+         {.error = "descriptor-XML-01"}},
         {"SP with all members / a processing instruction",
          descriptor_sp_all_members,
          {{
