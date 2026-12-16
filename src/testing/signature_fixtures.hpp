@@ -186,24 +186,6 @@ extern const char SIGNATURE_DOCTYPE_RESPONSE[];
 // Text that is not XML. (not_xml.txt)
 extern const char SIGNATURE_NOT_XML[];
 
-// These fragments stay as fixture bytes: xml::Element cannot express an undeclared prefix,
-// two prefixes for one namespace, or a default namespace, and these cases are about the
-// namespace declarations exactly as written.
-// A fragment with an undeclared element prefix. (fragment_undeclared_element.xml)
-extern const char SIGNATURE_FRAGMENT_UNDECLARED_ELEMENT[];
-
-// A fragment with an undeclared attribute prefix. (fragment_undeclared_attribute.xml)
-extern const char SIGNATURE_FRAGMENT_UNDECLARED_ATTRIBUTE[];
-
-// The IdP entity ID with a comment in the text. (issuer_id_with_comment.txt)
-extern const char SIGNATURE_ISSUER_WITH_COMMENT[];
-
-// An element with two prefixes for the same namespace. (fragment_duplicate_namespace_attribute.xml)
-extern const char SIGNATURE_FRAGMENT_DUPLICATE_NAMESPACE_ATTRIBUTE[];
-
-// An element with a long default namespace. (fragment_default_namespace_long.xml)
-extern const char SIGNATURE_FRAGMENT_DEFAULT_NAMESPACE_LONG[];
-
 // A signed Response with default namespace declarations. (signed_response_default_namespace.xml)
 extern const std::string SIGNATURE_RESPONSE_DEFAULT_NAMESPACE;
 

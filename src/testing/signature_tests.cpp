@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <dirent.h>
+#include <format>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -44,86 +45,6 @@ using Action = XmlMutation::Action;
 const std::string HMAC_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256";
 const std::string DIGEST_MD5 = "http://www.w3.org/2001/04/xmldsig-more#md5";
 const std::string XPATH = "http://www.w3.org/TR/1999/REC-xpath-19991116";
-
-const xml::Element EVIL_OBJECT = {
-    .name = {"Object", xml::NS_DSIG},
-    .namespaces =
-        {
-            {"ds", xml::NS_DSIG},
-            {"saml", xml::NS_SAML},
-        },
-    .children =
-        {
-            {.name = xml::SAML.Assertion, .attributes = {{{"ID"}, "_evil"}}},
-        },
-};
-
-const xml::Element DUPLICATE_REFERENCE = {
-    .name = xml::DSIG.Reference,
-    .attributes = {{{"URI"}, "#_r1"}},
-    .namespaces = {{"ds", xml::NS_DSIG}},
-    .children =
-        {
-            {.name = xml::DSIG.DigestMethod,
-             .attributes =
-                 {
-                     {{"Algorithm"}, "http://www.w3.org/2001/04/xmlenc#sha256"},
-                 }},
-            {.name = xml::DSIG.DigestValue, .text = "AAAA"},
-        },
-};
-
-const xml::Element WRONG_NAMESPACE_SIGNATURE = {
-    .name = {"Signature", "urn:evil"},
-    .namespaces = {{"ds", "urn:evil"}},
-    .children =
-        {
-            {.name = {"SignedInfo", "urn:evil"},
-             .children =
-                 {
-                     {.name = {"CanonicalizationMethod", "urn:evil"},
-                      .attributes =
-                          {
-                              {{"Algorithm"}, "http://www.w3.org/2001/10/xml-exc-c14n#"},
-                          }},
-                     {.name = {"SignatureMethod", "urn:evil"},
-                      .attributes =
-                          {
-                              {{"Algorithm"}, "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"},
-                          }},
-                     {.name = {"Reference", "urn:evil"},
-                      .attributes = {{{"URI"}, "#_a1"}},
-                      .children =
-                          {
-                              {.name = {"Transforms", "urn:evil"},
-                               .children =
-                                   {
-                                       {.name = {"Transform", "urn:evil"},
-                                        .attributes =
-                                            {
-                                                {{"Algorithm"},
-                                                 "http://www.w3.org/2000/09/xmldsig#"
-                                                 "enveloped-signature"},
-                                            }},
-                                       {.name = {"Transform", "urn:evil"},
-                                        .attributes =
-                                            {
-                                                {{"Algorithm"},
-                                                 "http://www.w3.org/2001/10/xml-exc-c14n#"},
-                                            }},
-                                   }},
-                              {.name = {"DigestMethod", "urn:evil"},
-                               .attributes =
-                                   {
-                                       {{"Algorithm"}, "http://www.w3.org/2001/04/xmlenc#sha256"},
-                                   }},
-                              {.name = {"DigestValue", "urn:evil"}, .text = "AAAA"},
-                          }},
-                 }},
-            {.name = {"SignatureValue", "urn:evil"}, .text = "AAAA"},
-            {.name = {"KeyInfo", "urn:evil"}, .children = {{.name = {"X509Data", "urn:evil"}}}},
-        },
-};
 
 xml::Element prefixes(int count) {
     std::string words;
@@ -365,12 +286,13 @@ void run_issuer_signature_tests() {
     const std::string two_issuers =
         mutate_test_xml(response(""), {{.action = Action::INSERT_BEFORE_FRAGMENT,
                                         .xpath = "/samlp:Response/saml:Issuer",
-                                        .raw_fragment = evil_issuer}});
+                                        .fragment = evil_issuer}});
     expect_verify_refused(encode_base64(two_issuers), CODE_ISSUER, "two_issuers");
 
     expect_verify_ok(
         encode_base64(response_with_issuer("\n  " + std::string(IDP_ENTITY_ID) + "  \n")));
-    expect_verify_ok(encode_base64(response_with_issuer(SIGNATURE_ISSUER_WITH_COMMENT)));
+    expect_verify_ok(
+        encode_base64(response_with_issuer(R"XML(https://idp.<!-- x -->example.org/idp)XML")));
     expect_verify_refused(
         encode_base64(response_with_issuer("https://idp.example.org/" + std::string(1024, 'x'))),
         CODE_ISSUER, "not_an_entity_id");
@@ -413,7 +335,7 @@ void run_policy_signature_tests() {
         {.name = xml::SAML.Advice}, {{"saml", xml::NS_SAML}, {"ds", xml::NS_DSIG}},
         {{.action = Action::APPEND_FRAGMENT,
           .xpath = "//saml:Advice",
-          .raw_fragment = assertion("_advice", "", "advice@example.org")}});
+          .fragment = assertion("_advice", "", "advice@example.org")}});
     VerifiedMessage signed_advice =
         verify_post_message(encode_base64(SIGNED_ASSERTION_ADVICE), response_expectation());
     CHECK(signed_advice.removed.empty());
@@ -460,12 +382,14 @@ void run_namespace_and_id_signature_tests() {
     expect_verify_ok(encode_base64(response("", element_a({{std::string(64, 'p'), "urn:x"}}))));
     expect_verify_refused(encode_base64(response("", element_a({{std::string(65, 'p'), "urn:x"}}))),
                           CODE_LIMIT, "namespace_too_long");
-    expect_verify_refused(encode_base64(response("", SIGNATURE_FRAGMENT_DEFAULT_NAMESPACE_LONG)),
-                          CODE_LIMIT, "namespace_too_long");
-
     expect_verify_refused(
-        encode_base64(response("", SIGNATURE_FRAGMENT_DUPLICATE_NAMESPACE_ATTRIBUTE)),
-        CODE_MALFORMED, "not_xml");
+        encode_base64(response("", std::format(R"XML(<a xmlns="{}"/>)XML", long_uri(3000)))),
+        CODE_LIMIT, "namespace_too_long");
+
+    expect_verify_refused(encode_base64(response("", R"XML(
+        <a xmlns:p="urn:x" xmlns:q="urn:x" p:b="1" q:b="2"/>
+    )XML")),
+                          CODE_MALFORMED, "not_xml");
 
     for (const char *fixture :
          {SIGNED_RESPONSE_EVIL_PREFIX, SIGNED_RESPONSE_EVIL_DEFAULT, SIGNED_RESPONSE_EVIL_NO_NS}) {
@@ -474,10 +398,32 @@ void run_namespace_and_id_signature_tests() {
         CHECK(top_assertions(result).empty());
     }
 
-    VerifiedMessage wrong_namespace = verify_post_message(
-        encode_base64(response("", assertion("_a1", "", "user@example.org",
-                                             xml_element_fragment(WRONG_NAMESPACE_SIGNATURE)))),
-        response_expectation());
+    const std::string wrong_namespace_signature = R"XML(
+        <ds:Signature xmlns:ds="urn:evil">
+            <ds:SignedInfo>
+                <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+                <ds:SignatureMethod
+                    Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
+                <ds:Reference URI="#_a1">
+                    <ds:Transforms>
+                        <ds:Transform
+                            Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                        <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+                    </ds:Transforms>
+                    <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+                    <ds:DigestValue>AAAA</ds:DigestValue>
+                </ds:Reference>
+            </ds:SignedInfo>
+            <ds:SignatureValue>AAAA</ds:SignatureValue>
+            <ds:KeyInfo>
+                <ds:X509Data/>
+            </ds:KeyInfo>
+        </ds:Signature>
+    )XML";
+    VerifiedMessage wrong_namespace =
+        verify_post_message(encode_base64(response("", assertion("_a1", "", "user@example.org",
+                                                                 wrong_namespace_signature))),
+                            response_expectation());
     CHECK(top_assertions(wrong_namespace).empty());
     CHECK_EQ(wrong_namespace.removed.size(), 1);
     if (wrong_namespace.removed.size() == 1) {
@@ -497,7 +443,7 @@ void run_namespace_and_id_signature_tests() {
     const std::string duplicate_id =
         mutate_test_xml(SIGNED_ASSERTION, {{.action = Action::APPEND_FRAGMENT,
                                             .xpath = "/samlp:Response",
-                                            .raw_fragment = assertion("_a1", "", "evil")}});
+                                            .fragment = assertion("_a1", "", "evil")}});
     expect_verify_refused(encode_base64(duplicate_id), CODE_MALFORMED, "duplicate_id");
 
     const std::string xml_id_element =
@@ -506,11 +452,11 @@ void run_namespace_and_id_signature_tests() {
         xml_fragment_with_namespaces({.name = xml::SAMLP.Extensions}, {{"samlp", xml::NS_SAMLP}},
                                      {{.action = Action::APPEND_FRAGMENT,
                                        .xpath = "//samlp:Extensions",
-                                       .raw_fragment = xml_id_element}});
+                                       .fragment = xml_id_element}});
     const std::string xml_id =
         mutate_test_xml(SIGNED_ASSERTION, {{.action = Action::INSERT_BEFORE_FRAGMENT,
                                             .xpath = "/samlp:Response/samlp:Status",
-                                            .raw_fragment = xml_id_extension}});
+                                            .fragment = xml_id_extension}});
     expect_verify_refused(encode_base64(xml_id), CODE_MALFORMED, "xml_id");
 }
 
@@ -689,7 +635,7 @@ void run_signature_tests() {
                 document_with_signature, {{.action = Action::APPEND_FRAGMENT,
                                            .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/"
                                                     "ds:CanonicalizationMethod",
-                                           .raw_fragment = xml_element_fragment(prefixes(count))}});
+                                           .fragment = xml_element_fragment(prefixes(count))}});
             expect_invalid(changed, count == 64 ? SignatureReason::NOT_VERIFIED
                                                 : SignatureReason::NOT_PERMITTED);
         }
@@ -704,7 +650,7 @@ void run_signature_tests() {
                           "ds:CanonicalizationMethod")}) {
             const std::string changed = mutate_test_xml(
                 response(fake_signature("_r1")),
-                {{.action = Action::APPEND_FRAGMENT, .xpath = path, .raw_fragment = other}});
+                {{.action = Action::APPEND_FRAGMENT, .xpath = path, .fragment = other}});
             expect_invalid(changed, SignatureReason::NOT_PERMITTED);
         }
         expect_invalid(
@@ -717,14 +663,23 @@ void run_signature_tests() {
                        SignatureReason::NOT_PERMITTED);
         expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_MD5)),
                        SignatureReason::NOT_PERMITTED);
-        expect_invalid(
-            response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt,
-                                    std::nullopt, "", xml_element_fragment(EVIL_OBJECT))),
-            SignatureReason::NOT_PERMITTED);
-        expect_invalid(
-            response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt,
-                                    std::nullopt, xml_element_fragment(DUPLICATE_REFERENCE))),
-            SignatureReason::WRONG_REFERENCE);
+        const std::string evil_object = R"XML(
+            <ds:Object>
+                <saml:Assertion ID="_evil"/>
+            </ds:Object>
+        )XML";
+        expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                               std::nullopt, std::nullopt, "", evil_object)),
+                       SignatureReason::NOT_PERMITTED);
+        const std::string duplicate_reference = R"XML(
+            <ds:Reference URI="#_r1">
+                <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+                <ds:DigestValue>AAAA</ds:DigestValue>
+            </ds:Reference>
+        )XML";
+        expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                               std::nullopt, std::nullopt, duplicate_reference)),
+                       SignatureReason::WRONG_REFERENCE);
         expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
                                                std::nullopt, "#_a1")),
                        SignatureReason::WRONG_REFERENCE);
