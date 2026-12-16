@@ -1458,8 +1458,9 @@ attacker.
 
 One JSON object for each line on stderr: the time, the level, the event, the request ID,
 the method, the result code, the times in milliseconds, the counts. Text from a message
-(the issuer) is limited to 256 bytes and is a JSON string, so it cannot make a new log
-line.
+(the issuer) is limited to 256 bytes, is cut between UTF-8 characters, and is a JSON
+string, so it cannot make a new log line. Bytes that are not UTF-8 become U+FFFD, so each
+line is strict UTF-8 JSON.
 
 | Event | Level | When | Fields |
 | --- | --- | --- | --- |

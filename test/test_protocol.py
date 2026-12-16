@@ -320,6 +320,17 @@ class LogTest(unittest.TestCase):
         self.assertTrue(lines[1]["method"].startswith("line\nfeed"))
         self.assertEqual(len(lines[1]["id"]), 256)
 
+    def test_text_of_a_request_is_cut_between_characters(self):
+        process = Process()
+        # The 256th byte of the method and of the JSON text of the ID is the first byte of a
+        # two-byte character. The log text stops before it, so the line is strict UTF-8.
+        method = "m" * 255 + "\u00e9" + "tail"
+        request_id = "i" * 254 + "\u00e9" + "tail"
+        process.request(method, request_id=request_id)
+        lines = process.log_lines()
+        self.assertEqual(lines[1]["method"], "m" * 255)
+        self.assertEqual(lines[1]["id"], '"' + "i" * 254)
+
 
 if __name__ == "__main__":
     unittest.main()

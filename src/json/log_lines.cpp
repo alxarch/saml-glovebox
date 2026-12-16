@@ -15,8 +15,7 @@ template <rfl::internal::StringLiteral Event, class Members> struct LogLineJson 
     rfl::Flatten<Members> members;
 };
 
-// The text of a line. Text from a request can be cut in the middle of a character, so the
-// line is written with the bytes that are not UTF-8 (YYJSON_WRITE_ALLOW_INVALID_UNICODE).
+// The text of a line. The text of each member is valid UTF-8, so yyjson writes strict JSON.
 template <rfl::internal::StringLiteral Event, class Members>
 static std::string log_line(const LogHead &head, const Members &members) {
     const LogLineJson<Event, Members> line = {
@@ -24,7 +23,7 @@ static std::string log_line(const LogHead &head, const Members &members) {
         .level = head.level,
         .members = members,
     };
-    return write_json(line, YYJSON_WRITE_ALLOW_INVALID_UNICODE).value_or("");
+    return write_json(line).value_or("");
 }
 
 std::string start_log_line(const LogHead &head, const StartLog &event) {
@@ -62,7 +61,7 @@ std::string event_log_line(const LogHead &head, const std::string &event,
             line[field.name] = field.text;
         }
     }
-    return write_json(line, YYJSON_WRITE_ALLOW_INVALID_UNICODE).value_or("");
+    return write_json(line).value_or("");
 }
 
 } // namespace json
