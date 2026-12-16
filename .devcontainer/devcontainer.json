@@ -17,7 +17,10 @@
     "vscode": {
       "extensions": [
         "llvm-vs-code-extensions.vscode-clangd"
-      ]
+      ],
+      "settings": {
+        "clangd.path": "/usr/bin/clangd-22"
+      }
     }
   }
 }

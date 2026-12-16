@@ -269,12 +269,12 @@ COPY --from=yyjson /static /static
 COPY --from=reflect-cpp /src/reflect-cpp /src/reflect-cpp
 
 # The development environment of .devcontainer/devcontainer.json. It has the compiler,
-# the libraries, the lint tools and the packages of the tests. The working tree is
-# mounted at /project, so the stage copies no source. The Makefile runs in it.
+# the libraries, the editor and lint tools and the packages of the tests. The working tree
+# is mounted at /project, so the stage copies no source. The Makefile runs in it.
 FROM libraries AS dev
 RUN apt-get update \
     && apt-get install --assume-yes --no-install-recommends \
-      bash clang-format clang-tidy-22 cppcheck git openssl passwd \
+      bash clang-format clang-tidy-22 clangd-22 cppcheck git openssl passwd \
       postgresql-client python3 python3-pip xmlsec1 \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m pip install --no-cache-dir --break-system-packages \
