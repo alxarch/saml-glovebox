@@ -102,6 +102,10 @@ int64_t now_seconds() {
     return static_cast<int64_t>(std::time(nullptr));
 }
 
+bool is_later_than(int64_t time, int64_t now) {
+    return time > now;
+}
+
 std::string utc_seconds_text(int64_t seconds) {
     std::time_t value = static_cast<std::time_t>(seconds);
     std::tm parts = {};
