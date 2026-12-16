@@ -71,8 +71,9 @@ using MessageIdText = ParamText<1, MAX_SIGNED_ID_BYTES>;
 using RelayStateText = ParamText<1, MAX_RELAY_STATE_BYTES>;
 using BindingWord =
     ParamWord<Binding, binding_from_text, "binding", "the binding must be redirect or post">;
-// The encoded message or the query string of a binding (openrpc.json: 1 to 2800000 characters).
-using MessageText = ParamText<1, 2800000>;
+// The encoded message or the query string of a binding. It is not empty. A message over the
+// limit of the process is refused by the message layer with the error `limit`.
+using MessageText = ParamText<1, MAX_REQUEST_BYTES>;
 
 // The parameters of a request line: the member `params` of the root object. A request
 // with no `params` has the parameters of an empty object.
