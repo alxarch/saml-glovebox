@@ -140,6 +140,14 @@ class BadRequestTest(unittest.TestCase):
         line = b'{"jsonrpc":"2.0","id":1,"method":"rpc.discover","extra":1}'
         self.check(line, -32600, "unknown_member", 1)
 
+    def test_duplicate_member(self):
+        for line in [
+            b'{"jsonrpc":"2.0","jsonrpc":"2.0","id":1,"method":"rpc.discover"}',
+            b'{"jsonrpc":"2.0","id":1,"method":"rpc.discover","method":"rpc.discover"}',
+            b'{"jsonrpc":"2.0","id":1,"method":"rpc.discover","params":{},"params":{}}',
+        ]:
+            self.check(line, -32600, "duplicate_member", 1)
+
     def test_method_not_found(self):
         for method in ["", "rpc.discoverx", "RPC.DISCOVER"]:
             line = json.dumps({"jsonrpc": "2.0", "id": "a", "method": method}).encode()

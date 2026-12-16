@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -147,6 +148,7 @@ Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
     }
 
     // Each member must be one of the four that a request has.
+    std::set<std::string> names;
     for (const std::pair<std::string, ::json::ReflectInput> &member :
          ::json::members_of(reader, var)
              .value_or(std::vector<std::pair<std::string, ::json::ReflectInput>>{})) {
@@ -155,6 +157,12 @@ Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EnvelopeJson,
             envelope.problem =
                 ::json::RequestProblem{.detail = "unknown_member",
                                        .message = "a request has only jsonrpc, id, method, params"};
+            return envelope;
+        }
+        if (!names.insert(name).second) {
+            envelope.problem =
+                ::json::RequestProblem{.detail = "duplicate_member",
+                                       .message = "a request has each member one time"};
             return envelope;
         }
     }
