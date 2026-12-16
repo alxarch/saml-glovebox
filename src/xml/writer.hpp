@@ -71,6 +71,10 @@ struct Element {
     // Content with names that the caller gave, for example the content of
     // samlp:Extensions. add_element has the rules for these names.
     std::vector<CallerElementChild> caller_content;
+    // Attributes with names that the caller gave, for example the attributes of a
+    // saml:AttributeValue that response.verify returned. add_element has the rules for
+    // these names.
+    std::vector<ElementAttribute> caller_attributes;
 };
 
 // The declaration of the namespace `uri` that is in scope for the element: on the element,

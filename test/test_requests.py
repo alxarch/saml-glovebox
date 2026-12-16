@@ -823,7 +823,7 @@ class AuthnRequestRedirectTest(RequestTestCase):
         query = redirect_query(authn_request(), self.sp, relay_state="abc")
         message = query.split("&")[0]
         check_error(self, self.redirect("RelayState=abc"), -32002, "query", 1)
-        check_error(self, self.redirect(""), -32002, "query", 1)
+        check_error(self, self.redirect(""), -32602, "out_of_range", 1)
         check_error(self, self.redirect(message + "&" + message), -32002, "query", 1)
         check_error(
             self, self.redirect(query + "&RelayState=other"), -32002, "query", 1

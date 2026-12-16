@@ -427,6 +427,7 @@ struct AttributeValueElement {
         bool is_value =
             value.element.name == "AttributeValue" && value.element.namespace_uri == xml::NS_SAML;
         if (is_value) {
+            element.caller_attributes = value.element.attributes;
             element.caller_content = value.element.children;
         } else {
             element.caller_content = {std::make_shared<CallerElement>(value.element)};
