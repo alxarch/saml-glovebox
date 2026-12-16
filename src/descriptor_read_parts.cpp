@@ -7,10 +7,20 @@
 #include "descriptor_forms.hpp"
 #include "text.hpp"
 
+namespace {
+thread_local std::string current_path;
+} // namespace
+
 // ---- Errors ----
 
 DescriptorError xml_error(const std::string &number, const std::string &message) {
-    return DescriptorError{{.code = "descriptor-XML-" + number, .pointer = "", .message = message}};
+    const std::string path = current_xml_path();
+    DescriptorError error = {
+        {.code = "descriptor-XML-" + number, .pointer = "", .message = message}};
+    if (!path.empty()) {
+        error.problem.xml_path = path;
+    }
+    return error;
 }
 
 std::string name_text(const xml::Name &name) {
@@ -20,6 +30,27 @@ std::string name_text(const xml::Name &name) {
     return "{" + std::string(name.namespace_uri) + "}" + std::string(name.local_name);
 }
 
+XmlPath::XmlPath(xml::Node element) : previous(current_path) {
+    std::vector<std::string> names;
+    for (xml::Node node = element; node.exists(); node = node.parent()) {
+        names.push_back(name_text(node.name()));
+    }
+    current_path.clear();
+    for (std::vector<std::string>::reverse_iterator it = names.rbegin(); it != names.rend();
+         ++it) {
+        current_path += "/";
+        current_path += *it;
+    }
+}
+
+XmlPath::~XmlPath() {
+    current_path = previous;
+}
+
+std::string current_xml_path() {
+    return current_path;
+}
+
 // ---- The parts of one element ----
 
 Marked marked_parts(xml::Node element) {
@@ -27,6 +58,7 @@ Marked marked_parts(xml::Node element) {
         .element = element,
         .parts = xml::element_parts(element),
         .where = name_text(element.name()),
+        .path = std::make_shared<XmlPath>(element),
     };
     marked.used.assign(marked.parts.attributes.size(), false);
     if (marked.parts.processing_instruction) {

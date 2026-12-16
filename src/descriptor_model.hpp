@@ -856,6 +856,12 @@ struct DescriptorProblem {
     std::string code;
     std::string pointer;
     std::string message;
+    // The code of the rule before the reader wrapped the problem as descriptor-XML-16.
+    // For an error of the XML reader it is not there.
+    std::optional<std::string> origin_code = std::nullopt;
+    // The place of an error of the XML reader: the names of the elements from the root,
+    // each with its namespace. Not there for a problem of the JSON or the model.
+    std::optional<std::string> xml_path = std::nullopt;
     bool operator==(const DescriptorProblem &other) const = default;
 };
 
