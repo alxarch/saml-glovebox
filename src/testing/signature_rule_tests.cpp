@@ -286,13 +286,13 @@ void run_signature_rule_tests() {
             CHECK(verify_post_message(encode_base64(document), response_expectation())
                       .removed.empty());
         }
-        for (const char *document : {SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT,
-                                     SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT}) {
+        for (const std::string &document : {SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT,
+                                            SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT}) {
             CHECK(verify_post_message(encode_base64(document), response_expectation())
                       .removed.empty());
         }
-        for (const char *document : {SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT,
-                                     SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT}) {
+        for (const std::string &document : {SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT,
+                                            SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT}) {
             expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_verified");
         }
 

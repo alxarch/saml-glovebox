@@ -2,6 +2,8 @@
 // rebuilds this object; the Makefile keeps ccache away from it.
 #include "signature_fixtures.hpp"
 
+#include "xml_test_support.hpp"
+
 const char SIGNED_RESPONSE[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
 };
@@ -246,62 +248,92 @@ const char SIGNATURE_FRAGMENT_WRONG_NAMESPACE_SIGNATURE[] = {
 #embed "fixtures/signature/fragment_wrong_namespace_signature.xml" suffix(, '\0')
 };
 
-const char SIGNATURE_RESPONSE_DEFAULT_NAMESPACE[] = {
+static const char SIGNATURE_RESPONSE_DEFAULT_NAMESPACE_BYTES[] = {
 #embed "fixtures/signature/signed_response_default_namespace.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_RESPONSE_DEFAULT_NAMESPACE =
+    compact_xml(SIGNATURE_RESPONSE_DEFAULT_NAMESPACE_BYTES);
 
-const char SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT[] = {
+static const char SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT_BYTES[] = {
 #embed "fixtures/signature/signed_response_canonical_exclusive_double_comment.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT =
+    compact_xml(SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT_BYTES);
 
-const char SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT[] = {
+static const char SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT_BYTES[] = {
 #embed "fixtures/signature/canonical_exclusive_prefix_double_comment.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT =
+    compact_xml(SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT_BYTES);
 
-const char SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT[] = {
+static const char SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT_BYTES[] = {
 #embed "fixtures/signature/signed_response_canonical_comments_double_comment.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT =
+    compact_xml(SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT_BYTES);
 
-const char SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT[] = {
+static const char SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT_BYTES[] = {
 #embed "fixtures/signature/canonical_comments_prefix_double_comment.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT =
+    compact_xml(SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT_BYTES);
 
-const char SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED[] = {
+static const char SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED_BYTES[] = {
 #embed "fixtures/signature/wrapping_evil_before_signed.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED =
+    compact_xml(SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED_BYTES);
 
-const char SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED[] = {
+static const char SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED_BYTES[] = {
 #embed "fixtures/signature/wrapping_evil_after_signed.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED =
+    compact_xml(SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED_BYTES);
 
-const char SIGNATURE_WRAPPING_DUPLICATE_ID[] = {
+static const char SIGNATURE_WRAPPING_DUPLICATE_ID_BYTES[] = {
 #embed "fixtures/signature/wrapping_duplicate_id.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_DUPLICATE_ID =
+    compact_xml(SIGNATURE_WRAPPING_DUPLICATE_ID_BYTES);
 
-const char SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS[] = {
+static const char SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS_BYTES[] = {
 #embed "fixtures/signature/wrapping_assertion_in_extensions.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS =
+    compact_xml(SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS_BYTES);
 
-const char SIGNATURE_WRAPPING_ADVICE_WITH_EVIL[] = {
+static const char SIGNATURE_WRAPPING_ADVICE_WITH_EVIL_BYTES[] = {
 #embed "fixtures/signature/wrapping_advice_with_evil.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_ADVICE_WITH_EVIL =
+    compact_xml(SIGNATURE_WRAPPING_ADVICE_WITH_EVIL_BYTES);
 
-const char SIGNATURE_WRAPPING_ADVICE_CHANGED[] = {
+static const char SIGNATURE_WRAPPING_ADVICE_CHANGED_BYTES[] = {
 #embed "fixtures/signature/wrapping_advice_changed.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_ADVICE_CHANGED =
+    compact_xml(SIGNATURE_WRAPPING_ADVICE_CHANGED_BYTES);
 
-const char SIGNATURE_WRAPPING_OBJECT_WITH_EVIL[] = {
+static const char SIGNATURE_WRAPPING_OBJECT_WITH_EVIL_BYTES[] = {
 #embed "fixtures/signature/wrapping_object_with_evil.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_OBJECT_WITH_EVIL =
+    compact_xml(SIGNATURE_WRAPPING_OBJECT_WITH_EVIL_BYTES);
 
-const char SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS[] = {
+static const char SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS_BYTES[] = {
 #embed "fixtures/signature/wrapping_nested_response_no_status.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS =
+    compact_xml(SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS_BYTES);
 
-const char SIGNATURE_WRAPPING_COMMENT_IN_TEXT[] = {
+static const char SIGNATURE_WRAPPING_COMMENT_IN_TEXT_BYTES[] = {
 #embed "fixtures/signature/wrapping_comment_in_text.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_COMMENT_IN_TEXT =
+    compact_xml(SIGNATURE_WRAPPING_COMMENT_IN_TEXT_BYTES);
 
-const char SIGNATURE_WRAPPING_MOVED_SIGNATURE[] = {
+static const char SIGNATURE_WRAPPING_MOVED_SIGNATURE_BYTES[] = {
 #embed "fixtures/signature/wrapping_moved_signature.xml" suffix(, '\0')
 };
+const std::string SIGNATURE_WRAPPING_MOVED_SIGNATURE =
+    compact_xml(SIGNATURE_WRAPPING_MOVED_SIGNATURE_BYTES);

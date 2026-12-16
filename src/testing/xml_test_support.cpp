@@ -277,6 +277,31 @@ void apply_mutation(xmlDoc *document, const XmlMutation &mutation) {
     }
     throw std::runtime_error("the XML mutation action is not known");
 }
+
+bool is_white_space_text(const xmlNode *node) {
+    if (node->type != XML_TEXT_NODE || node->content == nullptr) {
+        return false;
+    }
+    for (const xmlChar *character = node->content; *character != 0; character++) {
+        if (*character != ' ' && *character != '\t' && *character != '\n' && *character != '\r') {
+            return false;
+        }
+    }
+    return true;
+}
+
+void remove_white_space_text(xmlNode *node) {
+    xmlNode *child = node->children;
+    while (child != nullptr) {
+        xmlNode *next = child->next;
+        if (is_white_space_text(child)) {
+            xml::remove_node(child);
+        } else if (child->type == XML_ELEMENT_NODE) {
+            remove_white_space_text(child);
+        }
+        child = next;
+    }
+}
 } // namespace
 
 XmlMutation xpath_remove(std::string xpath) {
@@ -389,6 +414,12 @@ std::string serialize_test_node(xmlNode *node) {
 std::string xml_element_fragment(const xml::Element &element) {
     xml::Doc document = build_test_document(element);
     return serialize_test_node(xmlDocGetRootElement(document.get()));
+}
+
+std::string compact_xml(std::string_view xml) {
+    xml::Doc document = parse_test_xml(xml);
+    remove_white_space_text(xmlDocGetRootElement(document.get()));
+    return serialize_test_xml(document.get());
 }
 
 std::string xml_fragment_with_namespaces(const xml::Element &element,
