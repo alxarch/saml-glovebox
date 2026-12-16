@@ -444,6 +444,8 @@ std::string_view condition_check_text(ConditionCheck value) {
         return "authn_statement";
     case ConditionCheck::DESTINATION:
         return "destination";
+    case ConditionCheck::ID:
+        return "id";
     case ConditionCheck::IN_RESPONSE_TO:
         return "in_response_to";
     case ConditionCheck::NAME_ID_POLICY:
@@ -452,6 +454,8 @@ std::string_view condition_check_text(ConditionCheck value) {
         return "profile";
     case ConditionCheck::REQUIRED_ATTRIBUTE:
         return "required_attribute";
+    case ConditionCheck::SESSION_INDEX:
+        return "session_index";
     case ConditionCheck::SUBJECT_CONFIRMATION:
         return "subject_confirmation";
     case ConditionCheck::TIME:

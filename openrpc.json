@@ -2850,7 +2850,9 @@
               "authn_context",
               "required_attribute",
               "profile",
-              "valid_until"
+              "valid_until",
+              "id",
+              "session_index"
             ],
             "description": "For `condition`: the SAML check that failed."
           },

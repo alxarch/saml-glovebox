@@ -144,6 +144,11 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
             root.attr("validUntil").transform(trim).transform(copy_text).value_or("");
         value_prefix_coverage = metadata_signature_coverage(result.document.get(), policy);
     } catch (const Refusal &refusal) {
+        // A fault of a library is not a fault of the metadata file: keep the internal
+        // error, so that the caller does not report a bad source or ask for a new file.
+        if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
+            throw;
+        }
         // A file without the role of the method is not a bad file: the method selects the
         // role and the message selects the entity. Thus a message can cause `no_role`, and
         // the caller must not remove the file for it.

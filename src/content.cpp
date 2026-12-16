@@ -1331,9 +1331,10 @@ LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &m
     if (profiles::logout_needs_session_index(profile, requester) &&
         request.session_indexes.empty()) {
         throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::SESSION_INDEX,
+            .reason = ErrorReason::CONDITION,
+            .detail = ConditionCheck::SESSION_INDEX,
             .message = "a logout request of a session participant needs at least one SessionIndex",
+            .data = ConditionErrorData{.check = ConditionCheck::SESSION_INDEX},
         };
     }
     return request;

@@ -27,9 +27,10 @@ static void check_identity(xml::Node element, int64_t now, int64_t skew) {
     std::string_view id = element.attr("ID").value_or("");
     if (id.empty() || id.size() > MAX_SIGNED_ID_BYTES) {
         throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ID,
+            .reason = ErrorReason::CONDITION,
+            .detail = ConditionCheck::ID,
             .message = "an element has no correct ID",
+            .data = ConditionErrorData{.check = ConditionCheck::ID},
         };
     }
     if (element.attr("Version").value_or("") != "2.0") {

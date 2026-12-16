@@ -429,7 +429,7 @@ TEST_CASE("the SessionIndex rule follows the explicit local role") {
         (void)LogoutRequestDetails::from_element(verified, root, as_idp);
     } catch (const Refusal &refusal) {
         refused = true;
-        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_MALFORMED);
+        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_CONDITION);
         CHECK_EQ(refusal_detail_text(refusal.detail), "session_index");
     } catch (...) {
         refused = true;
