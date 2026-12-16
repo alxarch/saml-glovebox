@@ -144,6 +144,9 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
     };
+    static const char response_minimal[] = {
+#embed "fixtures/response_minimal.xml" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
 
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
@@ -187,7 +190,13 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
 
         std::remove(metadata_file.c_str());
         const std::string issuer = "../../../etc/passwd";
-        expect_metadata_refused(encode_base64(response_with_issuer(issuer)), "missing", issuer);
+        const XmlMutation hostile_issuer = {
+            .action = Action::REPLACE_CHILDREN_FRAGMENT,
+            .xpath = "/samlp:Response/saml:Issuer",
+            .fragment = issuer,
+        };
+        expect_metadata_refused(encode_base64(mutate_test_xml(response_minimal, {hostile_issuer})),
+                                "missing", issuer);
         const std::string issuer_path = metadata_path(process_state().metadata_dir, issuer);
         CHECK_EQ(issuer_path.find(issuer), std::string::npos);
         const std::string basename = issuer_path.substr(issuer_path.rfind('/') + 1);
@@ -212,7 +221,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         }
 
         std::remove(metadata_file.c_str());
-        expect_metadata_refused(encode_base64(response("")), "missing", idp_entity_id);
+        expect_metadata_refused(encode_base64(response_minimal), "missing", idp_entity_id);
         write_file(metadata_file, idp_metadata);
     }
 
@@ -397,9 +406,14 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
             throw std::runtime_error("cannot stat the metadata file");
         }
         expect_verify_ok(encode_base64(signed_response));
+        const XmlMutation unknown_issuer = {
+            .action = Action::REPLACE_CHILDREN_FRAGMENT,
+            .xpath = "/samlp:Response/saml:Issuer",
+            .fragment = "https://unknown.example.org/idp",
+        };
         try {
             (void)verify_post_message(
-                encode_base64(response_with_issuer("https://unknown.example.org/idp")),
+                encode_base64(mutate_test_xml(response_minimal, {unknown_issuer})),
                 response_expectation());
             CHECK(false);
         } catch (const Refusal &refusal) {
