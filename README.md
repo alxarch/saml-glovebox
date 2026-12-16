@@ -133,10 +133,10 @@ clang-format -i src/keys.cpp
 
 From the host, `devcontainer exec --workspace-folder . make test` runs a make target in the
 container. An editor with the Dev Containers extension opens the environment from
-`.devcontainer/devcontainer.json`; the configuration installs the clangd extension and
-writes `compile_commands.json`. The VS Code tasks `build`, `test`, `check` and `format` run
-the make targets in the container. The `dev` stage of the Dockerfile is the image of the
-container.
+`.devcontainer/devcontainer.json`; the configuration installs clangd 22 and the clangd
+extension for VS Code and writes `compile_commands.json`. The VS Code tasks `build`, `test`,
+`check` and `format` run the make targets in the container. The `dev` stage of the Dockerfile
+is the image of the container.
 
 Pass variables to make as usual; for example
 `devcontainer exec --workspace-folder . make VERSION=1.2.3 build`.
