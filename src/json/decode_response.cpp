@@ -38,7 +38,7 @@ struct ConditionsInputJson {
     std::optional<ParamInteger<1, 86400>> lifetime_seconds;
     std::optional<ParamInteger<0, 600>> not_before_skew_seconds;
     // One list of entity IDs for each saml:AudienceRestriction.
-    std::optional<std::vector<std::vector<std::string>>> audiences;
+    std::optional<std::vector<std::vector<EntityText>>> audiences;
     std::optional<bool> one_time_use;
     std::optional<ProxyRestrictionJson> proxy_restriction;
 };
@@ -97,13 +97,19 @@ static ConditionsInput to_params(const ConditionsInputJson &value, const std::st
         .lifetime_seconds = number_of(value.lifetime_seconds).value_or(DEFAULT_LIFETIME_SECONDS),
         .not_before_skew_seconds =
             number_of(value.not_before_skew_seconds).value_or(DEFAULT_NOT_BEFORE_SKEW_SECONDS),
-        .audiences = value.audiences.value_or(std::vector<std::vector<std::string>>{}),
+        .audiences = {},
         .one_time_use = value.one_time_use.value_or(false),
     };
-    for (const std::vector<std::string> &restriction : conditions.audiences) {
+    for (const std::vector<EntityText> &restriction :
+         value.audiences.value_or(std::vector<std::vector<EntityText>>{})) {
         if (restriction.empty()) {
             throw invalid_params("wrong_type", "an item of audiences must be a list of entity IDs");
         }
+        std::vector<std::string> audiences;
+        for (const EntityText &audience : restriction) {
+            audiences.push_back(audience.text);
+        }
+        conditions.audiences.push_back(std::move(audiences));
     }
     // `sp` is the default audience.
     if (conditions.audiences.empty()) {

@@ -1727,6 +1727,22 @@ class ResponseCreateTest(IdpTestCase):
                 {
                     "assertions": [
                         {
+                            "subject": {"name_id": {"value": "x"}},
+                            "conditions": {"audiences": [[""]]},
+                        }
+                    ]
+                }
+            ),
+            -32602,
+            "out_of_range",
+            1,
+        )
+        check_error(
+            self,
+            self.create(
+                {
+                    "assertions": [
+                        {
                             "subject": {"name_id": {"value": "a\u0000b"}},
                             "authn_statements": [
                                 {"authn_instant": "2026-12-01T09:59:58Z"}
