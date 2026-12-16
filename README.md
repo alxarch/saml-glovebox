@@ -154,8 +154,8 @@ has only the executable and Python 3, no Fil-C files and no network. The `test-u
 builds the C++ tests of `src/testing/` against the objects of the executable and runs them
 in an image without the Fil-C files. Those tests call the functions directly, including the
 signature examination and the signed-message verification. The fixture files are in
-`src/testing/fixtures/` and are embedded with `#embed`; a table test passes a name to
-`run_test` so that a failure names the row.
+`src/testing/fixtures/` and are embedded with `#embed`. The test executable uses doctest;
+each row of a table is a doctest subcase, so that a failure names the row.
 `test/run_tests.py` runs each module in its own process, and the modules that measure time
 after the others; an argument names a group or a module. The tests are for:
 
@@ -331,4 +331,4 @@ The workflow needs the setting "Allow GitHub Actions to create and approve pull 
 (Settings, Actions, General). The first release of a repository is made by hand; after
 that the workflow `release` makes the tags. The script stops if a project changes its
 signing key: compare the new fingerprint with the one that the project publishes, and then
-write it to `LIBRARIES` in the script. reflect-cpp has no automatic update.
+write it to `LIBRARIES` in the script. reflect-cpp and doctest have no automatic update.
