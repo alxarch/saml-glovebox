@@ -1,5 +1,6 @@
 """Starts saml-glovebox for a test and speaks JSON-RPC with it."""
 
+import atexit
 import json
 import os
 import subprocess
@@ -58,6 +59,7 @@ BINDING_REDIRECT = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
 
 # The directory of the files that the tests make. It is deleted at the end of the tests.
 _directory = tempfile.TemporaryDirectory(prefix="saml-glovebox-test-")
+atexit.register(_directory.cleanup)
 DIRECTORY = _directory.name
 _keys = {}
 
@@ -352,6 +354,7 @@ class Process:
         # stderr goes to a file and not to a pipe. A pipe that no one reads becomes full,
         # and then the process waits in the write of a log line and gives no response.
         self.log_file = tempfile.TemporaryFile()
+        self.closed_log = ""
         self.process = subprocess.Popen(
             [executable, *SERVE, *options],
             env=environment,
@@ -406,11 +409,18 @@ class Process:
             status = self.process.wait()
         if not self.process.stdout.closed:
             self.process.stdout.close()
+        if not self.log_file.closed:
+            # Keep the log for log_text after the file closes.
+            self.log_file.seek(0)
+            self.closed_log = self.log_file.read().decode()
+            self.log_file.close()
         return status
 
     def log_text(self):
         """Waits for the end of the process and returns all that it wrote to stderr."""
         self.process.wait(timeout=10)
+        if self.log_file.closed:
+            return self.closed_log
         self.log_file.seek(0)
         return self.log_file.read().decode()
 
