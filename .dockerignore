@@ -2,8 +2,8 @@ build
 .build-cache
 .build-cache-new
 .devcontainer
+.vscode
 dist
-dev
 docs
 *.md
 tools/*

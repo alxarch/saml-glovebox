@@ -501,7 +501,7 @@ ENV SAML_GLOVEBOX=/usr/bin/saml-glovebox PYTHONPATH=/project/python
 WORKDIR /project/python
 
 # The Python SDK tests without a PostgreSQL server. Build this target with
-# `./dev test-python`, or test it with `./dev test`.
+# `docker build --target test-python .`.
 FROM test-python-base AS test-python
 RUN python -m pytest -q -rs
 

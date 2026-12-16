@@ -109,37 +109,37 @@ has the Fil-C compiler, the libraries, the headers, the lint tools, Python and t
 of the tests. The working tree is mounted at `/project`, so the container does not copy the
 sources.
 
-`./dev` is the host entry point of the environment:
-
-```sh
-./dev                    # a shell in the dev container (`./dev shell` is the same)
-./dev build              # make a target in the dev container
-./dev unit-tests
-./dev check              # the fast checks of `make check` (lint-fast)
-./dev format             # apply clang-format
-./dev lint               # the full check, as CI runs it
-./dev image              # build the tested Docker image on the host
-./dev test               # the tested image, the Python SDK tests and PostgreSQL
-./dev dist               # dist/saml_glovebox_$(VERSION)_linux_<arch> and SHA256SUMS
-```
-
-With no command, or with `shell`, `./dev` opens a shell in the dev container. Any other
-command is a make target, with its options, run in the dev container. These commands need
-the [Dev Containers CLI](https://github.com/devcontainers/cli):
+The [Dev Containers CLI](https://github.com/devcontainers/cli) starts the container and
+runs commands in it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/devcontainers/cli/main/scripts/install.sh | sh
 export PATH="$HOME/.devcontainers/bin:$PATH"
+
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . bash
 ```
 
-An editor with the Dev Containers extension opens the same environment from
-`.devcontainer/devcontainer.json`. The `dev` stage of the Dockerfile is its image. The
-commands `image`, `untested-image`, `test-python`, `test-postgres`, `test` and `dist` use
-Docker on the host and do not need the devcontainer CLI.
+In the shell of the container, and with an editor connected to it, `make` and the tools run
+directly:
 
-`VERSION`, `IMAGE`, `UNTESTED_IMAGE`, `POSTGRES_VERSIONS` and `DIST` change the image and
-artifact commands; for example `VERSION=1.2.3 ./dev dist`. The Makefile runs in the dev
-container and has no Docker commands.
+```sh
+make build
+make test
+make check
+make format
+clang-format -i src/keys.cpp
+```
+
+From the host, `devcontainer exec --workspace-folder . make test` runs a make target in the
+container. An editor with the Dev Containers extension opens the environment from
+`.devcontainer/devcontainer.json`; the configuration installs the clangd extension and
+writes `compile_commands.json`. The VS Code tasks `build`, `test`, `check` and `format` run
+the make targets in the container. The `dev` stage of the Dockerfile is the image of the
+container.
+
+Pass variables to make as usual; for example
+`devcontainer exec --workspace-folder . make VERSION=1.2.3 build`.
 
 ## Build
 
@@ -255,22 +255,21 @@ of each file states its reason.
 ## Tests
 
 ```sh
-./dev test
+make test
 ```
 
-`./dev test` builds the tested image, runs the Python SDK tests in a Python image with the
-production executable, and runs the PostgreSQL replay tests against PostgreSQL 16, 17 and
-18 in containers on a Docker network. The Python tests include the
-`ReplayProtectedClient` tests (the replay-guarded client) and the tests that start the real
-executable.
+In the dev container, `make test` builds `build/saml-glovebox`, runs the C++ unit tests,
+runs the integration tests of `test/` with that executable, and runs the Python SDK tests.
+`make unit-tests`, `make test-integration` and `make test-sdk` run the parts. The tests
+include the `ReplayProtectedClient` tests (the replay-guarded client) and the tests that
+start the real executable.
 
-The parts are also available as `./dev image`, `./dev untested-image`, `./dev test-python`
-and `./dev test-postgres`. `./dev image` builds the tested image (the default target);
-`./dev untested-image` builds the executable without running the tests. The image targets
-tag `saml-glovebox:latest` and `saml-glovebox:untested`. `POSTGRES_VERSIONS` selects the
-PostgreSQL versions. These commands need Docker; the first Python test build gets pydantic
-and pytest from PyPI. `./dev unit-tests` runs the C++ unit tests in the dev container. The
-Python tests also run in the dev container, with the executable of `build/saml-glovebox`.
+The Dockerfile builds sealed test images too: `docker build --target test .` runs the C++
+unit tests and the Python integration tests in images without Fil-C files, and
+`docker build --target test-python .` runs the Python SDK tests in a Python image with the
+production executable. `tools/test-postgres.sh` runs the replay tests of SQL and of the
+Python SDK against PostgreSQL 16, 17 and 18 in containers on a Docker network. The first
+Python test build gets pydantic and pytest from PyPI.
 
 ## Checks of the sources
 
@@ -296,14 +295,14 @@ the files. These records and the compiler cache (ccache) are caches of BuildKit,
 jobs save them for the next run. BuildKit deletes such caches first when the disk has little
 free space, and a build then compiles and checks all the files again.
 
-In the dev container, `./dev check` (the target `check`, the same as `lint-fast`) runs the
+In the dev container, `make check` (the target `check`, the same as `lint-fast`) runs the
 analyzer and a lighter `clang-tidy` profile
 (`.clang-tidy-fast`) only for changed files. The lighter profile keeps the `bugprone` and
 `performance` families and drops the broad `cert` and `misc` families and the dataflow-heavy
 checks. The analyzer and `clang-tidy` check
 only the files that changed after their last pass, or that read a header that changed. A
 change of one `.cpp` file takes seconds, not minutes. CI runs `make lint`, in four parts at
-the same time. `lint-full` is the other name for the full `lint` check. `./dev format`
+the same time. `lint-full` is the other name for the full `lint` check. `make format`
 writes the layout of `.clang-format`.
 
 Coverage is not measured: the Fil-C distribution has no profile runtime library, so an

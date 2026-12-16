@@ -3,6 +3,7 @@
 VERSION ?= 0.0.0
 CXX ?= fil++
 PKG_CONFIG ?= pkg-config
+PYTHON ?= python3
 PACKAGES := xmlsec1-openssl zlib
 
 # -Werror: a warning in the sources of this project stops the build.
@@ -85,6 +86,22 @@ build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 
 unit-tests: build/saml-glovebox-unit-test
 	./build/saml-glovebox-unit-test
+
+# The tests in the dev container: the C++ unit tests, the integration tests of test/ and
+# the Python SDK tests. The Dockerfile test stages run the integration tests in sealed
+# images without Fil-C files, and CI runs the PostgreSQL tests.
+test: all
+	$(MAKE) unit-tests
+	$(MAKE) test-integration
+	$(MAKE) test-sdk
+
+test-integration: all
+	SAML_GLOVEBOX="$(CURDIR)/build/saml-glovebox" \
+	  SAML_GLOVEBOX_VERSION="$(VERSION)" $(PYTHON) -I test/run_tests.py
+
+test-sdk: all
+	cd python && SAML_GLOVEBOX="$(CURDIR)/build/saml-glovebox" \
+	  SAML_GLOVEBOX_VERSION="$(VERSION)" $(PYTHON) -m pytest -q -rs
 
 build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
 	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
@@ -228,7 +245,7 @@ analyze:
 # The dependency boundaries of src/: the XML layer, the process state, the JSON edge and
 # the low profile policy. It needs Python 3 and reads no compiled code.
 check-dependencies:
-	python3 tools/check-dependencies.py
+	$(PYTHON) tools/check-dependencies.py
 
 # The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to an
 # editor outside the dev container, with the headers that the Dockerfile target `headers`
@@ -240,4 +257,4 @@ clean:
 	rm -rf build
 
 .PHONY: all analyze check-dependencies clean editor-flags lint lint-changed lint-fast lint-full \
-  format check unit-tests build
+  format check unit-tests test test-integration test-sdk build
