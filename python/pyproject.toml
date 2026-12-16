@@ -8,6 +8,11 @@ dependencies = [
     "pydantic>=2.7,<3",
 ]
 
+[project.optional-dependencies]
+postgres = [
+    "psycopg[binary]>=3.2,<4",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.4.1",
@@ -29,3 +34,6 @@ profile = "black"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "postgres: needs a PostgreSQL server selected by PGUSER, PGPASSWORD, PGHOST and PGPORT",
+]

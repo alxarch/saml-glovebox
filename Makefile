@@ -226,8 +226,9 @@ clean:
 # The Docker tests. `image` builds the tested image (the default target); `untested-image`
 # builds the executable without running the tests. `test` builds the tested image, runs the
 # Python SDK tests (including the ReplayProtectedClient tests and the tests that start the
-# real executable), and runs the PostgreSQL replay tests. `test-python` and `test-postgres`
-# run the parts.
+# real executable), and runs the PostgreSQL replay tests, including the Python SDK
+# PostgresReplayGuard tests against each PostgreSQL version. `test-python` and
+# `test-postgres` run the parts.
 DOCKER ?= docker
 IMAGE ?= saml-glovebox:latest
 UNTESTED_IMAGE ?= saml-glovebox:untested

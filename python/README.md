@@ -3,10 +3,14 @@
 The client of the JSON-RPC interface of [saml-glovebox](../README.md). It needs the saml-glovebox
 executable and pydantic, and Linux or macOS (`flock`).
 
+The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psycopg 3 and
+`saml_glovebox.postgres.PostgresReplayGuard`, which reserves replay entries in PostgreSQL.
+
 | Module | Content |
 | --- | --- |
 | `saml_glovebox.client` | `GloveboxClient`: one typed function for each method; `ReplayProtectedClient`: login verification that reserves replay entries; one exception class for each error code |
 | `saml_glovebox.models` | The parameters and the results of the methods as pydantic models. A test compares them with `openrpc.json` |
+| `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in a PostgreSQL transaction |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
 
 ## Methods
@@ -41,6 +45,7 @@ from saml_glovebox import (
     ReplayProtectedClient,
 )
 from saml_glovebox.models import PostMessage, SolicitedRequirement
+from saml_glovebox.postgres import PostgresReplayGuard
 
 client = GloveboxClient(
     ProcessTransport(
@@ -52,8 +57,9 @@ client = GloveboxClient(
     timeout=5.0,
 )
 
-# `replay_guard` is the caller's implementation of ReplayGuard. The SDK does not provide one.
-# For the gate it reserves the entries in the transaction that accepts the login.
+# The `postgres` extra provides the PostgreSQL guard. A caller with another store
+# supplies its own ReplayGuard.
+replay_guard = PostgresReplayGuard("my-gate")
 replay_protected = ReplayProtectedClient(client, replay_guard)
 
 try:
@@ -73,7 +79,7 @@ except MetadataUnusable as error:
     ...
 ```
 
-The SDK does not get metadata and has no replay store. The caller does this work
+The SDK does not get metadata. The caller does this work
 ([docs/assumptions-of-use.md](../docs/assumptions-of-use.md)). Replay protection is opt-in:
 `ReplayProtectedClient` takes a `ReplayGuard`. A guard has a
 `lock(contract, entries, deadline)` method: it reserves every entry in the transaction that
@@ -82,7 +88,13 @@ accepts the login, raises `ReplayRefused` if an entry was already reserved, and 
 verification; `deadline.remaining()` gives the time left for the persistence-layer timeout,
 for example PostgreSQL `statement_timeout`. `verify_login_response` returns a
 `ReplayProtectedResponse` only after the guard reserves the response's entries, if it has
-any, and only if the deadline has not passed. The SDK has no persistence layer of its own.
+any, and only if the deadline has not passed. The base SDK has no persistence layer of its
+own.
+`PostgresReplayGuard` is the SDK's optional guard for PostgreSQL: it sets
+`statement_timeout` from the deadline, calls `saml_glovebox.lock_replay_v1` in one
+transaction, and refuses a login on `P0001`, on a database error, and on a contract that is
+not PostgreSQL version 1. Its connection settings come from its arguments or from `PGHOST`
+(default `localhost`), `PGPORT` (default `5432`), `PGUSER`, `PGPASSWORD` and `PGDATABASE`.
 Use the wrapped `GloveboxClient` for the other methods.
 
 `GloveboxClient(timeout=...)` is a best-effort deadline for the whole Python call. It covers
@@ -114,5 +126,15 @@ SAML_GLOVEBOX=/usr/bin/saml-glovebox uv run pytest
 
 The second command also runs the tests that start the real executable.
 
+The PostgreSQL guard tests run only when `PGUSER` and `PGPASSWORD` are set (with
+`PGHOST` and `PGPORT` defaulting to `localhost` and `5432`) and the `postgres` extra is
+installed:
+
+```sh
+uv run --extra postgres pytest
+```
+
 From the repository root, `make test-python` runs this suite in a container with the
-tested executable, including the `ReplayProtectedClient` tests.
+tested executable, including the `ReplayProtectedClient` tests. `make test-postgres` also
+runs the `PostgresReplayGuard` tests against PostgreSQL 16, 17 and 18 and the SQL replay
+tests.
