@@ -91,57 +91,77 @@ TEST_CASE("signature examination before xmlsec") {
             CHECK_EQ(actual.value(), reason);
         }
     };
+    const auto signature_with_transforms = [](const std::string &transforms) {
+        return fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transforms);
+    };
+
+    const auto expect_invalid_signature = [&](const std::string &signature,
+                                              SignatureReason reason) {
+        expect_invalid(response(signature), reason);
+    };
+
     prepare_signature_libraries();
 
     // SignatureRuleTest: the examination before xmlsec.
-    expect_invalid(response(fake_signature("_r1", INCLUSIVE)), SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           transform(ENVELOPED) + transform(INCLUSIVE))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature(
-                       "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                       transform(ENVELOPED) +
-                           transform(XPATH,
-                                     xml::Element{
-                                         .name = {"XPath", xml::NS_DSIG},
-                                         .text = "not(ancestor-or-self::saml:AttributeStatement)",
-                                     }))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           transform(ENVELOPED) + transform(EXCLUSIVE) +
-                                               transform(EXCLUSIVE))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transform(EXCLUSIVE))),
-        SignatureReason::NOT_VERIFIED);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(64)))),
-        SignatureReason::NOT_VERIFIED);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(65)))),
-        SignatureReason::NOT_PERMITTED);
-    expect_invalid(
-        response(fake_signature(
-            "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+    expect_invalid_signature(fake_signature("_r1", INCLUSIVE), SignatureReason::NOT_PERMITTED);
+
+    {
+        const std::string transforms = transform(ENVELOPED) + transform(INCLUSIVE);
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_PERMITTED);
+    }
+    {
+        const xml::Element xpath = {
+            .name = {"XPath", xml::NS_DSIG},
+            .text = "not(ancestor-or-self::saml:AttributeStatement)",
+        };
+        const std::string transforms = transform(ENVELOPED) + transform(XPATH, xpath);
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_PERMITTED);
+    }
+    {
+        const std::string transforms =
+            transform(ENVELOPED) + transform(EXCLUSIVE) + transform(EXCLUSIVE);
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_PERMITTED);
+    }
+    {
+        const std::string transforms = transform(EXCLUSIVE);
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_VERIFIED);
+    }
+    {
+        const std::string transforms = transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(64));
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_VERIFIED);
+    }
+    {
+        const std::string transforms = transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(65));
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_PERMITTED);
+    }
+    {
+        const std::string transforms =
             transform(ENVELOPED) +
-                transform(EXCLUSIVE, std::vector<xml::Element>{prefixes(1), prefixes(1)}))),
-        SignatureReason::NOT_PERMITTED);
-    const std::string document_with_signature = response(fake_signature("_r1"));
+            transform(EXCLUSIVE, std::vector<xml::Element>{prefixes(1), prefixes(1)});
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_PERMITTED);
+    }
+
+    const std::string base_response = response(fake_signature("_r1"));
     for (int count : {64, 65}) {
         const XmlMutation mutation = {
             .action = Action::APPEND_FRAGMENT,
             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
             .fragment = xml_element_fragment(prefixes(count)),
         };
-        const std::string changed = mutate_test_xml(document_with_signature, {mutation});
+        const std::string changed = mutate_test_xml(base_response, {mutation});
         expect_invalid(changed, count == 64 ? SignatureReason::NOT_VERIFIED
                                             : SignatureReason::NOT_PERMITTED);
     }
 
-    const std::string other =
-        xml_fragment_with_namespaces({.name = {"Other", xml::NS_DSIG}}, {{"ds", xml::NS_DSIG}});
+    const xml::Element other = {.name = {"Other", xml::NS_DSIG}};
+    const std::string other_fragment = xml_fragment_with_namespaces(other, {{"ds", xml::NS_DSIG}});
     for (const std::string &path :
          {std::string("/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod"),
           std::string("/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/"
@@ -151,54 +171,60 @@ TEST_CASE("signature examination before xmlsec") {
         const XmlMutation mutation = {
             .action = Action::APPEND_FRAGMENT,
             .xpath = path,
-            .fragment = other,
+            .fragment = other_fragment,
         };
-        const std::string changed = mutate_test_xml(response(fake_signature("_r1")), {mutation});
+        const std::string changed = mutate_test_xml(base_response, {mutation});
         expect_invalid(changed, SignatureReason::NOT_PERMITTED);
     }
-    expect_invalid(response(fake_signature(
-                       "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                       transform(ENVELOPED) +
-                           transform(EXCLUSIVE, xml::Element{.name = {"Other", xml::NS_DSIG}}))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, HMAC_SHA256)),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_MD5)),
-                   SignatureReason::NOT_PERMITTED);
+
+    {
+        const std::string transforms = transform(ENVELOPED) + transform(EXCLUSIVE, other);
+        expect_invalid_signature(signature_with_transforms(transforms),
+                                 SignatureReason::NOT_PERMITTED);
+    }
+    expect_invalid_signature(fake_signature("_r1", EXCLUSIVE, HMAC_SHA256),
+                             SignatureReason::NOT_PERMITTED);
+    expect_invalid_signature(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_MD5),
+                             SignatureReason::NOT_PERMITTED);
+
     const std::string evil_object = R"XML(
             <ds:Object>
                 <saml:Assertion ID="_evil"/>
             </ds:Object>
         )XML";
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           std::nullopt, std::nullopt, "", evil_object)),
-                   SignatureReason::NOT_PERMITTED);
+    const std::string evil_signature = fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                                      std::nullopt, std::nullopt, "", evil_object);
+    expect_invalid_signature(evil_signature, SignatureReason::NOT_PERMITTED);
+
     const std::string duplicate_reference = R"XML(
             <ds:Reference URI="#_r1">
                 <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
                 <ds:DigestValue>AAAA</ds:DigestValue>
             </ds:Reference>
         )XML";
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           std::nullopt, std::nullopt, duplicate_reference)),
-                   SignatureReason::WRONG_REFERENCE);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, "#_a1")),
-        SignatureReason::WRONG_REFERENCE);
+    const std::string duplicate_signature =
+        fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, std::nullopt,
+                       duplicate_reference);
+    expect_invalid_signature(duplicate_signature, SignatureReason::WRONG_REFERENCE);
+
+    const std::string wrong_reference =
+        fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, "#_a1");
+    expect_invalid_signature(wrong_reference, SignatureReason::WRONG_REFERENCE);
+
     const auto start = std::chrono::steady_clock::now();
     for (const std::string &uri :
          {std::string("file:///etc/passwd"), std::string("http://127.0.0.1:1/x"), std::string("x"),
           std::string("urn:example")}) {
-        expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                               std::nullopt, uri)),
-                       SignatureReason::WRONG_REFERENCE);
+        const std::string signature =
+            fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, uri);
+        expect_invalid_signature(signature, SignatureReason::WRONG_REFERENCE);
     }
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           std::nullopt, "#xpointer(//*[count(//*)&gt;0])")),
-                   SignatureReason::WRONG_REFERENCE);
-    const double seconds =
+    const std::string xpointer = fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                                std::nullopt, "#xpointer(//*[count(//*)&gt;0])");
+    expect_invalid_signature(xpointer, SignatureReason::WRONG_REFERENCE);
+    const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    CHECK(seconds < 2.0);
+    CHECK(elapsed < 2.0);
 }
 
 TEST_CASE("signed message verification") {
