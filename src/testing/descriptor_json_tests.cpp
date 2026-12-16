@@ -1,5 +1,7 @@
 // The C++ tests of the descriptor structs and their JSON form. They call the functions of
 // the executable directly, not through JSON-RPC or the command line.
+#include <doctest/doctest.h>
+
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,9 +16,8 @@
 #include "../profiles/profiles.hpp"
 #include "descriptor_fixtures.hpp"
 #include "descriptor_test_support.hpp"
-#include "unit_tests.hpp"
 
-void run_descriptor_json_tests() {
+TEST_CASE("descriptor JSON and XML") {
     const std::vector<ValidFixture> valid_fixtures = {
         {"web_sso sp", VALID_SP_WEB_SSO_JSON, {profiles::WEB_SSO}},
         {"web_sso idp", VALID_IDP_WEB_SSO_JSON, {profiles::WEB_SSO}},
@@ -32,7 +33,8 @@ void run_descriptor_json_tests() {
          {profiles::SAML2INT, profiles::EIDAS}},
         {"round-trip sp all members", ROUNDTRIP_SP_ALL_MEMBERS_JSON, {profiles::WEB_SSO}},
     };
-    run_test("descriptor JSON decode and encode round trip", [&] {
+
+    SUBCASE("descriptor JSON decode and encode round trip") {
         for (const ValidFixture &fixture : valid_fixtures) {
             const Descriptor descriptor = json::decode_descriptor(fixture.json);
             const SamlDescriptor saml = saml_of(descriptor);
@@ -46,51 +48,58 @@ void run_descriptor_json_tests() {
         const Descriptor descriptor = json::decode_descriptor(ROUNDTRIP_IDP_ALL_MEMBERS_JSON);
         const std::string encoded = json::encode_descriptor(descriptor);
         CHECK(saml_of(json::decode_descriptor(encoded)) == saml_of(descriptor));
-    });
-
-    const std::string base = VALID_SP_WEB_SSO_JSON;
-    std::string long_entity = "https://example.org/";
-    for (int number = 0; number < 600; number++) {
-        long_entity += "\xC3\xA9";
-    }
-    const std::string fffe = "\xEF\xBF\xBE";
-    const std::vector<std::pair<std::string, std::string>> invalid_json = {
-        {"trailing data", base + "{}"},
-        {"a comment", replace_once(base, "{", "{/* a comment */")},
-        {"a byte order mark", "\xEF\xBB\xBF" + base},
-        {"a member two times", replace_once(base, "\"document\": \"saml-glovebox-descriptor\",",
-                                            "\"document\": \"saml-glovebox-descriptor\",\n"
-                                            "  \"document\": \"saml-glovebox-descriptor\",")},
-        {"a decimal version", replace_once(base, "\"version\": 1", "\"version\": 1.0")},
-        {"a decimal default index",
-         replace_once(base, "\"default_index\": 0", "\"default_index\": 0e0")},
-        {"an unknown member", replace_once(base, "\"role\": \"sp\",",
-                                           "\"role\": \"sp\",\n"
-                                           "  \"unknown_member\": 1,")},
-        {"an entity id over 1024 bytes",
-         replace_once(base, "\"entity_id\": \"https://sp.example.org/metadata\"",
-                      "\"entity_id\": \"" + long_entity + "\"")},
-        {"a character that XML cannot have",
-         replace_once(base, "\"text\": \"Example University\"", "\"text\": \"" + fffe + "\"")},
-    };
-    for (const auto &[name, text] : invalid_json) {
-        const std::string code =
-            name == "an entity id over 1024 bytes"
-                ? "descriptor-ID-01"
-                : (name == "a character that XML cannot have"
-                       ? "descriptor-TEXT-02"
-                       : (name == "a decimal version" || name == "a decimal default index" ||
-                                  name == "an unknown member"
-                              ? "descriptor-JSON-02"
-                              : "descriptor-JSON-01"));
-        run_test("descriptor JSON refuses " + name, [&] { expect_decode_error(text, code); });
     }
 
-    run_test("descriptor rule default index is in the list", [&] {
-        expect_rule_problem(replace_once(base, "\"default_index\": 0", "\"default_index\": 7"),
-                            "descriptor-INDEX-02");
-    });
-    run_test("descriptor JSON refuses an extension value with a writer prefix", [&] {
+    SUBCASE("descriptor JSON refuses malformed documents") {
+        const std::string base = VALID_SP_WEB_SSO_JSON;
+        std::string long_entity = "https://example.org/";
+        for (int number = 0; number < 600; number++) {
+            long_entity += "\xC3\xA9";
+        }
+        const std::string fffe = "\xEF\xBF\xBE";
+        const std::vector<std::pair<std::string, std::string>> invalid_json = {
+            {"trailing data", base + "{}"},
+            {"a comment", replace_once(base, "{", "{/* a comment */")},
+            {"a byte order mark", "\xEF\xBB\xBF" + base},
+            {"a member two times", replace_once(base, "\"document\": \"saml-glovebox-descriptor\",",
+                                                "\"document\": \"saml-glovebox-descriptor\",\n"
+                                                "  \"document\": \"saml-glovebox-descriptor\",")},
+            {"a decimal version", replace_once(base, "\"version\": 1", "\"version\": 1.0")},
+            {"a decimal default index",
+             replace_once(base, "\"default_index\": 0", "\"default_index\": 0e0")},
+            {"an unknown member", replace_once(base, "\"role\": \"sp\",",
+                                               "\"role\": \"sp\",\n"
+                                               "  \"unknown_member\": 1,")},
+            {"an entity id over 1024 bytes",
+             replace_once(base, "\"entity_id\": \"https://sp.example.org/metadata\"",
+                          "\"entity_id\": \"" + long_entity + "\"")},
+            {"a character that XML cannot have",
+             replace_once(base, "\"text\": \"Example University\"", "\"text\": \"" + fffe + "\"")},
+        };
+        for (const auto &[name, text] : invalid_json) {
+            const std::string code =
+                name == "an entity id over 1024 bytes"
+                    ? "descriptor-ID-01"
+                    : (name == "a character that XML cannot have"
+                           ? "descriptor-TEXT-02"
+                           : (name == "a decimal version" || name == "a decimal default index" ||
+                                      name == "an unknown member"
+                                  ? "descriptor-JSON-02"
+                                  : "descriptor-JSON-01"));
+            const std::string case_name = "descriptor JSON refuses " + name;
+            SUBCASE(case_name.c_str()) {
+                expect_decode_error(text, code);
+            }
+        }
+    }
+
+    SUBCASE("descriptor rule default index is in the list") {
+        expect_rule_problem(
+            replace_once(VALID_SP_WEB_SSO_JSON, "\"default_index\": 0", "\"default_index\": 7"),
+            "descriptor-INDEX-02");
+    }
+
+    SUBCASE("descriptor JSON refuses an extension value with a writer prefix") {
         std::vector<std::string> prefixes;
         for (const WriterNamespace &item : descriptor_root_namespaces()) {
             prefixes.push_back(std::string(item.prefix));
@@ -106,9 +115,10 @@ void run_descriptor_json_tests() {
                 expect_decode_error(text, "descriptor-JSON-02");
             }
         }
-    });
-    run_test("descriptor JSON and XML accept colon-containing values that are not QNames", [&] {
-        DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
+    }
+
+    SUBCASE("descriptor JSON and XML accept colon-containing values that are not QNames") {
+        const DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
         for (const std::string &value :
              {"urn:example:value", "otherprefix:Name", "md: Name", "md:", "http://example.org/a"}) {
             const std::string text =
@@ -120,9 +130,10 @@ void run_descriptor_json_tests() {
             const ReadDescriptor read = read_xml(xml, {profiles::WEB_SSO});
             CHECK(read.descriptor == resolved);
         }
-    });
-    run_test("descriptor XML round-trip examples are valid", [&] {
-        DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
+    }
+
+    SUBCASE("descriptor XML round-trip examples are valid") {
+        const DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
         for (const ValidFixture &fixture : valid_fixtures) {
             const SamlDescriptor descriptor = saml_of(json::decode_descriptor(fixture.json));
             const SamlDescriptor resolved = resolve_descriptor(descriptor, ".");
@@ -134,5 +145,5 @@ void run_descriptor_json_tests() {
             CHECK(!descriptor_self_problem(xml, resolved, issuance).has_value());
             CHECK_EQ(written_xml(resolved, issuance), xml);
         }
-    });
+    }
 }

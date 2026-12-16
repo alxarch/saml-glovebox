@@ -1,5 +1,7 @@
 // The C++ tests of signed metadata and the metadata file rules. They call the functions
 // of the executable directly, not through JSON-RPC.
+#include <doctest/doctest.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
@@ -22,114 +24,20 @@
 #include "metadata_fixtures.hpp"
 #include "signature_fixtures.hpp"
 #include "signature_support.hpp"
-#include "signature_test_sections.hpp"
-#include "unit_tests.hpp"
 #include "xml_test_support.hpp"
 
-namespace {
-using Action = XmlMutation::Action;
+TEST_CASE("signed metadata") {
+    using Action = XmlMutation::Action;
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void expect_metadata_refused(const std::string &encoded, const std::string &cause,
-                             const std::string &entity) {
-    bool caught = false;
-    try {
-        (void)verify_post_message(encoded, response_expectation());
-    } catch (const Refusal &refusal) {
-        caught = true;
-        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_METADATA);
-        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), cause);
-        const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
-        CHECK(data != nullptr);
-        if (data != nullptr) {
-            CHECK_EQ(std::string(metadata_cause_text(data->cause)), cause);
-            CHECK_EQ(data->entity, entity);
-            CHECK_EQ(data->path, metadata_path(process_state().metadata_dir, entity));
-        }
-    } catch (...) {
-        caught = true;
-        CHECK(false);
-    }
-    CHECK(caught);
-}
-
-std::string read_text_file(const std::string &path) {
-    std::FILE *file = std::fopen(path.c_str(), "rb");
-    if (file == nullptr) {
-        throw std::runtime_error("cannot read " + path);
-    }
-    std::string content;
-    char buffer[65536];
-    for (;;) {
-        const size_t count = std::fread(buffer, 1, sizeof(buffer), file);
-        content.append(buffer, count);
-        if (count < sizeof(buffer)) {
-            break;
-        }
-    }
-    std::fclose(file);
-    return content;
-}
-
-std::vector<std::string> directory_entries(const std::string &path) {
-    DIR *directory = opendir(path.c_str());
-    if (directory == nullptr) {
-        throw std::runtime_error("cannot list " + path);
-    }
-    std::vector<std::string> entries;
-    while (dirent *entry = readdir(directory)) {
-        const std::string name = entry->d_name;
-        if (name != "." && name != "..") {
-            entries.push_back(name);
-        }
-    }
-    closedir(directory);
-    std::sort(entries.begin(), entries.end());
-    return entries;
-}
-
-std::string metadata_without_role(const std::string &metadata) {
-    const XmlMutation mutation = {
-        .action = Action::REMOVE,
-        .xpath = "//md:IDPSSODescriptor",
+    const auto signed_metadata_settings = [](const std::vector<std::string> &certificates) {
+        Settings settings = fixture_settings();
+        settings.metadata_trust = MetadataTrust::SIGNED;
+        settings.metadata_trust_certificates = certificates;
+        return settings;
     };
-    return mutate_test_xml(metadata, {mutation});
-}
 
-std::string metadata_with_two_roles(const std::string &metadata) {
-    const XmlMutation mutation = {
-        .action = Action::DUPLICATE,
-        .xpath = "//md:IDPSSODescriptor",
-    };
-    return mutate_test_xml(metadata, {mutation});
-}
+    start_signature_fixture();
 
-std::string metadata_with_valid_until(const std::string &metadata, const std::string &value) {
-    const XmlMutation mutation = {
-        .action = Action::SET_ATTRIBUTE,
-        .xpath = "/md:EntityDescriptor",
-        .name = "validUntil",
-        .value = value,
-    };
-    return mutate_test_xml(metadata, {mutation});
-}
-
-void set_metadata_age(const std::string &path, time_t time) {
-    utimbuf times{.actime = time, .modtime = time};
-    if (utime(path.c_str(), &times) != 0) {
-        throw std::runtime_error("cannot set the time of " + path);
-    }
-}
-
-Settings signed_metadata_settings(const std::vector<std::string> &certificates) {
-    Settings settings = fixture_settings();
-    settings.metadata_trust = MetadataTrust::SIGNED;
-    settings.metadata_trust_certificates = certificates;
-    return settings;
-}
-} // namespace
-
-void run_metadata_signature_tests() {
     const std::string federation_path = fixture_directory + "/federation.crt";
     const std::string other_path = fixture_directory + "/other.crt";
     write_file(federation_path, FEDERATION_CERTIFICATE);
@@ -194,7 +102,104 @@ void run_metadata_signature_tests() {
     start_process(base);
 }
 
-void run_metadata_tests() {
+TEST_CASE("metadata file rules") {
+    using Action = XmlMutation::Action;
+
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+    const auto expect_metadata_refused = [](const std::string &encoded, const std::string &cause,
+                                            const std::string &entity) {
+        bool caught = false;
+        try {
+            (void)verify_post_message(encoded, response_expectation());
+        } catch (const Refusal &refusal) {
+            caught = true;
+            CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_METADATA);
+            CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), cause);
+            const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
+            CHECK(data != nullptr);
+            if (data != nullptr) {
+                CHECK_EQ(std::string(metadata_cause_text(data->cause)), cause);
+                CHECK_EQ(data->entity, entity);
+                CHECK_EQ(data->path, metadata_path(process_state().metadata_dir, entity));
+            }
+        } catch (...) {
+            caught = true;
+            CHECK(false);
+        }
+        CHECK(caught);
+    };
+
+    const auto read_text_file = [](const std::string &path) {
+        std::FILE *file = std::fopen(path.c_str(), "rb");
+        if (file == nullptr) {
+            throw std::runtime_error("cannot read " + path);
+        }
+        std::string content;
+        char buffer[65536];
+        for (;;) {
+            const size_t count = std::fread(buffer, 1, sizeof(buffer), file);
+            content.append(buffer, count);
+            if (count < sizeof(buffer)) {
+                break;
+            }
+        }
+        std::fclose(file);
+        return content;
+    };
+
+    const auto directory_entries = [](const std::string &path) {
+        DIR *directory = opendir(path.c_str());
+        if (directory == nullptr) {
+            throw std::runtime_error("cannot list " + path);
+        }
+        std::vector<std::string> entries;
+        while (dirent *entry = readdir(directory)) {
+            const std::string name = entry->d_name;
+            if (name != "." && name != "..") {
+                entries.push_back(name);
+            }
+        }
+        closedir(directory);
+        std::sort(entries.begin(), entries.end());
+        return entries;
+    };
+
+    const auto metadata_without_role = [](const std::string &metadata) {
+        const XmlMutation mutation = {
+            .action = Action::REMOVE,
+            .xpath = "//md:IDPSSODescriptor",
+        };
+        return mutate_test_xml(metadata, {mutation});
+    };
+
+    const auto metadata_with_two_roles = [](const std::string &metadata) {
+        const XmlMutation mutation = {
+            .action = Action::DUPLICATE,
+            .xpath = "//md:IDPSSODescriptor",
+        };
+        return mutate_test_xml(metadata, {mutation});
+    };
+
+    const auto metadata_with_valid_until = [](const std::string &metadata,
+                                              const std::string &value) {
+        const XmlMutation mutation = {
+            .action = Action::SET_ATTRIBUTE,
+            .xpath = "/md:EntityDescriptor",
+            .name = "validUntil",
+            .value = value,
+        };
+        return mutate_test_xml(metadata, {mutation});
+    };
+
+    const auto set_metadata_age = [](const std::string &path, time_t time) {
+        utimbuf times{.actime = time, .modtime = time};
+        if (utime(path.c_str(), &times) != 0) {
+            throw std::runtime_error("cannot set the time of " + path);
+        }
+    };
+
+    start_signature_fixture();
+
     Settings base = fixture_settings();
     const std::string metadata_file = metadata_path(process_state().metadata_dir, IDP_ENTITY_ID);
     start_process(base);

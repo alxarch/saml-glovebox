@@ -206,6 +206,17 @@ RUN fetch reflect-cpp \
       "https://github.com/munich-data-engineering/reflect-cpp/archive/refs/tags/v${REFLECTCPP_VERSION}.tar.gz" \
       "${REFLECTCPP_SHA256}"
 
+# doctest: the header of the C++ test framework. It is only in the unit-test build and
+# the lint build; the production executable does not include it.
+FROM library-base AS doctest
+ARG DOCTEST_VERSION=2.5.3
+ARG DOCTEST_SHA256=eb4a39729d091e43d4d593888bf4d145ee9a0f0e13f7404484b6f2fb60d5d50f
+RUN fetch doctest \
+      "https://github.com/doctest/doctest/releases/download/v${DOCTEST_VERSION}/doctest-v${DOCTEST_VERSION}.tar.gz" \
+      "${DOCTEST_SHA256}" \
+    && mkdir -p /src/doctest/include/doctest \
+    && mv /src/doctest/doctest.h /src/doctest/include/doctest/doctest.h
+
 # xmlsec as a library only: the xmlsec1 command is not built. It reads the headers and the
 # pkg-config files of OpenSSL and libxml2, so its /static has also these two libraries.
 # - OpenSSL is the only crypto backend, linked in directly: --disable-crypto-dl removes the
@@ -260,13 +271,14 @@ RUN fetch xmlsec1 \
     && make -j"$(nproc)" \
     && make install
 
-# All the libraries in /static, and the sources of reflect-cpp. `xmlsec` has also OpenSSL
-# and libxml2.
+# All the libraries in /static, the sources of reflect-cpp and the include directory of
+# doctest. `xmlsec` has also OpenSSL and libxml2.
 FROM library-base AS libraries
 COPY --from=xmlsec /static /static
 COPY --from=zlib /static /static
 COPY --from=yyjson /static /static
 COPY --from=reflect-cpp /src/reflect-cpp /src/reflect-cpp
+COPY --from=doctest /src/doctest/include /src/doctest/include
 
 # The executable: the sources of src/, compiled with the Fil-C C++ compiler and linked
 # statically with the libraries.
@@ -314,6 +326,7 @@ ENV CXX=/usr/local/bin/fil++ PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
 COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
 COPY --from=libraries /src/reflect-cpp/include /src/reflect-cpp/include
+COPY --from=doctest /src/doctest/include /src/doctest/include
 WORKDIR /project
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy .clang-tidy-fast /project/
 COPY tools/lint-file.sh /project/tools/
@@ -375,6 +388,7 @@ RUN set -eu; \
     mv /flags.txt /headers/flags.txt; \
     cp -RL --parents /static/include /headers/; \
     cp -RL --parents /src/reflect-cpp/include /headers/; \
+    cp -RL --parents /src/doctest/include /headers/; \
     sed -n -e 's/^-I//' -e '/^\//p' /headers/flags.txt | while read -r dir; do \
       if [ ! -e "/headers${dir}" ]; then cp -RL --parents "${dir}" /headers/; fi; \
     done

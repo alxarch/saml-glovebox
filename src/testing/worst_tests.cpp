@@ -1,9 +1,13 @@
 // The C++ tests of the exact worst-message boundaries and of the removed-element reasons
 // that cannot be observed through response.verify.
+#include <doctest/doctest.h>
+
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
+#include <utility>
 #include <vector>
 
 #include "../base64.hpp"
@@ -16,79 +20,11 @@
 #include "../verify.hpp"
 #include "signature_fixtures.hpp"
 #include "signature_support.hpp"
-#include "unit_tests.hpp"
 #include "xml_test_support.hpp"
 
-namespace {
-using Action = XmlMutation::Action;
+TEST_CASE("worst messages") {
+    using Action = XmlMutation::Action;
 
-std::string repeat(const std::string &text, size_t count) {
-    std::string result;
-    for (size_t number = 0; number < count; number++) {
-        result += text;
-    }
-    return result;
-}
-
-std::string nested_a(int depth, const std::string &text = "") {
-    xml::Element element = {
-        .name = {"a", ""},
-        .text = text.empty() ? std::optional<std::string>() : std::optional<std::string>(text),
-    };
-    for (int level = 1; level < depth; level++) {
-        element = {.name = {"a", ""}, .children = {std::move(element)}};
-    }
-    return xml_element_fragment(element);
-}
-
-std::string reference_fragment() {
-    return xml_fragment_with_namespaces(
-        {.name = xml::DSIG.Reference,
-         .attributes = {{{"URI"}, "#_s0"}},
-         .children =
-             {
-                 {.name = xml::DSIG.DigestMethod, .attributes = {{{"Algorithm"}, DIGEST_SHA256}}},
-                 {.name = xml::DSIG.DigestValue, .text = "AAAA"},
-             }},
-        {{"ds", xml::NS_DSIG}});
-}
-
-std::string manifest_fragment(const std::string &reference, size_t count) {
-    const std::string references = repeat(reference, count);
-    return xml_fragment_with_namespaces(
-        {.name = {"Object", xml::NS_DSIG}, .children = {{.name = {"Manifest", xml::NS_DSIG}}}},
-        {{"ds", xml::NS_DSIG}},
-        {{
-            .action = Action::APPEND_FRAGMENT,
-            .xpath = "//ds:Manifest",
-            .fragment = references,
-        }});
-}
-
-void expect_refused(const std::string &xml, int32_t code, const std::string &detail) {
-    expect_verify_refused(encode_base64(xml), response_expectation(), code, detail);
-}
-
-VerifiedMessage verify_ok(const std::string &xml) {
-    return verify_post_message(encode_base64(xml), response_expectation());
-}
-
-void check_removed(const std::vector<RemovedElement> &removed, size_t count,
-                   SignatureReason reason) {
-    CHECK_EQ(removed.size(), count);
-    for (const RemovedElement &element : removed) {
-        CHECK_EQ(element.reason, reason);
-    }
-}
-
-struct RemovalCase {
-    const char *name;
-    std::string document;
-    SignatureReason reason;
-    size_t count;
-};
-
-void run_fixture() {
     const std::string directory = temporary_directory();
     write_file(directory + "/descriptor.json", LOCAL_DESCRIPTOR);
     write_file(directory + "/key.pem", LOCAL_KEY);
@@ -106,29 +42,81 @@ void run_fixture() {
     settings.metadata_trust = MetadataTrust::SOURCE;
     start_process(settings);
     write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
-}
-} // namespace
 
-void run_worst_tests() {
-    run_fixture();
+    const auto repeat = [](const std::string &text, size_t count) {
+        std::string result;
+        for (size_t number = 0; number < count; number++) {
+            result += text;
+        }
+        return result;
+    };
+    const auto nested_a = [](int depth, const std::string &text) {
+        xml::Element element = {
+            .name = {"a", ""},
+            .text = text.empty() ? std::optional<std::string>() : std::optional<std::string>(text),
+        };
+        for (int level = 1; level < depth; level++) {
+            xml::Element wrapper = {.name = {"a", ""}};
+            wrapper.children.push_back(std::move(element));
+            element = std::move(wrapper);
+        }
+        return xml_element_fragment(element);
+    };
+    const auto reference_fragment = [] {
+        return xml_fragment_with_namespaces(
+            {.name = xml::DSIG.Reference,
+             .attributes = {{{"URI"}, "#_s0"}},
+             .children =
+                 {
+                     {.name = xml::DSIG.DigestMethod,
+                      .attributes = {{{"Algorithm"}, DIGEST_SHA256}}},
+                     {.name = xml::DSIG.DigestValue, .text = "AAAA"},
+                 }},
+            {{"ds", xml::NS_DSIG}});
+    };
+    const auto manifest_fragment = [&](const std::string &reference, size_t count) {
+        const std::string references = repeat(reference, count);
+        return xml_fragment_with_namespaces(
+            {.name = {"Object", xml::NS_DSIG}, .children = {{.name = {"Manifest", xml::NS_DSIG}}}},
+            {{"ds", xml::NS_DSIG}},
+            {{
+                .action = Action::APPEND_FRAGMENT,
+                .xpath = "//ds:Manifest",
+                .fragment = references,
+            }});
+    };
+    const auto expect_refused = [](const std::string &xml, int32_t code,
+                                   const std::string &detail) {
+        expect_verify_refused(encode_base64(xml), response_expectation(), code, detail);
+    };
+    const auto verify_ok = [](const std::string &xml) {
+        return verify_post_message(encode_base64(xml), response_expectation());
+    };
+    const auto check_removed = [](const std::vector<RemovedElement> &removed, size_t count,
+                                  SignatureReason reason) {
+        CHECK_EQ(removed.size(), count);
+        for (const RemovedElement &element : removed) {
+            CHECK_EQ(element.reason, reason);
+        }
+    };
 
-    run_test("message size limits", [] {
+    SUBCASE("message size limits") {
         (void)verify_ok(response(
             "", xml_element_fragment({.name = {"a", ""}, .text = std::string(2090000, 'x')})));
         expect_refused(response("", xml_element_fragment(
                                         {.name = {"a", ""}, .text = std::string(2097152, 'x')})),
                        CODE_LIMIT, "message_too_large");
-    });
+    }
 
-    run_test("parser element limits", [] {
+    SUBCASE("parser element limits") {
         const std::string element = xml_element_fragment({.name = {"a", ""}});
         std::string content = repeat(element, 9990);
         (void)verify_ok(response("", content));
         content += repeat(element, 10000);
         expect_refused(response("", content), CODE_LIMIT, "too_many_elements");
-    });
+    }
 
-    run_test("parser attribute limits", [] {
+    SUBCASE("parser attribute limits") {
         std::vector<std::string> attribute_names;
         for (int number = 0; number < 64; number++) {
             attribute_names.push_back("a" + std::to_string(number));
@@ -145,11 +133,11 @@ void run_worst_tests() {
         }
         expect_refused(response("", repeat(xml_element_fragment(many_element), 450)), CODE_LIMIT,
                        "too_many_attributes");
-    });
+    }
 
-    run_test("parser depth and namespace limits", [] {
+    SUBCASE("parser depth and namespace limits") {
         (void)verify_ok(response("", nested_a(62, std::string(2000000, 'x'))));
-        expect_refused(response("", nested_a(64)), CODE_LIMIT, "too_deep");
+        expect_refused(response("", nested_a(64, "")), CODE_LIMIT, "too_deep");
         std::vector<xml::Namespace> namespaces;
         for (int number = 0; number < 44; number++) {
             const std::string name = "n" + std::to_string(number);
@@ -163,9 +151,9 @@ void run_worst_tests() {
                              {.name = {"a", ""},
                               .namespaces = {{"p", "urn:" + std::string(1000000, 'u')}}})),
             CODE_LIMIT, "namespace_too_long");
-    });
+    }
 
-    run_test("signed element with a long ID", [] {
+    SUBCASE("signed element with a long ID") {
         const std::string long_id(1000000, 'x');
         VerifiedMessage result = verify_ok(
             response("", signed_extensions({signed_element(long_id, {fake_signature(long_id)})})));
@@ -173,9 +161,9 @@ void run_worst_tests() {
         if (result.removed.size() == 1) {
             CHECK_EQ(result.removed[0].reason, SignatureReason::NOT_PERMITTED);
         }
-    });
+    }
 
-    run_test("signed elements that do not verify", [] {
+    SUBCASE("signed elements that do not verify") {
         const std::string inner = repeat(xml_element_fragment({.name = {"a", ""}}), 150);
         std::vector<std::string> elements;
         for (int number = 0; number < 60; number++) {
@@ -184,9 +172,15 @@ void run_worst_tests() {
         }
         VerifiedMessage result = verify_ok(response("", signed_extensions(elements)));
         check_removed(result.removed, 60, SignatureReason::NOT_VERIFIED);
-    });
+    }
 
-    run_test("signature removal rules", [] {
+    SUBCASE("signature removal rules") {
+        struct RemovalCase {
+            const char *name;
+            std::string document;
+            SignatureReason reason;
+            size_t count;
+        };
         const std::string reference = reference_fragment();
         const std::vector<RemovalCase> cases = {
             {"XPointer expression",
@@ -214,14 +208,14 @@ void run_worst_tests() {
              SignatureReason::WRONG_REFERENCE, 1},
         };
         for (const RemovalCase &row : cases) {
-            run_test(row.name, [&] {
+            SUBCASE(row.name) {
                 VerifiedMessage result = verify_ok(row.document);
                 check_removed(result.removed, row.count, row.reason);
-            });
+            }
         }
-    });
+    }
 
-    run_test("65 signatures are refused", [] {
+    SUBCASE("65 signatures are refused") {
         std::vector<std::string> elements;
         for (int number = 0; number < 65; number++) {
             const std::string id = "_s" + std::to_string(number);
@@ -229,9 +223,9 @@ void run_worst_tests() {
         }
         expect_refused(response("", signed_extensions(elements)), CODE_LIMIT,
                        "too_many_signatures");
-    });
+    }
 
-    run_test("63 signatures with a wrong reference", [] {
+    SUBCASE("63 signatures with a wrong reference") {
         std::vector<std::string> elements;
         for (int number = 0; number < 63; number++) {
             elements.push_back(
@@ -239,9 +233,9 @@ void run_worst_tests() {
         }
         VerifiedMessage result = verify_ok(response("", signed_extensions(elements)));
         check_removed(result.removed, 63, SignatureReason::WRONG_REFERENCE);
-    });
+    }
 
-    run_test("PrefixList with 100000 prefixes", [] {
+    SUBCASE("PrefixList with 100000 prefixes") {
         std::string prefixes;
         for (int number = 0; number < 100000; number++) {
             if (number != 0) {
@@ -260,5 +254,5 @@ void run_worst_tests() {
         VerifiedMessage result =
             verify_ok(response("", signed_extensions({signed_element("_s1", {signature})})));
         check_removed(result.removed, 1, SignatureReason::NOT_PERMITTED);
-    });
+    }
 }

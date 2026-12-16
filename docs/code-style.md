@@ -189,25 +189,29 @@ for each form. `src/json/` has the templates of reflect-cpp. These files and for
 
 ## Tests
 
-The tests in `src/testing/` may use the forms below. They are the controlled exceptions
-that make a test name and its probe visible in one table.
+The tests in `src/testing/` use doctest. `src/testing/unit_tests.cpp` defines the test main
+with `DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN`; the tests are `TEST_CASE` blocks in the test
+translation units. The production build does not compile doctest or the tests. The build
+defines `DOCTEST_CONFIG_NO_POSIX_SIGNALS`, because Fil-C does not support the `sigaltstack`
+call of doctest's fatal-signal handler.
 
-- A test is one call to `run_test(name, body)`. The body is a lambda.
-- A test helper that runs a callback takes `const std::function<void()> &`. It does not
-  use a template parameter for the callable.
-- An assertion is `CHECK(expression)`, or `CHECK_EQ(actual, expected)` when the two values
-  can be printed. The runner reports the file, line, test name and, for `CHECK_EQ`, both
-  values.
-- Data cases are rows of a plain struct with a `name` field. The loop passes each row to
-  `run_test`, so a failure names the row. The content tests in
-  `src/testing/content_tests.cpp` are the example.
+- A test is a `TEST_CASE("name") { ... }` block. A group of related tests uses
+  `SUBCASE("name") { ... }`. A failure reports the test case and the subcase path.
+- Data cases are rows of a plain struct with a `name` field inside the `TEST_CASE`. The loop
+  makes one `SUBCASE(row.name)` per row, so a failure names the row. The content tests in
+  `src/testing/content_tests.cpp` are the example. A test's data, row types and helpers are
+  inside its `TEST_CASE` block; a helper that more than one test shares is in the test
+  support files.
+- An assertion is `CHECK(expression)`, or `CHECK_EQ(actual, expected)`. Each test that
+  expects a refusal checks its `Refusal` code and detail, or calls a helper of the test
+  support files that does.
+- A test helper does not take a callback. Inline the code in the loop or the test instead.
+- A test does not define a template of its own.
 - An XML message, metadata file, certificate, descriptor or key is a file under
   `src/testing/fixtures/`. Its file name says what it is, and `signature_fixtures.hpp`
   gives the C++ name with a one-line comment. `signature_fixtures.cpp` and
   `descriptor_fixtures.cpp` embed the files with `#embed`; a fixture is not a long string
   in a test.
-- The test harness has the template functions of `CHECK_EQ` (`value_text` and
-  `check_equal`). A test does not define a template of its own.
 
 ## Namespaces
 

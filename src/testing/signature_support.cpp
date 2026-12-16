@@ -5,15 +5,18 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <sys/stat.h>
 #include <utility>
 #include <vector>
 
+#include "../libraries.hpp"
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/names.hpp"
 #include "../xml/writer.hpp"
-#include "unit_tests.hpp"
+#include "signature_fixtures.hpp"
 #include "xml_test_support.hpp"
+#include <doctest/doctest.h>
 
 const std::string ENVELOPED = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 const std::string EXCLUSIVE = "http://www.w3.org/2001/10/xml-exc-c14n#";
@@ -313,6 +316,31 @@ void expect_verify_refused(const std::string &encoded, int32_t code, const std::
 }
 
 std::string fixture_directory;
+
+void prepare_signature_environment() {
+    static bool prepared = false;
+    if (prepared) {
+        return;
+    }
+    start_libraries();
+    fixture_directory = temporary_directory();
+    write_file(fixture_directory + "/descriptor.json", LOCAL_DESCRIPTOR);
+    write_file(fixture_directory + "/key.pem", LOCAL_KEY);
+    if (chmod((fixture_directory + "/key.pem").c_str(), 0600) != 0) {
+        throw std::runtime_error("cannot set the key permissions");
+    }
+    const std::string metadata_directory = fixture_directory + "/metadata";
+    if (mkdir(metadata_directory.c_str(), 0700) != 0) {
+        throw std::runtime_error("cannot make the metadata directory");
+    }
+    prepared = true;
+}
+
+void start_signature_fixture() {
+    prepare_signature_environment();
+    start_process(fixture_settings());
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
+}
 
 Settings fixture_settings() {
     Settings settings;
