@@ -40,24 +40,248 @@
 #include "xml_test_support.hpp"
 
 TEST_CASE("signature examination before xmlsec") {
+    static const char signed_response[] = {
+#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
-    const std::string HMAC_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256";
-    const std::string DIGEST_MD5 = "http://www.w3.org/2001/04/xmldsig-more#md5";
-    const std::string XPATH = "http://www.w3.org/TR/1999/REC-xpath-19991116";
 
-    const auto prefixes = [](int count) {
-        std::string words;
-        for (int number = 0; number < count; number++) {
-            if (number != 0) {
-                words += " ";
-            }
-            words += "p" + std::to_string(number);
-        }
-        return xml::Element{
-            .name = xml::EXC_C14N.InclusiveNamespaces,
-            .attributes = {{{"PrefixList"}, words}},
-            .namespaces = {{"ec", xml::NS_EXC_C14N}},
-        };
+    struct SignatureCase {
+        const char *name;
+        std::vector<XmlMutation> mutations;
+        SignatureReason reason;
+    };
+    static const std::vector<SignatureCase> cases = {
+        {"inclusive canonicalization",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .name = "Algorithm",
+             .value = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"inclusive transform",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                 <ds:Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"xpath transform",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                 <ds:Transform Algorithm="http://www.w3.org/TR/1999/REC-xpath-19991116">
+                     <ds:XPath>not(ancestor-or-self::saml:AttributeStatement)</ds:XPath>
+                 </ds:Transform>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"duplicate exclusive transform",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+                 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"exclusive transform only",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+             )XML",
+         }},
+         SignatureReason::NOT_VERIFIED},
+        {"64 inclusive prefixes",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
+                     <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 p61 p62 p63"/>
+                 </ds:Transform>
+             )XML",
+         }},
+         SignatureReason::NOT_VERIFIED},
+        {"65 inclusive prefixes",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
+                     <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 p61 p62 p63 p64"/>
+                 </ds:Transform>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"two InclusiveNamespaces elements",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
+                     <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0"/>
+                     <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0"/>
+                 </ds:Transform>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"64 inclusive prefixes on canonicalization method",
+         {{
+             .action = Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .fragment = R"XML(
+                 <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 p61 p62 p63"/>
+             )XML",
+         }},
+         SignatureReason::NOT_VERIFIED},
+        {"65 inclusive prefixes on canonicalization method",
+         {{
+             .action = Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .fragment = R"XML(
+                 <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 p61 p62 p63 p64"/>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"other element on canonicalization method",
+         {{
+             .action = Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .fragment = R"XML(
+                 <ds:Other/>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"other element on signature method",
+         {{
+             .action = Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
+             .fragment = R"XML(
+                 <ds:Other/>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"other element on digest method",
+         {{
+             .action = Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestMethod",
+             .fragment = R"XML(
+                 <ds:Other/>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"other element in exclusive transform",
+         {{
+             .action = Action::REPLACE_CHILDREN_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .fragment = R"XML(
+                 <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+                 <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
+                     <ds:Other/>
+                 </ds:Transform>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"HMAC signature method",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
+             .name = "Algorithm",
+             .value = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"MD5 digest method",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestMethod",
+             .name = "Algorithm",
+             .value = "http://www.w3.org/2001/04/xmldsig-more#md5",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"object with an assertion",
+         {{
+             .action = Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature",
+             .fragment = R"XML(
+                 <ds:Object>
+                     <saml:Assertion ID="_evil"/>
+                 </ds:Object>
+             )XML",
+         }},
+         SignatureReason::NOT_PERMITTED},
+        {"duplicate reference",
+         {{
+             .action = Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo",
+             .fragment = R"XML(
+                 <ds:Reference URI="#_r1">
+                     <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+                     <ds:DigestValue>AAAA</ds:DigestValue>
+                 </ds:Reference>
+             )XML",
+         }},
+         SignatureReason::WRONG_REFERENCE},
+        {"reference to another ID",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .name = "URI",
+             .value = "#_a1",
+         }},
+         SignatureReason::WRONG_REFERENCE},
+        {"file URI reference",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .name = "URI",
+             .value = "file:///etc/passwd",
+         }},
+         SignatureReason::WRONG_REFERENCE},
+        {"HTTP URI reference",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .name = "URI",
+             .value = "http://127.0.0.1:1/x",
+         }},
+         SignatureReason::WRONG_REFERENCE},
+        {"relative URI reference",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .name = "URI",
+             .value = "x",
+         }},
+         SignatureReason::WRONG_REFERENCE},
+        {"URN reference",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .name = "URI",
+             .value = "urn:example",
+         }},
+         SignatureReason::WRONG_REFERENCE},
+        {"XPointer reference",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .name = "URI",
+             .value = "#xpointer(//*[count(//*)&gt;0])",
+         }},
+         SignatureReason::WRONG_REFERENCE},
     };
 
     const auto invalid_reason = [](const std::string &xml) {
@@ -91,114 +315,18 @@ TEST_CASE("signature examination before xmlsec") {
             CHECK_EQ(actual.value(), reason);
         }
     };
-    prepare_signature_libraries();
 
     // SignatureRuleTest: the examination before xmlsec.
-    expect_invalid(response(fake_signature("_r1", INCLUSIVE)), SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           transform(ENVELOPED) + transform(INCLUSIVE))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature(
-                       "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                       transform(ENVELOPED) +
-                           transform(XPATH,
-                                     xml::Element{
-                                         .name = {"XPath", xml::NS_DSIG},
-                                         .text = "not(ancestor-or-self::saml:AttributeStatement)",
-                                     }))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           transform(ENVELOPED) + transform(EXCLUSIVE) +
-                                               transform(EXCLUSIVE))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transform(EXCLUSIVE))),
-        SignatureReason::NOT_VERIFIED);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(64)))),
-        SignatureReason::NOT_VERIFIED);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                transform(ENVELOPED) + transform(EXCLUSIVE, prefixes(65)))),
-        SignatureReason::NOT_PERMITTED);
-    expect_invalid(
-        response(fake_signature(
-            "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-            transform(ENVELOPED) +
-                transform(EXCLUSIVE, std::vector<xml::Element>{prefixes(1), prefixes(1)}))),
-        SignatureReason::NOT_PERMITTED);
-    const std::string document_with_signature = response(fake_signature("_r1"));
-    for (int count : {64, 65}) {
-        const XmlMutation mutation = {
-            .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
-            .fragment = xml_element_fragment(prefixes(count)),
-        };
-        const std::string changed = mutate_test_xml(document_with_signature, {mutation});
-        expect_invalid(changed, count == 64 ? SignatureReason::NOT_VERIFIED
-                                            : SignatureReason::NOT_PERMITTED);
-    }
-
-    const std::string other =
-        xml_fragment_with_namespaces({.name = {"Other", xml::NS_DSIG}}, {{"ds", xml::NS_DSIG}});
-    for (const std::string &path :
-         {std::string("/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod"),
-          std::string("/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/"
-                      "ds:DigestMethod"),
-          std::string("/samlp:Response/ds:Signature/ds:SignedInfo/"
-                      "ds:CanonicalizationMethod")}) {
-        const XmlMutation mutation = {
-            .action = Action::APPEND_FRAGMENT,
-            .xpath = path,
-            .fragment = other,
-        };
-        const std::string changed = mutate_test_xml(response(fake_signature("_r1")), {mutation});
-        expect_invalid(changed, SignatureReason::NOT_PERMITTED);
-    }
-    expect_invalid(response(fake_signature(
-                       "_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                       transform(ENVELOPED) +
-                           transform(EXCLUSIVE, xml::Element{.name = {"Other", xml::NS_DSIG}}))),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, HMAC_SHA256)),
-                   SignatureReason::NOT_PERMITTED);
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_MD5)),
-                   SignatureReason::NOT_PERMITTED);
-    const std::string evil_object = R"XML(
-            <ds:Object>
-                <saml:Assertion ID="_evil"/>
-            </ds:Object>
-        )XML";
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           std::nullopt, std::nullopt, "", evil_object)),
-                   SignatureReason::NOT_PERMITTED);
-    const std::string duplicate_reference = R"XML(
-            <ds:Reference URI="#_r1">
-                <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-                <ds:DigestValue>AAAA</ds:DigestValue>
-            </ds:Reference>
-        )XML";
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           std::nullopt, std::nullopt, duplicate_reference)),
-                   SignatureReason::WRONG_REFERENCE);
-    expect_invalid(
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt, "#_a1")),
-        SignatureReason::WRONG_REFERENCE);
     const auto start = std::chrono::steady_clock::now();
-    for (const std::string &uri :
-         {std::string("file:///etc/passwd"), std::string("http://127.0.0.1:1/x"), std::string("x"),
-          std::string("urn:example")}) {
-        expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                               std::nullopt, uri)),
-                       SignatureReason::WRONG_REFERENCE);
+    for (const SignatureCase &row : cases) {
+        SUBCASE(row.name) {
+            const std::string changed = mutate_test_xml(signed_response, row.mutations);
+            expect_invalid(changed, row.reason);
+        }
     }
-    expect_invalid(response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                           std::nullopt, "#xpointer(//*[count(//*)&gt;0])")),
-                   SignatureReason::WRONG_REFERENCE);
-    const double seconds =
+    const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    CHECK(seconds < 2.0);
+    CHECK(elapsed < 2.0);
 }
 
 TEST_CASE("signed message verification") {
