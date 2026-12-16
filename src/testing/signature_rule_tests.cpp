@@ -17,23 +17,70 @@
 #include "../verify.hpp"
 #include "../xml/names.hpp"
 #include "../xml/writer.hpp"
-#include "signature_fixtures.hpp"
 #include "signature_support.hpp"
 #include "xml_test_support.hpp"
 
 TEST_CASE("verification result") {
-    start_signature_fixture();
+    static const char signed_response[] = {
+#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
+    };
+    static const char idp_metadata_two_certs[] = {
+#embed "fixtures/idp_metadata_other_and_idp_certificates.xml" suffix(, '\0')
+    };
+    static const char signed_response_encrypted_plain[] = {
+#embed "fixtures/signed_response_encrypted_assertion_without_data.xml" suffix(, '\0')
+    };
+    static const char signed_response_signed_assertion[] = {
+#embed "fixtures/signed_response_with_signed_assertion.xml" suffix(, '\0')
+    };
+    static const char signed_response_other_signer[] = {
+#embed "fixtures/signed_response_by_other_signer.xml" suffix(, '\0')
+    };
+    static const char signed_response_other_signer_cert[] = {
+#embed "fixtures/signed_response_by_other_signer_with_key_info_certificate.xml" suffix(, '\0')
+    };
+    static const char signed_response_ec[] = {
+#embed "fixtures/signed_response_ecdsa_sha256.xml" suffix(, '\0')
+    };
+    static const char idp_metadata_ec[] = {
+#embed "fixtures/idp_metadata_ec_signing_certificate.xml" suffix(, '\0')
+    };
+    static const char idp_metadata_eight_idp_last[] = {
+#embed "fixtures/idp_metadata_eight_certificates_idp_last.xml" suffix(, '\0')
+    };
+    static const char idp_metadata_eight_ignored[] = {
+#embed "fixtures/idp_metadata_eight_used_and_one_ignored.xml" suffix(, '\0')
+    };
+    static const char idp_metadata_nine_idp_ignored[] = {
+#embed "fixtures/idp_metadata_nine_certificates_idp_ninth.xml" suffix(, '\0')
+    };
+    static const char certificate_base64[] = {
+#embed "fixtures/fixture_idp_certificate.b64" suffix(, '\0')
+    };
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
     Settings base = fixture_settings();
 
     start_process(base);
 
     VerifiedMessage encrypted =
-        verify_post_message(encode_base64(SIGNED_RESPONSE_ENCRYPTED_PLAIN), response_expectation());
+        verify_post_message(encode_base64(signed_response_encrypted_plain), response_expectation());
     CHECK_EQ(encrypted.not_decrypted, 1);
     CHECK_EQ(encrypted.decrypted, 0);
     CHECK(top_assertions(encrypted).empty());
 
-    VerifiedMessage both = verify_post_message(encode_base64(SIGNED_RESPONSE_SIGNED_ASSERTION),
+    VerifiedMessage both = verify_post_message(encode_base64(signed_response_signed_assertion),
                                                policy_expectation(SignaturePolicy::BOTH));
     CHECK_EQ(both.signatures.size(), 2);
     if (both.signatures.size() == 2) {
@@ -41,17 +88,17 @@ TEST_CASE("verification result") {
         CHECK_EQ(both.signatures[1].id, "_a1");
     }
 
-    expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER), CODE_SIGNATURE,
+    expect_verify_refused(encode_base64(signed_response_other_signer), CODE_SIGNATURE,
                           "not_verified");
-    CHECK(xml_has_element(SIGNED_RESPONSE_OTHER_SIGNER_CERT, "//ds:X509Certificate"));
-    expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER_CERT), CODE_SIGNATURE,
+    CHECK(xml_has_element(signed_response_other_signer_cert, "//ds:X509Certificate"));
+    expect_verify_refused(encode_base64(signed_response_other_signer_cert), CODE_SIGNATURE,
                           "not_verified");
 
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_two_certs);
     start_process(base);
     VerifiedMessage certificates =
-        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
-    const std::optional<std::string> certificate_bytes = decode_base64(CERTIFICATE);
+        verify_post_message(encode_base64(signed_response), response_expectation());
+    const std::optional<std::string> certificate_bytes = decode_base64(certificate_base64);
     CHECK(certificate_bytes.has_value());
     if (certificate_bytes.has_value()) {
         Certificate certificate = certificate_from_der(certificate_bytes.value());
@@ -61,34 +108,46 @@ TEST_CASE("verification result") {
         }
     }
 
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_EC);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_ec);
     start_process(base);
     VerifiedMessage ec =
-        verify_post_message(encode_base64(SIGNED_RESPONSE_EC), response_expectation());
+        verify_post_message(encode_base64(signed_response_ec), response_expectation());
     CHECK(ec.root_signed);
 
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
-               IDP_METADATA_EIGHT_IDP_LAST);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+               idp_metadata_eight_idp_last);
     start_process(base);
     VerifiedMessage eight =
-        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+        verify_post_message(encode_base64(signed_response), response_expectation());
     CHECK_EQ(eight.metadata.certificates_ignored, 0);
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
-               IDP_METADATA_EIGHT_IGNORED);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+               idp_metadata_eight_ignored);
     start_process(base);
     VerifiedMessage ignored =
-        verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
+        verify_post_message(encode_base64(signed_response), response_expectation());
     CHECK_EQ(ignored.metadata.certificates_ignored, 1);
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
-               IDP_METADATA_NINE_IDP_IGNORED);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+               idp_metadata_nine_idp_ignored);
     start_process(base);
-    expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
+    expect_verify_refused(encode_base64(signed_response), CODE_SIGNATURE, "not_verified");
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
     start_process(base);
 }
 
 TEST_CASE("message size limit") {
-    start_signature_fixture();
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
 
     const size_t message_limit = size_t{2} * 1024 * 1024;
     CHECK_EQ(padded_message(message_limit).size(), message_limit);
@@ -100,6 +159,27 @@ TEST_CASE("message size limit") {
 }
 
 TEST_CASE("verification refusals") {
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    static const char signature_response_other_protocol[] = {
+#embed "fixtures/signature/response_other_protocol.xml" suffix(, '\0')
+    };
+    static const char signature_doctype_response[] = {
+#embed "fixtures/signature/doctype_response.xml" suffix(, '\0')
+    };
+    static const char signature_not_xml[] = {
+#embed "fixtures/signature/not_xml.txt" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
     struct RefusalCase {
         const char *name;
@@ -116,7 +196,7 @@ TEST_CASE("verification refusals") {
         }
         return xml_element_fragment(element);
     };
-    start_signature_fixture();
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
     const XmlMutation logout_mutation = {
         .action = Action::SET_LOCAL_NAME,
         .xpath = "/samlp:Response",
@@ -142,14 +222,14 @@ TEST_CASE("verification refusals") {
     };
     const std::vector<RefusalCase> cases = {
         {"another message type", logout, CODE_UNSUPPORTED, "message_type"},
-        {"another protocol namespace", SIGNATURE_RESPONSE_OTHER_PROTOCOL, CODE_UNSUPPORTED,
+        {"another protocol namespace", signature_response_other_protocol, CODE_UNSUPPORTED,
          "message_type"},
         {"SAML version 1.1", mutate_test_xml(response(""), {version_1_1}), CODE_UNSUPPORTED,
          "version"},
         {"missing SAML version", mutate_test_xml(response(""), {missing_version}), CODE_UNSUPPORTED,
          "version"},
-        {"not XML", SIGNATURE_NOT_XML, CODE_MALFORMED, "not_xml"},
-        {"doctype declaration", SIGNATURE_DOCTYPE_RESPONSE, CODE_MALFORMED, "doctype"},
+        {"not XML", signature_not_xml, CODE_MALFORMED, "not_xml"},
+        {"doctype declaration", signature_doctype_response, CODE_MALFORMED, "doctype"},
         {"UTF-16 XML", utf16, CODE_MALFORMED, "not_xml"},
         {"too deep", response("", deep), CODE_LIMIT, "too_deep"},
         {"undeclared element prefix", response("", R"XML(<undeclared:a/>)XML"), CODE_MALFORMED,
@@ -165,11 +245,23 @@ TEST_CASE("verification refusals") {
 }
 
 TEST_CASE("whole document signature without an ID covers a prefix") {
-    start_signature_fixture();
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
     Settings base = fixture_settings();
 
     start_process(base);
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
     start_process(base);
 
     VerifiedMessage message;
@@ -190,9 +282,24 @@ TEST_CASE("whole document signature without an ID covers a prefix") {
 }
 
 TEST_CASE("InclusiveNamespaces belongs only to canonicalization") {
-    start_signature_fixture();
+    static const char signed_inclusive[] = {
+#embed "fixtures/signed_response_inclusive_namespaces_transform.xml" suffix(, '\0')
+    };
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
 
-    CHECK(verify_post_message(encode_base64(SIGNED_INCLUSIVE), response_expectation()).root_signed);
+    CHECK(verify_post_message(encode_base64(signed_inclusive), response_expectation()).root_signed);
     const xml::Element prefixes = {
         .name = xml::EXC_C14N.InclusiveNamespaces,
         .attributes = {{{"PrefixList"}, "xs"}},
@@ -205,38 +312,95 @@ TEST_CASE("InclusiveNamespaces belongs only to canonicalization") {
 }
 
 TEST_CASE("RSA-PSS signature parameters are reported") {
-    start_signature_fixture();
+    static const char idp_metadata_pss[] = {
+#embed "fixtures/idp_metadata_pss_signing_certificate.xml" suffix(, '\0')
+    };
+    static const char signed_pss_default[] = {
+#embed "fixtures/signed_response_rsa_pss_sha256.xml" suffix(, '\0')
+    };
+    static const char signed_pss_explicit[] = {
+#embed "fixtures/signed_response_rsa_pss_sha256_explicit_parameters.xml" suffix(, '\0')
+    };
+    static const char signed_pss_minimal[] = {
+#embed "fixtures/signed_response_rsa_pss_sha256_minimal_parameters.xml" suffix(, '\0')
+    };
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
     Settings base = fixture_settings();
 
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_PSS);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_pss);
     start_process(base);
     check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_PSS_DEFAULT), response_expectation()),
+        verify_post_message(encode_base64(signed_pss_default), response_expectation()),
         SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
     check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_PSS_EXPLICIT), response_expectation()),
+        verify_post_message(encode_base64(signed_pss_explicit), response_expectation()),
         SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
     check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_PSS_MINIMAL), response_expectation()),
+        verify_post_message(encode_base64(signed_pss_minimal), response_expectation()),
         SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
 }
 
 TEST_CASE("RSA-PSS parameter failures") {
-    start_signature_fixture();
+    static const char idp_metadata_pss[] = {
+#embed "fixtures/idp_metadata_pss_signing_certificate.xml" suffix(, '\0')
+    };
+    static const char signed_pss_salt[] = {
+#embed "fixtures/signed_response_rsa_pss_wrong_salt_length.xml" suffix(, '\0')
+    };
+    static const char signed_pss_trailer[] = {
+#embed "fixtures/signed_response_rsa_pss_wrong_trailer_field.xml" suffix(, '\0')
+    };
+    static const char signed_pss_mgf1_sha1[] = {
+#embed "fixtures/signed_response_rsa_pss_mgf1_sha1.xml" suffix(, '\0')
+    };
+    static const char signed_pss_digest_sha512[] = {
+#embed "fixtures/signed_response_rsa_pss_digest_sha512.xml" suffix(, '\0')
+    };
+    static const char signed_pss_mgf1_sha256[] = {
+#embed "fixtures/signed_response_rsa_pss_explicit_mgf1_sha256.xml" suffix(, '\0')
+    };
+    static const char signed_pss_other_mgf[] = {
+#embed "fixtures/signed_response_rsa_pss_other_mgf.xml" suffix(, '\0')
+    };
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
     Settings base = fixture_settings();
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_PSS);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_pss);
     start_process(base);
     struct PssParameterCase {
         const char *name;
         const char *document;
     };
     const std::vector<PssParameterCase> pss_parameter_cases = {
-        {"salt length differs from the URI", SIGNED_PSS_SALT},
-        {"trailer field differs from the URI", SIGNED_PSS_TRAILER},
-        {"MGF1-SHA1 is not permitted", SIGNED_PSS_MGF1_SHA1},
-        {"SHA-512 digest is not permitted", SIGNED_PSS_DIGEST_SHA512},
-        {"explicit MGF1-SHA256 is not permitted", SIGNED_PSS_MGF1_SHA256},
-        {"unknown mask generation function", SIGNED_PSS_OTHER_MGF},
+        {"salt length differs from the URI", signed_pss_salt},
+        {"trailer field differs from the URI", signed_pss_trailer},
+        {"MGF1-SHA1 is not permitted", signed_pss_mgf1_sha1},
+        {"SHA-512 digest is not permitted", signed_pss_digest_sha512},
+        {"explicit MGF1-SHA256 is not permitted", signed_pss_mgf1_sha256},
+        {"unknown mask generation function", signed_pss_other_mgf},
     };
     for (const PssParameterCase &row : pss_parameter_cases) {
         SUBCASE(row.name) {
@@ -246,11 +410,35 @@ TEST_CASE("RSA-PSS parameter failures") {
 }
 
 TEST_CASE("signature algorithms and references") {
+    static const char signed_response[] = {
+#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
+    };
+    static const char signed_empty_uri[] = {
+#embed "fixtures/signed_response_empty_reference_uri.xml" suffix(, '\0')
+    };
+    static const char signed_sha1[] = {
+#embed "fixtures/signed_response_rsa_sha1.xml" suffix(, '\0')
+    };
+    static const char signed_sha512[] = {
+#embed "fixtures/signed_response_rsa_sha512.xml" suffix(, '\0')
+    };
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
-    start_signature_fixture();
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
     Settings base = fixture_settings();
 
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
     start_process(base);
     for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
                             "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {
@@ -260,20 +448,20 @@ TEST_CASE("signature algorithms and references") {
             .name = "Algorithm",
             .value = uri,
         };
-        expect_verify_refused(encode_base64(mutate_test_xml(SIGNED_RESPONSE, {mutation})),
+        expect_verify_refused(encode_base64(mutate_test_xml(signed_response, {mutation})),
                               CODE_SIGNATURE, "not_permitted");
     }
 
     check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_SHA1), response_expectation()),
+        verify_post_message(encode_base64(signed_sha1), response_expectation()),
         SignatureMethod::RSA_SHA1, DigestMethod::SHA1);
     check_signature_algorithm(
-        verify_post_message(encode_base64(SIGNED_SHA512), response_expectation()),
+        verify_post_message(encode_base64(signed_sha512), response_expectation()),
         SignatureMethod::RSA_SHA512, DigestMethod::SHA512);
 
-    CHECK(verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation()).root_signed);
+    CHECK(verify_post_message(encode_base64(signed_empty_uri), response_expectation()).root_signed);
     VerifiedMessage empty_uri =
-        verify_post_message(encode_base64(SIGNED_EMPTY_URI), response_expectation());
+        verify_post_message(encode_base64(signed_empty_uri), response_expectation());
     CHECK_EQ(empty_uri.signatures.size(), 1);
     if (empty_uri.signatures.size() == 1) {
         CHECK_EQ(empty_uri.signatures[0].coverage.target, SignatureTarget::WHOLE_DOCUMENT);
@@ -286,16 +474,71 @@ TEST_CASE("signature algorithms and references") {
 }
 
 TEST_CASE("signed element limits and canonicalization") {
+    static const char signed_response[] = {
+#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
+    };
+    static const char signed_assertion[] = {
+#embed "fixtures/signed_assertion_rsa_sha256.xml" suffix(, '\0')
+    };
+    static const char signed_canonical_exclusive[] = {
+#embed "fixtures/signed_response_canonical_exclusive.xml" suffix(, '\0')
+    };
+    static const char signed_canonical_exclusive_prefix[] = {
+#embed "fixtures/signed_response_canonical_exclusive_prefix_list.xml" suffix(, '\0')
+    };
+    static const char signed_canonical_comments[] = {
+#embed "fixtures/signed_response_canonical_exclusive_with_comments.xml" suffix(, '\0')
+    };
+    static const char signed_canonical_comments_prefix[] = {
+#embed "fixtures/signed_response_canonical_exclusive_with_comments_prefix_list.xml" suffix(, '\0')
+    };
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
+    static const char signature_canonical_exclusive_double_comment_bytes[] = {
+#embed "fixtures/signature/signed_response_canonical_exclusive_double_comment.xml" suffix(, '\0')
+    };
+    const std::string signature_canonical_exclusive_double_comment =
+        compact_xml(signature_canonical_exclusive_double_comment_bytes);
+    static const char signature_canonical_exclusive_prefix_double_comment_bytes[] = {
+#embed "fixtures/signature/canonical_exclusive_prefix_double_comment.xml" suffix(, '\0')
+    };
+    const std::string signature_canonical_exclusive_prefix_double_comment =
+        compact_xml(signature_canonical_exclusive_prefix_double_comment_bytes);
+    static const char signature_canonical_comments_double_comment_bytes[] = {
+#embed "fixtures/signature/signed_response_canonical_comments_double_comment.xml" suffix(, '\0')
+    };
+    const std::string signature_canonical_comments_double_comment =
+        compact_xml(signature_canonical_comments_double_comment_bytes);
+    static const char signature_canonical_comments_prefix_double_comment_bytes[] = {
+#embed "fixtures/signature/canonical_comments_prefix_double_comment.xml" suffix(, '\0')
+    };
+    const std::string signature_canonical_comments_prefix_double_comment =
+        compact_xml(signature_canonical_comments_prefix_double_comment_bytes);
+    static const char signature_wrapping_moved_signature_bytes[] = {
+#embed "fixtures/signature/wrapping_moved_signature.xml" suffix(, '\0')
+    };
+    const std::string signature_wrapping_moved_signature =
+        compact_xml(signature_wrapping_moved_signature_bytes);
     using Action = XmlMutation::Action;
-    const auto assertion_with_extensions = [](const std::string &extensions) {
+    const auto assertion_with_extensions = [&](const std::string &extensions) {
         const XmlMutation mutation = {
             .action = Action::INSERT_BEFORE_FRAGMENT,
             .xpath = "/samlp:Response/samlp:Status",
             .fragment = extensions,
         };
-        return mutate_test_xml(SIGNED_ASSERTION, {mutation});
+        return mutate_test_xml(signed_assertion, {mutation});
     };
-    start_signature_fixture();
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
 
     for (int length : {256, 257}) {
         const std::string long_id(static_cast<size_t>(length), 'i');
@@ -324,16 +567,16 @@ TEST_CASE("signed element limits and canonicalization") {
     }
     CHECK_EQ(top_assertions(many_result).size(), 1);
 
-    for (const char *document : {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX,
-                                 SIGNED_CANONICAL_COMMENTS, SIGNED_CANONICAL_COMMENTS_PREFIX}) {
+    for (const char *document : {signed_canonical_exclusive, signed_canonical_exclusive_prefix,
+                                 signed_canonical_comments, signed_canonical_comments_prefix}) {
         CHECK(verify_post_message(encode_base64(document), response_expectation()).removed.empty());
     }
-    for (const std::string &document : {SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT,
-                                        SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT}) {
+    for (const std::string &document : {signature_canonical_exclusive_double_comment,
+                                        signature_canonical_exclusive_prefix_double_comment}) {
         CHECK(verify_post_message(encode_base64(document), response_expectation()).removed.empty());
     }
-    for (const std::string &document : {SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT,
-                                        SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT}) {
+    for (const std::string &document : {signature_canonical_comments_double_comment,
+                                        signature_canonical_comments_prefix_double_comment}) {
         expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_verified");
     }
 
@@ -341,24 +584,39 @@ TEST_CASE("signed element limits and canonicalization") {
         .action = Action::DUPLICATE,
         .xpath = "/samlp:Response/ds:Signature",
     };
-    const std::string duplicated = mutate_test_xml(SIGNED_RESPONSE, {duplicate_signature});
+    const std::string duplicated = mutate_test_xml(signed_response, {duplicate_signature});
     expect_verify_refused(encode_base64(duplicated), CODE_SIGNATURE, "two_signatures");
 
-    expect_verify_refused(encode_base64(SIGNATURE_WRAPPING_MOVED_SIGNATURE), CODE_SIGNATURE,
+    expect_verify_refused(encode_base64(signature_wrapping_moved_signature), CODE_SIGNATURE,
                           "wrong_reference");
 }
 
 TEST_CASE("signed element cases") {
+    static const char signed_assertion[] = {
+#embed "fixtures/signed_assertion_rsa_sha256.xml" suffix(, '\0')
+    };
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
-    const auto assertion_with_extensions = [](const std::string &extensions) {
+    const auto assertion_with_extensions = [&](const std::string &extensions) {
         const XmlMutation mutation = {
             .action = Action::INSERT_BEFORE_FRAGMENT,
             .xpath = "/samlp:Response/samlp:Status",
             .fragment = extensions,
         };
-        return mutate_test_xml(SIGNED_ASSERTION, {mutation});
+        return mutate_test_xml(signed_assertion, {mutation});
     };
-    start_signature_fixture();
+    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
     struct SignedElementCase {
         const char *name;
         bool has_id;
