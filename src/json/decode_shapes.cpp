@@ -409,15 +409,17 @@ static const char OTHER_BINDING[] =
 static rfl::Result<PostInput> read_post_message(const ReflectReader &reader,
                                                 const ReflectInput &var) {
     return ReflectParser<PostMessageJson>::read(reader, var)
-        .transform(
-            [](const PostMessageJson &value) { return PostInput{.encoded = value.encoded}; });
+        .transform([](const PostMessageJson &value) {
+            return PostInput{.encoded = value.encoded.text};
+        });
 }
 
 static rfl::Result<RedirectInput> read_redirect_message(const ReflectReader &reader,
                                                         const ReflectInput &var) {
     return ReflectParser<RedirectMessageJson>::read(reader, var)
-        .transform(
-            [](const RedirectMessageJson &value) { return RedirectInput{.query = value.query}; });
+        .transform([](const RedirectMessageJson &value) {
+            return RedirectInput{.query = value.query.text};
+        });
 }
 
 } // namespace json

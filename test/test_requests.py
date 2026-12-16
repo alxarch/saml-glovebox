@@ -209,6 +209,42 @@ class AuthnRequestPostTest(RequestTestCase):
         )
         self.assertNotIn("relay_state", result)
 
+    def test_empty_entity_ids_are_refused(self):
+        for content, detail in [
+            (
+                "<samlp:Scoping><samlp:RequesterID/></samlp:Scoping>",
+                "scoping",
+            ),
+            (
+                '<samlp:Scoping><samlp:IDPList><samlp:IDPEntry ProviderID=""/>'
+                "</samlp:IDPList></samlp:Scoping>",
+                "idp_entry",
+            ),
+            (
+                '<samlp:Scoping><samlp:IDPList><samlp:IDPEntry ProviderID="https://up.example.org" Loc=""/>'
+                "</samlp:IDPList></samlp:Scoping>",
+                "idp_entry",
+            ),
+        ]:
+            with self.subTest(detail=detail):
+                check_error(
+                    self,
+                    self.post(authn_request(content=content)),
+                    -32002,
+                    detail,
+                    1,
+                )
+
+    def test_duplicate_idp_lists_are_refused(self):
+        content = "<samlp:Scoping><samlp:IDPList/><samlp:IDPList/></samlp:Scoping>"
+        check_error(
+            self,
+            self.post(authn_request(content=content)),
+            -32002,
+            "scoping",
+            1,
+        )
+
     def test_invalid_boolean_attributes_are_refused(self):
         cases = [
             (' ForceAuthn="yes"', ""),
@@ -601,6 +637,10 @@ class AuthnRequestPostTest(RequestTestCase):
         check_error(
             self, self.post(logout_request(issuer=SP)), -32007, "message_type", 1
         )
+
+    def test_message_text_is_not_empty(self):
+        check_error(self, self.post(""), -32602, "out_of_range", 1)
+        check_error(self, self.redirect(""), -32602, "out_of_range", 1)
 
     def test_issue_time_in_the_future(self):
         check_error(self, self.post(authn_request(issued=70)), -32005, "time", 1)
