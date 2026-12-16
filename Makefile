@@ -217,15 +217,21 @@ editor-flags:
 clean:
 	rm -rf build
 
-# The Docker tests. `test` builds the tested image, runs the Python SDK tests (including the
-# ReplayProtectedClient tests and the tests that start the real executable), and runs the
-# PostgreSQL replay tests. `tested-image`, `test-python` and `test-postgres` run the parts.
+# The Docker tests. `image` builds the tested image (the default target); `untested-image`
+# builds the executable without running the tests. `test` builds the tested image, runs the
+# Python SDK tests (including the ReplayProtectedClient tests and the tests that start the
+# real executable), and runs the PostgreSQL replay tests. `test-python` and `test-postgres`
+# run the parts.
 DOCKER ?= docker
-TESTED_IMAGE ?= saml-glovebox:tested
+IMAGE ?= saml-glovebox:latest
+UNTESTED_IMAGE ?= saml-glovebox:untested
 POSTGRES_VERSIONS ?= 16 17 18
 
-tested-image:
-	$(DOCKER) build --load --build-arg VERSION=$(VERSION) -t $(TESTED_IMAGE) .
+image:
+	$(DOCKER) build --load --build-arg VERSION=$(VERSION) -t $(IMAGE) .
+
+untested-image:
+	$(DOCKER) build --load --build-arg VERSION=$(VERSION) --target untested -t $(UNTESTED_IMAGE) .
 
 test-python:
 	$(DOCKER) build --load --target test-python .
@@ -234,9 +240,9 @@ test-postgres:
 	VERSION="$(VERSION)" POSTGRES_VERSIONS="$(POSTGRES_VERSIONS)" tools/test-postgres.sh
 
 test:
-	$(MAKE) tested-image
+	$(MAKE) image
 	$(MAKE) test-python
 	$(MAKE) test-postgres
 
 .PHONY: all analyze clean editor-flags lint lint-changed lint-fast lint-full unit-tests \
-  tested-image test-python test-postgres test
+  image untested-image test-python test-postgres test

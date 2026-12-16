@@ -219,9 +219,12 @@ production executable, and runs the PostgreSQL replay tests against PostgreSQL 1
 `ReplayProtectedClient` tests (the replay-guarded client) and the tests that start the real
 executable.
 
-The parts are also available as `make tested-image`, `make test-python` and
-`make test-postgres`. `POSTGRES_VERSIONS` selects the PostgreSQL versions. The target needs
-Docker; the first Python test build gets pydantic and pytest from PyPI.
+The parts are also available as `make image`, `make untested-image`, `make test-python` and
+`make test-postgres`. `make image` builds the tested image (the default target);
+`make untested-image` builds the executable without running the tests. The image targets
+tag `saml-glovebox:latest` and `saml-glovebox:untested`. `POSTGRES_VERSIONS` selects the
+PostgreSQL versions. The target needs Docker; the first Python test build gets pydantic
+and pytest from PyPI.
 
 ## Checks of the sources
 
