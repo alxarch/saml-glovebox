@@ -185,7 +185,8 @@ docker run --rm --network saml-glovebox-pg-net \
   saml-glovebox-test-postgres
 ```
 
-The CI job `postgres` runs the same test against PostgreSQL 16, 17 and 18.
+The CI job `postgres` runs the same test against PostgreSQL 16, 17 and 18 on the
+self-hosted runner. The test image and the PostgreSQL container share a Docker network.
 
 The tests sign and encrypt their messages with the `xmlsec1` command of Debian, which is a
 different build than the libraries of the executable. The Python tests call the production
@@ -266,23 +267,19 @@ Run the script again when the version of a library or of Fil-C changes.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
-| `test`, `test` | A pull request, and a push to `main` | The `test` stage, on amd64 and on arm64 |
-| `test`, `lint` | The same | The `lint` stage, in four parts at the same time |
-| `test`, `postgres` | The same | The replay tests against PostgreSQL 16, 17 and 18 |
-| `test`, `schema` | The same | `docs/check-schema.py` |
-| `test`, `python` | The same | The tests of the Python SDK, with the executable of the job `test` |
+| `test`, `test` | By hand | The default target, on amd64 and on arm64 |
+| `test`, `lint` | By hand | The `lint` stage, in four parts at the same time |
+| `test`, `postgres` | By hand | The replay tests against PostgreSQL 16, 17 and 18 |
+| `test`, `schema` | By hand | `docs/check-schema.py` |
+| `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
 | `analyze` | Each night, or by hand | The `analyze` stage: the analyzer on all the files, with the code of the templates |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
-| `tag` | After `test` passes on `main` | The tag of the next patch version, if the version of one of these libraries is not the one of the last release |
-| `release` | A `v*` tag, or the workflow `tag` | The tested executables for Linux amd64 and arm64 and `SHA256SUMS`, as a GitHub release |
+| `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64 and the postgres tests; then the tag and the release |
 
-A release is a tag `vX.Y.Z` on `main`. `saml-glovebox version` gives the version without the `v`:
-
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
+The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release when the
+version of a library in the `Dockerfile` is not the one of the last release. It tests
+before it creates the tag. `saml-glovebox version` gives the version without the `v`.
 
 ### Updates of the libraries and of Fil-C
 
@@ -291,11 +288,11 @@ A new release of OpenSSL, libxml2, xmlsec, zlib, yyjson or Fil-C becomes a relea
 
 1. The workflow `update` runs `tools/update-library.py` for each library. The script checks
    the archive, writes the version and the SHA-256 to the `Dockerfile`, and deletes a patch
-   that the release has. The workflow opens the pull request and starts the workflow `test` on it.
-2. A person reads the release notes and the result of the tests, and merges.
-3. The workflow `test` passes on `main`. The workflow `tag` then makes the tag of the next
-   patch version and starts the workflow `release`. The release has all of `main`, not only
-   the update.
+   that the release has. The workflow opens the pull request.
+2. A person reads the release notes and checks the pull request locally, and merges.
+3. The workflow `release` runs the default target on amd64 and arm64 and the postgres tests.
+   If they pass, it makes the tag of the next patch version and the release. The release has
+   all of `main`, not only the update.
 
 | Library | Check of the archive |
 | --- | --- |
@@ -312,7 +309,7 @@ python3 tools/update-library.py openssl
 ```
 
 The workflow needs the setting "Allow GitHub Actions to create and approve pull requests"
-(Settings, Actions, General), and the workflow `tag` needs a first release by hand. The
-script stops if a project changes its signing key: compare the new fingerprint with the one
-that the project publishes, and then write it to `LIBRARIES` in the script. reflect-cpp has
-no automatic update.
+(Settings, Actions, General). The first release of a repository is made by hand; after
+that the workflow `release` makes the tags. The script stops if a project changes its
+signing key: compare the new fingerprint with the one that the project publishes, and then
+write it to `LIBRARIES` in the script. reflect-cpp has no automatic update.

@@ -1,7 +1,7 @@
 name: test
 
 on:
-  # Run by hand. The release workflow runs the same checks with the version of the release.
+  # Run by hand. The release workflow runs the default target and the postgres job.
   workflow_dispatch:
 
 permissions:
@@ -14,8 +14,8 @@ env:
 # The jobs that build images use the runner's default buildx builder. Do not add
 # docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
 jobs:
-  # Builds the executable with Fil-C and runs its tests (the `test` stage of the
-  # Dockerfile), on a native machine of each architecture.
+  # Builds the default target — the tests and the executable — on a native machine
+  # of each architecture.
   test:
     strategy:
       fail-fast: false
@@ -45,17 +45,7 @@ jobs:
           provenance: false
           build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
           build-contexts: saved-cache=.build-cache
-      # The tests. The layers of all the stages that they need go to the cache.
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/${{ matrix.arch }}
-          target: test
-          no-cache-filters: test
-          provenance: false
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
-      # The executable that the tests ran, from the layers of the step before.
+      # The default target runs the tests and copies the executable from the test stage.
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -63,6 +53,7 @@ jobs:
           provenance: false
           outputs: type=local,dest=out
           cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
       - uses: actions/upload-artifact@v7
         with:
           name: saml-glovebox-${{ matrix.arch }}
@@ -87,44 +78,54 @@ jobs:
           path: .build-cache
           key: compile-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The PostgreSQL replay tests, with the executable of the job `test`.
+  # The PostgreSQL replay tests. The test image and PostgreSQL run in containers on
+  # one Docker network, as in the README, so this runs on the self-hosted runner.
   postgres:
     needs: test
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ["16", "17", "18"]
-    # Keep this on GitHub-hosted: `services.postgres` publishes 5432 on the host,
-    # and the self-hosted runner lives in its own Apple container VM.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:${{ matrix.version }}
-        env:
-          POSTGRES_USER: saml_glovebox
-          POSTGRES_PASSWORD: saml_glovebox
-          POSTGRES_DB: saml_glovebox
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready --username saml_glovebox"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
+    runs-on: [self-hosted, Linux, X64, docker]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: saml-glovebox-amd64
-          path: bin
-      - name: Test
-        env:
-          SAML_GLOVEBOX: ${{ github.workspace }}/bin/saml-glovebox
-          SAML_GLOVEBOX_POSTGRES_URL: postgresql://saml_glovebox:saml_glovebox@localhost:5432/saml_glovebox
+      - name: Test PostgreSQL 16, 17 and 18
         run: |
-          chmod +x bin/saml-glovebox
-          python3 -I test/postgres/test_replay_postgres.py
+          image="saml-glovebox-test-postgres:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          cleanup() {
+            for version in 16 17 18; do
+              name="saml-glovebox-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${version}"
+              docker rm -f "$name" >/dev/null 2>&1 || true
+              docker network rm "$name" >/dev/null 2>&1 || true
+            done
+            docker image rm "$image" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker build --platform linux/amd64 --target test-postgres -t "$image" .
+          for version in 16 17 18; do
+            name="saml-glovebox-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${version}"
+            echo "PostgreSQL ${version}"
+            docker network create "$name"
+            docker run -d --name "$name" --network "$name" \
+              -e POSTGRES_USER=saml_glovebox \
+              -e POSTGRES_PASSWORD=saml_glovebox \
+              -e POSTGRES_DB=saml_glovebox \
+              "postgres:${version}"
+            ready=0
+            for attempt in $(seq 1 30); do
+              if docker exec "$name" pg_isready --username saml_glovebox >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$ready" != 1 ]; then
+              docker logs "$name"
+              exit 1
+            fi
+            docker run --rm --network "$name" \
+              -e SAML_GLOVEBOX_POSTGRES_URL="postgresql://saml_glovebox:saml_glovebox@${name}:5432/saml_glovebox" \
+              "$image"
+            docker rm -f "$name" >/dev/null
+            docker network rm "$name" >/dev/null
+          done
 
   # The tests of the Python SDK, with the executable of the job `test`.
   python:
