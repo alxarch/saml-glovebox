@@ -136,6 +136,19 @@ xmlNode *parse_fragment(xmlNode *context, std::string_view fragment) {
     return first;
 }
 
+std::string fragment_of(const XmlMutation &mutation) {
+    if (mutation.fragment != nullptr && !mutation.raw_fragment.empty()) {
+        throw std::runtime_error("a mutation has both a fragment element and a raw fragment");
+    }
+    if (mutation.fragment != nullptr) {
+        return xml_element_fragment(*mutation.fragment);
+    }
+    if (mutation.raw_fragment.empty()) {
+        throw std::runtime_error("a fragment mutation has no fragment");
+    }
+    return std::string(mutation.raw_fragment);
+}
+
 // Detaches one node of the parsed fragment list from the list.
 xmlNode *take_fragment_node(xmlNode *&node) {
     xmlNode *current = node;
@@ -242,19 +255,19 @@ void apply_mutation(xmlDoc *document, const XmlMutation &mutation) {
         if (node->parent == nullptr) {
             throw std::runtime_error("cannot insert beside the root element");
         }
-        insert_before(node, parse_fragment(node->parent, mutation.fragment));
+        insert_before(node, parse_fragment(node->parent, fragment_of(mutation)));
         return;
     case XmlMutation::Action::INSERT_AFTER_FRAGMENT:
         if (node->parent == nullptr) {
             throw std::runtime_error("cannot insert beside the root element");
         }
-        insert_after(node, parse_fragment(node->parent, mutation.fragment));
+        insert_after(node, parse_fragment(node->parent, fragment_of(mutation)));
         return;
     case XmlMutation::Action::APPEND_FRAGMENT:
-        append(node, parse_fragment(node, mutation.fragment));
+        append(node, parse_fragment(node, fragment_of(mutation)));
         return;
     case XmlMutation::Action::REPLACE_CHILDREN_FRAGMENT: {
-        xmlNode *first = parse_fragment(node, mutation.fragment);
+        xmlNode *first = parse_fragment(node, fragment_of(mutation));
         xmlNode *child = node->children;
         while (child != nullptr) {
             xmlNode *next = child->next;
@@ -271,6 +284,17 @@ void apply_mutation(xmlDoc *document, const XmlMutation &mutation) {
         xmlNode *comment = xmlNewDocComment(node->doc, BAD_CAST mutation.value.c_str());
         if (comment == nullptr || xmlAddPrevSibling(node, comment) == nullptr) {
             throw std::runtime_error("cannot insert a comment");
+        }
+        return;
+    }
+    case XmlMutation::Action::INSERT_PROCESSING_INSTRUCTION_BEFORE: {
+        if (node->parent == nullptr) {
+            throw std::runtime_error("cannot insert beside the root element");
+        }
+        xmlNode *instruction =
+            xmlNewDocPI(node->doc, BAD_CAST mutation.name.c_str(), BAD_CAST mutation.value.c_str());
+        if (instruction == nullptr || xmlAddPrevSibling(node, instruction) == nullptr) {
+            throw std::runtime_error("cannot insert a processing instruction");
         }
         return;
     }
@@ -303,79 +327,6 @@ void remove_white_space_text(xmlNode *node) {
     }
 }
 } // namespace
-
-XmlMutation xpath_remove(std::string xpath) {
-    return {.action = XmlMutation::Action::REMOVE, .xpath = std::move(xpath)};
-}
-
-XmlMutation xpath_clear_children(std::string xpath) {
-    return {.action = XmlMutation::Action::CLEAR_CHILDREN, .xpath = std::move(xpath)};
-}
-
-XmlMutation xpath_set_attribute(std::string xpath, std::string name, std::string value) {
-    return {.action = XmlMutation::Action::SET_ATTRIBUTE,
-            .xpath = std::move(xpath),
-            .name = std::move(name),
-            .value = std::move(value)};
-}
-
-XmlMutation xpath_remove_attribute(std::string xpath, std::string name) {
-    return {.action = XmlMutation::Action::REMOVE_ATTRIBUTE,
-            .xpath = std::move(xpath),
-            .name = std::move(name)};
-}
-
-XmlMutation xpath_set_text(std::string xpath, std::string text) {
-    return {.action = XmlMutation::Action::SET_TEXT,
-            .xpath = std::move(xpath),
-            .value = std::move(text)};
-}
-
-XmlMutation xpath_append_text(std::string xpath, std::string text) {
-    return {.action = XmlMutation::Action::APPEND_TEXT,
-            .xpath = std::move(xpath),
-            .value = std::move(text)};
-}
-
-XmlMutation xpath_set_local_name(std::string xpath, std::string name) {
-    return {.action = XmlMutation::Action::SET_LOCAL_NAME,
-            .xpath = std::move(xpath),
-            .name = std::move(name)};
-}
-
-XmlMutation xpath_duplicate(std::string xpath) {
-    return {.action = XmlMutation::Action::DUPLICATE, .xpath = std::move(xpath)};
-}
-
-XmlMutation xpath_insert_before(std::string xpath, std::string_view fragment) {
-    return {.action = XmlMutation::Action::INSERT_BEFORE_FRAGMENT,
-            .xpath = std::move(xpath),
-            .fragment = fragment};
-}
-
-XmlMutation xpath_insert_after(std::string xpath, std::string_view fragment) {
-    return {.action = XmlMutation::Action::INSERT_AFTER_FRAGMENT,
-            .xpath = std::move(xpath),
-            .fragment = fragment};
-}
-
-XmlMutation xpath_append_fragment(std::string xpath, std::string_view fragment) {
-    return {.action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = std::move(xpath),
-            .fragment = fragment};
-}
-
-XmlMutation xpath_replace_with_fragment(std::string xpath, std::string_view fragment) {
-    return {.action = XmlMutation::Action::REPLACE_CHILDREN_FRAGMENT,
-            .xpath = std::move(xpath),
-            .fragment = fragment};
-}
-
-XmlMutation xpath_insert_comment_before(std::string xpath, std::string text) {
-    return {.action = XmlMutation::Action::INSERT_COMMENT_BEFORE,
-            .xpath = std::move(xpath),
-            .value = std::move(text)};
-}
 
 xml::Doc parse_test_xml(std::string_view xml) {
     return xml::parse(std::string(xml), MAX_MESSAGE_BYTES, Limits{});

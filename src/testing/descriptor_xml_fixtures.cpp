@@ -25,19 +25,3 @@ const char DESCRIPTOR_ACCEPT_EMPTY_ELEMENT[] = {
 const char DESCRIPTOR_ACCEPT_CDATA[] = {
 #embed "fixtures/descriptor_xml/accept_cdata.xml" suffix(, '\0')
 };
-
-const char DESCRIPTOR_FRAGMENT_MANAGE_NAME_ID_SERVICE[] = {
-#embed "fixtures/descriptor_xml/fragments/manage_name_id_service.xml" suffix(, '\0')
-};
-
-const char DESCRIPTOR_FRAGMENT_ATTRIBUTE_AUTHORITY_DESCRIPTOR[] = {
-#embed "fixtures/descriptor_xml/fragments/attribute_authority_descriptor.xml" suffix(, '\0')
-};
-
-const char DESCRIPTOR_FRAGMENT_KEY_NAME[] = {
-#embed "fixtures/descriptor_xml/fragments/key_name.xml" suffix(, '\0')
-};
-
-const char DESCRIPTOR_FRAGMENT_PROCESSING_INSTRUCTION[] = {
-#embed "fixtures/descriptor_xml/fragments/processing_instruction.xml" suffix(, '\0')
-};

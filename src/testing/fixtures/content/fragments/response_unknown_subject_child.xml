@@ -1,4 +1,0 @@
-<saml:Subject>
-  <saml:NameID>x</saml:NameID>
-  <x:Unknown xmlns:x="urn:example"/>
-</saml:Subject>

@@ -212,10 +212,6 @@ const char SIGNATURE_NOT_XML[] = {
 #embed "fixtures/signature/not_xml.txt" suffix(, '\0')
 };
 
-const char SIGNATURE_ATTRIBUTE_VALUE[] = {
-#embed "fixtures/signature/attribute_value.xml" suffix(, '\0')
-};
-
 const char SIGNATURE_FRAGMENT_UNDECLARED_ELEMENT[] = {
 #embed "fixtures/signature/fragment_undeclared_element.xml" suffix(, '\0')
 };
@@ -224,16 +220,8 @@ const char SIGNATURE_FRAGMENT_UNDECLARED_ATTRIBUTE[] = {
 #embed "fixtures/signature/fragment_undeclared_attribute.xml" suffix(, '\0')
 };
 
-const char SIGNATURE_FRAGMENT_EVIL_OBJECT[] = {
-#embed "fixtures/signature/fragment_evil_object.xml" suffix(, '\0')
-};
-
 const char SIGNATURE_ISSUER_WITH_COMMENT[] = {
 #embed "fixtures/signature/issuer_id_with_comment.txt" suffix(, '\0')
-};
-
-const char SIGNATURE_FRAGMENT_DUPLICATE_REFERENCE[] = {
-#embed "fixtures/signature/fragment_duplicate_reference.xml" suffix(, '\0')
 };
 
 const char SIGNATURE_FRAGMENT_DUPLICATE_NAMESPACE_ATTRIBUTE[] = {
@@ -242,10 +230,6 @@ const char SIGNATURE_FRAGMENT_DUPLICATE_NAMESPACE_ATTRIBUTE[] = {
 
 const char SIGNATURE_FRAGMENT_DEFAULT_NAMESPACE_LONG[] = {
 #embed "fixtures/signature/fragment_default_namespace_long.xml" suffix(, '\0')
-};
-
-const char SIGNATURE_FRAGMENT_WRONG_NAMESPACE_SIGNATURE[] = {
-#embed "fixtures/signature/fragment_wrong_namespace_signature.xml" suffix(, '\0')
 };
 
 static const char SIGNATURE_RESPONSE_DEFAULT_NAMESPACE_BYTES[] = {

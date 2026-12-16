@@ -20,6 +20,8 @@
 #include "xml_test_support.hpp"
 
 namespace {
+using Action = XmlMutation::Action;
+
 std::string repeat(const std::string &text, size_t count) {
     std::string result;
     for (size_t number = 0; number < count; number++) {
@@ -52,9 +54,13 @@ std::string reference_fragment() {
 }
 
 std::string manifest_fragment(const std::string &reference, size_t count) {
+    const std::string references = repeat(reference, count);
     return xml_fragment_with_namespaces(
         {.name = {"Object", xml::NS_DSIG}, .children = {{.name = {"Manifest", xml::NS_DSIG}}}},
-        {{"ds", xml::NS_DSIG}}, {xpath_append_fragment("//ds:Manifest", repeat(reference, count))});
+        {{"ds", xml::NS_DSIG}},
+        {{.action = Action::APPEND_FRAGMENT,
+          .xpath = "//ds:Manifest",
+          .raw_fragment = references}});
 }
 
 void expect_refused(const std::string &xml, int32_t code, const std::string &detail) {

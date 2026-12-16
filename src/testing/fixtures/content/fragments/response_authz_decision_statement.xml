@@ -1,3 +1,0 @@
-<saml:AuthzDecisionStatement Resource="r" Decision="Permit">
-  <saml:Action Namespace="n">a</saml:Action>
-</saml:AuthzDecisionStatement>
