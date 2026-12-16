@@ -134,7 +134,7 @@ installed:
 uv run --extra postgres pytest
 ```
 
-From the repository root, `make test-python` runs this suite in a container with the
-tested executable, including the `ReplayProtectedClient` tests. `make test-postgres` also
-runs the `PostgresReplayGuard` tests against PostgreSQL 16, 17 and 18 and the SQL replay
-tests.
+From the repository root, `devcontainer exec --workspace-folder . make test-sdk` runs this
+suite in the dev container with the executable of `build/saml-glovebox`, including the
+`ReplayProtectedClient` tests. `tools/test-postgres.sh` runs the `PostgresReplayGuard`
+tests against PostgreSQL 16, 17 and 18 and the SQL replay tests.

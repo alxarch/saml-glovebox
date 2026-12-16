@@ -102,6 +102,45 @@ namespace for each directory with its prefix at each use.
 [python/](python/README.md) has the Python package `saml_glovebox`: a typed client of the JSON-RPC
 interface, and the transport that starts the processes. It needs only pydantic.
 
+## Development
+
+The development environment is the dev container of `.devcontainer/devcontainer.json`. It
+has the Fil-C compiler, the libraries, the headers, the lint tools, Python and the packages
+of the tests. The working tree is mounted at `/project`, so the container does not copy the
+sources.
+
+The [Dev Containers CLI](https://github.com/devcontainers/cli) starts the container and
+runs commands in it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/devcontainers/cli/main/scripts/install.sh | sh
+export PATH="$HOME/.devcontainers/bin:$PATH"
+
+devcontainer up --workspace-folder .
+devcontainer exec --workspace-folder . bash
+```
+
+In the shell of the container, and with an editor connected to it, `make` and the tools run
+directly:
+
+```sh
+make build
+make test
+make check
+make format
+clang-format -i src/keys.cpp
+```
+
+From the host, `devcontainer exec --workspace-folder . make test` runs a make target in the
+container. An editor with the Dev Containers extension opens the environment from
+`.devcontainer/devcontainer.json`; the configuration installs the clangd extension and
+writes `compile_commands.json`. The VS Code tasks `build`, `test`, `check` and `format` run
+the make targets in the container. The `dev` stage of the Dockerfile is the image of the
+container.
+
+Pass variables to make as usual; for example
+`devcontainer exec --workspace-folder . make VERSION=1.2.3 build`.
+
 ## Build
 
 ```sh
@@ -127,9 +166,10 @@ does not substitute entities or load a DTD, and the entity loader refuses each r
 (SPECIFICATION.md, section 6.3).
 
 The `build` stage compiles through ccache, with a BuildKit cache (id `saml-glovebox-ccache`) that
-the builds of one builder share: a build compiles again only the files that changed. In a
-development container, give each container the same named volume, so that the containers
-share one cache:
+the builds of one builder share: a build compiles again only the files that changed. The
+dev container also has ccache; in its shell, `make -j"$(nproc)" COMPILER_LAUNCHER=ccache`
+uses the cache in the home directory. To share one cache between containers, give each
+container the same named volume:
 
 ```sh
 docker run -d --init -v saml-glovebox-ccache:/var/cache/ccache -e CCACHE_DIR=/var/cache/ccache \
@@ -145,7 +185,7 @@ emulation. The default target runs the tests and copies the executable from the 
 stage; `--target untested` builds the executable without the tests. The `test` stage runs
 the executable, so the tests of another architecture need emulation.
 
-The `test` target has the group stages `test-core`, `test-saml`, `test-metadata`,
+The Dockerfile `test` target has the group stages `test-core`, `test-saml`, `test-metadata`,
 `test-mutation` and `test-limits`, and the C++ unit-test stage `test-unit`. The stages
 without limits run at the same time when BuildKit has the CPUs for them; `test-limits`
 waits for the others, because it measures time. BuildKit builds a single group with
@@ -218,18 +258,18 @@ of each file states its reason.
 make test
 ```
 
-`make test` builds the tested image, runs the Python SDK tests in a Python image with the
-production executable, and runs the PostgreSQL replay tests against PostgreSQL 16, 17 and
-18 in containers on a Docker network. The Python tests include the
-`ReplayProtectedClient` tests (the replay-guarded client) and the tests that start the real
-executable.
+In the dev container, `make test` builds `build/saml-glovebox`, runs the C++ unit tests,
+runs the integration tests of `test/` with that executable, and runs the Python SDK tests.
+`make unit-tests`, `make test-integration` and `make test-sdk` run the parts. The tests
+include the `ReplayProtectedClient` tests (the replay-guarded client) and the tests that
+start the real executable.
 
-The parts are also available as `make image`, `make untested-image`, `make test-python` and
-`make test-postgres`. `make image` builds the tested image (the default target);
-`make untested-image` builds the executable without running the tests. The image targets
-tag `saml-glovebox:latest` and `saml-glovebox:untested`. `POSTGRES_VERSIONS` selects the
-PostgreSQL versions. The target needs Docker; the first Python test build gets pydantic
-and pytest from PyPI.
+The Dockerfile builds sealed test images too: `docker build --target test .` runs the C++
+unit tests and the Python integration tests in images without Fil-C files, and
+`docker build --target test-python .` runs the Python SDK tests in a Python image with the
+production executable. `tools/test-postgres.sh` runs the replay tests of SQL and of the
+Python SDK against PostgreSQL 16, 17 and 18 in containers on a Docker network. The first
+Python test build gets pydantic and pytest from PyPI.
 
 ## Checks of the sources
 
@@ -255,30 +295,36 @@ the files. These records and the compiler cache (ccache) are caches of BuildKit,
 jobs save them for the next run. BuildKit deletes such caches first when the disk has little
 free space, and a build then compiles and checks all the files again.
 
-In a development container (the `lint` stage with the sources), `make -j"$(nproc)"
---output-sync lint-fast` runs the analyzer and a lighter `clang-tidy` profile
+In the dev container, `make check` (the target `check`, the same as `lint-fast`) runs the
+analyzer and a lighter `clang-tidy` profile
 (`.clang-tidy-fast`) only for changed files. The lighter profile keeps the `bugprone` and
 `performance` families and drops the broad `cert` and `misc` families and the dataflow-heavy
 checks. The analyzer and `clang-tidy` check
 only the files that changed after their last pass, or that read a header that changed. A
 change of one `.cpp` file takes seconds, not minutes. CI runs `make lint`, in four parts at
-the same time. `lint-full` is the other name for the full `lint` check.
+the same time. `lint-full` is the other name for the full `lint` check. `make format`
+writes the layout of `.clang-format`.
 
 Coverage is not measured: the Fil-C distribution has no profile runtime library, so an
 instrumented executable does not link (SPECIFICATION.md, section 15.5).
 
 ## Editor
 
-The headers of the libraries and of Fil-C are only in the build image. To give them to an
-editor:
+The headers of the libraries and of Fil-C are in the dev container and in the build image.
+To write `compile_commands.json`, run:
 
 ```sh
 python3 tools/editor-setup.py
 ```
 
-The script builds the Dockerfile target `headers` into `.headers/` and writes
-`compile_commands.json` with the compiler options of `make lint`. Git ignores the two. An
-editor with clangd finds `compile_commands.json` by itself. For the Microsoft C/C++
+In the dev container, the script obtains the compiler options of `make editor-flags`. The
+dev container configuration runs the script when it creates the container and installs the
+clangd extension for VS Code. For an editor outside the container, the script builds the
+Dockerfile target `headers` into `.headers/` and writes `compile_commands.json` with the
+compiler options of `make lint`, with each image path changed to its path in `.headers/`.
+
+Git ignores `.headers/` and `compile_commands.json`. An editor with clangd finds
+`compile_commands.json` by itself. For the Microsoft C/C++
 extension of VS Code, add this line to the configuration in `.vscode/c_cpp_properties.json`:
 
 ```json

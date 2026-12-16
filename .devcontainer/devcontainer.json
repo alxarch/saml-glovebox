@@ -1,0 +1,23 @@
+{
+  "name": "saml-glovebox",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "dev"
+  },
+  "workspaceMount": "source=${localWorkspaceFolder},target=/project,type=bind",
+  "workspaceFolder": "/project",
+  "remoteUser": "vscode",
+  "remoteEnv": {
+    "PYTHONPATH": "/project/python",
+    "SAML_GLOVEBOX": "/project/build/saml-glovebox"
+  },
+  "postCreateCommand": ["python3", "tools/editor-setup.py"],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "llvm-vs-code-extensions.vscode-clangd"
+      ]
+    }
+  }
+}

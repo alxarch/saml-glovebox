@@ -1,6 +1,8 @@
 build
 .build-cache
 .build-cache-new
+.devcontainer
+.vscode
 dist
 docs
 *.md
