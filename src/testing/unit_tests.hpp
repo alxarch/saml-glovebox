@@ -58,8 +58,6 @@ bool values_equal(const Actual &actual, const Expected &expected) {
     }
 }
 
-
-
 template <typename Actual, typename Expected>
 void check_equal(const Actual &actual, const Expected &expected, const char *actual_expression,
                  const char *expected_expression, const std::source_location &location) {
