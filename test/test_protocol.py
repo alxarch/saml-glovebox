@@ -14,6 +14,7 @@ from harness import (
     check_error,
     check_response,
     default_options,
+    schema_path,
 )
 
 DISCOVER = b'{"jsonrpc":"2.0","id":1,"method":"rpc.discover"}'
@@ -31,9 +32,7 @@ class RequestTest(unittest.TestCase):
             response = process.request("rpc.discover")
         check_response(self, response)
         self.assertEqual(response["id"], 1)
-        with open(
-            os.path.join(os.path.dirname(__file__), "openrpc.json"), "rb"
-        ) as file:
+        with open(schema_path("openrpc.json"), "rb") as file:
             self.assertEqual(response["result"], json.load(file))
 
     def test_empty_params_object_is_accepted(self):

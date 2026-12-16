@@ -5,6 +5,8 @@ import os
 import subprocess
 import unittest
 
+from harness import schema_path
+
 EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
 VERSION = os.environ.get("SAML_GLOVEBOX_VERSION", "0.0.0")
 LIBRARIES = ["xmlsec", "libxml2", "openssl", "zlib", "yyjson"]
@@ -41,9 +43,7 @@ class VersionTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        with open(
-            os.path.join(os.path.dirname(__file__), "openrpc.json"), "rb"
-        ) as file:
+        with open(schema_path("openrpc.json"), "rb") as file:
             expected = file.read()
         self.assertEqual(result.stdout, expected)
         document = json.loads(result.stdout)

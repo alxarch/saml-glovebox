@@ -29,6 +29,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
+    schema_path,
     sp_role,
 )
 
@@ -37,9 +38,7 @@ BINDING_ARTIFACT = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact"
 DS = "http://www.w3.org/2000/09/xmldsig#"
 MDRPI = "urn:oasis:names:tc:SAML:metadata:rpi"
 ENTITIES = "urn:oasis:names:tc:SAML:2.0:metadata:EntitiesDescriptor"
-SCHEMA = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "publish-request.schema.json"
-)
+SCHEMA = schema_path("publish-request.schema.json")
 FIXTURES = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "fixtures"
 )
@@ -1339,8 +1338,7 @@ class EntityFileTest(unittest.TestCase):
     def test_the_entity_schema_has_the_definitions_of_the_descriptor(self):
         # A definition with the name of a definition of descriptor.schema.json is that
         # definition: the file has the names and the forms of the descriptor.
-        directory = os.path.dirname(os.path.abspath(__file__))
-        with open(os.path.join(directory, "descriptor.schema.json")) as file:
+        with open(schema_path("descriptor.schema.json")) as file:
             descriptor = json.load(file)["definitions"]
         own = {"published_entity_id", "other_endpoint", "idp", "sp"}
         for name, definition in schema.ENTITY_SCHEMA["definitions"].items():

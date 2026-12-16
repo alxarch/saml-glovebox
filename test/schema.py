@@ -8,12 +8,13 @@ have a rule that no test checks.
 """
 
 import json
-import os
 import re
 
-with open(os.path.join(os.path.dirname(__file__), "openrpc.json")) as _file:
+from harness import schema_path
+
+with open(schema_path("openrpc.json")) as _file:
     DOCUMENT = json.load(_file)
-with open(os.path.join(os.path.dirname(__file__), "entity.schema.json")) as _file:
+with open(schema_path("entity.schema.json")) as _file:
     ENTITY_SCHEMA = json.load(_file)
 
 # The keywords that problems() checks, and the keywords that only describe.
