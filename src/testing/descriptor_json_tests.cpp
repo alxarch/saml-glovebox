@@ -2,10 +2,17 @@
 // the executable directly, not through JSON-RPC or the command line.
 #include <doctest/doctest.h>
 
+#include <cstdlib>
+#include <format>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
+
+#include <yyjson.h>
 
 #include "../descriptor_forms.hpp"
 #include "../descriptor_model.hpp"
@@ -16,13 +23,115 @@
 #include "../profiles/profiles.hpp"
 #include "descriptor_test_support.hpp"
 
-static std::string replace_once(std::string text, const std::string &from, const std::string &to) {
-    const size_t position = text.find(from);
-    if (position != std::string::npos) {
-        text.replace(position, from.size(), to);
+namespace {
+
+struct DocumentDeleter {
+    void operator()(yyjson_doc *document) const {
+        yyjson_doc_free(document);
     }
+};
+using Document = std::unique_ptr<yyjson_doc, DocumentDeleter>;
+
+struct MutableDocumentDeleter {
+    void operator()(yyjson_mut_doc *document) const {
+        yyjson_mut_doc_free(document);
+    }
+};
+using MutableDocument = std::unique_ptr<yyjson_mut_doc, MutableDocumentDeleter>;
+
+enum class PatchAction {
+    ADD,
+    REPLACE,
+};
+
+// One RFC 6902 patch operation. The path is a JSON pointer. The value is text, an integer,
+// or a real number.
+struct PatchOperation {
+    PatchAction action;
+    std::string path;
+    std::variant<std::string, int, double> value;
+};
+
+// The JSON Patch text of the operations.
+std::string patch_text_of(const std::vector<PatchOperation> &patch) {
+    MutableDocument document(yyjson_mut_doc_new(nullptr));
+    if (document == nullptr) {
+        throw std::runtime_error("cannot make a JSON Patch document");
+    }
+    yyjson_mut_val *operations = yyjson_mut_arr(document.get());
+    if (operations == nullptr) {
+        throw std::runtime_error("cannot make a JSON Patch document");
+    }
+    for (const PatchOperation &operation : patch) {
+        yyjson_mut_val *item = yyjson_mut_arr_add_obj(document.get(), operations);
+        if (item == nullptr) {
+            throw std::runtime_error("cannot make a JSON Patch operation");
+        }
+        const char *action = operation.action == PatchAction::ADD ? "add" : "replace";
+        if (!yyjson_mut_obj_add_str(document.get(), item, "op", action) ||
+            !yyjson_mut_obj_add_strncpy(document.get(), item, "path", operation.path.data(),
+                                        operation.path.size())) {
+            throw std::runtime_error("cannot fill a JSON Patch operation");
+        }
+        if (const std::string *text = std::get_if<std::string>(&operation.value)) {
+            if (!yyjson_mut_obj_add_strncpy(document.get(), item, "value", text->data(),
+                                            text->size())) {
+                throw std::runtime_error("cannot set a JSON Patch text value");
+            }
+        } else if (const int *number = std::get_if<int>(&operation.value)) {
+            if (!yyjson_mut_obj_add_sint(document.get(), item, "value", *number)) {
+                throw std::runtime_error("cannot set a JSON Patch integer value");
+            }
+        } else {
+            const double real = std::get<double>(operation.value);
+            if (!yyjson_mut_obj_add_real(document.get(), item, "value", real)) {
+                throw std::runtime_error("cannot set a JSON Patch number value");
+            }
+        }
+    }
+    yyjson_mut_doc_set_root(document.get(), operations);
+    char *written = yyjson_mut_write(document.get(), 0, nullptr);
+    if (written == nullptr) {
+        throw std::runtime_error("cannot write a JSON Patch");
+    }
+    std::string text(written);
+    std::free(written);
     return text;
 }
+
+// The JSON from `json` with `patch` (RFC 6902). A patch that does not apply fails the test.
+std::string apply_test_patch(std::string_view json, const std::vector<PatchOperation> &patch) {
+    Document source(yyjson_read(json.data(), json.size(), 0));
+    if (source == nullptr) {
+        throw std::runtime_error("the base JSON is not JSON");
+    }
+    const std::string patch_text = patch_text_of(patch);
+    Document operations(yyjson_read(patch_text.data(), patch_text.size(), 0));
+    if (operations == nullptr) {
+        throw std::runtime_error("the JSON Patch is not JSON");
+    }
+    MutableDocument document(yyjson_mut_doc_new(nullptr));
+    if (document == nullptr) {
+        throw std::runtime_error("cannot make a JSON document");
+    }
+    yyjson_patch_err error{};
+    yyjson_mut_val *result = yyjson_patch(document.get(), yyjson_doc_get_root(source.get()),
+                                          yyjson_doc_get_root(operations.get()), &error);
+    if (result == nullptr) {
+        throw std::runtime_error(std::format("the JSON Patch does not apply: {}",
+                                             error.msg == nullptr ? "unknown" : error.msg));
+    }
+    yyjson_mut_doc_set_root(document.get(), result);
+    char *written = yyjson_mut_write(document.get(), 0, nullptr);
+    if (written == nullptr) {
+        throw std::runtime_error("cannot write the patched JSON");
+    }
+    std::string text(written);
+    std::free(written);
+    return text;
+}
+
+} // namespace
 
 static std::string decode_pointer(const std::string &text) {
     try {
@@ -105,68 +214,84 @@ TEST_CASE("descriptor JSON and XML") {
             long_entity += "\xC3\xA9";
         }
         const std::string fffe = "\xEF\xBF\xBE";
-        struct InvalidJsonCase {
+        struct InvalidTextCase {
             std::string name;
             std::string text;
             std::string code;
         };
-        const std::vector<InvalidJsonCase> invalid_json = {
+        const std::vector<InvalidTextCase> invalid_text = {
             {"trailing data", base + "{}", "descriptor-JSON-01"},
-            {"a comment", replace_once(base, "{", "{/* a comment */"), "descriptor-JSON-01"},
+            {"a comment", R"JSON({/* a comment */})JSON", "descriptor-JSON-01"},
             {"a byte order mark", "\xEF\xBB\xBF" + base, "descriptor-JSON-01"},
             {"a member two times",
-             replace_once(base, "\"document\": \"saml-glovebox-descriptor\",",
-                          "\"document\": \"saml-glovebox-descriptor\",\n"
-                          "  \"document\": \"saml-glovebox-descriptor\","),
+             R"JSON({"document": "saml-glovebox-descriptor", "document": "saml-glovebox-descriptor"})JSON",
              "descriptor-JSON-01"},
-            {"a decimal version", replace_once(base, "\"version\": 1", "\"version\": 1.0"),
-             "descriptor-JSON-02"},
-            {"a decimal default index",
-             replace_once(base, "\"default_index\": 0", "\"default_index\": 0e0"),
-             "descriptor-JSON-02"},
-            {"an unknown member",
-             replace_once(base, "\"role\": \"sp\",",
-                          "\"role\": \"sp\",\n"
-                          "  \"unknown_member\": 1,"),
-             "descriptor-JSON-02"},
-            {"an entity id over 1024 bytes",
-             replace_once(base, "\"entity_id\": \"https://sp.example.org/metadata\"",
-                          "\"entity_id\": \"" + long_entity + "\""),
-             "descriptor-ID-01"},
-            {"a character that XML cannot have",
-             replace_once(base, "\"text\": \"Example University\"", "\"text\": \"" + fffe + "\""),
-             "descriptor-TEXT-02"},
         };
-        for (const InvalidJsonCase &row : invalid_json) {
-            const std::string case_name = "descriptor JSON refuses " + row.name;
+        for (const InvalidTextCase &row : invalid_text) {
+            const std::string case_name = std::format("descriptor JSON refuses {}", row.name);
             SUBCASE(case_name.c_str()) {
                 expect_decode_error(row.text, row.code);
+            }
+        }
+        struct InvalidPatchCase {
+            std::string name;
+            std::vector<PatchOperation> patch;
+            std::string code;
+        };
+        const std::vector<InvalidPatchCase> invalid_patch = {
+            {"a decimal version",
+             {{.action = PatchAction::REPLACE, .path = "/version", .value = 1.0}},
+             "descriptor-JSON-02"},
+            {"a decimal default index",
+             {{.action = PatchAction::REPLACE,
+               .path = "/assertion_consumer_services/default_index",
+               .value = 0.0}},
+             "descriptor-JSON-02"},
+            {"an unknown member",
+             {{.action = PatchAction::ADD, .path = "/unknown_member", .value = 1}},
+             "descriptor-JSON-02"},
+            {"an entity id over 1024 bytes",
+             {{.action = PatchAction::REPLACE, .path = "/entity_id", .value = long_entity}},
+             "descriptor-ID-01"},
+            {"a character that XML cannot have",
+             {{.action = PatchAction::REPLACE,
+               .path = "/organization/names/0/text",
+               .value = fffe}},
+             "descriptor-TEXT-02"},
+        };
+        for (const InvalidPatchCase &row : invalid_patch) {
+            const std::string case_name = std::format("descriptor JSON refuses {}", row.name);
+            SUBCASE(case_name.c_str()) {
+                expect_decode_error(apply_test_patch(base, row.patch), row.code);
             }
         }
     }
 
     SUBCASE("descriptor rule default index is in the list") {
-        expect_rule_problem(
-            replace_once(valid_sp_web_sso_json, "\"default_index\": 0", "\"default_index\": 7"),
-            "descriptor-INDEX-02");
+        const std::vector<PatchOperation> patch = {
+            {.action = PatchAction::REPLACE,
+             .path = "/assertion_consumer_services/default_index",
+             .value = 7},
+        };
+        expect_rule_problem(apply_test_patch(valid_sp_web_sso_json, patch), "descriptor-INDEX-02");
     }
 
     SUBCASE("descriptor JSON error pointer names the array item and the field") {
-        const std::string base = valid_sp_web_sso_json;
-        const std::string text = replace_once(
-            base, "\"binding\": \"post\",\n        \"location\": \"https://sp.example.org/acs/2\"",
-            "\"binding\": \"other\",\n        \"location\": \"https://sp.example.org/acs/2\"");
-        CHECK(text != base);
-        CHECK_EQ(decode_pointer(text),
+        const std::vector<PatchOperation> patch = {
+            {.action = PatchAction::REPLACE,
+             .path = "/assertion_consumer_services/endpoints/1/binding",
+             .value = "other"},
+        };
+        CHECK_EQ(decode_pointer(apply_test_patch(valid_sp_web_sso_json, patch)),
                  std::string("/assertion_consumer_services/endpoints/1/binding"));
     }
 
     SUBCASE("descriptor JSON error pointer names the item of a union tag") {
-        const std::string base = valid_sp_web_sso_json;
-        const std::string text =
-            replace_once(base, "\"use\": \"signing_and_encryption\"", "\"use\": \"other\"");
-        CHECK(text != base);
-        CHECK_EQ(decode_pointer(text), std::string("/keys/0"));
+        const std::vector<PatchOperation> patch = {
+            {.action = PatchAction::REPLACE, .path = "/keys/0/use", .value = "other"},
+        };
+        CHECK_EQ(decode_pointer(apply_test_patch(valid_sp_web_sso_json, patch)),
+                 std::string("/keys/0"));
     }
 
     SUBCASE("descriptor JSON refuses an extension value with a writer prefix") {
@@ -179,10 +304,13 @@ TEST_CASE("descriptor JSON and XML") {
         }
         for (const std::string &prefix : prefixes) {
             for (const std::string &value : {prefix + ":Name", " " + prefix + ":Name "}) {
-                const std::string text =
-                    replace_once(roundtrip_sp_all_members_json, "\"text\": \"level 1 text\"",
-                                 "\"text\": \"" + value + "\"");
-                expect_decode_error(text, "descriptor-JSON-02");
+                const std::vector<PatchOperation> patch = {
+                    {.action = PatchAction::REPLACE,
+                     .path = "/role_extensions/2/text",
+                     .value = value},
+                };
+                expect_decode_error(apply_test_patch(roundtrip_sp_all_members_json, patch),
+                                    "descriptor-JSON-02");
             }
         }
     }
@@ -191,9 +319,10 @@ TEST_CASE("descriptor JSON and XML") {
         const DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
         for (const std::string &value :
              {"urn:example:value", "otherprefix:Name", "md: Name", "md:", "http://example.org/a"}) {
-            const std::string text =
-                replace_once(roundtrip_sp_all_members_json, "\"text\": \"level 1 text\"",
-                             "\"text\": \"" + value + "\"");
+            const std::vector<PatchOperation> patch = {
+                {.action = PatchAction::REPLACE, .path = "/role_extensions/2/text", .value = value},
+            };
+            const std::string text = apply_test_patch(roundtrip_sp_all_members_json, patch);
             const SamlDescriptor descriptor = saml_of(json::decode_descriptor(text));
             const SamlDescriptor resolved = resolve_descriptor(descriptor, ".");
             const std::string xml = written_xml(resolved, issuance);
