@@ -10,4 +10,6 @@ installer=$(mktemp)
 trap 'rm -f "$installer"' EXIT
 curl --fail --silent --show-error --location \
   --output "$installer" https://chatgpt.com/codex/install.sh
+
+export CODEX_NOT_INTERACTIVE=1
 sh "$installer"
