@@ -655,6 +655,15 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
 }
 
 // A samlp:Status in the shape `Status`.
+static std::string status_code_value(xml::Node code) {
+    std::optional<std::string> value =
+        code.attr("Value").transform(trim).transform(copy_text);
+    if (!value.has_value() || value.value().empty()) {
+        throw malformed("status", "a status code has no Value");
+    }
+    return value.value();
+}
+
 Status Status::from_element(xml::Node status) {
     expect_attributes(status, {}, "status");
     for (xml::Node child : status.children()) {
@@ -668,14 +677,13 @@ Status Status::from_element(xml::Node status) {
     xml::Node code =
         status.expect_at_most_one_child(xml::SAMLP.StatusCode, "status").value_or(xml::MISSING);
     expect_attributes(code, {"Value"}, "status");
-    Status result = {.code = code.attr("Value").transform(trim).transform(copy_text).value_or("")};
+    Status result = {.code = status_code_value(code)};
     for (xml::Node inner =
              code.expect_at_most_one_child(xml::SAMLP.StatusCode, "status").value_or(xml::MISSING);
          inner.exists(); inner = inner.expect_at_most_one_child(xml::SAMLP.StatusCode, "status")
                                      .value_or(xml::MISSING)) {
         expect_attributes(inner, {"Value"}, "status");
-        result.sub_codes.push_back(
-            inner.attr("Value").transform(trim).transform(copy_text).value_or(""));
+        result.sub_codes.push_back(status_code_value(inner));
     }
     std::optional<xml::Node> message =
         status.expect_at_most_one_child(xml::SAMLP.StatusMessage, "status");

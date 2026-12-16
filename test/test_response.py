@@ -525,6 +525,22 @@ class ContentTest(ResponseTestCase):
         self.assertEqual(status["detail"], [{"namespace": "", "name": "d"}])
         self.assertEqual(result["assertions"], [])
 
+    def test_nested_status_code_needs_a_value(self):
+        requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
+        for status_content in [
+            "<samlp:StatusCode/>",
+            '<samlp:StatusCode Value=""/>',
+        ]:
+            with self.subTest(status_content=status_content):
+                document = login_response(
+                    "",
+                    status=requester,
+                    status_content=status_content,
+                    signature=signature_template("_r1"),
+                )
+                document = sign(document, self.idp, "_r1")
+                check_error(self, self.verify(document), -32002, "status", 1)
+
     def test_success_with_no_assertion_is_refused(self):
         document = sign(
             login_response("", signature=signature_template("_r1")), self.idp, "_r1"
