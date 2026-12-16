@@ -14,7 +14,8 @@
   "remoteEnv": {
     "PYTHONPATH": "/project/python",
     "SAML_GLOVEBOX": "/project/build/saml-glovebox",
-    "SSH_AUTH_SOCK": "/ssh-agent"
+    "SSH_AUTH_SOCK": "/ssh-agent",
+    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}"
   },
   "forwardPorts": [4500],
   "portsAttributes": {
