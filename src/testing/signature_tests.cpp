@@ -431,108 +431,138 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature wrapping") {
     static const char signature_wrapping_evil_before_signed_bytes[] = {
 #embed "fixtures/signature/wrapping_evil_before_signed.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_evil_before_signed =
-        compact_xml(signature_wrapping_evil_before_signed_bytes);
     static const char signature_wrapping_evil_after_signed_bytes[] = {
 #embed "fixtures/signature/wrapping_evil_after_signed.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_evil_after_signed =
-        compact_xml(signature_wrapping_evil_after_signed_bytes);
     static const char signature_wrapping_duplicate_id_bytes[] = {
 #embed "fixtures/signature/wrapping_duplicate_id.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_duplicate_id =
-        compact_xml(signature_wrapping_duplicate_id_bytes);
     static const char signature_wrapping_assertion_in_extensions_bytes[] = {
 #embed "fixtures/signature/wrapping_assertion_in_extensions.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_assertion_in_extensions =
-        compact_xml(signature_wrapping_assertion_in_extensions_bytes);
     static const char signature_wrapping_advice_with_evil_bytes[] = {
 #embed "fixtures/signature/wrapping_advice_with_evil.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_advice_with_evil =
-        compact_xml(signature_wrapping_advice_with_evil_bytes);
     static const char signature_wrapping_advice_changed_bytes[] = {
 #embed "fixtures/signature/wrapping_advice_changed.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_advice_changed =
-        compact_xml(signature_wrapping_advice_changed_bytes);
     static const char signature_wrapping_object_with_evil_bytes[] = {
 #embed "fixtures/signature/wrapping_object_with_evil.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_object_with_evil =
-        compact_xml(signature_wrapping_object_with_evil_bytes);
     static const char signature_wrapping_nested_response_no_status_bytes[] = {
 #embed "fixtures/signature/wrapping_nested_response_no_status.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_nested_response_no_status =
-        compact_xml(signature_wrapping_nested_response_no_status_bytes);
     static const char signature_wrapping_comment_in_text_bytes[] = {
 #embed "fixtures/signature/wrapping_comment_in_text.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_comment_in_text =
-        compact_xml(signature_wrapping_comment_in_text_bytes);
     start_signature_fixture();
 
-    struct WrappingOutcome {
-        bool refused = false;
+    enum class WrappingExpectation {
+        ACCEPTED,
+        REFUSED,
+        REFUSED_WITHOUT_DETAIL,
+        UNSIGNED_OR_REFUSED,
+    };
+    struct WrappingCase {
+        const char *name;
+        std::string document;
+        WrappingExpectation expectation;
         std::string detail;
-        bool root_signed = false;
         std::vector<std::string> assertions;
     };
-
-    const auto wrapping_outcome = [](const std::string &xml) {
-        WrappingOutcome outcome;
-        try {
-            VerifiedMessage result =
-                verify_post_message(encode_base64(xml), response_expectation());
-            outcome.root_signed = result.root_signed;
-            for (xml::Node assertion : top_assertions(result)) {
-                CHECK_EQ(assertion.all_text().find("evil"), std::string::npos);
-                outcome.assertions.push_back(std::string(assertion.attr("ID").value_or("")));
+    const std::vector<WrappingCase> cases = {
+        {"evil assertion before the signed element",
+         compact_xml(signature_wrapping_evil_before_signed_bytes),
+         WrappingExpectation::ACCEPTED,
+         "",
+         {"_a1"}},
+        {"evil assertion after the signed element",
+         compact_xml(signature_wrapping_evil_after_signed_bytes),
+         WrappingExpectation::ACCEPTED,
+         "",
+         {"_a1"}},
+        {"duplicate ID",
+         compact_xml(signature_wrapping_duplicate_id_bytes),
+         WrappingExpectation::REFUSED,
+         "duplicate_id",
+         {}},
+        {"assertion in Extensions",
+         compact_xml(signature_wrapping_assertion_in_extensions_bytes),
+         WrappingExpectation::ACCEPTED,
+         "",
+         {}},
+        {"Advice with an evil assertion",
+         compact_xml(signature_wrapping_advice_with_evil_bytes),
+         WrappingExpectation::ACCEPTED,
+         "",
+         {}},
+        {"changed Advice",
+         compact_xml(signature_wrapping_advice_changed_bytes),
+         WrappingExpectation::REFUSED,
+         "not_verified",
+         {}},
+        {"Object with an evil assertion",
+         compact_xml(signature_wrapping_object_with_evil_bytes),
+         WrappingExpectation::REFUSED,
+         "not_permitted",
+         {}},
+        {"nested response without Status",
+         compact_xml(signature_wrapping_nested_response_no_status_bytes),
+         WrappingExpectation::UNSIGNED_OR_REFUSED,
+         "",
+         {}},
+        {"comment in text",
+         compact_xml(signature_wrapping_comment_in_text_bytes),
+         WrappingExpectation::REFUSED_WITHOUT_DETAIL,
+         "",
+         {}},
+    };
+    for (const WrappingCase &row : cases) {
+        SUBCASE(row.name) {
+            bool refused = false;
+            std::string detail;
+            bool root_signed = false;
+            std::vector<std::string> assertions;
+            try {
+                VerifiedMessage result =
+                    verify_post_message(encode_base64(row.document), response_expectation());
+                root_signed = result.root_signed;
+                for (xml::Node assertion : top_assertions(result)) {
+                    CHECK_EQ(assertion.all_text().find("evil"), std::string::npos);
+                    assertions.push_back(std::string(assertion.attr("ID").value_or("")));
+                }
+            } catch (const Refusal &refusal) {
+                refused = true;
+                detail = std::string(refusal_detail_text(refusal.detail));
+            } catch (...) {
+                refused = true;
+                detail = "unknown";
             }
-        } catch (const Refusal &refusal) {
-            outcome.refused = true;
-            outcome.detail = std::string(refusal_detail_text(refusal.detail));
-        } catch (...) {
-            outcome.refused = true;
-            outcome.detail = "unknown";
+            switch (row.expectation) {
+            case WrappingExpectation::ACCEPTED:
+                CHECK(!refused);
+                if (!refused) {
+                    CHECK_EQ(assertions, row.assertions);
+                }
+                break;
+            case WrappingExpectation::REFUSED:
+                CHECK(refused);
+                if (refused) {
+                    CHECK_EQ(detail, row.detail);
+                }
+                break;
+            case WrappingExpectation::REFUSED_WITHOUT_DETAIL:
+                CHECK(refused);
+                break;
+            case WrappingExpectation::UNSIGNED_OR_REFUSED:
+                if (!refused) {
+                    CHECK(!root_signed);
+                    CHECK(assertions.empty());
+                }
+                break;
+            }
         }
-        return outcome;
-    };
-
-    const auto check_wrapping_ok = [&](const std::string &xml,
-                                       const std::vector<std::string> &assertion_ids) {
-        WrappingOutcome outcome = wrapping_outcome(xml);
-        CHECK(!outcome.refused);
-        if (!outcome.refused) {
-            CHECK_EQ(outcome.assertions, assertion_ids);
-        }
-    };
-
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-    const auto check_wrapping_refused = [&](const std::string &xml, const std::string &detail) {
-        WrappingOutcome outcome = wrapping_outcome(xml);
-        CHECK(outcome.refused);
-        if (outcome.refused) {
-            CHECK_EQ(outcome.detail, detail);
-        }
-    };
-
-    check_wrapping_ok(signature_wrapping_evil_before_signed, {"_a1"});
-    check_wrapping_ok(signature_wrapping_evil_after_signed, {"_a1"});
-    check_wrapping_refused(signature_wrapping_duplicate_id, "duplicate_id");
-    check_wrapping_ok(signature_wrapping_assertion_in_extensions, {});
-    check_wrapping_ok(signature_wrapping_advice_with_evil, {});
-    check_wrapping_refused(signature_wrapping_advice_changed, "not_verified");
-    check_wrapping_refused(signature_wrapping_object_with_evil, "not_permitted");
-    WrappingOutcome wrapped = wrapping_outcome(signature_wrapping_nested_response_no_status);
-    if (!wrapped.refused) {
-        CHECK(!wrapped.root_signed);
-        CHECK(wrapped.assertions.empty());
     }
-    CHECK(wrapping_outcome(signature_wrapping_comment_in_text).refused);
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
@@ -693,6 +723,9 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
+    static const char response_assertion[] = {
+#embed "fixtures/content/response_assertion.xml" suffix(, '\0')
+    };
     static const char signed_assertion[] = {
 #embed "fixtures/signed_assertion_rsa_sha256.xml" suffix(, '\0')
     };
@@ -708,105 +741,144 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
     static const char signature_response_default_namespace_bytes[] = {
 #embed "fixtures/signature/signed_response_default_namespace.xml" suffix(, '\0')
     };
+    static const char response_wrong_signature_namespace[] = {
+#embed "fixtures/signature/response_assertion_wrong_signature_namespace.xml" suffix(, '\0')
+    };
     const std::string signature_response_default_namespace =
         compact_xml(signature_response_default_namespace_bytes);
     using Action = XmlMutation::Action;
     start_signature_fixture();
 
-    const auto long_uri = [](int length) {
-        return "urn:" + std::string(static_cast<size_t>(length) - 4, 'u');
+    struct AcceptedNamespaceCase {
+        const char *name;
+        std::string fragment;
     };
-    const auto element_a = [](const std::vector<xml::Namespace> &namespaces) {
-        return xml_element_fragment({.name = {"a", ""}, .namespaces = namespaces});
+    const std::vector<AcceptedNamespaceCase> accepted_namespace_cases = {
+        {"namespace URI at the limit",
+         xml_element_fragment(
+             {.name = {"a", ""}, .namespaces = {{"p", "urn:" + std::string(2044, 'u')}}})},
+        {"namespace prefix at the limit",
+         xml_element_fragment(
+             {.name = {"a", ""}, .namespaces = {{std::string(64, 'p'), "urn:x"}}})},
     };
-    expect_verify_ok(encode_base64(response("", element_a({{"p", long_uri(2048)}}))));
-    expect_verify_refused(encode_base64(response("", element_a({{"p", long_uri(2049)}}))),
-                          CODE_LIMIT, "namespace_too_long");
-    expect_verify_ok(encode_base64(response("", element_a({{std::string(64, 'p'), "urn:x"}}))));
-    expect_verify_refused(encode_base64(response("", element_a({{std::string(65, 'p'), "urn:x"}}))),
-                          CODE_LIMIT, "namespace_too_long");
-    expect_verify_refused(
-        encode_base64(response("", std::format(R"XML(<a xmlns="{}"/>)XML", long_uri(3000)))),
-        CODE_LIMIT, "namespace_too_long");
-
-    expect_verify_refused(encode_base64(response("", R"XML(
-        <a xmlns:p="urn:x" xmlns:q="urn:x" p:b="1" q:b="2"/>
-    )XML")),
-                          CODE_MALFORMED, "not_xml");
-
-    for (const char *fixture :
-         {signed_response_evil_prefix, signed_response_evil_default, signed_response_evil_no_ns}) {
-        VerifiedMessage result =
-            verify_post_message(encode_base64(fixture), response_expectation());
-        CHECK(top_assertions(result).empty());
+    for (const AcceptedNamespaceCase &row : accepted_namespace_cases) {
+        SUBCASE(row.name) {
+            const XmlMutation append = {
+                .action = Action::APPEND_FRAGMENT,
+                .xpath = "/samlp:Response",
+                .fragment = row.fragment,
+            };
+            expect_verify_ok(encode_base64(mutate_test_xml(response_assertion, {append})));
+        }
     }
 
-    const std::string wrong_namespace_signature = R"XML(
-        <ds:Signature xmlns:ds="urn:evil">
-            <ds:SignedInfo>
-                <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
-                <ds:SignatureMethod
-                    Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
-                <ds:Reference URI="#_a1">
-                    <ds:Transforms>
-                        <ds:Transform
-                            Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
-                        <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
-                    </ds:Transforms>
-                    <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
-                    <ds:DigestValue>AAAA</ds:DigestValue>
-                </ds:Reference>
-            </ds:SignedInfo>
-            <ds:SignatureValue>AAAA</ds:SignatureValue>
-            <ds:KeyInfo>
-                <ds:X509Data/>
-            </ds:KeyInfo>
-        </ds:Signature>
-    )XML";
-    VerifiedMessage wrong_namespace =
-        verify_post_message(encode_base64(response("", assertion("_a1", "", "user@example.org",
-                                                                 wrong_namespace_signature))),
-                            response_expectation());
-    CHECK(top_assertions(wrong_namespace).empty());
-    CHECK_EQ(wrong_namespace.removed.size(), 1);
-    if (wrong_namespace.removed.size() == 1) {
-        CHECK_EQ(wrong_namespace.removed[0].name, "Assertion");
-        CHECK_EQ(wrong_namespace.removed[0].id, "_a1");
-        CHECK_EQ(wrong_namespace.removed[0].reason, SignatureReason::NOT_SIGNED);
+    struct RefusedNamespaceCase {
+        const char *name;
+        std::string fragment;
+        int32_t code;
+        const char *detail;
+    };
+    const std::vector<RefusedNamespaceCase> refused_namespace_cases = {
+        {"namespace URI above the limit",
+         xml_element_fragment(
+             {.name = {"a", ""}, .namespaces = {{"p", "urn:" + std::string(2045, 'u')}}}),
+         CODE_LIMIT, "namespace_too_long"},
+        {"namespace prefix above the limit",
+         xml_element_fragment({.name = {"a", ""}, .namespaces = {{std::string(65, 'p'), "urn:x"}}}),
+         CODE_LIMIT, "namespace_too_long"},
+        {"default namespace URI above the limit",
+         std::format(R"XML(<a xmlns="{}"/>)XML", "urn:" + std::string(2996, 'u')), CODE_LIMIT,
+         "namespace_too_long"},
+        {"duplicate namespace URI", R"XML(<a xmlns:p="urn:x" xmlns:q="urn:x" p:b="1" q:b="2"/>)XML",
+         CODE_MALFORMED, "not_xml"},
+    };
+    for (const RefusedNamespaceCase &row : refused_namespace_cases) {
+        SUBCASE(row.name) {
+            const XmlMutation append = {
+                .action = Action::APPEND_FRAGMENT,
+                .xpath = "/samlp:Response",
+                .fragment = row.fragment,
+            };
+            const std::string document = mutate_test_xml(response_assertion, {append});
+            expect_verify_refused(encode_base64(document), row.code, row.detail);
+        }
     }
 
-    expect_verify_ok(
-        encode_base64(response("", xml_element_fragment({.name = {"a", ""},
-                                                         .attributes = {{{"ID", "urn:x"}, "_r1"}},
-                                                         .namespaces = {{"p", "urn:x"}}}))));
-
-    expect_verify_refused(encode_base64(signature_response_default_namespace), CODE_ISSUER,
-                          "no_issuer");
-
-    const XmlMutation duplicate_id_mutation = {
-        .action = Action::APPEND_FRAGMENT,
-        .xpath = "/samlp:Response",
-        .fragment = assertion("_a1", "", "evil"),
+    struct EvilAssertionCase {
+        const char *name;
+        const char *document;
     };
-    const std::string duplicate_id = mutate_test_xml(signed_assertion, {duplicate_id_mutation});
-    expect_verify_refused(encode_base64(duplicate_id), CODE_MALFORMED, "duplicate_id");
+    const std::vector<EvilAssertionCase> evil_assertion_cases = {
+        {"prefixed wrong assertion namespace", signed_response_evil_prefix},
+        {"default wrong assertion namespace", signed_response_evil_default},
+        {"unqualified wrong assertion namespace", signed_response_evil_no_ns},
+    };
+    for (const EvilAssertionCase &row : evil_assertion_cases) {
+        SUBCASE(row.name) {
+            VerifiedMessage result =
+                verify_post_message(encode_base64(row.document), response_expectation());
+            CHECK(top_assertions(result).empty());
+        }
+    }
 
-    const std::string xml_id_element =
-        xml_element_fragment({.name = {"e", ""}, .attributes = {{{"id", xml::NS_XML}, "_a1"}}});
-    const XmlMutation xml_id_extension_mutation = {
-        .action = Action::APPEND_FRAGMENT,
-        .xpath = "//samlp:Extensions",
-        .fragment = xml_id_element,
-    };
-    const std::string xml_id_extension = xml_fragment_with_namespaces(
-        {.name = xml::SAMLP.Extensions}, {{"samlp", xml::NS_SAMLP}}, {xml_id_extension_mutation});
-    const XmlMutation xml_id_mutation = {
-        .action = Action::INSERT_BEFORE_FRAGMENT,
-        .xpath = "/samlp:Response/samlp:Status",
-        .fragment = xml_id_extension,
-    };
-    const std::string xml_id = mutate_test_xml(signed_assertion, {xml_id_mutation});
-    expect_verify_refused(encode_base64(xml_id), CODE_MALFORMED, "xml_id");
+    SUBCASE("signature in a wrong namespace removes the assertion") {
+        VerifiedMessage wrong_namespace = verify_post_message(
+            encode_base64(response_wrong_signature_namespace), response_expectation());
+        CHECK(top_assertions(wrong_namespace).empty());
+        CHECK_EQ(wrong_namespace.removed.size(), 1);
+        if (wrong_namespace.removed.size() == 1) {
+            CHECK_EQ(wrong_namespace.removed[0].name, "Assertion");
+            CHECK_EQ(wrong_namespace.removed[0].id, "_a1");
+            CHECK_EQ(wrong_namespace.removed[0].reason, SignatureReason::NOT_SIGNED);
+        }
+    }
+
+    SUBCASE("namespace-qualified ID attribute") {
+        const XmlMutation append = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment = R"XML(<a xmlns:p="urn:x" p:ID="_r1"/>)XML",
+        };
+        expect_verify_ok(encode_base64(mutate_test_xml(response_assertion, {append})));
+    }
+
+    SUBCASE("default namespace response has no issuer") {
+        expect_verify_refused(encode_base64(signature_response_default_namespace), CODE_ISSUER,
+                              "no_issuer");
+    }
+
+    SUBCASE("duplicate assertion ID") {
+        const XmlMutation duplicate_id_mutation = {
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "/samlp:Response",
+            .fragment = R"XML(
+                <saml:Assertion ID="_a1" Version="2.0" IssueInstant="2026-01-01T00:00:00Z">
+                    <saml:Issuer>https://idp.example.org/idp</saml:Issuer>
+                    <saml:AttributeStatement>
+                        <saml:Attribute Name="mail">
+                            <saml:AttributeValue>evil</saml:AttributeValue>
+                        </saml:Attribute>
+                    </saml:AttributeStatement>
+                </saml:Assertion>
+            )XML",
+        };
+        const std::string document = mutate_test_xml(signed_assertion, {duplicate_id_mutation});
+        expect_verify_refused(encode_base64(document), CODE_MALFORMED, "duplicate_id");
+    }
+
+    SUBCASE("xml:id attribute") {
+        const XmlMutation xml_id_mutation = {
+            .action = Action::INSERT_BEFORE_FRAGMENT,
+            .xpath = "/samlp:Response/samlp:Status",
+            .fragment = R"XML(
+                <samlp:Extensions>
+                    <e xml:id="_a1"/>
+                </samlp:Extensions>
+            )XML",
+        };
+        const std::string document = mutate_test_xml(signed_assertion, {xml_id_mutation});
+        expect_verify_refused(encode_base64(document), CODE_MALFORMED, "xml_id");
+    }
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {

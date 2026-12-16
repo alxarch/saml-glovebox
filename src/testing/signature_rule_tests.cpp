@@ -59,67 +59,83 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     };
     start_signature_fixture();
     Settings base = fixture_settings();
-
     start_process(base);
 
-    VerifiedMessage encrypted =
-        verify_post_message(encode_base64(signed_response_encrypted_plain), response_expectation());
-    CHECK_EQ(encrypted.not_decrypted, 1);
-    CHECK_EQ(encrypted.decrypted, 0);
-    CHECK(top_assertions(encrypted).empty());
-
-    VerifiedMessage both = verify_post_message(encode_base64(signed_response_signed_assertion),
-                                               policy_expectation(SignaturePolicy::BOTH));
-    CHECK_EQ(both.signatures.size(), 2);
-    if (both.signatures.size() == 2) {
-        CHECK_EQ(both.signatures[0].id, "_r1");
-        CHECK_EQ(both.signatures[1].id, "_a1");
+    SUBCASE("encrypted assertion without data") {
+        VerifiedMessage encrypted = verify_post_message(
+            encode_base64(signed_response_encrypted_plain), response_expectation());
+        CHECK_EQ(encrypted.not_decrypted, 1);
+        CHECK_EQ(encrypted.decrypted, 0);
+        CHECK(top_assertions(encrypted).empty());
     }
 
-    expect_verify_refused(encode_base64(signed_response_other_signer), CODE_SIGNATURE,
-                          "not_verified");
-    CHECK(xml_has_element(signed_response_other_signer_cert, "//ds:X509Certificate"));
-    expect_verify_refused(encode_base64(signed_response_other_signer_cert), CODE_SIGNATURE,
-                          "not_verified");
-
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_two_certs);
-    start_process(base);
-    VerifiedMessage certificates =
-        verify_post_message(encode_base64(signed_response), response_expectation());
-    const std::optional<std::string> certificate_bytes = decode_base64(certificate_base64);
-    CHECK(certificate_bytes.has_value());
-    if (certificate_bytes.has_value()) {
-        Certificate certificate = certificate_from_der(certificate_bytes.value());
-        CHECK_EQ(certificates.signatures.size(), 1);
-        if (certificates.signatures.size() == 1) {
-            CHECK_EQ(certificates.signatures[0].certificate_sha256, certificate.sha256);
+    SUBCASE("response and assertion signatures") {
+        VerifiedMessage both = verify_post_message(encode_base64(signed_response_signed_assertion),
+                                                   policy_expectation(SignaturePolicy::BOTH));
+        CHECK_EQ(both.signatures.size(), 2);
+        if (both.signatures.size() == 2) {
+            CHECK_EQ(both.signatures[0].id, "_r1");
+            CHECK_EQ(both.signatures[1].id, "_a1");
         }
     }
 
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_ec);
-    start_process(base);
-    VerifiedMessage ec =
-        verify_post_message(encode_base64(signed_response_ec), response_expectation());
-    CHECK(ec.root_signed);
+    SUBCASE("other signer") {
+        expect_verify_refused(encode_base64(signed_response_other_signer), CODE_SIGNATURE,
+                              "not_verified");
+        CHECK(xml_has_element(signed_response_other_signer_cert, "//ds:X509Certificate"));
+        expect_verify_refused(encode_base64(signed_response_other_signer_cert), CODE_SIGNATURE,
+                              "not_verified");
+    }
 
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
-               idp_metadata_eight_idp_last);
-    start_process(base);
-    VerifiedMessage eight =
-        verify_post_message(encode_base64(signed_response), response_expectation());
-    CHECK_EQ(eight.metadata.certificates_ignored, 0);
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
-               idp_metadata_eight_ignored);
-    start_process(base);
-    VerifiedMessage ignored =
-        verify_post_message(encode_base64(signed_response), response_expectation());
-    CHECK_EQ(ignored.metadata.certificates_ignored, 1);
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
-               idp_metadata_nine_idp_ignored);
-    start_process(base);
-    expect_verify_refused(encode_base64(signed_response), CODE_SIGNATURE, "not_verified");
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
-    start_process(base);
+    SUBCASE("signing certificate selection") {
+        write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+                   idp_metadata_two_certs);
+        start_process(base);
+        VerifiedMessage certificates =
+            verify_post_message(encode_base64(signed_response), response_expectation());
+        const std::optional<std::string> certificate_bytes = decode_base64(certificate_base64);
+        CHECK(certificate_bytes.has_value());
+        if (certificate_bytes.has_value()) {
+            Certificate certificate = certificate_from_der(certificate_bytes.value());
+            CHECK_EQ(certificates.signatures.size(), 1);
+            if (certificates.signatures.size() == 1) {
+                CHECK_EQ(certificates.signatures[0].certificate_sha256, certificate.sha256);
+            }
+        }
+    }
+
+    SUBCASE("ECDSA signing certificate") {
+        write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_ec);
+        start_process(base);
+        VerifiedMessage ec =
+            verify_post_message(encode_base64(signed_response_ec), response_expectation());
+        CHECK(ec.root_signed);
+    }
+
+    SUBCASE("eight certificates with the IDP certificate last") {
+        write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+                   idp_metadata_eight_idp_last);
+        start_process(base);
+        VerifiedMessage eight =
+            verify_post_message(encode_base64(signed_response), response_expectation());
+        CHECK_EQ(eight.metadata.certificates_ignored, 0);
+    }
+
+    SUBCASE("eight used certificates and one ignored") {
+        write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+                   idp_metadata_eight_ignored);
+        start_process(base);
+        VerifiedMessage ignored =
+            verify_post_message(encode_base64(signed_response), response_expectation());
+        CHECK_EQ(ignored.metadata.certificates_ignored, 1);
+    }
+
+    SUBCASE("nine certificates with the IDP certificate ninth") {
+        write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
+                   idp_metadata_nine_idp_ignored);
+        start_process(base);
+        expect_verify_refused(encode_base64(signed_response), CODE_SIGNATURE, "not_verified");
+    }
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "message size limit") {
