@@ -470,104 +470,6 @@ bool logout_needs_session_index(Profile profile, Role requester_role) {
     return true; // fail closed for a profile that has no rule yet
 }
 
-bool permits_signature_method(Profile profile, SignatureMethod method) {
-    switch (profile) {
-    case Profile::WEB_SSO:
-        return true;
-    case Profile::SAML2INT:
-        return method == SignatureMethod::RSA_SHA256 || method == SignatureMethod::ECDSA_SHA256;
-    case Profile::EIDAS:
-        switch (method) {
-        case SignatureMethod::RSA_PSS_SHA256:
-        case SignatureMethod::RSA_PSS_SHA384:
-        case SignatureMethod::RSA_PSS_SHA512:
-        case SignatureMethod::ECDSA_SHA256:
-        case SignatureMethod::ECDSA_SHA384:
-        case SignatureMethod::ECDSA_SHA512:
-            return true;
-        case SignatureMethod::RSA_SHA1:
-        case SignatureMethod::RSA_SHA224:
-        case SignatureMethod::RSA_SHA256:
-        case SignatureMethod::RSA_SHA384:
-        case SignatureMethod::RSA_SHA512:
-        case SignatureMethod::ECDSA_SHA1:
-        case SignatureMethod::ECDSA_SHA224:
-            return false;
-        }
-        return false;
-    }
-    return false;
-}
-
-bool permits_digest(Profile profile, DigestMethod method) {
-    switch (profile) {
-    case Profile::WEB_SSO:
-        return true;
-    case Profile::SAML2INT:
-        return method == DigestMethod::SHA256;
-    case Profile::EIDAS:
-        switch (method) {
-        case DigestMethod::SHA256:
-        case DigestMethod::SHA384:
-        case DigestMethod::SHA512:
-            return true;
-        case DigestMethod::SHA1:
-        case DigestMethod::SHA224:
-            return false;
-        }
-        return false;
-    }
-    return false;
-}
-
-bool permits_encryption_method(Profile profile, EncryptionMethod method) {
-    switch (profile) {
-    case Profile::WEB_SSO:
-        return true;
-    case Profile::SAML2INT:
-    case Profile::EIDAS:
-        return method == EncryptionMethod::AES128_GCM || method == EncryptionMethod::AES256_GCM;
-    }
-    return false;
-}
-
-bool permits_key_transport(Profile profile, KeyTransportMethod method) {
-    switch (profile) {
-    case Profile::WEB_SSO:
-        return true;
-    case Profile::SAML2INT:
-        return method == KeyTransportMethod::RSA_OAEP_MGF1P ||
-               method == KeyTransportMethod::RSA_OAEP;
-    case Profile::EIDAS:
-        return method == KeyTransportMethod::RSA_OAEP;
-    }
-    return false;
-}
-
-bool permits_key_agreement(Profile profile) {
-    switch (profile) {
-    case Profile::WEB_SSO:
-        return true;
-    case Profile::SAML2INT:
-        return false;
-    case Profile::EIDAS:
-        return true;
-    }
-    return false;
-}
-
-std::string algorithm_rule(Profile profile) {
-    switch (profile) {
-    case Profile::WEB_SSO:
-        return "";
-    case Profile::SAML2INT:
-        return "saml2int-SDP-ALG01";
-    case Profile::EIDAS:
-        return "eidas-ALG-01";
-    }
-    return "";
-}
-
 void check_start(const Settings &settings, const RoleDescriptor &entity) {
     if (named(settings.profile, Profile::SAML2INT)) {
         check_saml2int_start(settings, entity);
@@ -831,8 +733,7 @@ static void check_eidas_authn_request(const AuthnRequestCreateParams &params,
 }
 
 void check_authn_request_create(const AuthnRequestCreateParams &params, Profile profile,
-                                Binding destination_binding,
-                                const RoleDescriptor &local_entity) {
+                                Binding destination_binding, const RoleDescriptor &local_entity) {
     switch (profile) {
     case Profile::WEB_SSO:
         if (params.options.eidas.has_value()) {

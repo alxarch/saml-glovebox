@@ -30,7 +30,6 @@
 #include "limits.hpp"
 #include "log.hpp"
 #include "metadata.hpp"
-#include "process.hpp"
 #include "publish_common.hpp"
 #include "refusal.hpp"
 #include "version.hpp"
@@ -460,7 +459,7 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     if (sha256_hex(bytes.value()) != selected.hash.hex) {
         throw malformed("descriptor_hash", "the bytes of the descriptor are not those of its name");
     }
-        xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, Limits{});
+    xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, Limits{});
     xml::prepare_descriptor(document.get(), time_text(selected.valid_until));
     // Change 7 (section 13.5.14): each logo with a path gets the URL assets_base_url +
     // path.

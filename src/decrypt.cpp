@@ -20,7 +20,6 @@
 #include "handles.hpp"
 #include "keys.hpp"
 #include "limits.hpp"
-#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 
 // Makes the keys manager of one private key, with the name `name`.
@@ -842,8 +841,7 @@ static bool is_one_element(xmlNode *first, const xml::Name &expected) {
 }
 
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
-                     const DecryptionKeys &keys, const Limits &limits,
-                     profiles::Profile profile) {
+                     const DecryptionKeys &keys, const Limits &limits, profiles::Profile profile) {
     std::optional<xml::Node> found_data = element.find_one_child(xml::XENC.EncryptedData);
     if (!found_data.has_value()) {
         return false;

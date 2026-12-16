@@ -45,7 +45,7 @@ SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor, const std::s
 // caller adds a signature. Throws an internal error for a certificate of a file: the
 // caller resolves the descriptor first.
 xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance,
-                         const Limits &limits);
+                          const Limits &limits);
 
 // The descriptor and the issuance data of an XML document.
 struct ReadDescriptor {

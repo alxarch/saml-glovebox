@@ -8,10 +8,12 @@
 #include "descriptor.hpp"
 #include "descriptor_model.hpp"
 #include "descriptor_xml.hpp"
+#include "limits.hpp"
 
 // `xml` is the write of `resolved` with the issuance data `issuance` and a signature of the
 // root. Throws an internal error with descriptor-SELF-01 if the strict reader does not give
 // `resolved` and `issuance` again, and an internal error if the signature does not verify
 // with `certificate`.
 void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
-                        const DescriptorIssuance &issuance, const Certificate &certificate);
+                        const DescriptorIssuance &issuance, const Certificate &certificate,
+                        const Limits &limits);

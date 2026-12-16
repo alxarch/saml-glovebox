@@ -32,8 +32,8 @@
 #include "../xml/names.hpp"
 #include "../xml/xml.hpp"
 #include "signature_fixtures.hpp"
-#include "signature_test_sections.hpp"
 #include "signature_support.hpp"
+#include "signature_test_sections.hpp"
 #include "text_test_support.hpp"
 #include "unit_tests.hpp"
 
@@ -56,7 +56,7 @@ std::string prefixes(int count) {
 }
 
 std::optional<SignatureReason> invalid_reason(const std::string &xml) {
-    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES, limits());
+    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES, Limits{});
     xml::register_ids(document.get());
     xml::Node root = xml::root_of(document.get());
     std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
@@ -69,7 +69,7 @@ std::optional<SignatureReason> invalid_reason(const std::string &xml) {
         .signature = signature.value(),
         .position = ElementPosition::ROOT,
         .certificates = certificates,
-        .limits = limits(),
+        .limits = Limits{},
         .profile = profiles::WEB_SSO,
     });
     const InvalidSignature *invalid = invalid_signature(result);
@@ -564,8 +564,6 @@ void run_limit_setting_signature_tests() {
 } // namespace
 
 void run_signature_tests() {
-    use_default_limits();
-
     run_test("signature examination before xmlsec", [&] {
         // SignatureRuleTest: the examination before xmlsec.
         expect_invalid(response(fake_signature("_r1", INCLUSIVE)), SignatureReason::NOT_PERMITTED);

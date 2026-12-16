@@ -162,40 +162,39 @@ void run_worst_tests() {
                                       "\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference>";
         const std::vector<RemovalCase> cases = {
             {"XPointer expression",
-             response("",
-                      "<samlp:Extensions>" +
-                          signed_element(
-                              "_s0", "",
-                              fake_signature(
-                                  "_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, std::nullopt,
-                                  "#xpointer(//*[count(//*)&gt;0])")) +
-                          "</samlp:Extensions>"),
+             response("", "<samlp:Extensions>" +
+                              signed_element("_s0", "",
+                                             fake_signature("_s0", EXCLUSIVE, RSA_SHA256,
+                                                            DIGEST_SHA256, std::nullopt,
+                                                            "#xpointer(//*[count(//*)&gt;0])")) +
+                              "</samlp:Extensions>"),
              SignatureReason::WRONG_REFERENCE, 1},
             {"200 transforms",
-             response("", "<samlp:Extensions>" +
-                      signed_element("_s0", "",
-                                     fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                                    repeat(transform(EXCLUSIVE), 200))) +
-                      "</samlp:Extensions>"),
+             response("",
+                      "<samlp:Extensions>" +
+                          signed_element("_s0", "",
+                                         fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                                        repeat(transform(EXCLUSIVE), 200))) +
+                          "</samlp:Extensions>"),
              SignatureReason::NOT_PERMITTED, 1},
             {"manifest with 200 references",
              response("",
                       "<samlp:Extensions>" +
-                          signed_element(
-                              "_s0", "",
-                              fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                             std::nullopt, std::nullopt, "",
-                                             "<ds:Object><ds:Manifest>" + repeat(reference, 200) +
-                                                 "</ds:Manifest></ds:Object>")) +
+                          signed_element("_s0", "",
+                                         fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                                        std::nullopt, std::nullopt, "",
+                                                        "<ds:Object><ds:Manifest>" +
+                                                            repeat(reference, 200) +
+                                                            "</ds:Manifest></ds:Object>")) +
                           "</samlp:Extensions>"),
              SignatureReason::NOT_PERMITTED, 1},
             {"200 references in a signature",
              response("", "<samlp:Extensions>" +
-                      signed_element("_s0", "",
-                                     fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                                    std::nullopt, std::nullopt,
-                                                    repeat(reference, 199))) +
-                      "</samlp:Extensions>"),
+                              signed_element("_s0", "",
+                                             fake_signature("_s0", EXCLUSIVE, RSA_SHA256,
+                                                            DIGEST_SHA256, std::nullopt,
+                                                            std::nullopt, repeat(reference, 199))) +
+                              "</samlp:Extensions>"),
              SignatureReason::WRONG_REFERENCE, 1},
         };
         for (const RemovalCase &row : cases) {
@@ -238,9 +237,9 @@ void run_worst_tests() {
         const std::string signature =
             fake_signature("_s1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
                            transform(ENVELOPED) + transform(EXCLUSIVE, includes));
-        VerifiedMessage result = verify_ok(
-            response("", "<samlp:Extensions>" + signed_element("_s1", "", signature) +
-                             "</samlp:Extensions>"));
+        VerifiedMessage result =
+            verify_ok(response("", "<samlp:Extensions>" + signed_element("_s1", "", signature) +
+                                       "</samlp:Extensions>"));
         check_removed(result.removed, 1, SignatureReason::NOT_PERMITTED);
     });
 }

@@ -210,12 +210,10 @@ static const PostInput *post_input(const MessageInput &message) {
 // value of a form field. A redirect must have the message in the parameter `field`, which
 // is SAMLRequest for a request and SAMLResponse for a response.
 static VerifiedMessage verify_message(const MessageInput &message, const Expectation &expectation,
-                                      const std::string &field,
-                                      const VerificationPolicy &policy) {
+                                      const std::string &field, const VerificationPolicy &policy) {
     const RedirectInput *redirect = redirect_input(message);
     if (redirect != nullptr) {
-        VerifiedMessage verified =
-            verify_redirect_message(redirect->query, expectation, policy);
+        VerifiedMessage verified = verify_redirect_message(redirect->query, expectation, policy);
         if (!verified.redirect.has_value()) {
             throw internal_error("redirect", "a message of a redirect has no query string");
         }

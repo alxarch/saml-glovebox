@@ -138,7 +138,8 @@ void run_metadata_signature_tests() {
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
     CHECK(signed_result.root_signed);
 
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), SIGNED_METADATA_WITHOUT_ID);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+               SIGNED_METADATA_WITHOUT_ID);
     start_process(signed_settings);
     VerifiedMessage without_id_result =
         verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
@@ -150,7 +151,8 @@ void run_metadata_signature_tests() {
     start_process(base);
     expect_verify_ok(encode_base64(SIGNED_RESPONSE));
 
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), SIGNED_METADATA_OTHER_SIGNER);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+               SIGNED_METADATA_OTHER_SIGNER);
     start_process(signed_settings);
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
 

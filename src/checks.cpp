@@ -47,8 +47,7 @@ static void check_identity(xml::Node element, int64_t now, int64_t skew) {
 static void check_message_age(xml::Node root, const CheckPolicy &policy) {
     std::optional<int64_t> issued =
         root.attr("IssueInstant").transform(trim).transform(expect_unix_seconds);
-    int64_t oldest =
-        policy.now - policy.max_message_age_seconds - policy.clock_skew_seconds;
+    int64_t oldest = policy.now - policy.max_message_age_seconds - policy.clock_skew_seconds;
     if (issued.has_value() && issued.value() < oldest) {
         throw condition_error("time", "the message is older than the maximum age");
     }
@@ -80,8 +79,7 @@ static void check_conditions(xml::Node assertion, const CheckPolicy &policy) {
     if (conditions.exists()) {
         std::optional<int64_t> not_before =
             conditions.attr("NotBefore").transform(trim).transform(expect_unix_seconds);
-        if (not_before.has_value() &&
-            not_before.value() > policy.now + policy.clock_skew_seconds) {
+        if (not_before.has_value() && not_before.value() > policy.now + policy.clock_skew_seconds) {
             throw condition_error("time", "the assertion is not yet valid");
         }
         std::optional<int64_t> not_on_or_after =

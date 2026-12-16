@@ -13,8 +13,8 @@
 #include "descriptor_xml.hpp"
 #include "files.hpp"
 #include "limits.hpp"
-#include "metadata_dir.hpp"
 #include "metadata.hpp"
+#include "metadata_dir.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "times.hpp"
@@ -39,10 +39,6 @@ void expect_role(Role role) {
         throw method_not_for_role("the method is for a local entity with the role " +
                                   std::string(role_text(role)));
     }
-}
-
-const Limits &limits() {
-    return state.settings.limits;
 }
 
 MetadataPolicy make_metadata_policy(int64_t now) {
@@ -186,21 +182,6 @@ static void read_local_descriptor() {
                                "the descriptor: " +
                                refusal.message);
     }
-}
-
-void use_default_limits() {
-    state.settings.limits = {
-        .elements = DEFAULT_ELEMENTS,
-        .attributes = DEFAULT_ATTRIBUTES,
-        .namespaces = DEFAULT_NAMESPACES,
-        .namespace_uri_bytes = DEFAULT_NAMESPACE_URI_BYTES,
-        .namespace_prefix_bytes = DEFAULT_NAMESPACE_PREFIX_BYTES,
-        .inclusive_prefixes = DEFAULT_INCLUSIVE_PREFIXES,
-        .signatures = DEFAULT_SIGNATURES,
-        .nested_levels = DEFAULT_NESTED_LEVELS,
-        .encrypted_in_child = DEFAULT_ENCRYPTED_IN_CHILD,
-        .certificates = DEFAULT_CERTIFICATES,
-    };
 }
 
 void start_process(const Settings &settings) {

@@ -27,8 +27,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params,
 // response.create: builds a Response of the local entity for one service provider, with
 // zero or more assertions, signs it, encrypts the assertions if the settings say so, and
 // encodes it for HTTP-POST.
-EncodedMessage response_create(const ResponseCreateParams &params,
-                               const CreationContext &context);
+EncodedMessage response_create(const ResponseCreateParams &params, const CreationContext &context);
 
 // logout_request.create and logout_response.create: build, sign and encode a logout
 // message for a peer.

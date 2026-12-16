@@ -8,7 +8,6 @@
 #include "base64.hpp"
 #include "decrypt.hpp"
 #include "limits.hpp"
-#include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
 #include "xml/xml.hpp"
@@ -236,9 +235,8 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
         bool covered = walk.query_signed || walk.signed_depth > 0 || is_signed;
         bool permitted = covered || !walk.policy.decrypt_signed_only;
         if (!permitted ||
-            !decrypt_element(element.raw, walk.counts, walk.key_operations,
-                             walk.policy.decryption, walk.policy.limits,
-                             walk.message.profile)) {
+            !decrypt_element(element.raw, walk.counts, walk.key_operations, walk.policy.decryption,
+                             walk.policy.limits, walk.message.profile)) {
             // No key decrypts it: it can be for a different recipient. It stays encrypted.
             walk.message.not_decrypted = walk.message.not_decrypted + 1;
             return;
@@ -294,8 +292,7 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     VerifiedMessage message;
     message.redirect = redirect;
     xml::Counts counts;
-    message.document =
-        xml::parse_counted(xml, MAX_MESSAGE_BYTES, counts, verification.limits);
+    message.document = xml::parse_counted(xml, MAX_MESSAGE_BYTES, counts, verification.limits);
     xml::register_ids(message.document.get());
     xml::Node root = xml::root_of(message.document.get());
 

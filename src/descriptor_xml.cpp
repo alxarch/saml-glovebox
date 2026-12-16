@@ -388,7 +388,7 @@ static xml::Element contact_element(const Contact &contact) {
 }
 
 xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance,
-                         const Limits &limits) {
+                          const Limits &limits) {
     const SamlForm &form = descriptor.form;
     xml::Element root = {
         .name = xml::MD.EntityDescriptor,

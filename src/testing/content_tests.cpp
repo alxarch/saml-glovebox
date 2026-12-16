@@ -9,7 +9,6 @@
 
 #include "../content.hpp"
 #include "../limits.hpp"
-#include "../process.hpp"
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/names.hpp"
@@ -57,7 +56,7 @@ std::string logout_request(const std::string &content) {
 
 VerifiedMessage message(const std::string &xml, bool root_signed) {
     VerifiedMessage result;
-    result.document = xml::parse(xml, MAX_MESSAGE_BYTES, limits());
+    result.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
     result.root_signed = root_signed;
     return result;
 }
@@ -86,8 +85,7 @@ Assertion parse_response_assertion(const std::string &content, const std::string
     return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE, xml::MISSING);
 }
 
-void expect_refused(const std::function<void()> &action, int32_t code,
-                    const std::string &detail) {
+void expect_refused(const std::function<void()> &action, int32_t code, const std::string &detail) {
     bool refused = false;
     try {
         (void)action();
@@ -220,11 +218,27 @@ void run_advice_content_tests() {
     }
 }
 
+void run_content_policy_tests() {
+    run_test("the SessionIndex rule follows the explicit local role", [] {
+        VerifiedMessage verified =
+            message(logout_request("<saml:Issuer>https://idp.example.org/idp</saml:Issuer>"
+                                   "<saml:NameID>alice</saml:NameID>"),
+                    true);
+        xml::Node root = xml::root_of(verified.document.get());
+        const profiles::Selection profiles;
+        ContentPolicy as_idp = {.profiles = profiles, .local_role = Role::IDP};
+        ContentPolicy as_sp = {.profiles = profiles, .local_role = Role::SP};
+        expect_refused([&] { (void)LogoutRequestDetails::from_element(verified, root, as_idp); },
+                       CODE_MALFORMED, "session_index");
+        CHECK(LogoutRequestDetails::from_element(verified, root, as_sp).session_indexes.empty());
+    });
+}
+
 } // namespace
 
 void run_content_tests() {
-    use_default_limits();
     run_authn_request_content_tests();
     run_response_content_tests();
     run_advice_content_tests();
+    run_content_policy_tests();
 }

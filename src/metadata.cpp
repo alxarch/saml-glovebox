@@ -26,8 +26,8 @@ std::string metadata_path(const std::string &directory, const std::string &entit
 // signature rules of a message apply: one reference to the root, the permitted transforms
 // and algorithms. The signature covers the whole document, so its PrefixList applies to every
 // descendant. Nothing if the signature is absent or not valid.
-static std::optional<ValuePrefixCoverage> metadata_signature_coverage(
-    xmlDoc *document, const MetadataPolicy &policy) {
+static std::optional<ValuePrefixCoverage>
+metadata_signature_coverage(xmlDoc *document, const MetadataPolicy &policy) {
     switch (policy.trust) {
     case MetadataTrust::SOURCE:
         return ValuePrefixCoverage::unrestricted();
@@ -77,8 +77,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
     const std::string name = metadata_file_name(entity_id);
     metadata.path = policy.directory + "/" + name;
 
-    MetadataFile file =
-        read_metadata_file(policy.directory_fd.value, name, MAX_METADATA_BYTES);
+    MetadataFile file = read_metadata_file(policy.directory_fd.value, name, MAX_METADATA_BYTES);
     switch (file.status) {
     case MetadataFileStatus::OK:
         break;

@@ -187,8 +187,7 @@ static EncodedMessage encode_message(const MessageToEncode &message,
         std::string xml = serialize(message.document);
         check_own_message(xml, RootSignature::ALLOW_ABSENT, signing);
         result.query =
-            encode_redirect(xml, message.form_field, message.relay_state, query_signature,
-                            signing);
+            encode_redirect(xml, message.form_field, message.relay_state, query_signature, signing);
     }
     return result;
 }
@@ -353,8 +352,8 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params,
         }
         const EidasRequest &eidas_request = options.eidas.value();
         std::optional<SpType> sp_type = context.signing.local_entity.sp_type.has_value()
-                                           ? context.signing.local_entity.sp_type
-                                           : eidas_request.sp_type;
+                                            ? context.signing.local_entity.sp_type
+                                            : eidas_request.sp_type;
         if (!sp_type.has_value()) {
             throw invalid_params("sp_type", "eidas-REQ-07",
                                  "the metadata or the request must give SPType");
@@ -402,16 +401,18 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params,
     }
 
     xml::Doc document = xml::build_document(request, context.signing.limits);
-    return encode_message({
-        .document = document.get(),
-        .id = id,
-        .issue_instant = issue_instant,
-        .binding = destination.binding,
-        .destination = destination.location,
-        .form_field = "SAMLRequest",
-        .relay_state = params.relay_state,
-        .sign = sign,
-    }, context.signing);
+    return encode_message(
+        {
+            .document = document.get(),
+            .id = id,
+            .issue_instant = issue_instant,
+            .binding = destination.binding,
+            .destination = destination.location,
+            .form_field = "SAMLRequest",
+            .relay_state = params.relay_state,
+            .sign = sign,
+        },
+        context.signing);
 }
 
 // ---- response.create ----
@@ -690,8 +691,7 @@ static bool certificate_suits_key_transport(const Certificate &certificate,
     return false;
 }
 
-EncodedMessage response_create(const ResponseCreateParams &params,
-                               const CreationContext &context) {
+EncodedMessage response_create(const ResponseCreateParams &params, const CreationContext &context) {
     expect_local_role(context.signing.local_entity, Role::IDP);
 
     // A response with the status "success" has assertions, and a different status has none.
@@ -804,8 +804,7 @@ EncodedMessage response_create(const ResponseCreateParams &params,
     size_t encrypted_count = 0;
     if (encrypt) {
         // The signatures of the assertions cannot be examined after the encryption.
-        check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT,
-                          context.signing);
+        check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT, context.signing);
         for (xml::Node assertion : xml::root_of(document.get()).children(xml::SAML.Assertion)) {
             encrypt_element({
                 .element = assertion.raw,
@@ -818,15 +817,17 @@ EncodedMessage response_create(const ResponseCreateParams &params,
         }
     }
 
-    EncodedMessage result = encode_message({
-        .document = document.get(),
-        .id = id,
-        .issue_instant = issue_instant,
-        .binding = Binding::POST,
-        .destination = location,
-        .form_field = "SAMLResponse",
-        .sign = sign_response,
-    }, context.signing);
+    EncodedMessage result = encode_message(
+        {
+            .document = document.get(),
+            .id = id,
+            .issue_instant = issue_instant,
+            .binding = Binding::POST,
+            .destination = location,
+            .form_field = "SAMLResponse",
+            .sign = sign_response,
+        },
+        context.signing);
     result.assertion_ids = assertion_ids;
     result.encrypted = encrypted_count > 0;
     return result;
@@ -872,17 +873,19 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params,
         request.children.push_back({.name = xml::SAMLP.SessionIndex, .text = session_index});
     }
     xml::Doc document = xml::build_document(request, context.signing.limits);
-    return encode_message({
-        .document = document.get(),
-        .id = id,
-        .issue_instant = issue_instant,
-        .binding = service.binding,
-        .destination = destination,
-        .form_field = "SAMLRequest",
-        .relay_state = params.relay_state,
-        // A logout message is always signed.
-        .sign = true,
-    }, context.signing);
+    return encode_message(
+        {
+            .document = document.get(),
+            .id = id,
+            .issue_instant = issue_instant,
+            .binding = service.binding,
+            .destination = destination,
+            .form_field = "SAMLRequest",
+            .relay_state = params.relay_state,
+            // A logout message is always signed.
+            .sign = true,
+        },
+        context.signing);
 }
 
 EncodedMessage logout_response_create(const LogoutResponseCreateParams &params,
@@ -915,15 +918,17 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params,
         .children = {issuer_element(context), status_element(params.status)},
     };
     xml::Doc document = xml::build_document(response, context.signing.limits);
-    return encode_message({
-        .document = document.get(),
-        .id = id,
-        .issue_instant = issue_instant,
-        .binding = service.binding,
-        .destination = destination,
-        .form_field = "SAMLResponse",
-        .relay_state = params.relay_state,
-        // A logout message is always signed.
-        .sign = true,
-    }, context.signing);
+    return encode_message(
+        {
+            .document = document.get(),
+            .id = id,
+            .issue_instant = issue_instant,
+            .binding = service.binding,
+            .destination = destination,
+            .form_field = "SAMLResponse",
+            .relay_state = params.relay_state,
+            // A logout message is always signed.
+            .sign = true,
+        },
+        context.signing);
 }

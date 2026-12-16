@@ -62,7 +62,8 @@ static int64_t self_metadata_valid_until(int64_t now, int64_t period) {
 }
 
 void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
-                        const DescriptorIssuance &issuance, const Certificate &certificate) {
+                        const DescriptorIssuance &issuance, const Certificate &certificate,
+                        const Limits &limits) {
     // descriptor-SELF-01: the strict reader gives the descriptor and the issuance data again.
     std::optional<std::string> problem = descriptor_self_problem(xml, resolved, issuance);
     if (problem.has_value()) {
@@ -81,7 +82,7 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
                                       .signature = signature.value(),
                                       .position = ElementPosition::ROOT,
                                       .certificates = certificates,
-                                      .limits = limits(),
+                                      .limits = limits,
                                   }))) {
         throw internal_error("own_signature", "the process cannot verify its own signature");
     }
@@ -94,14 +95,15 @@ SelfMetadata metadata_self() {
     }
     int64_t now = now_seconds();
     const SigningContext signing = make_signing_context(now);
-    int64_t valid_until = self_metadata_valid_until(
-        now, state.settings.self_metadata_valid_for_seconds.value());
+    int64_t valid_until =
+        self_metadata_valid_until(now, state.settings.self_metadata_valid_for_seconds.value());
     DescriptorIssuance issuance = {.valid_until = utc_seconds_text(valid_until)};
-    xml::Doc document = write_descriptor(local_descriptor(), issuance, limits());
+    xml::Doc document = write_descriptor(local_descriptor(), issuance, signing.limits);
     sign_root(document.get(), signing);
     std::string xml = serialize(document.get());
     issuance.signed_root = true;
-    check_own_metadata(xml, local_descriptor(), issuance, signing_certificate(signing));
+    check_own_metadata(xml, local_descriptor(), issuance, signing_certificate(signing),
+                       signing.limits);
 
     SelfMetadata result = {
         .xml = xml,

@@ -433,7 +433,7 @@ static void sign_metadata(const MetadataSign &sign) {
         sign_root_with_key(document.get(), method, key, signing);
         xml = serialize(document.get());
         issuance.signed_root = true;
-        check_own_metadata(xml, resolved, issuance, signing);
+        check_own_metadata(xml, resolved, issuance, signing, Limits{});
     } catch (const Refusal &refusal) {
         // An internal error: the executable has a defect.
         throw std::logic_error(refusal.message);

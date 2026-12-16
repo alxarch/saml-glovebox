@@ -37,8 +37,7 @@ struct Counts {
 Doc parse(const std::string &bytes, size_t max_bytes, const Limits &limits);
 
 // The same, and adds the counts of the document to `counts`.
-Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts,
-                  const Limits &limits);
+Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts, const Limits &limits);
 
 // Parses XML that the process wrote itself, to read it back: the descriptor of the local
 // entity. The rules of parse on the bytes and on the form of the document apply. The limits

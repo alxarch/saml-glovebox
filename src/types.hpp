@@ -19,8 +19,8 @@
 #include "algorithms.hpp"
 #include "descriptor.hpp"
 #include "replay.hpp"
-#include "xml_shape.hpp"
 #include "xml/forward.hpp"
+#include "xml_shape.hpp"
 
 // A message after verification (verify.hpp).
 struct VerifiedMessage;
