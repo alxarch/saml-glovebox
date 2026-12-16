@@ -440,8 +440,8 @@ Conditions Conditions::from_element(xml::Node conditions) {
         .not_before = conditions.attr("NotBefore").transform(trim).transform(expect_utc_text),
         .not_on_or_after =
             conditions.attr("NotOnOrAfter").transform(trim).transform(expect_utc_text),
-        .one_time_use = conditions.expect_at_most_one_child(xml::SAML.OneTimeUse, "conditions")
-                            .has_value(),
+        .one_time_use =
+            conditions.expect_at_most_one_child(xml::SAML.OneTimeUse, "conditions").has_value(),
     };
     for (xml::Node restriction : conditions.children(xml::SAML.AudienceRestriction)) {
         expect_attributes(restriction, {}, "conditions");
@@ -681,8 +681,7 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
 
 // A samlp:Status in the shape `Status`.
 static std::string status_code_value(xml::Node code) {
-    std::optional<std::string> value =
-        code.attr("Value").transform(trim).transform(copy_text);
+    std::optional<std::string> value = code.attr("Value").transform(trim).transform(copy_text);
     if (!value.has_value() || value.value().empty()) {
         throw malformed("status", "a status code has no Value");
     }
@@ -963,8 +962,7 @@ Scoping Scoping::from_element(xml::Node scoping) {
                 throw malformed("idp_entry", "an IDPEntry has no ProviderID");
             }
             if (provider_id.value().empty() || provider_id.value().size() > MAX_ENTITY_ID_BYTES) {
-                throw malformed("idp_entry",
-                                "an IDPEntry ProviderID is empty or too long");
+                throw malformed("idp_entry", "an IDPEntry ProviderID is empty or too long");
             }
             std::optional<std::string> loc =
                 provider.attr("Loc").transform(trim).transform(copy_text);

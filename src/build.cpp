@@ -246,8 +246,7 @@ static void check_authn_context_choices(xml::Node element) {
                 (void)AuthnContext::from_element(child);
             } catch (const Refusal &) {
                 throw internal_error(
-                    "own_message",
-                    "the message has an authentication context that breaks a rule");
+                    "own_message", "the message has an authentication context that breaks a rule");
             }
         }
         check_authn_context_choices(child);

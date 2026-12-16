@@ -100,8 +100,7 @@ static void add_caller_children(xmlNode *element, const std::vector<CallerElemen
 }
 
 // Adds attributes with names that the caller gave to `element`.
-static void add_caller_attributes(xmlNode *element,
-                                  const std::vector<ElementAttribute> &attributes,
+static void add_caller_attributes(xmlNode *element, const std::vector<ElementAttribute> &attributes,
                                   const Limits &limits) {
     for (const ElementAttribute &attribute : attributes) {
         std::string attribute_uri = attribute.namespace_uri.value_or("");
