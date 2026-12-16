@@ -115,7 +115,7 @@ Attribute to_params(const AttributeJson &value) {
         .name = value.name.text,
         .name_format = text_of(value.name_format),
         .friendly_name = text_of(value.friendly_name),
-        .values = value.values.value_or(std::vector<AttributeValue>{}),
+        .values = value.values,
     };
 }
 

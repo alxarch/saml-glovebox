@@ -699,6 +699,11 @@ class AuthnRequestCreateTest(unittest.TestCase):
                 '"name": "a", "name": "b"',
             ),
             (
+                {"extensions": [{"namespace": "urn:x", "name": "a"}]},
+                '"namespace": "urn:x"',
+                '"namespace": "urn:x", "namespace": "urn:y"',
+            ),
+            (
                 {
                     "extensions": [
                         {
@@ -712,6 +717,36 @@ class AuthnRequestCreateTest(unittest.TestCase):
                 },
                 '"name": "b"',
                 '"name": "b", "name": "c"',
+            ),
+            (
+                {
+                    "extensions": [
+                        {
+                            "namespace": "urn:x",
+                            "name": "a",
+                            "attributes": [
+                                {"namespace": "", "name": "b", "value": "1"}
+                            ],
+                        }
+                    ]
+                },
+                '"namespace": ""',
+                '"namespace": "", "namespace": "urn:y"',
+            ),
+            (
+                {
+                    "extensions": [
+                        {
+                            "namespace": "urn:x",
+                            "name": "a",
+                            "attributes": [
+                                {"namespace": "", "name": "b", "value": "1"}
+                            ],
+                        }
+                    ]
+                },
+                '"value": "1"',
+                '"value": "1", "value": "2"',
             ),
             (
                 {
@@ -1668,6 +1703,22 @@ class ResponseCreateTest(IdpTestCase):
             ),
             -32602,
             "attribute_value",
+            1,
+        )
+        check_error(
+            self,
+            self.create(
+                {
+                    "assertions": [
+                        {
+                            "subject": {"name_id": {"value": "x"}},
+                            "attributes": [{"name": "a"}],
+                        }
+                    ]
+                }
+            ),
+            -32602,
+            "missing_parameter",
             1,
         )
         check_error(

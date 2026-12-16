@@ -105,7 +105,7 @@ struct AttributeJson {
     Text name;
     std::optional<Text> name_format;
     std::optional<Text> friendly_name;
-    std::optional<std::vector<AttributeValue>> values;
+    std::vector<AttributeValue> values;
 };
 
 struct StatusJson {
