@@ -27,7 +27,7 @@ It runs in a Debian image that has no Fil-C files.
 | Size of the executable | 84.5 MB with symbols, 61.5 MB after `strip`, 54.5 MB with `-ffunction-sections -fdata-sections -Wl,--gc-sections` and `strip` |
 | Start | 0.00 s (below the resolution of `time`). 25.5 MB resident. 1.25 GB of reserved address space (`VmData`) |
 | Process with one signature and one verification | 0.01 s, 51 MB resident |
-| Time limit | A second thread that calls `_exit(70)` after 300 ms stops a process that is in a loop with no end. The process stops at 0.30 s with status 70 |
+| Time limit | The probe showed that a second thread that calls `_exit(70)` after 300 ms stops a process that is in a loop with no end. The design starts no thread for the time limit and uses the caller's timer and SIGKILL instead (SPECIFICATION.md, section 4.3) |
 | Memory error | A read after the end of a `std::vector` stops the process with a Fil-C safety error, status 133 |
 
 ## Not used by the design

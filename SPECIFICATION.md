@@ -19,7 +19,7 @@ process:
 - The executable uses xmlsec, libxml2 and OpenSSL as libraries. It does not use the
   `xmlsec1` command and it does not change those libraries.
 - The executable gives a library only the work that the rules of this document permit.
-- Each message has one time limit. A process that goes over the limit stops.
+- Each message has one time limit. The caller stops a process that goes over the limit.
 - The process uses no network. It writes no file.
 - The result is data that a signature covers, as JSON. The caller cannot read a value that
   no signature covers and think that it is verified. The result of `response.verify` has
@@ -140,8 +140,9 @@ ones.
 - JSON-RPC 2.0 on stdin and stdout. UTF-8.
 - One request is one line: one JSON object and a line feed. One response is one line. The
   JSON text has no line feed in it.
-- The process handles one request at a time, in the order of the lines. It writes the
-  response before it reads the next request.
+- The process handles one request at a time, in the order of the lines. The code of the
+  process starts no thread: the request loop and the methods run one after another. It
+  writes the response before it reads the next request.
 - A request line can have 4 MiB. A response line can have 8 MiB. For a longer request line
   the process reads to the next line feed, discards the line, and answers with the error
   `limit` and the ID `null`.
@@ -155,9 +156,8 @@ ones.
   object is refused with `invalid_params` too.
 - stderr has log lines, one JSON object for each line (section 12.3). The caller must
   read stderr, or send it to a file. If stderr is a pipe that no one reads, the pipe
-  becomes full. During a request the watchdog covers that log write (section 4.3); a
-  start or stop log line has no request deadline, so the caller's timer is the
-  protection.
+  becomes full and the process waits in the write. The caller's timer stops it then
+  (section 4.3). The process does not stop itself.
 - A read error on stdin is not the end of stdin: the process writes the `stop` log with
   the cause `stdin error` and exits with status 1. The end of stdin gives status 0.
 - If stdout is closed, the write returns an error and the process writes the `stop` log
@@ -173,15 +173,16 @@ Each request has one time limit. The default is 500 ms. It does not depend on th
 the message. The time starts when the process has read the request line, not when the
 caller put the request in a queue.
 
-A second thread, the watchdog, has the deadline. The deadline covers the request work,
-the write of the response, and the request log line. If the work is not complete at the
-deadline, the watchdog calls `_exit(70)`. A response that was already partly written can
-be cut; the exit status tells the caller what happened. The measured probe shows that
-this stops a loop with no end and a write to a pipe that no one reads.
+The caller enforces the time limit. It has a timer for each request and, when the timer is
+over before a complete response, it sends SIGKILL to the process group and reports the
+request as failed. The process does not check or enforce its own time limit and starts no
+thread for it: a check of the clock does not run while the process waits in a blocking
+write or in a loop of a library, and the caller must stop it in those cases too.
 
-The time waiting for the next request line is not in the deadline: an idle process is
-not a slow request. Start and stop log lines are also outside it; the caller's timer is
-their protection.
+The process reports the configured time limit as `limits.request_ms` in `process.info` and
+in the start log. The caller uses that value for its timer. The time waiting for the next
+request line is not in the timer: an idle process is not a slow request, and the caller
+starts the timer of a request when it sends the request line.
 
 The process does not continue after a time limit, because its state after a hostile message
 is not known. The caller starts a new process.
@@ -191,14 +192,15 @@ of a request is the time limit.
 
 ### 4.4 How the caller detects a dead or stuck process
 
-- Dead: stdout gives end-of-file, or the process has an exit status. Status 70 is the time
-  limit. Status 133 is a Fil-C safety error or an exception that no code catches. Status
-  1 is an I/O failure: stdout is closed, or stdin could not be read. The caller reports
-  an error for the request in progress and starts a new process. The caller does not
-  send the same message again automatically.
-- Stuck: the caller has its own timer for each request: `limits.request_ms` from
-  `process.info`, plus a margin of 250 ms. After that time the caller sends SIGKILL. This
-  timer is the second protection, for a watchdog that fails.
+- Dead: stdout gives end-of-file, or the process has an exit status. Status 133 is a
+  Fil-C safety error or an exception that no code catches. Status 1 is an I/O failure:
+  stdout is closed, or stdin could not be read. The caller reports an error for the
+  request in progress and starts a new process. The caller does not send the same message
+  again automatically.
+- Stuck: the caller has a timer for each request, from `limits.request_ms` in
+  `process.info` or from its own setting (section 4.3). When the timer is over, the caller
+  sends SIGKILL to the process group, reports an error for the request and starts a new
+  process. The process has no time limit of its own.
 - A response with an ID that is not the ID of the request is a protocol error: the caller
   stops the process.
 
@@ -213,8 +215,9 @@ of stdin, after the response of the last line.
   the next message, and a hostile message stops only its own process.
 - The caller limits the processes that run at the same time, for example with a number of
   `flock` slots that all its threads and workers share. A good value is the number of CPU
-  cores that the service can use. The work is CPU work in one thread.
-- A request that waits for a slot is not in the time limit of the process. The caller must
+  cores that the service can use. The work is CPU work in the request loop.
+- A request that waits for a slot is not in the time limit of the request: the caller
+  starts its timer after it gets the slot and sends the request line. The caller must
   have its own limit for the wait, and refuse the login when it is over.
 - A caller that keeps processes that stay sends one request at a time to each process, and
   replaces a process that stops.
@@ -245,7 +248,7 @@ memory are:
 
 1. The size and count limits of section 11, which apply before a library uses memory.
    They refuse a message that is too large with `limit`.
-2. The time limit.
+2. The time limit of the caller (section 4.3).
 3. A limit from outside the process. The caller starts the process with a command that it
    can configure, so a deployment can put a sandbox or a supervisor in front of the
    process (for example `bwrap`, or `systemd-run` with `MemoryMax`), or give each process
@@ -2740,7 +2743,7 @@ source.
 
 | Input | Who controls it | Time bound | Memory bound |
 | --- | --- | --- | --- |
-| The message (`message`) | Any person on the internet, before authentication | The time limit. Before it: the rules of 6.3, 6.4.1 and 6.7, which make the cost linear in a size that has a limit | 2 MiB of text, inflate stops at 2 MiB, element, attribute and depth limits before and after the parser, a memory limit from outside the process |
+| The message (`message`) | Any person on the internet, before authentication | The time limit of the caller, enforced with SIGKILL. Before it: the rules of 6.3, 6.4.1 and 6.7, which make the cost linear in a size that has a limit | 2 MiB of text, inflate stops at 2 MiB, element, attribute and depth limits before and after the parser, a memory limit from outside the process |
 | The issuer in a message | The same | One file lookup. The process makes no request for it: the caller decides if it gets a file (section 9.3) | 1024 bytes |
 | The form of a metadata file | The administrator of that entity, and the source of the caller | The same XML rules. 8 certificates for a role and use | 1 MiB |
 | Certificates in metadata | The peer | Parsed by OpenSSL only. No chain is built, and no CRL, OCSP or AIA request is made | |
@@ -2750,7 +2753,7 @@ The process opens no socket. No input can make it use the network.
 ### 14.3 What an attacker can still do
 
 - Stop one process with a message that causes a memory error in a library (status 133) or
-  that takes more than the time limit (status 70). The cost for the service is one new
+  that makes the caller kill it at the time limit. The cost for the service is one new
   process. The log has the event. Many such messages are a denial of service that the
   ingress must limit by rate.
 - Make the caller ask its metadata source for invented issuers. The caller must limit
@@ -2793,7 +2796,7 @@ the release build the `test` target, and take the executable only after it passe
 | Test set | Content |
 | --- | --- |
 | Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them and through the C++ tests of `src/testing/`, which call the functions directly. The C++ tests also cover the signature examination rules, the verification of the signed fixture messages, and the content parser rules for identifiers, attributes and child elements. Their message, metadata and key fixtures are files under `src/testing/fixtures/` embedded with `#embed`; table cases have a name |
-| Protocol tests | Python sends lines to the process: each JSON-RPC error, a line of 4 MiB and one byte more, a line at each buffer boundary (the earlier work had a defect there), a field that the schema does not have, deep JSON, text that is not UTF-8, end of stdin in a line, a closed stdout, a stdin read error, and a blocked stdout write that the watchdog must stop |
+| Protocol tests | Python sends lines to the process: each JSON-RPC error, a line of 4 MiB and one byte more, a line at each buffer boundary (the earlier work had a defect there), a field that the schema does not have, deep JSON, text that is not UTF-8, end of stdin in a line, a closed stdout, and a stdin read error |
 | Rule tests | One test at least for each row of the tables in sections 6, 8 and 9 and each limit in section 11: a message at the limit passes, a message one over the limit is refused with the correct `detail` |
 | Worst messages | The 42 messages of `test/verify-message.sh` of the earlier work, as JSON-RPC requests, each with a limit for time (500 ms) and for resident memory. New ones for inflate, the redirect signature, metadata and the JSON result |
 | Signature wrapping | The eight known wrapping forms (a copy of the signed assertion with a changed sibling, in the response, in an extension, in the advice, in an attribute value), duplicate IDs, a comment in a name ID, a signature moved to a different element |
@@ -2803,9 +2806,9 @@ the release build the `test` target, and take the executable only after it passe
 | Metadata | Files in a test directory: no file, an old file, an expired document, a document for a different entity, a file of more than 1 MiB, a file that breaks each XML rule, a file with no certificate for the role, more than 8 certificates, a name that is not the SHA-1. Each `metadata` error has the correct `cause` and `path`. A file that the test writes after a `missing` answer is used by the same request, sent again. With `metadata.trust: signed` and a trust certificate: a good and a bad signature. The start refuses no trust decision, signed with no certificate, and source with a certificate; certificates without the setting mean signed; `process.info` and the start log give the effective mode and count. With no `metadata.dir`: two processes give the same directory in `process.info`, and the process refuses a default directory that is a symbolic link, that a different user owns, or that other users can write. The directory is the same after the tests: the process wrote nothing |
 | Start | Each code of the descriptor (section 13.1) at start: the form, the version, the protocol, the profiles of `conforms_to`, the certificates and law 1 of section 13.1.5. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.info` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
 | Key files and memory | `test/test_key_files.py`, for each command that reads a private key: the permissions that give the warning, the symbolic links of a Kubernetes secret, a pipe, a directory, a file that does not exist, the maximum size, and no bytes of a key in the output of a correct run or of an error. A different process of the same user cannot open the memory of the process |
-| Time limit | The watchdog has C++ unit tests; `test/test_time_limit.py` uses the production executable for blocked stdout, the time of waiting and per-request limits |
+| Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for the setting and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
-| Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133 or 70, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
+| Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
 | PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; CI runs it in the job `postgres` |
 
 ### 15.3 Traceability, mutation and the self-test
@@ -2893,7 +2896,7 @@ request has all the steps.
 | --- | --- |
 | 1 | This specification and `openrpc.json`. Review of the interface |
 | 2 | The build: Dockerfile with the Fil-C toolchain, the libraries with checksums (and zlib), an executable with `--version`, the `test` stage, the CI job `test` |
-| 3 | The request loop: lines, limits, JSON-RPC errors, the watchdog, the log, `rpc.discover`. Protocol tests, time limit tests and the mutation test for requests |
+| 3 | The request loop: lines, limits, JSON-RPC errors, the log, `rpc.discover`. Protocol tests, time limit tests and the mutation test for requests |
 | 4 | The start: the descriptor, the pairing of keys and certificates, the settings as options and as a file, with the schema of the file, `--check`, `process.info` |
 | 5 | The verification of a `Response`, first part: decoding, the XML rules, the signature rules and the policy, the issuer rules, with the certificates from the metadata directory and the `metadata` error with `path`. The method `response.verify` is not in the executable until step 7, because a result with no SAML checks must not be given to a caller: the C++ tests call the verification functions directly. Rule tests, worst messages, wrapping tests |
 | 6 | Decryption with its rules and tests |

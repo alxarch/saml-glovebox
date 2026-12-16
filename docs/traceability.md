@@ -13,8 +13,8 @@ has no named test is a gap; when a rule is added, its row is added here.
 | --- | --- |
 | JSON-RPC request/response shape, one line, ID echo, batches refused | `test_protocol.py`, `RequestTest` |
 | Request line limit, response line limit, too-long line discarded | `test_protocol.py`, `LimitTest` |
-| Time limit, watchdog, exit status 70, the time of waiting for a line does not count | `test_time_limit.py` |
-| Closed stdout and stdin read error give status 1; a blocked stdout write is stopped by the watchdog | `test_protocol.py`, `IoFaultTest`; `test_time_limit.py`, `test_blocked_stdout_is_stopped_by_the_watchdog` |
+| Time limit of the caller, the process does not stop itself, an idle process has no timer | `test_time_limit.py`; `python/tests/test_saml_glovebox_transport.py`, `test_timeout_kills_the_process` |
+| Closed stdout and stdin read error give status 1; a blocked stdout write waits for the caller to stop the process | `test_protocol.py`, `IoFaultTest`; `test_time_limit.py`, `test_blocked_stdout_waits_for_the_caller` |
 | `process.max_requests` and the stop after the last response | `test_max_requests.py` |
 | An exception that is not a `Refusal` stops with status 133 | `test_protocol.py`, `UnexpectedExceptionTest` |
 | Descriptor, role, endpoints, settings file, `process.info` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |

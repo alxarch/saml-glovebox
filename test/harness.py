@@ -13,7 +13,6 @@ CHECK = ["jsonrpc", "check"]
 
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-EXIT_TIME_LIMIT = 70
 EXIT_UNEXPECTED = 133
 
 # The time limit of a request in the tests, in milliseconds: the maximum of the option.

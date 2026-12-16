@@ -18,12 +18,11 @@ The transport knows the envelope of JSON-RPC 2.0, but not the methods of saml-gl
 parameters or their error codes. Nothing sends a request again: a message that stops a
 process must not stop a second one (SPECIFICATION.md, section 4.4). A process that gives no
 reply in the time limit is killed. The stderr lines of the process go to the Python log
-after it stops, and an exit status that is not 0 is logged with the method. The status 70
-(time limit) and 133 (a Fil-C safety stop, or an exception that no code catches) are
-errors: a message can cause them on purpose. The reply and stderr of a process are read
-with a byte limit; a larger reply stops the process, and stderr beyond its limit is drained
-and dropped. The process runs in its own process group, so a wrapper and its descendants
-are stopped together.
+after it stops, and an exit status that is not 0 is logged with the method. The status 133
+(a Fil-C safety stop, or an exception that no code catches) is an error that a message can
+cause on purpose. The reply and stderr of a process are read with a byte limit; a larger
+reply stops the process, and stderr beyond its limit is drained and dropped. The process
+runs in its own process group, so a wrapper and its descendants are stopped together.
 """
 
 from __future__ import annotations
@@ -73,7 +72,6 @@ EXTRA_PREFIX = "saml_glovebox_"
 
 # The exit statuses that a message can cause on purpose (SPECIFICATION.md, section 4.4).
 EXIT_ALARMS = {
-    70: "time limit",
     133: "Fil-C safety stop or an exception that no code catches",
 }
 

@@ -20,12 +20,12 @@ against the message. It does not defend against a hostile caller.
 | Show the same page for each refusal | Error differences help an attacker; the detail is for the operator | UI test for each error class; never show `error.message` to a user |
 | Treat `Element` values and `metadata.describe` facts as presentation data | A host that makes a security decision on extension content can be misled | Code review/lint: they are not an authorization input |
 | Keep `message.encoded` and `message.query` opaque | Re-encoding or re-parsing XML changes the signed bytes or creates a second reader | Code review: no XML parser in the host; the raw value is passed unchanged |
-| Restart the process after exit status 1, 70 or 133 | The I/O stream is broken, or the state after a time limit or exception is not known; the process is not reused | Pool test: each status, replace the process, report the request as failed |
+| Restart the process after exit status 1 or 133, or after the caller's time limit | The I/O stream is broken, the process was killed at its time limit, or the state after an exception is not known; the process is not reused | Pool test: each status or timeout, replace the process, report the request as failed |
 | Keep the descriptor, keys, settings, and metadata directory private | They are the identity, signing material, and trust anchor | Secret/config management; directory permissions (the process refuses a directory writable by group or other users) |
 | Give the key files to the user of the process only (mode 0400 or 0600), or to a group that only the process has | A different user of the machine or of the container reads the key. The process continues with the warning `key_permissions`, because a Kubernetes secret has the mode 0644 by default | No `key_permissions` event in the log. In Kubernetes the files of a secret belong to root: a process that is not root needs `fsGroup` with `defaultMode: 0440`. That form gives the warning, and it is then correct to ignore it |
 | Keep the memory of the process off the disk, and give no process `CAP_SYS_PTRACE` near it | The process blocks core dumps and reads by its own user, but it does not lock its memory: a key can be in the swap. A process with the capability can read the key | No swap, or an encrypted swap; a container with all capabilities dropped |
 | Choose `metadata.trust`: `signed` with a trust certificate, or `source` | The process refuses an implicit trust decision at start. A false source, or a file written by another process, becomes an identity provider in `source` mode | Source TLS verification or an internal service for `source`; trust certificate profile for `signed`; `process.info.metadata_trust` must be the intended mode |
-| Give the caller its own request timeout | The watchdog is one protection; a failed watchdog must not hang the request | Caller timer of `limits.request_ms` plus 250 ms, then `SIGKILL` and restart |
+| Give the caller its own request timeout | The process has no time limit of its own; a blocked write or a slow library can keep it alive with no end | Caller timer of `limits.request_ms` or its own setting, then `SIGKILL` to the process group and restart |
 | Do not resend the same message automatically after a dead process | The process may have produced a response that the caller did not read; a create retry makes a new message, a verify retry is idempotent | Client behavior test; a create retry must use a new message ID |
 
 ## Process lifecycle
@@ -34,9 +34,9 @@ against the message. It does not defend against a hostile caller.
   about 10 ms, uses about 25 MB, and keeps no state between messages.
 - A process that stays is also supported. It handles one request at a time;
   `process.max_requests` can bound its memory growth.
-- The caller kills a process that does not answer in its own time limit, even
-  if the watchdog would have stopped it. The exit status is the signal; do not
-  parse stdout for a response that is not there.
+- The caller kills a process that does not answer in its own time limit. The
+  process does not stop itself at a deadline. Do not parse stdout for a
+  response that is not there; start a new process for the next request.
 
 ## Trust boundary
 
@@ -52,9 +52,10 @@ the message string as XML and must not parse it.
 - XML parsing, canonicalization, signature and encryption checks.
 - Tree, time, size, algorithm, and depth limits.
 - Uniform refusal of message faults and uniform decryption failure.
-- Fail-stop on the time limit and on an exception that is not a `Refusal`.
+- Fail-stop on an exception that is not a `Refusal`.
 - No network and no file writes (except creating the default metadata
   directory).
 
 The caller owns the system around it: transport, source, secrets, replay,
-rate, memory, UI, and the decision to log in.
+rate, memory, UI, the time limit of each request (section 4.3), and the
+decision to log in.

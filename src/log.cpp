@@ -111,7 +111,7 @@ static void write_log(const std::string &text) {
     if (text.empty()) {
         return;
     }
-    // Only the main thread writes log lines; a partial write must not lose the rest of
+    // Only the request loop writes log lines; a partial write must not lose the rest of
     // the line. A signal can stop a write and give EINTR.
     std::string line = text + "\n";
     size_t written = 0;

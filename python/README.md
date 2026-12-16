@@ -103,7 +103,7 @@ guard. The transport's wait for a slot is a cap inside that deadline. NoSlot mea
 slot was free and no process was started; GloveboxUnavailable means the request may have
 been sent. The SDK does not start the next blocking phase after the deadline, but Python
 cannot interrupt CPU work or a guard that ignores its deadline: the caller still needs its
-own watchdog.
+own timeout.
 
 `ProcessTransport` holds its slot until the reply has been parsed and, when the client
 supplied it, the result model has been validated. A custom `RpcTransport` must call the
