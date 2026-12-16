@@ -47,8 +47,10 @@ std::string value_text(const std::vector<T> &value) {
     return text.str();
 }
 
+// Compares two values without a signed/unsigned mismatch warning. For integers, -1 and a
+// large unsigned value are different, as they are in the arithmetic of the values.
 template <typename Actual, typename Expected>
-bool equal_values(const Actual &actual, const Expected &expected) {
+bool values_equal(const Actual &actual, const Expected &expected) {
     if constexpr (std::is_integral_v<Actual> && std::is_integral_v<Expected>) {
         return std::cmp_equal(actual, expected);
     } else {
@@ -56,10 +58,12 @@ bool equal_values(const Actual &actual, const Expected &expected) {
     }
 }
 
+
+
 template <typename Actual, typename Expected>
 void check_equal(const Actual &actual, const Expected &expected, const char *actual_expression,
                  const char *expected_expression, const std::source_location &location) {
-    if (equal_values(actual, expected)) {
+    if (values_equal(actual, expected)) {
         return;
     }
     report_check_failure(std::string("check failed: ") + actual_expression + " == " +
