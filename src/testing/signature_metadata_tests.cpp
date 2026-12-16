@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../base64.hpp"
+#include "../files.hpp"
 #include "../limits.hpp"
 #include "../metadata.hpp"
 #include "../process.hpp"
@@ -160,75 +161,6 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         CHECK(caught);
     };
 
-    const auto read_text_file = [](const std::string &path) {
-        std::FILE *file = std::fopen(path.c_str(), "rb");
-        if (file == nullptr) {
-            throw std::runtime_error("cannot read " + path);
-        }
-        std::string content;
-        char buffer[65536];
-        for (;;) {
-            const size_t count = std::fread(buffer, 1, sizeof(buffer), file);
-            content.append(buffer, count);
-            if (count < sizeof(buffer)) {
-                break;
-            }
-        }
-        std::fclose(file);
-        return content;
-    };
-
-    const auto directory_entries = [](const std::string &path) {
-        DIR *directory = opendir(path.c_str());
-        if (directory == nullptr) {
-            throw std::runtime_error("cannot list " + path);
-        }
-        std::vector<std::string> entries;
-        while (dirent *entry = readdir(directory)) {
-            const std::string name = entry->d_name;
-            if (name != "." && name != "..") {
-                entries.push_back(name);
-            }
-        }
-        closedir(directory);
-        std::sort(entries.begin(), entries.end());
-        return entries;
-    };
-
-    const auto metadata_without_role = [](const std::string &metadata) {
-        const XmlMutation mutation = {
-            .action = Action::REMOVE,
-            .xpath = "//md:IDPSSODescriptor",
-        };
-        return mutate_test_xml(metadata, {mutation});
-    };
-
-    const auto metadata_with_two_roles = [](const std::string &metadata) {
-        const XmlMutation mutation = {
-            .action = Action::DUPLICATE,
-            .xpath = "//md:IDPSSODescriptor",
-        };
-        return mutate_test_xml(metadata, {mutation});
-    };
-
-    const auto metadata_with_valid_until = [](const std::string &metadata,
-                                              const std::string &value) {
-        const XmlMutation mutation = {
-            .action = Action::SET_ATTRIBUTE,
-            .xpath = "/md:EntityDescriptor",
-            .name = "validUntil",
-            .value = value,
-        };
-        return mutate_test_xml(metadata, {mutation});
-    };
-
-    const auto set_metadata_age = [](const std::string &path, time_t time) {
-        utimbuf times{.actime = time, .modtime = time};
-        if (utime(path.c_str(), &times) != 0) {
-            throw std::runtime_error("cannot set the time of " + path);
-        }
-    };
-
     start_signature_fixture();
 
     Settings base = fixture_settings();
@@ -236,137 +168,244 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     start_process(base);
     write_file(metadata_file, idp_metadata);
 
-    std::remove(metadata_file.c_str());
-    expect_metadata_refused(encode_base64(signed_response), "missing", idp_entity_id);
-    write_file(metadata_file, idp_metadata);
-    VerifiedMessage recovered =
-        verify_post_message(encode_base64(signed_response), response_expectation());
-    CHECK(recovered.root_signed);
+    SUBCASE("missing metadata file") {
+        std::remove(metadata_file.c_str());
+        expect_metadata_refused(encode_base64(signed_response), "missing", idp_entity_id);
+        write_file(metadata_file, idp_metadata);
+        VerifiedMessage recovered =
+            verify_post_message(encode_base64(signed_response), response_expectation());
+        CHECK(recovered.root_signed);
 
-    std::remove(metadata_file.c_str());
-    const std::string issuer = "../../../etc/passwd";
-    expect_metadata_refused(encode_base64(response_with_issuer(issuer)), "missing", issuer);
-    const std::string issuer_path = metadata_path(process_state().metadata_dir, issuer);
-    CHECK_EQ(issuer_path.find(issuer), std::string::npos);
-    const std::string basename = issuer_path.substr(issuer_path.rfind('/') + 1);
-    CHECK_EQ(basename.size(), 44);
-    CHECK(std::all_of(basename.begin(), basename.end() - 4, [](char character) {
-        return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
-    }));
-    write_file(metadata_file, idp_metadata);
+        std::remove(metadata_file.c_str());
+        const std::string issuer = "../../../etc/passwd";
+        expect_metadata_refused(encode_base64(response_with_issuer(issuer)), "missing", issuer);
+        const std::string issuer_path = metadata_path(process_state().metadata_dir, issuer);
+        CHECK_EQ(issuer_path.find(issuer), std::string::npos);
+        const std::string basename = issuer_path.substr(issuer_path.rfind('/') + 1);
+        CHECK_EQ(basename.size(), 44);
+        CHECK(std::all_of(basename.begin(), basename.end() - 4, [](char character) {
+            return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
+        }));
+        write_file(metadata_file, idp_metadata);
 
-    set_metadata_age(metadata_file, std::time(nullptr) - 3700);
-    expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
-    set_metadata_age(metadata_file, std::time(nullptr) - 3500);
-    expect_verify_ok(encode_base64(signed_response));
-    set_metadata_age(metadata_file, std::time(nullptr) - 3700);
-    Settings no_age = base;
-    no_age.metadata_max_age_seconds = 0;
-    start_process(no_age);
-    expect_verify_ok(encode_base64(signed_response));
-    Settings age_sixty = base;
-    age_sixty.metadata_max_age_seconds = 60;
-    start_process(age_sixty);
-    expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
-    start_process(base);
+        std::remove(metadata_file.c_str());
+        const std::vector<std::string> wrong_names = {
+            metadata_file + ".tmp",
+            metadata_file.substr(0, metadata_file.size() - 4),
+            fixture_directory + "/metadata/idp.xml",
+        };
+        for (const std::string &wrong_name : wrong_names) {
+            write_file(wrong_name, idp_metadata);
+        }
+        expect_metadata_refused(encode_base64(signed_response), "missing", idp_entity_id);
+        for (const std::string &wrong_name : wrong_names) {
+            std::remove(wrong_name.c_str());
+        }
 
-    write_file(metadata_file, metadata_with_valid_until(idp_metadata, "2099-01-01T00:00:00Z"));
-    expect_verify_ok(encode_base64(signed_response));
-    write_file(metadata_file, metadata_with_valid_until(idp_metadata, "2020-01-01T00:00:00.5Z"));
-    expect_metadata_refused(encode_base64(signed_response), "expired", idp_entity_id);
-    write_file(metadata_file, metadata_with_valid_until(idp_metadata, "2096-02-29T00:00:00Z"));
-    expect_verify_ok(encode_base64(signed_response));
-    for (const char *value : {"2099-01-01", "2099-01-01T00:00:00", "2099-01-01T00:00:00+01:00",
-                              "soon", "2099-13-01T00:00:00Z", "2099-02-30T00:00:00Z",
-                              "2099-04-31T00:00:00Z", "2100-02-29T00:00:00Z"}) {
-        write_file(metadata_file, metadata_with_valid_until(idp_metadata, value));
+        std::remove(metadata_file.c_str());
+        expect_metadata_refused(encode_base64(response("")), "missing", idp_entity_id);
+        write_file(metadata_file, idp_metadata);
+    }
+
+    SUBCASE("metadata file age") {
+        const auto set_metadata_age = [](const std::string &path, time_t time) {
+            utimbuf times{.actime = time, .modtime = time};
+            if (utime(path.c_str(), &times) != 0) {
+                throw std::runtime_error("cannot set the time of " + path);
+            }
+        };
+
+        set_metadata_age(metadata_file, std::time(nullptr) - 3700);
+        expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
+        set_metadata_age(metadata_file, std::time(nullptr) - 3500);
+        expect_verify_ok(encode_base64(signed_response));
+        set_metadata_age(metadata_file, std::time(nullptr) - 3700);
+        Settings no_age = base;
+        no_age.metadata_max_age_seconds = 0;
+        start_process(no_age);
+        expect_verify_ok(encode_base64(signed_response));
+        Settings age_sixty = base;
+        age_sixty.metadata_max_age_seconds = 60;
+        start_process(age_sixty);
+        expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
+        start_process(base);
+    }
+
+    struct AcceptedValidUntilCase {
+        const char *name;
+        const char *value;
+    };
+    const std::vector<AcceptedValidUntilCase> accepted_valid_until_cases = {
+        {"validUntil in the future", "2099-01-01T00:00:00Z"},
+        {"validUntil on a leap day", "2096-02-29T00:00:00Z"},
+    };
+    for (const AcceptedValidUntilCase &row : accepted_valid_until_cases) {
+        SUBCASE(row.name) {
+            const XmlMutation mutation = {
+                .action = Action::SET_ATTRIBUTE,
+                .xpath = "/md:EntityDescriptor",
+                .name = "validUntil",
+                .value = row.value,
+            };
+            write_file(metadata_file, mutate_test_xml(idp_metadata, {mutation}));
+            expect_verify_ok(encode_base64(signed_response));
+        }
+    }
+
+    struct RefusedValidUntilCase {
+        const char *name;
+        const char *value;
+        const char *cause;
+    };
+    const std::vector<RefusedValidUntilCase> refused_valid_until_cases = {
+        {"expired validUntil", "2020-01-01T00:00:00.5Z", "expired"},
+        {"validUntil without time", "2099-01-01", "invalid"},
+        {"validUntil without zone", "2099-01-01T00:00:00", "invalid"},
+        {"validUntil with a zone offset", "2099-01-01T00:00:00+01:00", "invalid"},
+        {"validUntil with text", "soon", "invalid"},
+        {"validUntil with month 13", "2099-13-01T00:00:00Z", "invalid"},
+        {"validUntil with February 30", "2099-02-30T00:00:00Z", "invalid"},
+        {"validUntil with April 31", "2099-04-31T00:00:00Z", "invalid"},
+        {"validUntil in a non-leap year", "2100-02-29T00:00:00Z", "invalid"},
+    };
+    for (const RefusedValidUntilCase &row : refused_valid_until_cases) {
+        SUBCASE(row.name) {
+            const XmlMutation mutation = {
+                .action = Action::SET_ATTRIBUTE,
+                .xpath = "/md:EntityDescriptor",
+                .name = "validUntil",
+                .value = row.value,
+            };
+            write_file(metadata_file, mutate_test_xml(idp_metadata, {mutation}));
+            expect_metadata_refused(encode_base64(signed_response), row.cause, idp_entity_id);
+        }
+    }
+
+    SUBCASE("required validUntil") {
+        write_file(metadata_file, idp_metadata);
+        expect_verify_ok(encode_base64(signed_response));
+        Settings require_valid_until = base;
+        require_valid_until.metadata_require_valid_until = true;
+        start_process(require_valid_until);
         expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
+        const XmlMutation mutation = {
+            .action = Action::SET_ATTRIBUTE,
+            .xpath = "/md:EntityDescriptor",
+            .name = "validUntil",
+            .value = "2099-01-01T00:00:00Z",
+        };
+        write_file(metadata_file, mutate_test_xml(idp_metadata, {mutation}));
+        expect_verify_ok(encode_base64(signed_response));
+        start_process(base);
     }
 
-    write_file(metadata_file, idp_metadata);
-    expect_verify_ok(encode_base64(signed_response));
-    Settings require_valid_until = base;
-    require_valid_until.metadata_require_valid_until = true;
-    start_process(require_valid_until);
-    expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
-    write_file(metadata_file, metadata_with_valid_until(idp_metadata, "2099-01-01T00:00:00Z"));
-    expect_verify_ok(encode_base64(signed_response));
-    start_process(base);
-
-    const XmlMutation evil_entity_id = {
-        .action = Action::SET_ATTRIBUTE,
-        .xpath = "/md:EntityDescriptor",
-        .name = "entityID",
-        .value = "https://evil.example.org/idp",
+    struct InvalidMetadataCase {
+        const char *name;
+        std::string content;
     };
-    write_file(metadata_file, mutate_test_xml(idp_metadata, {evil_entity_id}));
-    expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
-
-    for (const std::string &content :
-         {std::string(), std::string(metadata_not_xml), std::string(metadata_root_only),
-          std::string(metadata_doctype), std::string(1024 * 1024 + 1, 'x')}) {
-        write_file(metadata_file, content);
-        expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
-    }
-
-    write_file(metadata_file, metadata_without_role(idp_metadata));
-    expect_metadata_refused(encode_base64(signed_response), "no_role", idp_entity_id);
-    write_file(metadata_file, metadata_with_two_roles(idp_metadata));
-    expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
-    const XmlMutation encryption_key = {
-        .action = Action::SET_ATTRIBUTE,
-        .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor",
-        .name = "use",
-        .value = "encryption",
+    const std::vector<InvalidMetadataCase> invalid_metadata_cases = {
+        {"empty metadata file", ""},
+        {"not XML metadata file", metadata_not_xml},
+        {"root only metadata file", metadata_root_only},
+        {"metadata file with a doctype declaration", metadata_doctype},
+        {"oversized metadata file", std::string(1024 * 1024 + 1, 'x')},
     };
-    write_file(metadata_file, mutate_test_xml(idp_metadata, {encryption_key}));
-    expect_metadata_refused(encode_base64(signed_response), "no_certificate", idp_entity_id);
+    for (const InvalidMetadataCase &row : invalid_metadata_cases) {
+        SUBCASE(row.name) {
+            write_file(metadata_file, row.content);
+            expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
+        }
+    }
 
-    std::remove(metadata_file.c_str());
-    const std::vector<std::string> wrong_names = {
-        metadata_file + ".tmp",
-        metadata_file.substr(0, metadata_file.size() - 4),
-        fixture_directory + "/metadata/idp.xml",
+    struct MetadataMutationCase {
+        const char *name;
+        std::vector<XmlMutation> mutations;
+        const char *cause;
     };
-    for (const std::string &wrong_name : wrong_names) {
-        write_file(wrong_name, idp_metadata);
-    }
-    expect_metadata_refused(encode_base64(signed_response), "missing", idp_entity_id);
-    for (const std::string &wrong_name : wrong_names) {
-        std::remove(wrong_name.c_str());
+    const std::vector<MetadataMutationCase> metadata_mutation_cases = {
+        {"metadata entityID mismatch",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "/md:EntityDescriptor",
+             .name = "entityID",
+             .value = "https://evil.example.org/idp",
+         }},
+         "invalid"},
+        {"missing IDP role",
+         {{
+             .action = Action::REMOVE,
+             .xpath = "//md:IDPSSODescriptor",
+         }},
+         "no_role"},
+        {"two IDP roles",
+         {{
+             .action = Action::DUPLICATE,
+             .xpath = "//md:IDPSSODescriptor",
+         }},
+         "invalid"},
+        {"encryption-only key descriptor",
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor",
+             .name = "use",
+             .value = "encryption",
+         }},
+         "no_certificate"},
+    };
+    for (const MetadataMutationCase &row : metadata_mutation_cases) {
+        SUBCASE(row.name) {
+            write_file(metadata_file, mutate_test_xml(idp_metadata, row.mutations));
+            expect_metadata_refused(encode_base64(signed_response), row.cause, idp_entity_id);
+        }
     }
 
-    write_file(metadata_file, idp_metadata);
-    const std::vector<std::string> entries_before =
-        directory_entries(fixture_directory + "/metadata");
-    const std::string content_before = read_text_file(metadata_file);
-    struct stat stat_before{};
-    if (stat(metadata_file.c_str(), &stat_before) != 0) {
-        throw std::runtime_error("cannot stat the metadata file");
-    }
-    expect_verify_ok(encode_base64(signed_response));
-    try {
-        (void)verify_post_message(
-            encode_base64(response_with_issuer("https://unknown.example.org/idp")),
-            response_expectation());
-        CHECK(false);
-    } catch (const Refusal &refusal) {
-        CHECK(static_cast<int32_t>(error_code(refusal.reason)) != 0);
-    }
-    const std::vector<std::string> entries_after =
-        directory_entries(fixture_directory + "/metadata");
-    const std::string content_after = read_text_file(metadata_file);
-    struct stat stat_after{};
-    if (stat(metadata_file.c_str(), &stat_after) != 0) {
-        throw std::runtime_error("cannot stat the metadata file");
-    }
-    CHECK_EQ(entries_before, entries_after);
-    CHECK_EQ(content_before, content_after);
-    CHECK_EQ(stat_before.st_mtim.tv_sec, stat_after.st_mtim.tv_sec);
-    CHECK_EQ(stat_before.st_mtim.tv_nsec, stat_after.st_mtim.tv_nsec);
+    SUBCASE("metadata reads do not change the file") {
+        const auto directory_entries = [](const std::string &path) {
+            DIR *directory = opendir(path.c_str());
+            if (directory == nullptr) {
+                throw std::runtime_error("cannot list " + path);
+            }
+            std::vector<std::string> entries;
+            while (dirent *entry = readdir(directory)) {
+                const std::string name = entry->d_name;
+                if (name != "." && name != "..") {
+                    entries.push_back(name);
+                }
+            }
+            closedir(directory);
+            std::sort(entries.begin(), entries.end());
+            return entries;
+        };
 
-    std::remove(metadata_file.c_str());
-    expect_metadata_refused(encode_base64(response("")), "missing", idp_entity_id);
-    write_file(metadata_file, idp_metadata);
-    start_process(base);
+        const size_t metadata_file_limit = size_t{1024} * 1024;
+        write_file(metadata_file, idp_metadata);
+        const std::vector<std::string> entries_before =
+            directory_entries(fixture_directory + "/metadata");
+        const std::string content_before =
+            read_file(metadata_file, metadata_file_limit, "metadata");
+        struct stat stat_before{};
+        if (stat(metadata_file.c_str(), &stat_before) != 0) {
+            throw std::runtime_error("cannot stat the metadata file");
+        }
+        expect_verify_ok(encode_base64(signed_response));
+        try {
+            (void)verify_post_message(
+                encode_base64(response_with_issuer("https://unknown.example.org/idp")),
+                response_expectation());
+            CHECK(false);
+        } catch (const Refusal &refusal) {
+            CHECK(static_cast<int32_t>(error_code(refusal.reason)) != 0);
+        }
+        const std::vector<std::string> entries_after =
+            directory_entries(fixture_directory + "/metadata");
+        const std::string content_after = read_file(metadata_file, metadata_file_limit, "metadata");
+        struct stat stat_after{};
+        if (stat(metadata_file.c_str(), &stat_after) != 0) {
+            throw std::runtime_error("cannot stat the metadata file");
+        }
+        CHECK_EQ(entries_before, entries_after);
+        CHECK_EQ(content_before, content_after);
+        CHECK_EQ(stat_before.st_mtim.tv_sec, stat_after.st_mtim.tv_sec);
+        CHECK_EQ(stat_before.st_mtim.tv_nsec, stat_after.st_mtim.tv_nsec);
+    }
 }
