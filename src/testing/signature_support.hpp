@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../process.hpp"
@@ -67,8 +68,12 @@ void expect_verify_refused(const std::string &encoded, int32_t code, const std::
 
 extern std::string fixture_directory;
 Settings fixture_settings();
-void prepare_signature_environment();
-void start_signature_fixture();
+void prepare_signature_libraries();
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+void prepare_signature_environment(std::string_view descriptor, std::string_view key);
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+void start_signature_fixture(std::string_view descriptor, std::string_view key,
+                             std::string_view metadata, std::string_view entity_id);
 
 std::string assertion(const std::string &assertion_id, const std::string &content = "",
                       const std::string &text = "user@example.org",

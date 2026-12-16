@@ -12,25 +12,47 @@
 #include "../descriptor_xml.hpp"
 #include "../json/descriptor.hpp"
 #include "../profiles/profiles.hpp"
-#include "descriptor_fixtures.hpp"
 #include "descriptor_test_support.hpp"
-#include "descriptor_xml_fixtures.hpp"
 #include "xml_test_support.hpp"
 
 TEST_CASE("descriptor XML law 1 for the examples") {
+    static const char valid_sp_web_sso_json[] = {
+#embed "fixtures/descriptor_web_sso_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_web_sso_json[] = {
+#embed "fixtures/descriptor_web_sso_idp.json" suffix(, '\0')
+    };
+    static const char valid_sp_saml2int_json[] = {
+#embed "fixtures/descriptor_saml2int_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_saml2int_json[] = {
+#embed "fixtures/descriptor_saml2int_idp.json" suffix(, '\0')
+    };
+    static const char valid_sp_eidas_json[] = {
+#embed "fixtures/descriptor_eidas_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_eidas_json[] = {
+#embed "fixtures/descriptor_eidas_idp.json" suffix(, '\0')
+    };
+    static const char valid_sp_saml2int_eidas_json[] = {
+#embed "fixtures/descriptor_saml2int_eidas_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_saml2int_eidas_json[] = {
+#embed "fixtures/descriptor_saml2int_eidas_idp.json" suffix(, '\0')
+    };
     const DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
     const std::vector<ValidFixture> examples = {
-        {"web_sso sp", VALID_SP_WEB_SSO_JSON, {profiles::WEB_SSO}},
-        {"web_sso idp", VALID_IDP_WEB_SSO_JSON, {profiles::WEB_SSO}},
-        {"saml2int sp", VALID_SP_SAML2INT_JSON, {profiles::SAML2INT}},
-        {"saml2int idp", VALID_IDP_SAML2INT_JSON, {profiles::SAML2INT}},
-        {"eidas sp", VALID_SP_EIDAS_JSON, {profiles::EIDAS}},
-        {"eidas idp", VALID_IDP_EIDAS_JSON, {profiles::EIDAS}},
+        {"web_sso sp", valid_sp_web_sso_json, {profiles::WEB_SSO}},
+        {"web_sso idp", valid_idp_web_sso_json, {profiles::WEB_SSO}},
+        {"saml2int sp", valid_sp_saml2int_json, {profiles::SAML2INT}},
+        {"saml2int idp", valid_idp_saml2int_json, {profiles::SAML2INT}},
+        {"eidas sp", valid_sp_eidas_json, {profiles::EIDAS}},
+        {"eidas idp", valid_idp_eidas_json, {profiles::EIDAS}},
         {"saml2int and eidas sp",
-         VALID_SP_SAML2INT_EIDAS_JSON,
+         valid_sp_saml2int_eidas_json,
          {profiles::SAML2INT, profiles::EIDAS}},
         {"saml2int and eidas idp",
-         VALID_IDP_SAML2INT_EIDAS_JSON,
+         valid_idp_saml2int_eidas_json,
          {profiles::SAML2INT, profiles::EIDAS}},
     };
     for (const ValidFixture &example : examples) {
@@ -45,6 +67,27 @@ TEST_CASE("descriptor XML law 1 for the examples") {
 }
 
 TEST_CASE("descriptor XML cases") {
+    static const char roundtrip_sp_all_members_json[] = {
+#embed "fixtures/descriptor_roundtrip_sp_all_members.json" suffix(, '\0')
+    };
+    static const char descriptor_sp_all_members[] = {
+#embed "fixtures/descriptor_xml/sp_all_members.xml" suffix(, '\0')
+    };
+    static const char descriptor_accept_prefixes[] = {
+#embed "fixtures/descriptor_xml/accept_prefixes.xml" suffix(, '\0')
+    };
+    static const char descriptor_accept_attribute_order[] = {
+#embed "fixtures/descriptor_xml/accept_attribute_order.xml" suffix(, '\0')
+    };
+    static const char descriptor_accept_whitespace[] = {
+#embed "fixtures/descriptor_xml/accept_whitespace.xml" suffix(, '\0')
+    };
+    static const char descriptor_accept_empty_element[] = {
+#embed "fixtures/descriptor_xml/accept_empty_element.xml" suffix(, '\0')
+    };
+    static const char descriptor_accept_cdata[] = {
+#embed "fixtures/descriptor_xml/accept_cdata.xml" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
 
     struct DescriptorXmlExpectation {
@@ -60,9 +103,9 @@ TEST_CASE("descriptor XML cases") {
     };
 
     static const std::vector<DescriptorXmlCase> CASES = {
-        {"SP with all members / as written", DESCRIPTOR_SP_ALL_MEMBERS, {}, {}},
+        {"SP with all members / as written", descriptor_sp_all_members, {}, {}},
         {"SP with all members / unknown element",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::INSERT_BEFORE_FRAGMENT,
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat",
@@ -74,7 +117,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / unknown attribute",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
@@ -83,7 +126,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / text in element content",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::APPEND_TEXT,
              .xpath = "/md:EntityDescriptor/md:Organization",
@@ -91,7 +134,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / another root",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_LOCAL_NAME,
              .xpath = "/md:EntityDescriptor",
@@ -99,14 +142,14 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-02"}},
         {"SP with all members / two roles",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::DUPLICATE,
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
          }},
          {.error = "descriptor-XML-03"}},
         {"SP with all members / another role descriptor",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::INSERT_AFTER_FRAGMENT,
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
@@ -117,7 +160,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-03"}},
         {"SP with all members / another protocol",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
@@ -127,7 +170,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-03"}},
         {"SP with all members / a SOAP endpoint",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "(//md:SingleLogoutService)[1]",
@@ -136,7 +179,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-04"}},
         {"SP with all members / a key name",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::APPEND_FRAGMENT,
              .xpath = "//md:KeyDescriptor/ds:KeyInfo",
@@ -144,7 +187,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-05"}},
         {"SP with all members / white space around a name",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_TEXT,
              .xpath = R"(//md:ServiceName[@xml:lang='en'])",
@@ -152,7 +195,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-06"}},
         {"SP with all members / a boolean that is not one",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
@@ -161,7 +204,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-07"}},
         {"SP with all members / a number with a sign",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "(//md:AssertionConsumerService)[2]",
@@ -170,7 +213,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-07"}},
         {"SP with all members / a time with a fraction",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "/md:EntityDescriptor",
@@ -179,7 +222,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-07"}},
         {"SP with all members / no xml:lang",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::REMOVE_ATTRIBUTE,
              .xpath = "//md:ServiceName",
@@ -187,7 +230,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-08"}},
         {"SP with all members / xml:space",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "/md:EntityDescriptor/md:Organization",
@@ -196,7 +239,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-08"}},
         {"SP with all members / two defaults",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "(//md:AssertionConsumerService)[2]",
@@ -205,7 +248,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-09"}},
         {"SP with all members / a QName in a value",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_TEXT,
              .xpath = "(//ext:L4Text)[1]",
@@ -213,21 +256,21 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-12"}},
         {"SP with all members / an empty md:Extensions of the entity",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::CLEAR_CHILDREN,
              .xpath = "/md:EntityDescriptor/md:Extensions",
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / an empty md:Extensions of the role",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::CLEAR_CHILDREN,
              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:Extensions",
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / a processing instruction",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::INSERT_PROCESSING_INSTRUCTION_BEFORE,
              .xpath = "/md:EntityDescriptor/md:Organization/md:OrganizationName",
@@ -236,7 +279,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-14"}},
         {"SP with all members / xsi:nil",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "(//saml:AttributeValue)[1]",
@@ -245,7 +288,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-15"}},
         {"SP with all members / a rule with a code",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "(//md:AssertionConsumerService)[2]",
@@ -254,7 +297,7 @@ TEST_CASE("descriptor XML cases") {
          }},
          {.error = "descriptor-XML-16"}},
         {"SP with all members / value forms",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
               .action = Action::SET_ATTRIBUTE,
               .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
@@ -275,7 +318,7 @@ TEST_CASE("descriptor XML cases") {
           }},
          {}},
         {"SP with all members / isDefault",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
              .xpath = "(//md:AssertionConsumerService)[2]",
@@ -284,24 +327,24 @@ TEST_CASE("descriptor XML cases") {
          }},
          {}},
         {"SP with all members / keywords",
-         DESCRIPTOR_SP_ALL_MEMBERS,
+         descriptor_sp_all_members,
          {{
              .action = Action::SET_TEXT,
              .xpath = R"(//mdui:Keywords[@xml:lang='en'])",
              .value = " example\n\tresearch+data ",
          }},
          {}},
-        {"namespace prefixes / as written", DESCRIPTOR_ACCEPT_PREFIXES, {}, {}},
-        {"attribute order / as written", DESCRIPTOR_ACCEPT_ATTRIBUTE_ORDER, {}, {}},
-        {"white space and comments / as written", DESCRIPTOR_ACCEPT_WHITESPACE, {}, {}},
-        {"empty element / as written", DESCRIPTOR_ACCEPT_EMPTY_ELEMENT, {}, {}},
-        {"CDATA and references / as written", DESCRIPTOR_ACCEPT_CDATA, {}, {}},
+        {"namespace prefixes / as written", descriptor_accept_prefixes, {}, {}},
+        {"attribute order / as written", descriptor_accept_attribute_order, {}, {}},
+        {"white space and comments / as written", descriptor_accept_whitespace, {}, {}},
+        {"empty element / as written", descriptor_accept_empty_element, {}, {}},
+        {"CDATA and references / as written", descriptor_accept_cdata, {}, {}},
     };
 
     const DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
     const std::vector<profiles::Profile> conforms_to = {profiles::WEB_SSO};
     const SamlDescriptor canonical_descriptor =
-        resolve_descriptor(saml_of(json::decode_descriptor(ROUNDTRIP_SP_ALL_MEMBERS_JSON)), ".");
+        resolve_descriptor(saml_of(json::decode_descriptor(roundtrip_sp_all_members_json)), ".");
     const std::string canonical = written_xml(canonical_descriptor, issuance);
 
     for (const DescriptorXmlCase &test_case : CASES) {

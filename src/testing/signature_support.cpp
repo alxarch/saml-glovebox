@@ -14,7 +14,6 @@
 #include "../verify.hpp"
 #include "../xml/names.hpp"
 #include "../xml/writer.hpp"
-#include "signature_fixtures.hpp"
 #include "xml_test_support.hpp"
 #include <doctest/doctest.h>
 
@@ -317,15 +316,25 @@ void expect_verify_refused(const std::string &encoded, int32_t code, const std::
 
 std::string fixture_directory;
 
-void prepare_signature_environment() {
+void prepare_signature_libraries() {
     static bool prepared = false;
     if (prepared) {
         return;
     }
     start_libraries();
+    prepared = true;
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+void prepare_signature_environment(std::string_view descriptor, std::string_view key) {
+    prepare_signature_libraries();
+    static bool prepared = false;
+    if (prepared) {
+        return;
+    }
     fixture_directory = temporary_directory();
-    write_file(fixture_directory + "/descriptor.json", LOCAL_DESCRIPTOR);
-    write_file(fixture_directory + "/key.pem", LOCAL_KEY);
+    write_file(fixture_directory + "/descriptor.json", std::string(descriptor));
+    write_file(fixture_directory + "/key.pem", std::string(key));
     if (chmod((fixture_directory + "/key.pem").c_str(), 0600) != 0) {
         throw std::runtime_error("cannot set the key permissions");
     }
@@ -336,10 +345,13 @@ void prepare_signature_environment() {
     prepared = true;
 }
 
-void start_signature_fixture() {
-    prepare_signature_environment();
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+void start_signature_fixture(std::string_view descriptor, std::string_view key,
+                             std::string_view metadata, std::string_view entity_id) {
+    prepare_signature_environment(descriptor, key);
     start_process(fixture_settings());
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, std::string(entity_id)),
+               std::string(metadata));
 }
 
 Settings fixture_settings() {
