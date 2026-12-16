@@ -11,7 +11,7 @@
 #include "../handles.hpp"
 #include "../limits.hpp"
 #include "../text.hpp"
-#include "../types.hpp"
+#include "../xml_shape.hpp"
 #include "children.hpp"
 #include "doc.hpp"
 #include "names.hpp"

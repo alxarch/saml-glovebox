@@ -13,7 +13,7 @@
 #include <libxml/tree.h>
 
 #include "../limits.hpp"
-#include "../types.hpp"
+#include "../xml_shape.hpp"
 #include "doc.hpp"
 #include "names.hpp"
 

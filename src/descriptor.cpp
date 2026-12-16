@@ -6,6 +6,7 @@
 
 #include <openssl/x509.h>
 
+#include "algorithms.hpp"
 #include "base64.hpp"
 #include "files.hpp"
 #include "handles.hpp"
