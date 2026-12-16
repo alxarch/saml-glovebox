@@ -284,44 +284,12 @@ TEST_CASE("signature examination before xmlsec") {
          SignatureReason::WRONG_REFERENCE},
     };
 
-    const auto invalid_reason = [](const std::string &xml) {
-        xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES, Limits{});
-        xml::register_ids(document.get());
-        xml::Node root = xml::root_of(document.get());
-        std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
-        if (!signature.has_value()) {
-            return std::optional<SignatureReason>();
-        }
-        SigningCertificates certificates;
-        SignatureResult result = verify_signature(SignatureCheck{
-            .element = root,
-            .signature = signature.value(),
-            .position = ElementPosition::ROOT,
-            .certificates = certificates,
-            .limits = Limits{},
-            .profile = profiles::WEB_SSO,
-        });
-        const InvalidSignature *invalid = invalid_signature(result);
-        if (invalid == nullptr) {
-            return std::optional<SignatureReason>();
-        }
-        return std::optional<SignatureReason>(invalid->reason);
-    };
-
-    const auto expect_invalid = [&](const std::string &xml, SignatureReason reason) {
-        std::optional<SignatureReason> actual = invalid_reason(xml);
-        CHECK(actual.has_value());
-        if (actual.has_value()) {
-            CHECK_EQ(actual.value(), reason);
-        }
-    };
-
     // SignatureRuleTest: the examination before xmlsec.
     const auto start = std::chrono::steady_clock::now();
     for (const SignatureCase &row : cases) {
         SUBCASE(row.name) {
             const std::string changed = mutate_test_xml(signed_response, row.mutations);
-            expect_invalid(changed, row.reason);
+            expect_signature_invalid(changed, row.reason);
         }
     }
     const double elapsed =

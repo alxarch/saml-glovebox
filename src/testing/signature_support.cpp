@@ -10,10 +10,14 @@
 #include <vector>
 
 #include "../libraries.hpp"
+#include "../limits.hpp"
+#include "../profiles/profiles.hpp"
 #include "../refusal.hpp"
+#include "../signature.hpp"
 #include "../verify.hpp"
 #include "../xml/names.hpp"
 #include "../xml/writer.hpp"
+#include "../xml/xml.hpp"
 #include "xml_test_support.hpp"
 #include <doctest/doctest.h>
 
@@ -479,5 +483,37 @@ void check_signature_algorithm(const VerifiedMessage &message, SignatureMethod m
         if (actual.has_value()) {
             CHECK_EQ(actual.value(), digest);
         }
+    }
+}
+
+std::optional<SignatureReason> signature_invalid_reason(const std::string &xml) {
+    xml::Doc document = xml::parse(xml, MAX_METADATA_BYTES, Limits{});
+    xml::register_ids(document.get());
+    xml::Node root = xml::root_of(document.get());
+    std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
+    if (!signature.has_value()) {
+        return std::optional<SignatureReason>();
+    }
+    SigningCertificates certificates;
+    SignatureResult result = verify_signature(SignatureCheck{
+        .element = root,
+        .signature = signature.value(),
+        .position = ElementPosition::ROOT,
+        .certificates = certificates,
+        .limits = Limits{},
+        .profile = profiles::WEB_SSO,
+    });
+    const InvalidSignature *invalid = invalid_signature(result);
+    if (invalid == nullptr) {
+        return std::optional<SignatureReason>();
+    }
+    return std::optional<SignatureReason>(invalid->reason);
+}
+
+void expect_signature_invalid(const std::string &xml, SignatureReason reason) {
+    std::optional<SignatureReason> actual = signature_invalid_reason(xml);
+    CHECK(actual.has_value());
+    if (actual.has_value()) {
+        CHECK_EQ(actual.value(), reason);
     }
 }
