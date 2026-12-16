@@ -18,16 +18,27 @@
 #include "../settings.hpp"
 #include "../signature.hpp"
 #include "../verify.hpp"
-#include "signature_fixtures.hpp"
 #include "signature_support.hpp"
 #include "xml_test_support.hpp"
 
 TEST_CASE("worst messages") {
+    static const char local_descriptor[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+    };
+    static const char local_key[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+    };
+    static const char idp_metadata[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+    };
+    static const char idp_entity_id[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+    };
     using Action = XmlMutation::Action;
 
     const std::string directory = temporary_directory();
-    write_file(directory + "/descriptor.json", LOCAL_DESCRIPTOR);
-    write_file(directory + "/key.pem", LOCAL_KEY);
+    write_file(directory + "/descriptor.json", local_descriptor);
+    write_file(directory + "/key.pem", local_key);
     if (chmod((directory + "/key.pem").c_str(), 0600) != 0) {
         throw std::runtime_error("cannot set the key permissions");
     }
@@ -41,7 +52,7 @@ TEST_CASE("worst messages") {
     settings.metadata_dir = metadata_directory;
     settings.metadata_trust = MetadataTrust::SOURCE;
     start_process(settings);
-    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     const auto repeat = [](const std::string &text, size_t count) {
         std::string result;

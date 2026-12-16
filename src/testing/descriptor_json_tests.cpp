@@ -14,24 +14,53 @@
 #include "../json/descriptor.hpp"
 #include "../process.hpp"
 #include "../profiles/profiles.hpp"
-#include "descriptor_fixtures.hpp"
 #include "descriptor_test_support.hpp"
 
 TEST_CASE("descriptor JSON and XML") {
+    static const char valid_sp_web_sso_json[] = {
+#embed "fixtures/descriptor_web_sso_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_web_sso_json[] = {
+#embed "fixtures/descriptor_web_sso_idp.json" suffix(, '\0')
+    };
+    static const char valid_sp_saml2int_json[] = {
+#embed "fixtures/descriptor_saml2int_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_saml2int_json[] = {
+#embed "fixtures/descriptor_saml2int_idp.json" suffix(, '\0')
+    };
+    static const char valid_sp_eidas_json[] = {
+#embed "fixtures/descriptor_eidas_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_eidas_json[] = {
+#embed "fixtures/descriptor_eidas_idp.json" suffix(, '\0')
+    };
+    static const char valid_sp_saml2int_eidas_json[] = {
+#embed "fixtures/descriptor_saml2int_eidas_sp.json" suffix(, '\0')
+    };
+    static const char valid_idp_saml2int_eidas_json[] = {
+#embed "fixtures/descriptor_saml2int_eidas_idp.json" suffix(, '\0')
+    };
+    static const char roundtrip_sp_all_members_json[] = {
+#embed "fixtures/descriptor_roundtrip_sp_all_members.json" suffix(, '\0')
+    };
+    static const char roundtrip_idp_all_members_json[] = {
+#embed "fixtures/descriptor_roundtrip_idp_all_members.json" suffix(, '\0')
+    };
     const std::vector<ValidFixture> valid_fixtures = {
-        {"web_sso sp", VALID_SP_WEB_SSO_JSON, {profiles::WEB_SSO}},
-        {"web_sso idp", VALID_IDP_WEB_SSO_JSON, {profiles::WEB_SSO}},
-        {"saml2int sp", VALID_SP_SAML2INT_JSON, {profiles::SAML2INT}},
-        {"saml2int idp", VALID_IDP_SAML2INT_JSON, {profiles::SAML2INT}},
-        {"eidas sp", VALID_SP_EIDAS_JSON, {profiles::EIDAS}},
-        {"eidas idp", VALID_IDP_EIDAS_JSON, {profiles::EIDAS}},
+        {"web_sso sp", valid_sp_web_sso_json, {profiles::WEB_SSO}},
+        {"web_sso idp", valid_idp_web_sso_json, {profiles::WEB_SSO}},
+        {"saml2int sp", valid_sp_saml2int_json, {profiles::SAML2INT}},
+        {"saml2int idp", valid_idp_saml2int_json, {profiles::SAML2INT}},
+        {"eidas sp", valid_sp_eidas_json, {profiles::EIDAS}},
+        {"eidas idp", valid_idp_eidas_json, {profiles::EIDAS}},
         {"saml2int and eidas sp",
-         VALID_SP_SAML2INT_EIDAS_JSON,
+         valid_sp_saml2int_eidas_json,
          {profiles::SAML2INT, profiles::EIDAS}},
         {"saml2int and eidas idp",
-         VALID_IDP_SAML2INT_EIDAS_JSON,
+         valid_idp_saml2int_eidas_json,
          {profiles::SAML2INT, profiles::EIDAS}},
-        {"round-trip sp all members", ROUNDTRIP_SP_ALL_MEMBERS_JSON, {profiles::WEB_SSO}},
+        {"round-trip sp all members", roundtrip_sp_all_members_json, {profiles::WEB_SSO}},
     };
 
     SUBCASE("descriptor JSON decode and encode round trip") {
@@ -45,13 +74,13 @@ TEST_CASE("descriptor JSON and XML") {
             CHECK(descriptor_rule_problems(saml).empty());
             CHECK(descriptor_profile_problems(saml).empty());
         }
-        const Descriptor descriptor = json::decode_descriptor(ROUNDTRIP_IDP_ALL_MEMBERS_JSON);
+        const Descriptor descriptor = json::decode_descriptor(roundtrip_idp_all_members_json);
         const std::string encoded = json::encode_descriptor(descriptor);
         CHECK(saml_of(json::decode_descriptor(encoded)) == saml_of(descriptor));
     }
 
     SUBCASE("descriptor JSON refuses malformed documents") {
-        const std::string base = VALID_SP_WEB_SSO_JSON;
+        const std::string base = valid_sp_web_sso_json;
         std::string long_entity = "https://example.org/";
         for (int number = 0; number < 600; number++) {
             long_entity += "\xC3\xA9";
@@ -95,7 +124,7 @@ TEST_CASE("descriptor JSON and XML") {
 
     SUBCASE("descriptor rule default index is in the list") {
         expect_rule_problem(
-            replace_once(VALID_SP_WEB_SSO_JSON, "\"default_index\": 0", "\"default_index\": 7"),
+            replace_once(valid_sp_web_sso_json, "\"default_index\": 0", "\"default_index\": 7"),
             "descriptor-INDEX-02");
     }
 
@@ -110,7 +139,7 @@ TEST_CASE("descriptor JSON and XML") {
         for (const std::string &prefix : prefixes) {
             for (const std::string &value : {prefix + ":Name", " " + prefix + ":Name "}) {
                 const std::string text =
-                    replace_once(ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
+                    replace_once(roundtrip_sp_all_members_json, "\"text\": \"level 1 text\"",
                                  "\"text\": \"" + value + "\"");
                 expect_decode_error(text, "descriptor-JSON-02");
             }
@@ -122,7 +151,7 @@ TEST_CASE("descriptor JSON and XML") {
         for (const std::string &value :
              {"urn:example:value", "otherprefix:Name", "md: Name", "md:", "http://example.org/a"}) {
             const std::string text =
-                replace_once(ROUNDTRIP_SP_ALL_MEMBERS_JSON, "\"text\": \"level 1 text\"",
+                replace_once(roundtrip_sp_all_members_json, "\"text\": \"level 1 text\"",
                              "\"text\": \"" + value + "\"");
             const SamlDescriptor descriptor = saml_of(json::decode_descriptor(text));
             const SamlDescriptor resolved = resolve_descriptor(descriptor, ".");

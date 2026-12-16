@@ -12,7 +12,7 @@ WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
   -Wno-missing-designated-field-initializers
 # -Wno-c23-extensions: src/embedded.cpp uses #embed to put openrpc.json, descriptor.schema.json,
 # settings.schema.json, sql/replay/0001_replay.sql and publish-request.schema.json in the
-# executable, and src/testing/signature_fixtures.cpp uses it for the test fixtures.
+# executable, and the test files use it for the fixtures under src/testing/fixtures/.
 # #embed is in the C23 and C++26 standards, and clang has it for C++23 as an extension.
 # -Wno-missing-designated-field-initializers: a struct is made with its field names
 # (`Name value = {.field = ...}`), and a field that is not named gets its default.
@@ -75,17 +75,14 @@ build/saml-glovebox: $(OBJECTS) build/testing/no_test_methods.o
 # unit-test executable defines its doctest main in src/testing/unit_tests.cpp.
 UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/unit_test_methods.o build/testing/unit_tests.o \
-  build/testing/signature_tests.o build/testing/signature_fixtures.o \
+  build/testing/signature_tests.o \
   build/testing/signature_support.o build/testing/signature_metadata_tests.o \
   build/testing/signature_rule_tests.o \
   build/testing/content_tests.o \
-  build/testing/rpc_tests.o build/testing/descriptor_fixtures.o \
+  build/testing/rpc_tests.o \
   build/testing/descriptor_test_support.o build/testing/descriptor_json_tests.o \
-  build/testing/descriptor_xml_fixtures.o \
   build/testing/refusal_tests.o \
   build/testing/descriptor_xml_tests.o build/testing/text_test_support.o \
-  build/testing/content_fixtures.o \
-  build/testing/metadata_fixtures.o \
   build/testing/xml_test_support.o build/testing/worst_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
@@ -119,23 +116,10 @@ build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
 # so this one small file compiles with no launcher.
 build/embedded.o: override COMPILER_LAUNCHER :=
 
-# src/testing/signature_fixtures.cpp and src/testing/descriptor_fixtures.cpp have the
-# fixtures under src/testing/fixtures/. The rules also name the files, so a changed
-# fixture rebuilds the object.
-build/testing/signature_fixtures.o: override COMPILER_LAUNCHER :=
-build/testing/signature_fixtures.o: $(wildcard src/testing/fixtures/* \
-  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
-build/testing/descriptor_fixtures.o: override COMPILER_LAUNCHER :=
-build/testing/descriptor_fixtures.o: $(wildcard src/testing/fixtures/*)
-build/testing/descriptor_xml_fixtures.o: override COMPILER_LAUNCHER :=
-build/testing/descriptor_xml_fixtures.o: $(wildcard src/testing/fixtures/* \
-  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
-build/testing/content_fixtures.o: override COMPILER_LAUNCHER :=
-build/testing/content_fixtures.o: $(wildcard src/testing/fixtures/* \
-  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
-build/testing/metadata_fixtures.o: override COMPILER_LAUNCHER :=
-build/testing/metadata_fixtures.o: $(wildcard src/testing/fixtures/* \
-  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
+# The test files embed the fixtures under src/testing/fixtures/ with #embed. ccache 4.11
+# does not read the files of #embed and can give an object with the old bytes, so the test
+# objects compile with no launcher. The dependency files name the fixture files.
+build/testing/%.o: override COMPILER_LAUNCHER :=
 
 # Only build/version.o has the version, so a different VERSION compiles one file.
 build/version.o: CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'
