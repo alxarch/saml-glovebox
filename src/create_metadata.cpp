@@ -81,6 +81,7 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
                                       .signature = signature.value(),
                                       .position = ElementPosition::ROOT,
                                       .certificates = certificates,
+                                      .limits = limits(),
                                   }))) {
         throw internal_error("own_signature", "the process cannot verify its own signature");
     }

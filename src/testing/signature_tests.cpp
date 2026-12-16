@@ -69,6 +69,7 @@ std::optional<SignatureReason> invalid_reason(const std::string &xml) {
         .signature = signature.value(),
         .position = ElementPosition::ROOT,
         .certificates = certificates,
+        .limits = limits(),
         .profile = profiles::WEB_SSO,
     });
     const InvalidSignature *invalid = invalid_signature(result);

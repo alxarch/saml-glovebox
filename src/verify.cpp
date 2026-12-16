@@ -133,6 +133,7 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
                 .signature = signature.value(),
                 .position = position_of(element, xml::Node(walk.root)),
                 .certificates = walk.certificates,
+                .limits = walk.policy.limits,
                 .profile = walk.message.profile,
             });
         }

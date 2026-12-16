@@ -76,6 +76,7 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
             .signature = signature.value(),
             .position = ElementPosition::ROOT,
             .certificates = certificates,
+            .limits = limits(),
         });
         if (!is_valid_signature(result)) {
             throw signature_error(

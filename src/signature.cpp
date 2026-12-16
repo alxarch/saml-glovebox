@@ -64,7 +64,7 @@ static std::string algorithm_of(xml::Node element) {
 // method can have this list of namespace prefixes, and nothing more. Canonicalization looks
 // for each prefix of the list at each element of the signed content, so a long list makes
 // much work.
-static bool only_inclusive_namespaces(xml::Node element) {
+static bool only_inclusive_namespaces(xml::Node element, const Limits &limits) {
     if (element.count() == 0) {
         return true;
     }
@@ -75,7 +75,7 @@ static bool only_inclusive_namespaces(xml::Node element) {
     // The prefixes are words with white space between them.
     std::vector<std::string> prefixes =
         split_words(inclusive.value().attr("PrefixList").value_or(""));
-    return static_cast<int64_t>(prefixes.size()) <= limits().inclusive_prefixes;
+    return static_cast<int64_t>(prefixes.size()) <= limits.inclusive_prefixes;
 }
 
 // The length of a digest in bytes.
@@ -234,7 +234,8 @@ ElementPosition position_of(xml::Node element, xml::Node root) {
 // 6.4.1. `id` is the ID of the signed element. An InvalidSignature is a rule that refuses
 // the signature; an ExaminedSignature has passed every rule before xmlsec.
 static SignatureExamination examine_signature(xml::Node signature, const std::string &id,
-                                              ElementPosition position, profiles::Profile profile) {
+                                              ElementPosition position, profiles::Profile profile,
+                                              const Limits &limits) {
     // Exactly one ds:SignedInfo. Beside it only ds:SignatureValue and ds:KeyInfo: no
     // ds:Object, which can carry a manifest or data that no reader expects.
     std::optional<xml::Node> found_signed_info = signature.find_one_child(xml::DSIG.SignedInfo);
@@ -270,7 +271,7 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
     // The canonicalization of ds:SignedInfo is exclusive: the time of inclusive
     // canonicalization increases with the namespace declarations in scope.
     if (!canonicalization_method_from_uri(algorithm_of(canonicalization)).has_value() ||
-        !only_inclusive_namespaces(canonicalization)) {
+        !only_inclusive_namespaces(canonicalization, limits)) {
         return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
     }
     // The permitted signature algorithms have no parameters, except the default
@@ -341,7 +342,7 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
             break;
         case ReferenceTransform::EXCLUSIVE_CANONICALIZATION:
         case ReferenceTransform::EXCLUSIVE_CANONICALIZATION_WITH_COMMENTS:
-            if (!only_inclusive_namespaces(transform)) {
+            if (!only_inclusive_namespaces(transform, limits)) {
                 return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
             }
             // The last canonicalization transform produces the bytes that the digest
@@ -583,7 +584,8 @@ SignatureResult verify_signature(const SignatureCheck &check) {
             return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
         }
     }
-    SignatureExamination examination = examine_signature(signature, id, position, profile);
+    SignatureExamination examination =
+        examine_signature(signature, id, position, profile, check.limits);
     const InvalidSignature *invalid = invalid_examination(examination);
     if (invalid != nullptr) {
         return *invalid;

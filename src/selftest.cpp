@@ -42,6 +42,7 @@ static void verify_fixed_vector() {
         .signature = signature.value(),
         .position = ElementPosition::ROOT,
         .certificates = prepared,
+        .limits = limits(),
     });
     if (!is_valid_signature(result)) {
         throw StartError{"the self-test signature is not valid"};

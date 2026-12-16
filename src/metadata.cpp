@@ -46,6 +46,7 @@ static std::optional<ValuePrefixCoverage> metadata_signature_coverage(
         .signature = signature.value(),
         .position = ElementPosition::ROOT,
         .certificates = certificates,
+        .limits = policy.limits,
     });
     const ValidSignature *valid = valid_signature(result);
     if (valid == nullptr) {
@@ -270,6 +271,7 @@ void check_metadata_document(const std::string &bytes, const std::string &entity
         .signature = signature.value(),
         .position = ElementPosition::ROOT,
         .certificates = certificates,
+        .limits = limits,
     });
     if (!is_valid_signature(result)) {
         throw signature_error("invalid", "the signature of the root is not valid");

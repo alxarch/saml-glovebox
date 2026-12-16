@@ -288,6 +288,7 @@ void check_own_message(const std::string &xml, RootSignature root_signature) {
                 .signature = signature.value(),
                 .position = position_of(element, root),
                 .certificates = certificates,
+                .limits = limits(),
             });
             if (element.count(xml::DSIG.Signature) != 1 || !is_valid_signature(result)) {
                 throw internal_error("own_signature",
