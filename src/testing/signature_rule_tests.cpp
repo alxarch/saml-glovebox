@@ -151,6 +151,9 @@ TEST_CASE_FIXTURE(SignatureFixture, "message size limit") {
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
+    static const char response_minimal[] = {
+#embed "fixtures/response_minimal.xml" suffix(, '\0')
+    };
     static const char signature_response_other_protocol[] = {
 #embed "fixtures/signature/response_other_protocol.xml" suffix(, '\0')
     };
@@ -167,28 +170,25 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
         int32_t code;
         std::string detail;
     };
-    const auto nested_elements = [](int depth) {
-        xml::Element element = {.name = {"a", ""}};
-        for (int level = 1; level < depth; level++) {
-            xml::Element wrapper = {.name = {"a", ""}};
-            wrapper.children.push_back(std::move(element));
-            element = std::move(wrapper);
-        }
-        return xml_element_fragment(element);
-    };
     start_signature_fixture();
     const XmlMutation logout_mutation = {
         .action = Action::SET_LOCAL_NAME,
         .xpath = "/samlp:Response",
         .name = "LogoutResponse",
     };
-    const std::string logout = mutate_test_xml(response(""), {logout_mutation});
+    const std::string logout = mutate_test_xml(response_minimal, {logout_mutation});
     std::string utf16 = "\xFF\xFE";
-    for (char character : response("")) {
+    for (char character : std::string(response_minimal)) {
         utf16 += character;
         utf16 += '\0';
     }
-    const std::string deep = nested_elements(70);
+    std::string deep;
+    for (int level = 0; level < 70; level++) {
+        deep += "<a>";
+    }
+    for (int level = 0; level < 70; level++) {
+        deep += "</a>";
+    }
     const XmlMutation version_1_1 = {
         .action = Action::SET_ATTRIBUTE,
         .xpath = "/samlp:Response",
@@ -200,21 +200,36 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
         .xpath = "/samlp:Response",
         .name = "Version",
     };
+    const XmlMutation deep_mutation = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = "/samlp:Response",
+        .fragment = deep,
+    };
+    const XmlMutation undeclared_element = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = "/samlp:Response",
+        .fragment = R"XML(<undeclared:a/>)XML",
+    };
+    const XmlMutation undeclared_attribute = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = "/samlp:Response",
+        .fragment = R"XML(<a undeclared:b="c"/>)XML",
+    };
     const std::vector<RefusalCase> cases = {
         {"another message type", logout, CODE_UNSUPPORTED, "message_type"},
         {"another protocol namespace", signature_response_other_protocol, CODE_UNSUPPORTED,
          "message_type"},
-        {"SAML version 1.1", mutate_test_xml(response(""), {version_1_1}), CODE_UNSUPPORTED,
+        {"SAML version 1.1", mutate_test_xml(response_minimal, {version_1_1}), CODE_UNSUPPORTED,
          "version"},
-        {"missing SAML version", mutate_test_xml(response(""), {missing_version}), CODE_UNSUPPORTED,
-         "version"},
+        {"missing SAML version", mutate_test_xml(response_minimal, {missing_version}),
+         CODE_UNSUPPORTED, "version"},
         {"not XML", signature_not_xml, CODE_MALFORMED, "not_xml"},
         {"doctype declaration", signature_doctype_response, CODE_MALFORMED, "doctype"},
         {"UTF-16 XML", utf16, CODE_MALFORMED, "not_xml"},
-        {"too deep", response("", deep), CODE_LIMIT, "too_deep"},
-        {"undeclared element prefix", response("", R"XML(<undeclared:a/>)XML"), CODE_MALFORMED,
-         "not_xml"},
-        {"undeclared attribute prefix", response("", R"XML(<a undeclared:b="c"/>)XML"),
+        {"too deep", mutate_test_xml(response_minimal, {deep_mutation}), CODE_LIMIT, "too_deep"},
+        {"undeclared element prefix", mutate_test_xml(response_minimal, {undeclared_element}),
+         CODE_MALFORMED, "not_xml"},
+        {"undeclared attribute prefix", mutate_test_xml(response_minimal, {undeclared_attribute}),
          CODE_MALFORMED, "not_xml"},
     };
     for (const RefusalCase &row : cases) {
@@ -253,17 +268,24 @@ TEST_CASE_FIXTURE(SignatureFixture, "InclusiveNamespaces belongs only to canonic
     static const char signed_inclusive[] = {
 #embed "fixtures/signed_response_inclusive_namespaces_transform.xml" suffix(, '\0')
     };
+    static const char signed_response[] = {
+#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
+    };
+    using Action = XmlMutation::Action;
     start_signature_fixture();
 
     CHECK(verify_post_message(encode_base64(signed_inclusive), response_expectation()).root_signed);
-    const xml::Element prefixes = {
-        .name = xml::EXC_C14N.InclusiveNamespaces,
-        .attributes = {{{"PrefixList"}, "xs"}},
-        .namespaces = {{"ec", xml::NS_EXC_C14N}},
+    const XmlMutation misplaced_inclusive = {
+        .action = Action::REPLACE_CHILDREN_FRAGMENT,
+        .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+        .fragment = R"XML(
+            <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature">
+                <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="xs"/>
+            </ds:Transform>
+            <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+        )XML",
     };
-    const std::string transforms = transform(ENVELOPED, prefixes) + transform(EXCLUSIVE);
-    const std::string document =
-        response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transforms));
+    const std::string document = mutate_test_xml(signed_response, {misplaced_inclusive});
     expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_permitted");
 }
 

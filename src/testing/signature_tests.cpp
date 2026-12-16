@@ -566,6 +566,9 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature wrapping") {
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
+    static const char response_minimal[] = {
+#embed "fixtures/response_minimal.xml" suffix(, '\0')
+    };
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
     };
@@ -585,7 +588,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
         .action = Action::REMOVE,
         .xpath = "/samlp:Response/saml:Issuer",
     };
-    const std::string no_issuer = mutate_test_xml(response(""), {remove_issuer});
+    const std::string no_issuer = mutate_test_xml(response_minimal, {remove_issuer});
     expect_verify_refused(encode_base64(no_issuer), CODE_ISSUER, "no_issuer");
 
     const std::string assertion_only = mutate_test_xml(signed_assertion, {remove_issuer});
@@ -612,26 +615,36 @@ TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
         .name = "Format",
         .value = "urn:other",
     };
-    const std::string bad_format = mutate_test_xml(response(""), {bad_format_mutation});
+    const std::string bad_format = mutate_test_xml(response_minimal, {bad_format_mutation});
     expect_verify_refused(encode_base64(bad_format), CODE_ISSUER, "format");
 
-    const std::string evil_issuer = xml_fragment_with_namespaces(
-        {.name = xml::SAML.Issuer, .text = "https://evil.example.org"}, {{"saml", xml::NS_SAML}});
     const XmlMutation evil_issuer_mutation = {
         .action = Action::INSERT_BEFORE_FRAGMENT,
         .xpath = "/samlp:Response/saml:Issuer",
-        .fragment = evil_issuer,
+        .fragment = R"XML(<saml:Issuer>https://evil.example.org</saml:Issuer>)XML",
     };
-    const std::string two_issuers = mutate_test_xml(response(""), {evil_issuer_mutation});
+    const std::string two_issuers = mutate_test_xml(response_minimal, {evil_issuer_mutation});
     expect_verify_refused(encode_base64(two_issuers), CODE_ISSUER, "two_issuers");
 
-    expect_verify_ok(
-        encode_base64(response_with_issuer("\n  " + std::string(idp_entity_id) + "  \n")));
-    expect_verify_ok(
-        encode_base64(response_with_issuer(R"XML(https://idp.<!-- x -->example.org/idp)XML")));
-    expect_verify_refused(
-        encode_base64(response_with_issuer("https://idp.example.org/" + std::string(1024, 'x'))),
-        CODE_ISSUER, "not_an_entity_id");
+    const XmlMutation whitespace_issuer = {
+        .action = Action::REPLACE_CHILDREN_FRAGMENT,
+        .xpath = "/samlp:Response/saml:Issuer",
+        .fragment = "\n  " + idp_entity_id + "  \n",
+    };
+    expect_verify_ok(encode_base64(mutate_test_xml(response_minimal, {whitespace_issuer})));
+    const XmlMutation comment_issuer = {
+        .action = Action::REPLACE_CHILDREN_FRAGMENT,
+        .xpath = "/samlp:Response/saml:Issuer",
+        .fragment = R"XML(https://idp.<!-- x -->example.org/idp)XML",
+    };
+    expect_verify_ok(encode_base64(mutate_test_xml(response_minimal, {comment_issuer})));
+    const XmlMutation long_issuer = {
+        .action = Action::REPLACE_CHILDREN_FRAGMENT,
+        .xpath = "/samlp:Response/saml:Issuer",
+        .fragment = "https://idp.example.org/" + std::string(1024, 'x'),
+    };
+    expect_verify_refused(encode_base64(mutate_test_xml(response_minimal, {long_issuer})),
+                          CODE_ISSUER, "not_an_entity_id");
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
@@ -650,8 +663,14 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
     using Action = XmlMutation::Action;
     start_signature_fixture();
 
+    const XmlMutation remove_assertion_signature = {
+        .action = Action::REMOVE,
+        .xpath = "/samlp:Response/saml:Assertion/ds:Signature",
+    };
+    const std::string unsigned_assertion =
+        mutate_test_xml(signed_assertion, {remove_assertion_signature});
     VerifiedMessage none =
-        verify_post_message(encode_base64(response("", assertion("_a1"))), response_expectation());
+        verify_post_message(encode_base64(unsigned_assertion), response_expectation());
     CHECK(top_assertions(none).empty());
     CHECK_EQ(none.removed.size(), 1);
     if (none.removed.size() == 1) {
@@ -682,13 +701,6 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
         verify_post_message(encode_base64(signed_response), response_expectation());
     CHECK_EQ(top_assertions(either).size(), 1);
 
-    const std::string advice = xml_fragment_with_namespaces(
-        {.name = xml::SAML.Advice}, {{"saml", xml::NS_SAML}, {"ds", xml::NS_DSIG}},
-        {{
-            .action = Action::APPEND_FRAGMENT,
-            .xpath = "//saml:Advice",
-            .fragment = assertion("_advice", "", "advice@example.org"),
-        }});
     VerifiedMessage signed_advice =
         verify_post_message(encode_base64(signed_assertion_advice), response_expectation());
     CHECK(signed_advice.removed.empty());
@@ -699,8 +711,10 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
               std::string::npos);
     }
 
-    VerifiedMessage unsigned_advice = verify_post_message(
-        encode_base64(response("", assertion("_a1", advice))), response_expectation());
+    const std::string unsigned_advice_document =
+        mutate_test_xml(signed_assertion_advice, {remove_assertion_signature});
+    VerifiedMessage unsigned_advice =
+        verify_post_message(encode_base64(unsigned_advice_document), response_expectation());
     CHECK(top_assertions(unsigned_advice).empty());
     CHECK_EQ(unsigned_advice.removed.size(), 1);
     if (unsigned_advice.removed.size() == 1) {
