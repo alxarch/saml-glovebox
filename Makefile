@@ -225,10 +225,10 @@ TESTED_IMAGE ?= saml-glovebox:tested
 POSTGRES_VERSIONS ?= 16 17 18
 
 tested-image:
-	$(DOCKER) build --build-arg VERSION=$(VERSION) -t $(TESTED_IMAGE) .
+	$(DOCKER) build --load --build-arg VERSION=$(VERSION) -t $(TESTED_IMAGE) .
 
 test-python:
-	$(DOCKER) build --target test-python .
+	$(DOCKER) build --load --target test-python .
 
 test-postgres:
 	VERSION="$(VERSION)" POSTGRES_VERSIONS="$(POSTGRES_VERSIONS)" tools/test-postgres.sh

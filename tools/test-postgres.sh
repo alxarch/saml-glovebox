@@ -12,7 +12,7 @@ if [[ -n "${GITHUB_RUN_ID:-}" ]]; then
 fi
 prefix="saml-glovebox-pg-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-$$"
 
-build=(docker build)
+build=(docker build --load)
 if [[ -n "${DOCKER_PLATFORM:-}" ]]; then
   build+=(--platform "$DOCKER_PLATFORM")
 fi
