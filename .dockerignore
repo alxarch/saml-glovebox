@@ -8,7 +8,7 @@ docs
 *.md
 tools/*
 !tools/lint-file.sh
-.headers
+compile_commands.json
 **/__pycache__
 **/.pytest_cache
 .venv

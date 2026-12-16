@@ -247,14 +247,36 @@ analyze:
 check-dependencies:
 	$(PYTHON) tools/check-dependencies.py
 
-# The compiler options of `lint`, one on each line. tools/editor-setup.py gives them to an
-# editor outside the dev container, with the headers that the Dockerfile target `headers`
-# copies.
+# The compiler options of `lint`, one on each line. `compile-commands` gives them to an
+# editor in the dev container, with the sources of `ALL_SOURCES`.
 editor-flags:
 	@printf '%s\n' $(TIDY_FLAGS)
+
+# Writes compile_commands.json for an editor with clangd. The dev container runs this after
+# it creates the container.
+compile-commands:
+	@set -eu; \
+	  flags=$$(mktemp); \
+	  trap 'rm -f "$$flags"' EXIT; \
+	  $(MAKE) --silent editor-flags > "$$flags"; \
+	  arguments=$$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/"/' "$$flags" | paste -sd, -); \
+	  { \
+	    printf '[\n'; \
+	    first=1; \
+	    for source in $(ALL_SOURCES); do \
+	      if [ "$$first" -eq 0 ]; then printf ',\n'; fi; \
+	      first=0; \
+	      printf '  {\n'; \
+	      printf '    "directory": "%s",\n' "$(CURDIR)"; \
+	      printf '    "file": "%s/%s",\n' "$(CURDIR)" "$$source"; \
+	      printf '    "arguments": ["clang++", %s, "-c", "%s/%s"]\n' "$$arguments" "$(CURDIR)" "$$source"; \
+	      printf '  }'; \
+	    done; \
+	    printf '\n]\n'; \
+	  } > compile_commands.json
 
 clean:
 	rm -rf build
 
-.PHONY: all analyze check-dependencies clean editor-flags lint lint-changed lint-fast lint-full \
-  format check unit-tests test test-integration test-sdk build
+.PHONY: all analyze check-dependencies clean compile-commands editor-flags lint lint-changed \
+  lint-fast lint-full format check unit-tests test test-integration test-sdk build
