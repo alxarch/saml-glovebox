@@ -23,16 +23,6 @@
 namespace {
 using Action = XmlMutation::Action;
 
-const xml::Element ATTRIBUTE_VALUE = {
-    .name = xml::SAML.AttributeValue,
-    .namespaces =
-        {
-            {"saml", xml::NS_SAML},
-            {"xs", xml::NS_XS},
-        },
-    .text = "value",
-};
-
 struct RefusalCase {
     std::string_view name;
     std::string xml;
@@ -51,7 +41,7 @@ std::string nested_elements(int depth) {
 std::string assertion_with_extensions(const std::string &extensions) {
     return mutate_test_xml(SIGNED_ASSERTION, {{.action = Action::INSERT_BEFORE_FRAGMENT,
                                                .xpath = "/samlp:Response/samlp:Status",
-                                               .raw_fragment = extensions}});
+                                               .fragment = extensions}});
 }
 } // namespace
 
@@ -159,9 +149,9 @@ void run_verify_tests() {
         {"doctype declaration", SIGNATURE_DOCTYPE_RESPONSE, CODE_MALFORMED, "doctype"},
         {"UTF-16 XML", utf16, CODE_MALFORMED, "not_xml"},
         {"too deep", response("", deep), CODE_LIMIT, "too_deep"},
-        {"undeclared element prefix", response("", SIGNATURE_FRAGMENT_UNDECLARED_ELEMENT),
-         CODE_MALFORMED, "not_xml"},
-        {"undeclared attribute prefix", response("", SIGNATURE_FRAGMENT_UNDECLARED_ATTRIBUTE),
+        {"undeclared element prefix", response("", R"XML(<undeclared:a/>)XML"), CODE_MALFORMED,
+         "not_xml"},
+        {"undeclared attribute prefix", response("", R"XML(<a undeclared:b="c"/>)XML"),
          CODE_MALFORMED, "not_xml"},
     };
     for (const RefusalCase &row : cases) {
@@ -179,7 +169,11 @@ void run_signature_rule_tests() {
         start_process(base);
 
         VerifiedMessage message;
-        message.document = build_test_document(ATTRIBUTE_VALUE);
+        message.document = parse_test_xml(R"XML(
+            <saml:AttributeValue
+                xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
+                xmlns:xs="http://www.w3.org/2001/XMLSchema">value</saml:AttributeValue>
+        )XML");
         xml::Node root = xml::root_of(message.document.get());
         message.root_signed = true;
         message.signatures.push_back(VerifiedSignature{

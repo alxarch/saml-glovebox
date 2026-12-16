@@ -10,7 +10,6 @@
 #include "../descriptor_xml.hpp"
 #include "../json/descriptor.hpp"
 #include "../profiles/profiles.hpp"
-#include "../xml/names.hpp"
 #include "descriptor_fixtures.hpp"
 #include "descriptor_test_support.hpp"
 #include "descriptor_xml_fixtures.hpp"
@@ -19,25 +18,6 @@
 
 namespace {
 using Action = XmlMutation::Action;
-
-const xml::Element MANAGE_NAME_ID_SERVICE = {
-    .name = {"ManageNameIDService", xml::NS_METADATA},
-    .attributes = {{{"Binding"}, "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"},
-                   {{"Location"}, "https://sp.example.org/m"}},
-    .namespaces = {{"md", xml::NS_METADATA}},
-};
-
-const xml::Element ATTRIBUTE_AUTHORITY_DESCRIPTOR = {
-    .name = {"AttributeAuthorityDescriptor", xml::NS_METADATA},
-    .attributes = {{{"protocolSupportEnumeration"}, "urn:oasis:names:tc:SAML:2.0:protocol"}},
-    .namespaces = {{"md", xml::NS_METADATA}},
-};
-
-const xml::Element KEY_NAME = {
-    .name = xml::DSIG.KeyName,
-    .namespaces = {{"ds", xml::NS_DSIG}},
-    .text = "a",
-};
 
 struct DescriptorXmlSubcase {
     std::string_view name;
@@ -60,7 +40,11 @@ const std::vector<DescriptorXmlCase> CASES = {
          {"unknown element",
           {{.action = Action::INSERT_BEFORE_FRAGMENT,
             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat",
-            .fragment = &MANAGE_NAME_ID_SERVICE}},
+            .fragment = R"XML(
+                <md:ManageNameIDService
+                    Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+                    Location="https://sp.example.org/m"/>
+            )XML"}},
           "descriptor-XML-01"},
          {"unknown attribute",
           {{.action = Action::SET_ATTRIBUTE,
@@ -84,7 +68,10 @@ const std::vector<DescriptorXmlCase> CASES = {
          {"another role descriptor",
           {{.action = Action::INSERT_AFTER_FRAGMENT,
             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
-            .fragment = &ATTRIBUTE_AUTHORITY_DESCRIPTOR}},
+            .fragment = R"XML(
+                <md:AttributeAuthorityDescriptor
+                    protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
+            )XML"}},
           "descriptor-XML-03"},
          {"another protocol",
           {{.action = Action::SET_ATTRIBUTE,
@@ -102,7 +89,7 @@ const std::vector<DescriptorXmlCase> CASES = {
          {"a key name",
           {{.action = Action::APPEND_FRAGMENT,
             .xpath = "//md:KeyDescriptor/ds:KeyInfo",
-            .fragment = &KEY_NAME}},
+            .fragment = R"XML(<ds:KeyName>a</ds:KeyName>)XML"}},
           "descriptor-XML-05"},
          {"white space around a name",
           {{.action = Action::SET_TEXT,

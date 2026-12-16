@@ -13,7 +13,6 @@
 #include "../refusal.hpp"
 #include "../verify.hpp"
 #include "../xml/names.hpp"
-#include "../xml/writer.hpp"
 #include "../xml/xml.hpp"
 #include "content_fixtures.hpp"
 #include "unit_tests.hpp"
@@ -22,221 +21,6 @@
 namespace {
 const profiles::Selection TEST_PROFILES;
 using Action = XmlMutation::Action;
-
-const xml::Name SAML_ACTION = {"Action", xml::NS_SAML};
-const xml::Name EXAMPLE_UNKNOWN = {"Unknown", "urn:example"};
-
-const xml::Element BASE_ID = {
-    .name = xml::SAML.BaseID,
-    .attributes =
-        {
-            {xml::XSI.type, "ex:SomeIDType"},
-            {{"NameQualifier"}, "q"},
-        },
-    .namespaces =
-        {
-            {"saml", xml::NS_SAML},
-            {"xsi", xml::NS_XSI},
-            {"ex", "urn:example"},
-        },
-};
-
-const xml::Element SUBJECT_BASE_ID = {
-    .name = xml::SAML.Subject,
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children = {BASE_ID},
-};
-
-const xml::Element SUBJECT_BASE_ID_WITH_NAME_ID = {
-    .name = xml::SAML.Subject,
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children =
-        {
-            BASE_ID,
-            {.name = xml::SAML.NameID, .text = "x"},
-        },
-};
-
-const xml::Element AUTHN_SUBJECT_EMPTY = {
-    .name = xml::SAML.Subject,
-    .namespaces = {{"saml", xml::NS_SAML}},
-};
-
-const xml::Element AUTHN_SUBJECT_EXTRA_ATTRIBUTE = {
-    .name = xml::SAML.Subject,
-    .attributes = {{{"extra"}, "x"}},
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children = {{.name = xml::SAML.NameID, .text = "alice"}},
-};
-
-const xml::Element AUTHN_CONDITIONS = {
-    .name = xml::SAML.Conditions,
-    .namespaces = {{"saml", xml::NS_SAML}},
-};
-
-const xml::Element AUTHZ_DECISION_STATEMENT = {
-    .name = xml::SAML.AuthzDecisionStatement,
-    .attributes =
-        {
-            {{"Resource"}, "r"},
-            {{"Decision"}, "Permit"},
-        },
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children =
-        {
-            {.name = SAML_ACTION, .attributes = {{{"Namespace"}, "n"}}, .text = "a"},
-        },
-};
-
-const xml::Element RESPONSE_UNKNOWN_ASSERTION_CHILD = {
-    .name = EXAMPLE_UNKNOWN,
-    .namespaces = {{"x", "urn:example"}},
-};
-
-const xml::Element RESPONSE_UNKNOWN_SUBJECT_CHILD = {
-    .name = xml::SAML.Subject,
-    .namespaces =
-        {
-            {"saml", xml::NS_SAML},
-            {"x", "urn:example"},
-        },
-    .children =
-        {
-            {.name = xml::SAML.NameID, .text = "x"},
-            {.name = EXAMPLE_UNKNOWN},
-        },
-};
-
-const xml::Element RESPONSE_UNKNOWN_ATTRIBUTE = {
-    .name = xml::SAML.AttributeStatement,
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children =
-        {
-            {.name = xml::SAML.Attribute,
-             .attributes =
-                 {
-                     {{"Name"}, "a"},
-                     {{"extra"}, "x"},
-                 },
-             .children = {{.name = xml::SAML.AttributeValue, .text = "v"}}},
-        },
-};
-
-const xml::Element RESPONSE_UNKNOWN_ATTRIBUTE_STATEMENT_CHILD = {
-    .name = xml::SAML.AttributeStatement,
-    .namespaces =
-        {
-            {"saml", xml::NS_SAML},
-            {"x", "urn:example"},
-        },
-    .children = {{.name = EXAMPLE_UNKNOWN}},
-};
-
-const xml::Element RESPONSE_UNKNOWN_ATTRIBUTE_VALUE_ATTRIBUTE = {
-    .name = xml::SAML.AttributeStatement,
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children =
-        {
-            {.name = xml::SAML.Attribute,
-             .attributes = {{{"Name"}, "a"}},
-             .children =
-                 {
-                     {.name = xml::SAML.AttributeValue,
-                      .attributes = {{{"extra"}, "x"}},
-                      .text = "v"},
-                 }},
-        },
-};
-
-const xml::Element RESPONSE_UNKNOWN_AUTHN_STATEMENT_CHILD = {
-    .name = xml::SAML.AuthnStatement,
-    .attributes = {{{"AuthnInstant"}, "2026-01-01T00:00:00Z"}},
-    .namespaces =
-        {
-            {"saml", xml::NS_SAML},
-            {"x", "urn:example"},
-        },
-    .children =
-        {
-            {.name = EXAMPLE_UNKNOWN},
-            {.name = xml::SAML.AuthnContext,
-             .children =
-                 {
-                     {.name = xml::SAML.AuthnContextClassRef, .text = "urn:x"},
-                 }},
-        },
-};
-
-const xml::Element RESPONSE_AUTHN_CONTEXT_DECLARATION = {
-    .name = xml::SAML.AuthnStatement,
-    .attributes = {{{"AuthnInstant"}, "2026-01-01T00:00:00Z"}},
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children =
-        {
-            {.name = xml::SAML.AuthnContext,
-             .children =
-                 {
-                     {.name = xml::SAML.AuthnContextDecl, .text = "x"},
-                 }},
-        },
-};
-
-const xml::Element RESPONSE_AUTHN_CONTEXT_CLASS_AND_DECL_REF = {
-    .name = xml::SAML.AuthnStatement,
-    .attributes = {{{"AuthnInstant"}, "2026-01-01T00:00:00Z"}},
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children =
-        {
-            {.name = xml::SAML.AuthnContext,
-             .children =
-                 {
-                     {.name = xml::SAML.AuthnContextClassRef, .text = "urn:x"},
-                     {.name = xml::SAML.AuthnContextDeclRef, .text = "urn:y"},
-                 }},
-        },
-};
-
-const xml::Element ADVICE_UNSUPPORTED_ASSERTION = {
-    .name = xml::SAML.Advice,
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .children =
-        {
-            {.name = xml::SAML.Assertion,
-             .attributes =
-                 {
-                     {{"ID"}, "_advice"},
-                     {{"Version"}, "2.0"},
-                     {{"IssueInstant"}, "2026-01-01T00:00:00Z"},
-                 },
-             .children =
-                 {
-                     {.name = xml::SAML.Issuer, .text = "https://idp.example.org/idp"},
-                     AUTHZ_DECISION_STATEMENT,
-                 }},
-        },
-};
-
-const xml::Element ADVICE_ENCRYPTED_ELEMENT = {
-    .name = xml::SAML.Advice,
-    .namespaces =
-        {
-            {"saml", xml::NS_SAML},
-            {"xenc", xml::NS_XENC},
-        },
-    .children = {{.name = xml::XENC.EncryptedData}},
-};
-
-const xml::Element LOGOUT_ISSUER = {
-    .name = xml::SAML.Issuer,
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .text = "https://idp.example.org/idp",
-};
-
-const xml::Element LOGOUT_NAME_ID = {
-    .name = xml::SAML.NameID,
-    .namespaces = {{"saml", xml::NS_SAML}},
-    .text = "alice",
-};
 
 VerifiedMessage message(const std::string &xml, bool root_signed) {
     VerifiedMessage result;
@@ -293,30 +77,44 @@ struct AuthnRequestSubcase {
 void run_authn_request_content_tests() {
     const std::vector<AuthnRequestSubcase> cases = {
         {"BaseID subject with an unsigned request",
-         {{.action = Action::APPEND_FRAGMENT,
-           .xpath = "/samlp:AuthnRequest",
-           .fragment = &SUBJECT_BASE_ID}},
+         {{.action = Action::APPEND_FRAGMENT, .xpath = "/samlp:AuthnRequest", .fragment = R"XML(
+             <saml:Subject>
+                 <saml:BaseID
+                     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                     xmlns:ex="urn:example"
+                     xsi:type="ex:SomeIDType"
+                     NameQualifier="q"/>
+             </saml:Subject>
+         )XML"}},
          false,
          CODE_MALFORMED,
          "subject"},
         {"BaseID subject with a signed request",
-         {{.action = Action::APPEND_FRAGMENT,
-           .xpath = "/samlp:AuthnRequest",
-           .fragment = &SUBJECT_BASE_ID}},
+         {{.action = Action::APPEND_FRAGMENT, .xpath = "/samlp:AuthnRequest", .fragment = R"XML(
+             <saml:Subject>
+                 <saml:BaseID
+                     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                     xmlns:ex="urn:example"
+                     xsi:type="ex:SomeIDType"
+                     NameQualifier="q"/>
+             </saml:Subject>
+         )XML"}},
          true,
          CODE_MALFORMED,
          "subject"},
         {"empty subject",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:AuthnRequest",
-           .fragment = &AUTHN_SUBJECT_EMPTY}},
+           .fragment = R"XML(<saml:Subject/>)XML"}},
          false,
          CODE_MALFORMED,
          "subject"},
         {"subject with an unknown attribute",
-         {{.action = Action::APPEND_FRAGMENT,
-           .xpath = "/samlp:AuthnRequest",
-           .fragment = &AUTHN_SUBJECT_EXTRA_ATTRIBUTE}},
+         {{.action = Action::APPEND_FRAGMENT, .xpath = "/samlp:AuthnRequest", .fragment = R"XML(
+             <saml:Subject extra="x">
+                 <saml:NameID>alice</saml:NameID>
+             </saml:Subject>
+         )XML"}},
          false,
          CODE_MALFORMED,
          "subject"},
@@ -331,7 +129,7 @@ void run_authn_request_content_tests() {
         {"unsupported conditions",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:AuthnRequest",
-           .fragment = &AUTHN_CONDITIONS}},
+           .fragment = R"XML(<saml:Conditions/>)XML"}},
          false,
          CODE_UNSUPPORTED,
          "conditions"},
@@ -344,10 +142,15 @@ void run_authn_request_content_tests() {
         });
     }
     run_test("LogoutRequest BaseID is refused", [] {
-        const std::string xml =
-            mutate_test_xml(CONTENT_LOGOUT_REQUEST, {{.action = Action::APPEND_FRAGMENT,
-                                                      .xpath = "/samlp:LogoutRequest",
-                                                      .fragment = &BASE_ID}});
+        const std::string xml = mutate_test_xml(
+            CONTENT_LOGOUT_REQUEST,
+            {{.action = Action::APPEND_FRAGMENT, .xpath = "/samlp:LogoutRequest", .fragment = R"XML(
+                <saml:BaseID
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xmlns:ex="urn:example"
+                    xsi:type="ex:SomeIDType"
+                    NameQualifier="q"/>
+            )XML"}});
         expect_refused([&] { (void)parse_logout_request(xml); }, CODE_MALFORMED, "name_id");
     });
 }
@@ -364,31 +167,57 @@ void run_response_content_tests() {
         {"BaseID subject",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &SUBJECT_BASE_ID}},
+           .fragment = R"XML(
+               <saml:Subject>
+                   <saml:BaseID
+                       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                       xmlns:ex="urn:example"
+                       xsi:type="ex:SomeIDType"
+                       NameQualifier="q"/>
+               </saml:Subject>
+           )XML"}},
          CODE_MALFORMED,
          "subject"},
         {"BaseID subject with a NameID",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &SUBJECT_BASE_ID_WITH_NAME_ID}},
+           .fragment = R"XML(
+               <saml:Subject>
+                   <saml:BaseID
+                       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                       xmlns:ex="urn:example"
+                       xsi:type="ex:SomeIDType"
+                       NameQualifier="q"/>
+                   <saml:NameID>x</saml:NameID>
+               </saml:Subject>
+           )XML"}},
          CODE_MALFORMED,
          "subject"},
         {"unsupported AuthzDecisionStatement",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &AUTHZ_DECISION_STATEMENT}},
+           .fragment = R"XML(
+               <saml:AuthzDecisionStatement Resource="r" Decision="Permit">
+                   <saml:Action Namespace="n">a</saml:Action>
+               </saml:AuthzDecisionStatement>
+           )XML"}},
          CODE_UNSUPPORTED,
          "assertion"},
         {"unknown assertion child",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_UNKNOWN_ASSERTION_CHILD}},
+           .fragment = R"XML(<x:Unknown xmlns:x="urn:example"/>)XML"}},
          CODE_MALFORMED,
          "assertion"},
         {"unknown subject child",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_UNKNOWN_SUBJECT_CHILD}},
+           .fragment = R"XML(
+               <saml:Subject>
+                   <saml:NameID>x</saml:NameID>
+                   <x:Unknown xmlns:x="urn:example"/>
+               </saml:Subject>
+           )XML"}},
          CODE_MALFORMED,
          "subject"},
         {"unknown assertion attribute",
@@ -401,37 +230,73 @@ void run_response_content_tests() {
         {"unknown attribute",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_UNKNOWN_ATTRIBUTE}},
+           .fragment = R"XML(
+               <saml:AttributeStatement>
+                   <saml:Attribute Name="a" extra="x">
+                       <saml:AttributeValue>v</saml:AttributeValue>
+                   </saml:Attribute>
+               </saml:AttributeStatement>
+           )XML"}},
          CODE_MALFORMED,
          "attribute"},
         {"unknown attribute statement child",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_UNKNOWN_ATTRIBUTE_STATEMENT_CHILD}},
+           .fragment = R"XML(
+               <saml:AttributeStatement>
+                   <x:Unknown xmlns:x="urn:example"/>
+               </saml:AttributeStatement>
+           )XML"}},
          CODE_MALFORMED,
          "attribute_statement"},
         {"unknown authentication statement child",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_UNKNOWN_AUTHN_STATEMENT_CHILD}},
+           .fragment = R"XML(
+               <saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z">
+                   <x:Unknown xmlns:x="urn:example"/>
+                   <saml:AuthnContext>
+                       <saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>
+                   </saml:AuthnContext>
+               </saml:AuthnStatement>
+           )XML"}},
          CODE_MALFORMED,
          "authn_statement"},
         {"unsupported authentication context declaration",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_AUTHN_CONTEXT_DECLARATION}},
+           .fragment = R"XML(
+               <saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z">
+                   <saml:AuthnContext>
+                       <saml:AuthnContextDecl>x</saml:AuthnContextDecl>
+                   </saml:AuthnContext>
+               </saml:AuthnStatement>
+           )XML"}},
          CODE_UNSUPPORTED,
          "authn_context"},
         {"authentication context with a class and a declaration reference",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_AUTHN_CONTEXT_CLASS_AND_DECL_REF}},
+           .fragment = R"XML(
+               <saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z">
+                   <saml:AuthnContext>
+                       <saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>
+                       <saml:AuthnContextDeclRef>urn:y</saml:AuthnContextDeclRef>
+                   </saml:AuthnContext>
+               </saml:AuthnStatement>
+           )XML"}},
          CODE_MALFORMED,
          "authn_context"},
         {"unknown attribute value attribute",
          {{.action = Action::APPEND_FRAGMENT,
            .xpath = "/samlp:Response/saml:Assertion",
-           .fragment = &RESPONSE_UNKNOWN_ATTRIBUTE_VALUE_ATTRIBUTE}},
+           .fragment = R"XML(
+               <saml:AttributeStatement>
+                   <saml:Attribute Name="a">
+                       <saml:AttributeValue extra="x">v</saml:AttributeValue>
+                   </saml:Attribute>
+               </saml:AttributeStatement>
+           )XML"}},
          CODE_MALFORMED,
          "attribute_value"},
     };
@@ -446,13 +311,28 @@ void run_response_content_tests() {
 
 struct AdviceSubcase {
     std::string_view name;
-    const xml::Element *fragment;
+    std::string fragment;
 };
 
 void run_advice_content_tests() {
     const std::vector<AdviceSubcase> cases = {
-        {"an unsupported advice assertion", &ADVICE_UNSUPPORTED_ASSERTION},
-        {"an unrepresentable advice encrypted element", &ADVICE_ENCRYPTED_ELEMENT},
+        {"an unsupported advice assertion",
+         R"XML(
+             <saml:Advice>
+                 <saml:Assertion ID="_advice" Version="2.0" IssueInstant="2026-01-01T00:00:00Z">
+                     <saml:Issuer>https://idp.example.org/idp</saml:Issuer>
+                     <saml:AuthzDecisionStatement Resource="r" Decision="Permit">
+                         <saml:Action Namespace="n">a</saml:Action>
+                     </saml:AuthzDecisionStatement>
+                 </saml:Assertion>
+             </saml:Advice>
+         )XML"},
+        {"an unrepresentable advice encrypted element",
+         R"XML(
+             <saml:Advice>
+                 <xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/>
+             </saml:Advice>
+         )XML"},
     };
     for (const AdviceSubcase &row : cases) {
         run_test(row.name, [&] {
@@ -467,13 +347,14 @@ void run_advice_content_tests() {
 
 void run_content_policy_tests() {
     run_test("the SessionIndex rule follows the explicit local role", [] {
-        const std::string xml =
-            mutate_test_xml(CONTENT_LOGOUT_REQUEST, {{.action = Action::APPEND_FRAGMENT,
-                                                      .xpath = "/samlp:LogoutRequest",
-                                                      .fragment = &LOGOUT_ISSUER},
-                                                     {.action = Action::APPEND_FRAGMENT,
-                                                      .xpath = "/samlp:LogoutRequest",
-                                                      .fragment = &LOGOUT_NAME_ID}});
+        const std::string xml = mutate_test_xml(
+            CONTENT_LOGOUT_REQUEST,
+            {{.action = Action::APPEND_FRAGMENT,
+              .xpath = "/samlp:LogoutRequest",
+              .fragment = R"XML(<saml:Issuer>https://idp.example.org/idp</saml:Issuer>)XML"},
+             {.action = Action::APPEND_FRAGMENT,
+              .xpath = "/samlp:LogoutRequest",
+              .fragment = R"XML(<saml:NameID>alice</saml:NameID>)XML"}});
         VerifiedMessage verified = message(xml, true);
         xml::Node root = xml::root_of(verified.document.get());
         const profiles::Selection profiles;

@@ -212,26 +212,6 @@ const char SIGNATURE_NOT_XML[] = {
 #embed "fixtures/signature/not_xml.txt" suffix(, '\0')
 };
 
-const char SIGNATURE_FRAGMENT_UNDECLARED_ELEMENT[] = {
-#embed "fixtures/signature/fragment_undeclared_element.xml" suffix(, '\0')
-};
-
-const char SIGNATURE_FRAGMENT_UNDECLARED_ATTRIBUTE[] = {
-#embed "fixtures/signature/fragment_undeclared_attribute.xml" suffix(, '\0')
-};
-
-const char SIGNATURE_ISSUER_WITH_COMMENT[] = {
-#embed "fixtures/signature/issuer_id_with_comment.txt" suffix(, '\0')
-};
-
-const char SIGNATURE_FRAGMENT_DUPLICATE_NAMESPACE_ATTRIBUTE[] = {
-#embed "fixtures/signature/fragment_duplicate_namespace_attribute.xml" suffix(, '\0')
-};
-
-const char SIGNATURE_FRAGMENT_DEFAULT_NAMESPACE_LONG[] = {
-#embed "fixtures/signature/fragment_default_namespace_long.xml" suffix(, '\0')
-};
-
 static const char SIGNATURE_RESPONSE_DEFAULT_NAMESPACE_BYTES[] = {
 #embed "fixtures/signature/signed_response_default_namespace.xml" suffix(, '\0')
 };
