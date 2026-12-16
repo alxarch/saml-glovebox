@@ -20,4 +20,7 @@ TEST_CASE("base64 and time helpers") {
     CHECK_EQ(parse_utc_time("2030-01-01T00:00:00Z"), 1893456000);
     CHECK(!parse_utc_time("2030-01-01T00:00:00+00:00").has_value());
     CHECK_EQ(utc_seconds_text(1893456000), "2030-01-01T00:00:00Z");
+    CHECK(!is_later_than(1893456000, 1893456000));
+    CHECK(is_later_than(1893456001, 1893456000));
+    CHECK(!is_later_than(1893455999, 1893456000));
 }

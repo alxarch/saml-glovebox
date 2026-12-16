@@ -226,7 +226,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
                                           .path = metadata.path},
             };
         }
-        if (valid_until.value() < policy.now) {
+        if (!is_later_than(valid_until.value(), policy.now)) {
             throw Refusal{
                 .reason = ErrorReason::METADATA,
                 .detail = MetadataCause::EXPIRED,
