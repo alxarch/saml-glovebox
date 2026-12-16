@@ -24,6 +24,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include <rfl.hpp>
 #include <rfl/json.hpp>
@@ -185,6 +186,44 @@ void NumberPart<Value, Minimum, Maximum>::write(const ReflectWriter &writer, con
 // array of `Min` to `Max` items. The write does not examine the number, and a list with no
 // item is not written: a descriptor has none, and the projection of metadata.describe
 // (encode_metadata.cpp) does not write one.
+// The reader of an array that names the index of an item in an error. reflect-cpp reads a
+// vector item by item and reports no index: a pointer that the error gives could not name
+// the item.
+template <class Vector> struct IndexedArrayReader {
+    using Item = typename Vector::value_type;
+    const ReflectReader *reader;
+    Vector *items;
+    mutable size_t index = 0;
+
+    std::optional<rfl::Error> read(const ReflectInput &value) const {
+        rfl::Result<Item> item = ReflectParser<Item>::read(*reader, value);
+        if (!item) {
+            return rfl::Error("Array item " + std::to_string(index) + ": " +
+                              item.error().what());
+        }
+        items->push_back(std::move(item.value()));
+        index = index + 1;
+        return std::nullopt;
+    }
+};
+
+template <class Vector>
+rfl::Result<Vector> read_indexed_array(const ReflectReader &reader, const ReflectInput &var) {
+    rfl::Result<typename ReflectReader::InputArrayType> array = reader.to_array(var);
+    if (!array) {
+        return rfl::error(array.error().what());
+    }
+    Vector items;
+    IndexedArrayReader<Vector> array_reader = {
+        .reader = &reader,
+        .items = &items,
+    };
+    if (std::optional<rfl::Error> error = reader.read_array(array_reader, array.value())) {
+        return rfl::error(error->what());
+    }
+    return items;
+}
+
 template <class List> struct ListPart {
     using Vector = decltype(List::items);
     static rfl::Result<List> read(const ReflectReader &reader, const ReflectInput &var);
@@ -193,7 +232,7 @@ template <class List> struct ListPart {
 
 template <class List>
 rfl::Result<List> ListPart<List>::read(const ReflectReader &reader, const ReflectInput &var) {
-    return ReflectParser<Vector>::read(reader, var)
+    return read_indexed_array<Vector>(reader, var)
         .and_then([](Vector &&items) -> rfl::Result<List> {
             if (items.size() < List::min_items || items.size() > List::max_items) {
                 return rfl::error("the number of items is not permitted");
@@ -296,5 +335,25 @@ struct Parser<R, W, DigestMethod, ProcessorsType>
 template <class Item, size_t Min, size_t Max>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, Items<Item, Min, Max>,
               ::json::ReflectProcessors> : ::json::ListPart<Items<Item, Min, Max>> {};
+
+// The list of profiles is a plain std::vector in the model: the same reader with the index.
+template <>
+struct Parser<::json::ReflectReader, ::json::ReflectWriter, std::vector<profiles::Profile>,
+              ::json::ReflectProcessors> {
+    using InputVarType = typename ::json::ReflectReader::InputVarType;
+
+    static rfl::Result<std::vector<profiles::Profile>> read(const ::json::ReflectReader &reader,
+                                                            const InputVarType &var) {
+        return ::json::read_indexed_array<std::vector<profiles::Profile>>(reader, var);
+    }
+
+    template <class P>
+    static void write(const ::json::ReflectWriter &writer,
+                      const std::vector<profiles::Profile> &value, const P &parent) {
+        rfl::parsing::VectorParser<::json::ReflectReader, ::json::ReflectWriter,
+                                   std::vector<profiles::Profile>,
+                                   ::json::ReflectProcessors>::write(writer, value, parent);
+    }
+};
 
 } // namespace rfl::parsing

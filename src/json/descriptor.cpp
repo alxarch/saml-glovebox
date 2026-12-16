@@ -206,26 +206,133 @@ static void expect_root_words(const ReflectReader &reader, const ReflectInput &r
 
 // ---- The problem that reflect-cpp reports ----
 
+// True if the text at `position` is `prefix`.
+static bool starts_with_at(const std::string &text, size_t position, const std::string &prefix) {
+    return text.compare(position, prefix.size(), prefix) == 0;
+}
+
+// The number of the digits at `position`, and the position after them. Nothing if there is
+// no digit or no ':' and space after them.
+static std::optional<std::pair<size_t, size_t>> item_number_at(const std::string &text,
+                                                               size_t position) {
+    size_t end = position;
+    size_t number = 0;
+    while (end < text.size() && text[end] >= '0' && text[end] <= '9') {
+        number = number * 10 + static_cast<size_t>(text[end] - '0');
+        end = end + 1;
+    }
+    if (end == position || end + 2 > text.size() || text[end] != ':' ||
+        text[end + 1] != ' ') {
+        return std::nullopt;
+    }
+    return std::make_pair(number, end + 2);
+}
+
 // The JSON pointer of a problem from the text of the error of reflect-cpp. reflect-cpp names
 // the member of each level and no place: "Failed to parse field 'ui_info': Value named
-// 'logos' not used." gives /ui_info/logos.
+// 'logos' not used." gives /ui_info/logos. A list parser of this process adds the index of
+// an item ("Array item 3: "), and reflect-cpp names the index of a fixed array in the same
+// way. Both become the number of the array item.
 static std::string pointer_of(const std::string &message) {
     std::string pointer;
     for (size_t i = 0; i < message.size(); i++) {
         bool names_a_member =
             message.compare(i, 7, "field '") == 0 || message.compare(i, 7, "named '") == 0;
-        if (!names_a_member) {
+        if (names_a_member) {
+            size_t start = i + 7;
+            size_t end = message.find('\'', start);
+            if (end == std::string::npos) {
+                continue;
+            }
+            pointer = member_pointer(pointer, message.substr(start, end - start));
+            i = end;
             continue;
         }
-        size_t start = i + 7;
-        size_t end = message.find('\'', start);
-        if (end == std::string::npos) {
+        static const std::string ARRAY_ITEM = "Array item ";
+        static const std::string FIXED_ITEM = "Failed to parse element ";
+        const std::string *marker = nullptr;
+        if (starts_with_at(message, i, ARRAY_ITEM)) {
+            marker = &ARRAY_ITEM;
+        } else if (starts_with_at(message, i, FIXED_ITEM)) {
+            marker = &FIXED_ITEM;
+        }
+        if (marker == nullptr) {
             continue;
         }
-        pointer = member_pointer(pointer, message.substr(start, end - start));
-        i = end;
+        std::optional<std::pair<size_t, size_t>> item =
+            item_number_at(message, i + marker->size());
+        if (item.has_value()) {
+            pointer = item_pointer(pointer, item.value().first);
+            i = item.value().second;
+        }
     }
     return pointer;
+}
+
+// The JSON pointer `segment` as a member name: "~1" is "/" and "~0" is "~".
+static std::optional<std::string> decode_pointer_segment(const std::string &segment) {
+    std::string name;
+    for (size_t i = 0; i < segment.size(); i++) {
+        if (segment[i] != '~') {
+            name += segment[i];
+            continue;
+        }
+        if (i + 1 >= segment.size() || (segment[i + 1] != '0' && segment[i + 1] != '1')) {
+            return std::nullopt;
+        }
+        name += segment[i + 1] == '0' ? '~' : '/';
+        i = i + 1;
+    }
+    return name;
+}
+
+// The value at the JSON pointer `pointer` in `root`, if there is one.
+static std::optional<ReflectInput> input_at_pointer(const ReflectReader &reader,
+                                                    const ReflectInput &root,
+                                                    const std::string &pointer) {
+    ReflectInput current = root;
+    if (pointer.empty()) {
+        return current;
+    }
+    if (pointer[0] != '/') {
+        return std::nullopt;
+    }
+    size_t start = 1;
+    for (;;) {
+        size_t slash = pointer.find('/', start);
+        std::string segment =
+            pointer.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+        std::optional<std::string> name = decode_pointer_segment(segment);
+        if (!name.has_value()) {
+            return std::nullopt;
+        }
+        std::optional<std::vector<ReflectInput>> items = items_of(reader, current);
+        if (items.has_value()) {
+            if (name.value().empty() ||
+                name.value().find_first_not_of("0123456789") != std::string::npos) {
+                return std::nullopt;
+            }
+            size_t index = 0;
+            for (char character : name.value()) {
+                index = index * 10 + static_cast<size_t>(character - '0');
+            }
+            if (index >= items.value().size()) {
+                return std::nullopt;
+            }
+            current = items.value()[index];
+        } else {
+            std::optional<ReflectInput> member = member_of(reader, current, name.value());
+            if (!member.has_value()) {
+                return std::nullopt;
+            }
+            current = member.value();
+        }
+        if (slash == std::string::npos) {
+            break;
+        }
+        start = slash + 1;
+    }
+    return current;
 }
 
 // The pointer of the first object of `value` that has the member `name` with the text
@@ -284,7 +391,13 @@ static std::string placed_pointer_of(const ReflectReader &reader, const ReflectI
     }
     std::string name = message.substr(start, quote - start);
     std::string word = message.substr(quote + 2, end - quote - 2);
-    return find_member_word(reader, root, "", name, word).value_or(pointer);
+    // The object of the union is at the place that the message names. Search there, not in
+    // the whole document: the same tag word can be at another place.
+    std::optional<ReflectInput> object = input_at_pointer(reader, root, pointer);
+    if (!object.has_value()) {
+        return pointer;
+    }
+    return find_member_word(reader, object.value(), pointer, name, word).value_or(pointer);
 }
 
 // The error of the descriptor for the error of reflect-cpp.
