@@ -52,6 +52,9 @@ DEPENDENCY_FLAGS := -MMD -MP
 # The program that runs each compile, for example `ccache`. It is empty by default.
 COMPILER_LAUNCHER ?=
 LDFLAGS := -static -Wl,--gc-sections
+# The unit-test executable is not shipped. Keep its symbols and skip the dead-code pass so
+# a test change links faster. It stays static so the test-unit image needs no Fil-C files.
+TEST_LDFLAGS := -static
 LIBS := -lyyjson $(shell $(PKG_CONFIG) --static --libs $(PACKAGES))
 
 # Each directory of src/ with code of a namespace (docs/code-style.md, "Namespaces").
@@ -85,8 +88,7 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/descriptor_xml_tests.o build/testing/text_test_support.o \
   build/testing/xml_test_support.o build/testing/worst_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
-	strip $@
+	$(CXX) $(TEST_LDFLAGS) -o $@ $^ $(LIBS)
 
 unit-tests: build/saml-glovebox-unit-test
 	./build/saml-glovebox-unit-test
