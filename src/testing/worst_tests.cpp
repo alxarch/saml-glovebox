@@ -58,7 +58,11 @@ std::string manifest_fragment(const std::string &reference, size_t count) {
     return xml_fragment_with_namespaces(
         {.name = {"Object", xml::NS_DSIG}, .children = {{.name = {"Manifest", xml::NS_DSIG}}}},
         {{"ds", xml::NS_DSIG}},
-        {{.action = Action::APPEND_FRAGMENT, .xpath = "//ds:Manifest", .fragment = references}});
+        {{
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "//ds:Manifest",
+            .fragment = references,
+        }});
 }
 
 void expect_refused(const std::string &xml, int32_t code, const std::string &detail) {

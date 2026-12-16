@@ -168,27 +168,31 @@ void run_process_signature_tests() {
     for (const char *text : {"", "!!!!", "AAA", "AA=A", "<>/"}) {
         expect_verify_refused(text, CODE_MALFORMED, "base64");
     }
-    expect_verify_refused(
-        encode_base64(mutate_test_xml(SIGNED_RESPONSE, {{.action = Action::SET_TEXT,
-                                                         .xpath = "//saml:AttributeValue",
-                                                         .value = "evil@example.org"}})),
-        CODE_SIGNATURE, "not_verified");
-    expect_verify_refused(
-        encode_base64(mutate_test_xml(SIGNED_ASSERTION, {{.action = Action::SET_TEXT,
-                                                          .xpath = "//saml:AttributeValue",
-                                                          .value = "evil@example.org"}})),
-        CODE_SIGNATURE, "not_verified");
-    expect_verify_refused(
-        encode_base64(mutate_test_xml(
-            SIGNED_RESPONSE, {{.action = Action::SET_ATTRIBUTE,
-                               .xpath = "/samlp:Response",
-                               .name = "ID",
-                               .value = "a b"},
-                              {.action = Action::SET_ATTRIBUTE,
-                               .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
-                               .name = "URI",
-                               .value = "#a b"}})),
-        CODE_SIGNATURE, "not_permitted");
+    const XmlMutation changed_value = {
+        .action = Action::SET_TEXT,
+        .xpath = "//saml:AttributeValue",
+        .value = "evil@example.org",
+    };
+    expect_verify_refused(encode_base64(mutate_test_xml(SIGNED_RESPONSE, {changed_value})),
+                          CODE_SIGNATURE, "not_verified");
+    expect_verify_refused(encode_base64(mutate_test_xml(SIGNED_ASSERTION, {changed_value})),
+                          CODE_SIGNATURE, "not_verified");
+    const std::vector<XmlMutation> bad_reference = {
+        {
+            .action = Action::SET_ATTRIBUTE,
+            .xpath = "/samlp:Response",
+            .name = "ID",
+            .value = "a b",
+        },
+        {
+            .action = Action::SET_ATTRIBUTE,
+            .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+            .name = "URI",
+            .value = "#a b",
+        },
+    };
+    expect_verify_refused(encode_base64(mutate_test_xml(SIGNED_RESPONSE, bad_reference)),
+                          CODE_SIGNATURE, "not_permitted");
 }
 
 struct WrappingOutcome {
@@ -251,12 +255,14 @@ void run_wrapping_signature_tests() {
 }
 
 void run_issuer_signature_tests() {
-    const std::string no_issuer = mutate_test_xml(
-        response(""), {{.action = Action::REMOVE, .xpath = "/samlp:Response/saml:Issuer"}});
+    const XmlMutation remove_issuer = {
+        .action = Action::REMOVE,
+        .xpath = "/samlp:Response/saml:Issuer",
+    };
+    const std::string no_issuer = mutate_test_xml(response(""), {remove_issuer});
     expect_verify_refused(encode_base64(no_issuer), CODE_ISSUER, "no_issuer");
 
-    const std::string assertion_only = mutate_test_xml(
-        SIGNED_ASSERTION, {{.action = Action::REMOVE, .xpath = "/samlp:Response/saml:Issuer"}});
+    const std::string assertion_only = mutate_test_xml(SIGNED_ASSERTION, {remove_issuer});
     VerifiedMessage assertion_result =
         verify_post_message(encode_base64(assertion_only), response_expectation());
     CHECK_EQ(assertion_result.issuer, IDP_ENTITY_ID);
@@ -274,19 +280,23 @@ void run_issuer_signature_tests() {
     VerifiedMessage format_result =
         verify_post_message(encode_base64(SIGNED_RESPONSE_ISSUER_FORMAT), response_expectation());
     CHECK_EQ(format_result.issuer, IDP_ENTITY_ID);
-    const std::string bad_format =
-        mutate_test_xml(response(""), {{.action = Action::SET_ATTRIBUTE,
-                                        .xpath = "/samlp:Response/saml:Issuer",
-                                        .name = "Format",
-                                        .value = "urn:other"}});
+    const XmlMutation bad_format_mutation = {
+        .action = Action::SET_ATTRIBUTE,
+        .xpath = "/samlp:Response/saml:Issuer",
+        .name = "Format",
+        .value = "urn:other",
+    };
+    const std::string bad_format = mutate_test_xml(response(""), {bad_format_mutation});
     expect_verify_refused(encode_base64(bad_format), CODE_ISSUER, "format");
 
     const std::string evil_issuer = xml_fragment_with_namespaces(
         {.name = xml::SAML.Issuer, .text = "https://evil.example.org"}, {{"saml", xml::NS_SAML}});
-    const std::string two_issuers =
-        mutate_test_xml(response(""), {{.action = Action::INSERT_BEFORE_FRAGMENT,
-                                        .xpath = "/samlp:Response/saml:Issuer",
-                                        .fragment = evil_issuer}});
+    const XmlMutation evil_issuer_mutation = {
+        .action = Action::INSERT_BEFORE_FRAGMENT,
+        .xpath = "/samlp:Response/saml:Issuer",
+        .fragment = evil_issuer,
+    };
+    const std::string two_issuers = mutate_test_xml(response(""), {evil_issuer_mutation});
     expect_verify_refused(encode_base64(two_issuers), CODE_ISSUER, "two_issuers");
 
     expect_verify_ok(
@@ -333,9 +343,11 @@ void run_policy_signature_tests() {
 
     const std::string advice = xml_fragment_with_namespaces(
         {.name = xml::SAML.Advice}, {{"saml", xml::NS_SAML}, {"ds", xml::NS_DSIG}},
-        {{.action = Action::APPEND_FRAGMENT,
-          .xpath = "//saml:Advice",
-          .fragment = assertion("_advice", "", "advice@example.org")}});
+        {{
+            .action = Action::APPEND_FRAGMENT,
+            .xpath = "//saml:Advice",
+            .fragment = assertion("_advice", "", "advice@example.org"),
+        }});
     VerifiedMessage signed_advice =
         verify_post_message(encode_base64(SIGNED_ASSERTION_ADVICE), response_expectation());
     CHECK(signed_advice.removed.empty());
@@ -440,23 +452,29 @@ void run_namespace_and_id_signature_tests() {
     expect_verify_refused(encode_base64(SIGNATURE_RESPONSE_DEFAULT_NAMESPACE), CODE_ISSUER,
                           "no_issuer");
 
-    const std::string duplicate_id =
-        mutate_test_xml(SIGNED_ASSERTION, {{.action = Action::APPEND_FRAGMENT,
-                                            .xpath = "/samlp:Response",
-                                            .fragment = assertion("_a1", "", "evil")}});
+    const XmlMutation duplicate_id_mutation = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = "/samlp:Response",
+        .fragment = assertion("_a1", "", "evil"),
+    };
+    const std::string duplicate_id = mutate_test_xml(SIGNED_ASSERTION, {duplicate_id_mutation});
     expect_verify_refused(encode_base64(duplicate_id), CODE_MALFORMED, "duplicate_id");
 
     const std::string xml_id_element =
         xml_element_fragment({.name = {"e", ""}, .attributes = {{{"id", xml::NS_XML}, "_a1"}}});
-    const std::string xml_id_extension =
-        xml_fragment_with_namespaces({.name = xml::SAMLP.Extensions}, {{"samlp", xml::NS_SAMLP}},
-                                     {{.action = Action::APPEND_FRAGMENT,
-                                       .xpath = "//samlp:Extensions",
-                                       .fragment = xml_id_element}});
-    const std::string xml_id =
-        mutate_test_xml(SIGNED_ASSERTION, {{.action = Action::INSERT_BEFORE_FRAGMENT,
-                                            .xpath = "/samlp:Response/samlp:Status",
-                                            .fragment = xml_id_extension}});
+    const XmlMutation xml_id_extension_mutation = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = "//samlp:Extensions",
+        .fragment = xml_id_element,
+    };
+    const std::string xml_id_extension = xml_fragment_with_namespaces(
+        {.name = xml::SAMLP.Extensions}, {{"samlp", xml::NS_SAMLP}}, {xml_id_extension_mutation});
+    const XmlMutation xml_id_mutation = {
+        .action = Action::INSERT_BEFORE_FRAGMENT,
+        .xpath = "/samlp:Response/samlp:Status",
+        .fragment = xml_id_extension,
+    };
+    const std::string xml_id = mutate_test_xml(SIGNED_ASSERTION, {xml_id_mutation});
     expect_verify_refused(encode_base64(xml_id), CODE_MALFORMED, "xml_id");
 }
 
@@ -631,11 +649,12 @@ void run_signature_tests() {
             SignatureReason::NOT_PERMITTED);
         const std::string document_with_signature = response(fake_signature("_r1"));
         for (int count : {64, 65}) {
-            const std::string changed = mutate_test_xml(
-                document_with_signature, {{.action = Action::APPEND_FRAGMENT,
-                                           .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/"
-                                                    "ds:CanonicalizationMethod",
-                                           .fragment = xml_element_fragment(prefixes(count))}});
+            const XmlMutation mutation = {
+                .action = Action::APPEND_FRAGMENT,
+                .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+                .fragment = xml_element_fragment(prefixes(count)),
+            };
+            const std::string changed = mutate_test_xml(document_with_signature, {mutation});
             expect_invalid(changed, count == 64 ? SignatureReason::NOT_VERIFIED
                                                 : SignatureReason::NOT_PERMITTED);
         }
@@ -648,9 +667,13 @@ void run_signature_tests() {
                           "ds:DigestMethod"),
               std::string("/samlp:Response/ds:Signature/ds:SignedInfo/"
                           "ds:CanonicalizationMethod")}) {
-            const std::string changed = mutate_test_xml(
-                response(fake_signature("_r1")),
-                {{.action = Action::APPEND_FRAGMENT, .xpath = path, .fragment = other}});
+            const XmlMutation mutation = {
+                .action = Action::APPEND_FRAGMENT,
+                .xpath = path,
+                .fragment = other,
+            };
+            const std::string changed =
+                mutate_test_xml(response(fake_signature("_r1")), {mutation});
             expect_invalid(changed, SignatureReason::NOT_PERMITTED);
         }
         expect_invalid(

@@ -39,9 +39,12 @@ std::string nested_elements(int depth) {
 }
 
 std::string assertion_with_extensions(const std::string &extensions) {
-    return mutate_test_xml(SIGNED_ASSERTION, {{.action = Action::INSERT_BEFORE_FRAGMENT,
-                                               .xpath = "/samlp:Response/samlp:Status",
-                                               .fragment = extensions}});
+    const XmlMutation mutation = {
+        .action = Action::INSERT_BEFORE_FRAGMENT,
+        .xpath = "/samlp:Response/samlp:Status",
+        .fragment = extensions,
+    };
+    return mutate_test_xml(SIGNED_ASSERTION, {mutation});
 }
 } // namespace
 
@@ -121,30 +124,37 @@ void run_verify_tests() {
                               "message_too_large");
     });
 
-    const std::string logout = mutate_test_xml(
-        response(""),
-        {{.action = Action::SET_LOCAL_NAME, .xpath = "/samlp:Response", .name = "LogoutResponse"}});
+    const XmlMutation logout_mutation = {
+        .action = Action::SET_LOCAL_NAME,
+        .xpath = "/samlp:Response",
+        .name = "LogoutResponse",
+    };
+    const std::string logout = mutate_test_xml(response(""), {logout_mutation});
     std::string utf16 = "\xFF\xFE";
     for (char character : response("")) {
         utf16 += character;
         utf16 += '\0';
     }
     const std::string deep = nested_elements(70);
+    const XmlMutation version_1_1 = {
+        .action = Action::SET_ATTRIBUTE,
+        .xpath = "/samlp:Response",
+        .name = "Version",
+        .value = "1.1",
+    };
+    const XmlMutation missing_version = {
+        .action = Action::REMOVE_ATTRIBUTE,
+        .xpath = "/samlp:Response",
+        .name = "Version",
+    };
     const std::vector<RefusalCase> cases = {
         {"another message type", logout, CODE_UNSUPPORTED, "message_type"},
         {"another protocol namespace", SIGNATURE_RESPONSE_OTHER_PROTOCOL, CODE_UNSUPPORTED,
          "message_type"},
-        {"SAML version 1.1",
-         mutate_test_xml(response(""), {{.action = Action::SET_ATTRIBUTE,
-                                         .xpath = "/samlp:Response",
-                                         .name = "Version",
-                                         .value = "1.1"}}),
-         CODE_UNSUPPORTED, "version"},
-        {"missing SAML version",
-         mutate_test_xml(
-             response(""),
-             {{.action = Action::REMOVE_ATTRIBUTE, .xpath = "/samlp:Response", .name = "Version"}}),
-         CODE_UNSUPPORTED, "version"},
+        {"SAML version 1.1", mutate_test_xml(response(""), {version_1_1}), CODE_UNSUPPORTED,
+         "version"},
+        {"missing SAML version", mutate_test_xml(response(""), {missing_version}), CODE_UNSUPPORTED,
+         "version"},
         {"not XML", SIGNATURE_NOT_XML, CODE_MALFORMED, "not_xml"},
         {"doctype declaration", SIGNATURE_DOCTYPE_RESPONSE, CODE_MALFORMED, "doctype"},
         {"UTF-16 XML", utf16, CODE_MALFORMED, "not_xml"},
@@ -234,14 +244,14 @@ void run_signature_rule_tests() {
         start_process(base);
         for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
                                 "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {
-            expect_verify_refused(
-                encode_base64(mutate_test_xml(
-                    SIGNED_RESPONSE, {{.action = Action::SET_ATTRIBUTE,
-                                       .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/"
-                                                "ds:SignatureMethod",
-                                       .name = "Algorithm",
-                                       .value = uri}})),
-                CODE_SIGNATURE, "not_permitted");
+            const XmlMutation mutation = {
+                .action = Action::SET_ATTRIBUTE,
+                .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
+                .name = "Algorithm",
+                .value = uri,
+            };
+            expect_verify_refused(encode_base64(mutate_test_xml(SIGNED_RESPONSE, {mutation})),
+                                  CODE_SIGNATURE, "not_permitted");
         }
 
         check_signature_algorithm(
@@ -310,9 +320,11 @@ void run_signature_rule_tests() {
             expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_verified");
         }
 
-        const std::string duplicated = mutate_test_xml(
-            SIGNED_RESPONSE,
-            {{.action = Action::DUPLICATE, .xpath = "/samlp:Response/ds:Signature"}});
+        const XmlMutation duplicate_signature = {
+            .action = Action::DUPLICATE,
+            .xpath = "/samlp:Response/ds:Signature",
+        };
+        const std::string duplicated = mutate_test_xml(SIGNED_RESPONSE, {duplicate_signature});
         expect_verify_refused(encode_base64(duplicated), CODE_SIGNATURE, "two_signatures");
 
         expect_verify_refused(encode_base64(SIGNATURE_WRAPPING_MOVED_SIGNATURE), CODE_SIGNATURE,
