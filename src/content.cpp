@@ -92,6 +92,19 @@ static std::optional<std::string> expect_first_text(xml::Node parent, const xml:
     return std::string(trim(child.value().expect_text()));
 }
 
+// The text of each child with this name, which is an entity ID: not empty and within the
+// limit of openrpc.json.
+static std::vector<std::string> expect_entity_ids(xml::Node parent, const xml::Name &name,
+                                                  const char *reason) {
+    std::vector<std::string> ids = parent.expect_texts(name);
+    for (const std::string &id : ids) {
+        if (id.empty() || id.size() > MAX_ENTITY_ID_BYTES) {
+            throw malformed(reason, "an entity ID is empty or too long");
+        }
+    }
+    return ids;
+}
+
 // ---- The shapes of SAML data ----
 
 // An element that is not SAML core, in the shape `Element` of the API: its namespace and name, its
@@ -410,7 +423,7 @@ ProxyRestriction ProxyRestriction::from_element(xml::Node proxy) {
     }
     ProxyRestriction result = {
         .count = proxy.attr("Count").transform(trim).transform(expect_whole_number),
-        .audiences = proxy.expect_texts(xml::SAML.Audience),
+        .audiences = expect_entity_ids(proxy, xml::SAML.Audience, "proxy_restriction"),
     };
     return result;
 }
@@ -439,7 +452,8 @@ Conditions Conditions::from_element(xml::Node conditions) {
             }
             expect_attributes(child, {}, "conditions");
         }
-        result.audiences.push_back(restriction.expect_texts(xml::SAML.Audience));
+        result.audiences.push_back(
+            expect_entity_ids(restriction, xml::SAML.Audience, "conditions"));
     }
     result.proxy_restriction =
         conditions.find_child(xml::SAML.ProxyRestriction).transform(ProxyRestriction::from_element);
@@ -465,7 +479,8 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
     AuthnContext result = {
         .class_ref = expect_first_text(context, xml::SAML.AuthnContextClassRef, "authn_context"),
         .decl_ref = expect_first_text(context, xml::SAML.AuthnContextDeclRef, "authn_context"),
-        .authenticating_authorities = context.expect_texts(xml::SAML.AuthenticatingAuthority),
+        .authenticating_authorities =
+            expect_entity_ids(context, xml::SAML.AuthenticatingAuthority, "authn_context"),
     };
     return result;
 }
@@ -930,10 +945,20 @@ Scoping Scoping::from_element(xml::Node scoping) {
             if (!provider_id.has_value()) {
                 throw malformed("idp_entry", "an IDPEntry has no ProviderID");
             }
+            if (provider_id.value().empty() || provider_id.value().size() > MAX_ENTITY_ID_BYTES) {
+                throw malformed("idp_entry",
+                                "an IDPEntry ProviderID is empty or too long");
+            }
+            std::optional<std::string> loc =
+                provider.attr("Loc").transform(trim).transform(copy_text);
+            if (loc.has_value() &&
+                (loc.value().empty() || loc.value().size() > MAX_PARAM_TEXT_BYTES)) {
+                throw malformed("idp_entry", "an IDPEntry Loc is empty or too long");
+            }
             IdpEntry entry = {
                 .provider_id = provider_id.value(),
                 .name = provider.attr("Name").transform(trim).transform(copy_text),
-                .loc = provider.attr("Loc").transform(trim).transform(copy_text),
+                .loc = loc,
             };
             result.idp_list.push_back(entry);
         }
@@ -941,7 +966,7 @@ Scoping Scoping::from_element(xml::Node scoping) {
     for (xml::Node requester : scoping.children(xml::SAMLP.RequesterID)) {
         expect_attributes(requester, {}, "scoping");
     }
-    result.requester_ids = scoping.expect_texts(xml::SAMLP.RequesterID);
+    result.requester_ids = expect_entity_ids(scoping, xml::SAMLP.RequesterID, "scoping");
     return result;
 }
 

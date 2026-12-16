@@ -209,6 +209,32 @@ class AuthnRequestPostTest(RequestTestCase):
         )
         self.assertNotIn("relay_state", result)
 
+    def test_empty_entity_ids_are_refused(self):
+        for content, detail in [
+            (
+                "<samlp:Scoping><samlp:RequesterID/></samlp:Scoping>",
+                "scoping",
+            ),
+            (
+                '<samlp:Scoping><samlp:IDPList><samlp:IDPEntry ProviderID=""/>'
+                "</samlp:IDPList></samlp:Scoping>",
+                "idp_entry",
+            ),
+            (
+                '<samlp:Scoping><samlp:IDPList><samlp:IDPEntry ProviderID="https://up.example.org" Loc=""/>'
+                "</samlp:IDPList></samlp:Scoping>",
+                "idp_entry",
+            ),
+        ]:
+            with self.subTest(detail=detail):
+                check_error(
+                    self,
+                    self.post(authn_request(content=content)),
+                    -32002,
+                    detail,
+                    1,
+                )
+
     def test_invalid_boolean_attributes_are_refused(self):
         cases = [
             (' ForceAuthn="yes"', ""),

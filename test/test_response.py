@@ -611,6 +611,48 @@ class ContentTest(ResponseTestCase):
         )
         self.assertNotIn("unsigned", result)
 
+    def test_empty_entity_ids_are_refused(self):
+        cases = [
+            (
+                {
+                    "conditions": (
+                        "<saml:Conditions><saml:AudienceRestriction>"
+                        f"<saml:Audience>{SP}</saml:Audience><saml:Audience/>"
+                        "</saml:AudienceRestriction></saml:Conditions>"
+                    )
+                },
+                "conditions",
+            ),
+            (
+                {
+                    "conditions": (
+                        f'<saml:Conditions><saml:AudienceRestriction><saml:Audience>{SP}</saml:Audience>'
+                        "</saml:AudienceRestriction><saml:ProxyRestriction>"
+                        "<saml:Audience/></saml:ProxyRestriction></saml:Conditions>"
+                    )
+                },
+                "proxy_restriction",
+            ),
+            (
+                {
+                    "statements": (
+                        f'<saml:AuthnStatement AuthnInstant="{utc(-5)}" SessionIndex="_s1">'
+                        f"<saml:AuthnContext><saml:AuthnContextClassRef>{saml.PASSWORD}</saml:AuthnContextClassRef>"
+                        "<saml:AuthenticatingAuthority/></saml:AuthnContext></saml:AuthnStatement>"
+                    )
+                },
+                "authn_context",
+            ),
+        ]
+        for members, detail in cases:
+            with self.subTest(detail=detail):
+                document = login_response(
+                    login_assertion(signature=signature_template("_a1"), **members),
+                    signature=signature_template("_r1"),
+                )
+                document = sign(sign(document, self.idp, "_a1"), self.idp, "_r1")
+                check_error(self, self.verify(document), -32002, detail, 1)
+
     def test_two_extensions_are_refused(self):
         document = login_response(
             login_assertion(signature=signature_template("_a1")),
