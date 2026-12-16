@@ -1,8 +1,8 @@
 name: release
 
-# A push to main that changes the Dockerfile's library versions runs the tests and builds
-# of the release on native machines of each architecture. If all of them pass, this
-# workflow creates the tag and the GitHub release. A failed build leaves no tag.
+# A push to main that changes the Dockerfile's library versions runs the full check suite
+# and the builds of the release on native machines of each architecture. If all of them
+# pass, this workflow creates the tag and the GitHub release. A failed check leaves no tag.
 on:
   push:
     branches: [main]
@@ -94,8 +94,170 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  release:
+  # The PostgreSQL replay tests, with the executable of the job `build`.
+  postgres:
     needs: [tag, build]
+    if: needs.tag.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["16", "17", "18"]
+    # Keep this on GitHub-hosted: `services.postgres` publishes 5432 on the host,
+    # and the self-hosted runner lives in its own Apple container VM.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:${{ matrix.version }}
+        env:
+          POSTGRES_USER: saml_glovebox
+          POSTGRES_PASSWORD: saml_glovebox
+          POSTGRES_DB: saml_glovebox
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username saml_glovebox"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: saml-glovebox-amd64
+          path: bin
+      - name: Test
+        env:
+          SAML_GLOVEBOX: ${{ github.workspace }}/bin/saml_glovebox_${{ needs.tag.outputs.version }}_linux_amd64
+          SAML_GLOVEBOX_POSTGRES_URL: postgresql://saml_glovebox:saml_glovebox@localhost:5432/saml_glovebox
+        run: |
+          chmod +x "$SAML_GLOVEBOX"
+          python3 -I test/postgres/test_replay_postgres.py
+
+  # The tests of the Python SDK, with the executable of the job `build`.
+  python:
+    needs: [tag, build]
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: saml-glovebox-amd64
+          path: bin
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Format
+        working-directory: python
+        run: |
+          uv run --locked black --check .
+          uv run --locked isort --check .
+      - name: Test
+        working-directory: python
+        env:
+          SAML_GLOVEBOX: ${{ github.workspace }}/bin/saml_glovebox_${{ needs.tag.outputs.version }}_linux_amd64
+        run: |
+          chmod +x "$SAML_GLOVEBOX"
+          uv run --locked pytest -q -rs
+
+  # The checks of the sources (the `lint` stage of the Dockerfile): the format, the static
+  # analyzer of the Fil-C compiler, clang-tidy and cppcheck. They compile nothing that runs.
+  # Each of the parts checks its share of the files. The number of parts is in `matrix`, in
+  # LINT_PARTS and in the steps that restore the records.
+  lint:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: [self-hosted, Linux, X64, docker]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      # The records of `make lint` of an earlier run. A run reads the caches of its own branch
+      # and of main. A new file moves other files to another part, so each part reads the
+      # records of all the parts: they are small, and the steps add files to one directory.
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-1-
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-2-
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-3-
+      - uses: actions/cache/restore@v6
+        with:
+          path: .build-cache
+          key: lint-4-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lint-4-
+      - run: mkdir -p .build-cache
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          target: cache-load
+          provenance: false
+          build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+          build-contexts: saved-cache=.build-cache
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          target: lint
+          provenance: false
+          build-args: |
+            LINT_PART=${{ matrix.part }}
+            LINT_PARTS=4
+          # `amd64` has the layers of the libraries, from an earlier test run. `lint` has the
+          # layers of this stage, with the tools and the headers: with them, the job does
+          # not install the tools and does not get the layers of the libraries. Part 1
+          # writes it; the parts differ only in the last step.
+          cache-from: |
+            type=gha,scope=lint
+            type=gha,scope=amd64
+          cache-to: ${{ matrix.part == 1 && 'type=gha,scope=lint,mode=min' || '' }}
+      # Also after a failure: the next run then checks or compiles only the rest.
+      - uses: docker/build-push-action@v7
+        if: ${{ !cancelled() }}
+        with:
+          context: .
+          platforms: linux/amd64
+          target: cache-save
+          provenance: false
+          build-args: CACHE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+          outputs: type=local,dest=.build-cache-new
+      - run: rm -rf .build-cache && mv .build-cache-new .build-cache
+        if: ${{ !cancelled() }}
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: .build-cache
+          key: lint-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # The references, the descriptions and the examples of the JSON documents.
+  schema:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, apple-container]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema==4.25.1
+          "$RUNNER_TEMP/venv/bin/python" docs/check-schema.py
+
+  release:
+    needs: [tag, build, postgres, python, lint, schema]
     if: needs.tag.outputs.tag != ''
     runs-on: [self-hosted, apple-container]
     permissions:

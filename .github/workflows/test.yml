@@ -1,7 +1,7 @@
 name: test
 
 on:
-  # The workflow `update` starts the tests of its pull requests.
+  # Run by hand. The release workflow runs the same checks with the version of the release.
   workflow_dispatch:
 
 permissions:
@@ -242,26 +242,3 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema==4.25.1
           "$RUNNER_TEMP/venv/bin/python" docs/check-schema.py
-
-  # GitHub does not show the jobs of a run of workflow_dispatch on a pull request. So a run
-  # that the workflow `update` started gives its result to the commit, as the status `test`.
-  report:
-    if: always() && github.event_name == 'workflow_dispatch'
-    needs: [test, postgres, python, lint, schema]
-    runs-on: [self-hosted, apple-container]
-    timeout-minutes: 5
-    permissions:
-      statuses: write
-    steps:
-      - name: Report
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          state=success
-          for result in $RESULTS; do
-            if [ "$result" != success ]; then state=failure; fi
-          done
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
-            -f state="$state" -f context=test -f description="The workflow test: $state" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
