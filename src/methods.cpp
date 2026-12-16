@@ -50,7 +50,11 @@ static void add_profile_rules(std::vector<ProfileRulesInfo> &rules, profiles::Pr
             return;
         }
     }
-    rules.push_back({name, profiles::rule_ids(profile)});
+    std::vector<std::string> rule_ids;
+    for (ErrorRule rule : profiles::rule_ids(profile)) {
+        rule_ids.push_back(std::string(error_rule_text(rule)));
+    }
+    rules.push_back({name, std::move(rule_ids)});
 }
 
 ProcessInfo process_info() {
@@ -161,9 +165,12 @@ VerifiedResponse response_verify(const ResponseVerifyParams &params) {
         }
     }
     if (!local_acs) {
-        throw invalid_params(
-            "recipient",
-            "the receiving assertion consumer service is not an endpoint of the local entity");
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::RECIPIENT,
+            .message =
+                "the receiving assertion consumer service is not an endpoint of the local entity",
+        };
     }
     Expectation expectation = {
         .root_names = {"Response"},
@@ -215,11 +222,18 @@ static VerifiedMessage verify_message(const MessageInput &message, const Expecta
     if (redirect != nullptr) {
         VerifiedMessage verified = verify_redirect_message(redirect->query, expectation, policy);
         if (!verified.redirect.has_value()) {
-            throw internal_error("redirect", "a message of a redirect has no query string");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::REDIRECT,
+                .message = "a message of a redirect has no query string",
+            };
         }
         if (verified.redirect.value().field != field) {
-            throw unsupported("message_type",
-                              "the message is in the wrong parameter of the query string");
+            throw Refusal{
+                .reason = ErrorReason::UNSUPPORTED,
+                .detail = ErrorDetail::MESSAGE_TYPE,
+                .message = "the message is in the wrong parameter of the query string",
+            };
         }
         return verified;
     }

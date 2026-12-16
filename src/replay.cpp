@@ -33,12 +33,19 @@ std::string replay_key(const std::string &issuer, const std::string &assertion_i
 // fault of the process: without it the entry would expire later than the assertion.
 static int64_t required_seconds(const std::optional<std::string> &text, const char *what) {
     if (!text.has_value()) {
-        throw internal_error("replay", std::string("the accepted assertion has no ") + what);
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::REPLAY,
+            .message = std::string("the accepted assertion has no ") + what,
+        };
     }
     std::optional<int64_t> seconds = parse_utc_time(text.value());
     if (!seconds.has_value()) {
-        throw internal_error("replay",
-                             std::string("the accepted assertion has an invalid ") + what);
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::REPLAY,
+            .message = std::string("the accepted assertion has an invalid ") + what,
+        };
     }
     return seconds.value();
 }

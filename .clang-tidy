@@ -1,6 +1,5 @@
 # Static analysis of src/. `make lint` runs clang-tidy with this file.
 # The checks that are off, with the cause:
-#   bugprone-easily-swappable-parameters  many functions have two text parameters
 #   cert-dcl37-c, cert-dcl51-cpp          the same check as bugprone-reserved-identifier
 #   cert-err33-c                          the result of fclose, fprintf, strftime is not used
 #   cert-err58-cpp, bugprone-throwing-static-initialization
@@ -21,7 +20,6 @@ Checks: >
   cert-*,
   misc-*,
   performance-*,
-  -bugprone-easily-swappable-parameters,
   -cert-dcl37-c,
   -cert-dcl51-cpp,
   -cert-err33-c,

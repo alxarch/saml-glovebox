@@ -21,6 +21,7 @@
 
 // OpenSSL calls this function for the password of an encrypted key. It gives no password,
 // so an encrypted key is an error and OpenSSL never asks on the terminal.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static int32_t no_password(char *buffer, int32_t size, int32_t writing, void *user_data) {
     (void)buffer;
     (void)size;
@@ -232,6 +233,7 @@ static std::optional<size_t> key_of_certificate(const std::vector<PrivateKey> &k
     return std::nullopt;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
                       const std::vector<PrivateKey> &retired_keys) {
     for (const PrivateKey &key : keys) {

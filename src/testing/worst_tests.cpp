@@ -19,6 +19,7 @@
 #include "unit_tests.hpp"
 
 namespace {
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 std::string signed_element(const std::string &element_id, const std::string &content = "",
                            const std::string &signature = "") {
     const std::string effective_signature =

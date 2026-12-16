@@ -1,37 +1,42 @@
 // The one error type of the program. A function throws a Refusal when it cannot do a
-// request. The request loop catches it and writes it as a JSON-RPC error.
+// request. The request loop catches it and writes it as a JSON-RPC error. A Refusal is a
+// struct literal: no position of one value can be mistaken for another, because the stable
+// fields have their own types.
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
+#include "words.hpp"
+
 // The JSON-RPC error codes. SPECIFICATION.md, section 12.1.
-const int32_t CODE_PARSE_ERROR = -32700;
-const int32_t CODE_INVALID_REQUEST = -32600;
-const int32_t CODE_METHOD_NOT_FOUND = -32601;
-const int32_t CODE_INVALID_PARAMS = -32602;
-const int32_t CODE_INTERNAL_ERROR = -32603;
-const int32_t CODE_LIMIT = -32001;
-const int32_t CODE_MALFORMED = -32002;
-const int32_t CODE_SIGNATURE = -32003;
-const int32_t CODE_METADATA = -32004;
-const int32_t CODE_CONDITION = -32005;
-const int32_t CODE_ISSUER = -32006;
-const int32_t CODE_UNSUPPORTED = -32007;
+inline constexpr int32_t CODE_PARSE_ERROR = static_cast<int32_t>(ErrorCode::PARSE_ERROR);
+inline constexpr int32_t CODE_INVALID_REQUEST = static_cast<int32_t>(ErrorCode::INVALID_REQUEST);
+inline constexpr int32_t CODE_METHOD_NOT_FOUND = static_cast<int32_t>(ErrorCode::METHOD_NOT_FOUND);
+inline constexpr int32_t CODE_INVALID_PARAMS = static_cast<int32_t>(ErrorCode::INVALID_PARAMS);
+inline constexpr int32_t CODE_INTERNAL_ERROR = static_cast<int32_t>(ErrorCode::INTERNAL_ERROR);
+inline constexpr int32_t CODE_LIMIT = static_cast<int32_t>(ErrorCode::LIMIT);
+inline constexpr int32_t CODE_MALFORMED = static_cast<int32_t>(ErrorCode::MALFORMED);
+inline constexpr int32_t CODE_SIGNATURE = static_cast<int32_t>(ErrorCode::SIGNATURE);
+inline constexpr int32_t CODE_METADATA = static_cast<int32_t>(ErrorCode::METADATA);
+inline constexpr int32_t CODE_CONDITION = static_cast<int32_t>(ErrorCode::CONDITION);
+inline constexpr int32_t CODE_ISSUER = static_cast<int32_t>(ErrorCode::ISSUER);
+inline constexpr int32_t CODE_UNSUPPORTED = static_cast<int32_t>(ErrorCode::UNSUPPORTED);
 
 // The fields that only one kind of error has. NoErrorData is the common case.
 struct NoErrorData {};
 
 struct MetadataErrorData {
-    std::string cause;
+    MetadataCause cause;
     std::string entity;
     std::string path;
 };
 
 struct ConditionErrorData {
-    std::string check;
+    ConditionCheck check;
 };
 
 struct IssuerErrorData {
@@ -41,59 +46,35 @@ struct IssuerErrorData {
 using RefusalData =
     std::variant<NoErrorData, MetadataErrorData, ConditionErrorData, IssuerErrorData>;
 
+// The stable detail of a refusal: a general detail word, a metadata cause, a condition
+// check or a rule ID when the detail names the rule.
+using RefusalDetail = std::variant<ErrorDetail, MetadataCause, ConditionCheck, ErrorRule>;
+
 struct Refusal {
-    int32_t code;
-    // The name of the code, for example "limit". It is `data.reason` of the error.
-    std::string reason;
-    // A stable word for the exact cause, for example "request_too_large". It is
-    // `data.detail` of the error.
-    std::string detail;
+    // The reason of the refusal, for example ErrorReason::LIMIT. It is `data.reason` of the
+    // error, and it gives the JSON-RPC code.
+    ErrorReason reason;
+    // A stable word for the exact cause. It is `data.detail` of the error.
+    RefusalDetail detail;
     // English text for the operator. It can name the element or rule that failed, but it
     // must not contain a private key or decrypted data, and the caller must not show it to
-    // the user. It is not the machine contract; code, reason and detail are.
+    // the user. It is not the machine contract; reason, detail and rule are.
     std::string message;
-    // The stable profile rule, for example "saml2int-SDP-IDP09". Nothing when no profile
-    // rule is responsible. It is `data.rule` of the error.
-    std::optional<std::string> rule = std::nullopt;
+    // The stable rule, for example ErrorRule::SAML2INT_SDP_IDP09. Nothing when no rule is
+    // responsible. It is `data.rule` of the error.
+    std::optional<ErrorRule> rule = std::nullopt;
     // The fields of the error kind: nothing, metadata, condition or issuer.
     RefusalData data = NoErrorData{};
 };
 
-// Each function makes the Refusal of one code.
-Refusal parse_error(const std::string &detail, const std::string &message);
-Refusal invalid_request(const std::string &detail, const std::string &message);
-Refusal method_not_found();
-// A method that is not for the role of the local entity: a fault of the deployment, which
-// process.info shows. The code is that of method_not_found, with the detail "role".
-Refusal method_not_for_role(const std::string &message);
-Refusal invalid_params(const std::string &detail, const std::string &message);
-Refusal invalid_params(const std::string &detail, const std::string &rule,
-                       const std::string &message);
-Refusal internal_error(const std::string &detail, const std::string &message);
-Refusal limit_error(const std::string &detail, const std::string &message);
-Refusal malformed(const std::string &detail, const std::string &message);
-Refusal signature_error(const std::string &detail, const std::string &message);
-Refusal signature_error(const std::string &detail, const std::string &rule,
-                        const std::string &message);
-Refusal issuer_error(const std::string &detail, const std::string &message,
-                     const std::string &entity);
-Refusal unsupported(const std::string &detail, const std::string &message);
-// `check` is one of the checks of SPECIFICATION.md, section 6.6. The overload with `rule`
-// also sets the stable profile rule of `data.rule`.
-Refusal condition_error(const std::string &check, const std::string &message);
-Refusal condition_error(const std::string &check, const std::string &rule,
-                        const std::string &message);
-// The fields of a metadata error. `cause` is one of the causes of SPECIFICATION.md,
-// section 9.7. `rule` is the stable profile rule, if any.
-struct MetadataErrorInput {
-    std::string cause;
-    std::optional<std::string> rule = std::nullopt;
-    std::string message;
-    std::string entity;
-    std::string path;
-};
+// The word of the detail in data.detail.
+std::string_view refusal_detail_text(const RefusalDetail &detail);
 
-Refusal metadata_error(const MetadataErrorInput &input);
+// True if the detail is the given detail word.
+bool refusal_detail_is(const RefusalDetail &detail, ErrorDetail value);
+
+// The detail of a signature reason, for an error that a signature examination causes.
+ErrorDetail error_detail_from_signature_reason(SignatureReason reason);
 
 // An error at the start of the process: a setting, the descriptor or a key is not correct.
 // main() writes the message to stderr and stops with the status 2.

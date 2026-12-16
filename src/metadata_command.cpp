@@ -145,6 +145,7 @@ static void write_all(int32_t handle, const std::string &bytes) {
 // Writes `bytes` to `out`, atomically: a temporary file in the same directory, fsync, then
 // rename (or link, when the file must not exist). On an error the temporary file is
 // removed and the old output stays as it was.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static void write_atomic(const std::string &out, const std::string &bytes, ExistingOutput existing,
                          const std::vector<std::string> &inputs) {
     std::string directory = parent_directory(out);

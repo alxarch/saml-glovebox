@@ -40,7 +40,9 @@ void run_test(std::string_view name, const std::function<void()> &body) {
     try {
         body();
     } catch (const Refusal &refusal) {
-        report("uncaught refusal " + std::to_string(refusal.code) + " " + refusal.detail);
+        report("uncaught refusal " +
+               std::to_string(static_cast<int32_t>(error_code(refusal.reason))) + " " +
+               std::string(refusal_detail_text(refusal.detail)));
         failures = failures + 1;
     } catch (const std::exception &error) {
         report(std::string("uncaught exception: ") + error.what());
@@ -66,6 +68,7 @@ int main() {
         });
         run_signature_tests();
         run_content_tests();
+        run_refusal_tests();
         run_watchdog_tests();
         run_rpc_tests();
         run_descriptor_json_tests();

@@ -95,6 +95,7 @@ std::string only_text(const Marked &marked) {
     return marked.parts.text;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 std::string exact_text(const std::string &text, const std::string &where) {
     if (text.empty()) {
         throw xml_error("06", "the text of " + where + " is empty");
@@ -105,6 +106,7 @@ std::string exact_text(const std::string &text, const std::string &where) {
     return text;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 std::string collapsed_text(const std::string &text, const std::string &where) {
     std::string value(trim(text));
     if (value.empty()) {
@@ -113,6 +115,7 @@ std::string collapsed_text(const std::string &text, const std::string &where) {
     return value;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 bool read_boolean(const std::string &text, const std::string &where) {
     std::string_view value = trim(text);
     if (value == "true" || value == "1") {
@@ -124,6 +127,7 @@ bool read_boolean(const std::string &text, const std::string &where) {
     throw xml_error("07", "the value of " + where + " is not true, false, 1 or 0");
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 int64_t read_number(const std::string &text, const std::string &where) {
     std::string value(trim(text));
     bool digits = !value.empty() && value.find_first_not_of("0123456789") == std::string::npos;

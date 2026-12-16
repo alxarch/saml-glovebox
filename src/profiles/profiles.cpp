@@ -175,16 +175,16 @@ bool permits_key_agreement(Profile profile) {
     return false;
 }
 
-std::string algorithm_rule(Profile profile) {
+std::optional<ErrorRule> algorithm_rule(Profile profile) {
     switch (profile) {
     case Profile::WEB_SSO:
-        return "";
+        return std::nullopt;
     case Profile::SAML2INT:
-        return "saml2int-SDP-ALG01";
+        return ErrorRule::SAML2INT_SDP_ALG01;
     case Profile::EIDAS:
-        return "eidas-ALG-01";
+        return ErrorRule::EIDAS_ALG_01;
     }
-    return "";
+    return std::nullopt;
 }
 
 } // namespace profiles

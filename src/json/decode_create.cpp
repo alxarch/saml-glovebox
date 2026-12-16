@@ -104,11 +104,19 @@ static EidasRequest to_params(const EidasRequestJson &value) {
         request.sp_type = value.sp_type.value().value;
     }
     if (!value.requested_attributes.has_value()) {
-        throw invalid_params("requested_attributes", "requested_attributes is necessary");
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::REQUESTED_ATTRIBUTES,
+            .message = "requested_attributes is necessary",
+        };
     }
     for (const EidasRequestedAttributeJson &item : value.requested_attributes.value()) {
         if (!item.is_required.has_value()) {
-            throw invalid_params("is_required", "is_required is necessary");
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::IS_REQUIRED,
+                .message = "is_required is necessary",
+            };
         }
         EidasRequestedAttribute attribute = {
             .name = item.name.text,
@@ -116,15 +124,21 @@ static EidasRequest to_params(const EidasRequestJson &value) {
         };
         for (const EidasRequestedAttribute &other : request.requested_attributes) {
             if (other.name == attribute.name) {
-                throw invalid_params("requested_attributes",
-                                     "a requested attribute is named two times");
+                throw Refusal{
+                    .reason = ErrorReason::INVALID_PARAMS,
+                    .detail = ErrorDetail::REQUESTED_ATTRIBUTES,
+                    .message = "a requested attribute is named two times",
+                };
             }
         }
         request.requested_attributes.push_back(attribute);
     }
     if (request.requested_attributes.empty()) {
-        throw invalid_params("requested_attributes",
-                             "at least one requested attribute is necessary");
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::REQUESTED_ATTRIBUTES,
+            .message = "at least one requested attribute is necessary",
+        };
     }
     return request;
 }

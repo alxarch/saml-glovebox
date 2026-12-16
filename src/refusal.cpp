@@ -1,84 +1,40 @@
 #include "refusal.hpp"
 
-Refusal parse_error(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_PARSE_ERROR, "parse_error", detail, message};
+std::string_view refusal_detail_text(const RefusalDetail &detail) {
+    if (const ErrorDetail *value = std::get_if<ErrorDetail>(&detail)) {
+        return error_detail_text(*value);
+    }
+    if (const MetadataCause *value = std::get_if<MetadataCause>(&detail)) {
+        return metadata_cause_text(*value);
+    }
+    if (const ConditionCheck *value = std::get_if<ConditionCheck>(&detail)) {
+        return condition_check_text(*value);
+    }
+    if (const ErrorRule *value = std::get_if<ErrorRule>(&detail)) {
+        return error_rule_text(*value);
+    }
+    return "";
 }
 
-Refusal invalid_request(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_INVALID_REQUEST, "invalid_request", detail, message};
+bool refusal_detail_is(const RefusalDetail &detail, ErrorDetail value) {
+    const ErrorDetail *current = std::get_if<ErrorDetail>(&detail);
+    return current != nullptr && *current == value;
 }
 
-Refusal method_not_found() {
-    return Refusal{CODE_METHOD_NOT_FOUND, "method_not_found", "method_not_found",
-                   "the method does not exist"};
-}
-
-Refusal method_not_for_role(const std::string &message) {
-    return Refusal{CODE_METHOD_NOT_FOUND, "method_not_found", "role", message};
-}
-
-Refusal invalid_params(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_INVALID_PARAMS, "invalid_params", detail, message};
-}
-
-Refusal invalid_params(const std::string &detail, const std::string &rule,
-                       const std::string &message) {
-    Refusal refusal = invalid_params(detail, message);
-    refusal.rule = rule;
-    return refusal;
-}
-
-Refusal internal_error(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_INTERNAL_ERROR, "internal_error", detail, message};
-}
-
-Refusal limit_error(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_LIMIT, "limit", detail, message};
-}
-
-Refusal malformed(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_MALFORMED, "malformed", detail, message};
-}
-
-Refusal signature_error(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_SIGNATURE, "signature", detail, message};
-}
-
-Refusal signature_error(const std::string &detail, const std::string &rule,
-                        const std::string &message) {
-    Refusal refusal = signature_error(detail, message);
-    refusal.rule = rule;
-    return refusal;
-}
-
-Refusal issuer_error(const std::string &detail, const std::string &message,
-                     const std::string &entity) {
-    Refusal refusal = Refusal{CODE_ISSUER, "issuer", detail, message};
-    refusal.data = IssuerErrorData{.entity = entity};
-    return refusal;
-}
-
-Refusal unsupported(const std::string &detail, const std::string &message) {
-    return Refusal{CODE_UNSUPPORTED, "unsupported", detail, message};
-}
-
-Refusal metadata_error(const MetadataErrorInput &input) {
-    Refusal refusal = Refusal{CODE_METADATA, "metadata", input.cause, input.message};
-    refusal.data =
-        MetadataErrorData{.cause = input.cause, .entity = input.entity, .path = input.path};
-    refusal.rule = input.rule;
-    return refusal;
-}
-
-Refusal condition_error(const std::string &check, const std::string &message) {
-    Refusal refusal = Refusal{CODE_CONDITION, "condition", check, message};
-    refusal.data = ConditionErrorData{.check = check};
-    return refusal;
-}
-
-Refusal condition_error(const std::string &check, const std::string &rule,
-                        const std::string &message) {
-    Refusal refusal = condition_error(check, message);
-    refusal.rule = rule;
-    return refusal;
+ErrorDetail error_detail_from_signature_reason(SignatureReason reason) {
+    switch (reason) {
+    case SignatureReason::NOT_VERIFIED:
+        return ErrorDetail::NOT_VERIFIED;
+    case SignatureReason::WRONG_REFERENCE:
+        return ErrorDetail::WRONG_REFERENCE;
+    case SignatureReason::NO_ID:
+        return ErrorDetail::NO_ID;
+    case SignatureReason::TWO_SIGNATURES:
+        return ErrorDetail::TWO_SIGNATURES;
+    case SignatureReason::NOT_PERMITTED:
+        return ErrorDetail::NOT_PERMITTED;
+    case SignatureReason::NOT_SIGNED:
+        return ErrorDetail::NOT_SIGNED;
+    }
+    return ErrorDetail::NOT_VERIFIED;
 }

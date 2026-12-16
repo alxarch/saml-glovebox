@@ -190,7 +190,7 @@ WrappingOutcome wrapping_outcome(const std::string &xml) {
         }
     } catch (const Refusal &refusal) {
         outcome.refused = true;
-        outcome.detail = refusal.detail;
+        outcome.detail = std::string(refusal_detail_text(refusal.detail));
     } catch (...) {
         outcome.refused = true;
         outcome.detail = "unknown";
@@ -206,6 +206,7 @@ void check_wrapping_ok(const std::string &xml, const std::vector<std::string> &a
     }
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void check_wrapping_refused(const std::string &xml, const std::string &detail) {
     WrappingOutcome outcome = wrapping_outcome(xml);
     CHECK(outcome.refused);

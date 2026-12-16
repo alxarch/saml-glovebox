@@ -14,6 +14,7 @@
 #include "../verify.hpp"
 #include "signature_fixtures.hpp"
 #include "signature_support.hpp"
+#include "signature_test_sections.hpp"
 #include "text_test_support.hpp"
 #include "unit_tests.hpp"
 

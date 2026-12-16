@@ -36,8 +36,12 @@ const SamlDescriptor &local_descriptor() {
 
 void expect_role(Role role) {
     if (process_state().entity.role != role) {
-        throw method_not_for_role("the method is for a local entity with the role " +
-                                  std::string(role_text(role)));
+        throw Refusal{
+            .reason = ErrorReason::METHOD_NOT_FOUND,
+            .detail = ErrorDetail::ROLE,
+            .message =
+                "the method is for a local entity with the role " + std::string(role_text(role)),
+        };
     }
 }
 
@@ -89,7 +93,11 @@ ContentPolicy make_content_policy() {
 
 SigningContext make_signing_context(int64_t now) {
     if (!state.signing.has_value()) {
-        throw internal_error("signing_key", "the local entity has no signing key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGNING_KEY,
+            .message = "the local entity has no signing key",
+        };
     }
     return {
         .local_entity = state.entity,

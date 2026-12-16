@@ -22,7 +22,11 @@
 KeysManager key_manager_of(const Certificate &certificate) {
     KeysManager manager(xmlSecKeysMngrCreate());
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
-        throw internal_error("keys_manager", "xmlsec cannot make a keys manager");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::KEYS_MANAGER,
+            .message = "xmlsec cannot make a keys manager",
+        };
     }
     // The key of the certificate, from its DER bytes. The manager owns the key after
     // xmlSecCryptoAppDefaultKeysMngrAdoptKey.
@@ -31,10 +35,18 @@ KeysManager key_manager_of(const Certificate &certificate) {
                                      static_cast<xmlSecSize>(certificate.der.size()),
                                      xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr));
     if (key == nullptr) {
-        throw internal_error("certificate", "xmlsec cannot read a certificate of the metadata");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::CERTIFICATE,
+            .message = "xmlsec cannot read a certificate of the metadata",
+        };
     }
     if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key.get()) < 0) {
-        throw internal_error("certificate", "xmlsec cannot use a certificate of the metadata");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::CERTIFICATE,
+            .message = "xmlsec cannot use a certificate of the metadata",
+        };
     }
     (void)key.release();
     return manager;
@@ -441,18 +453,30 @@ static std::string canonical_signed_info(xml::Node signed_info) {
     // writes only the declarations that are used or that the prefix list names.
     xml::Doc copy_document(xmlNewDoc(BAD_CAST "1.0"));
     if (copy_document == nullptr) {
-        throw internal_error("canonicalization", "no memory for the canonical form");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::CANONICALIZATION,
+            .message = "no memory for the canonical form",
+        };
     }
     xmlNode *copy = xmlDocCopyNode(signed_info.raw, copy_document.get(), 1);
     if (copy == nullptr) {
-        throw internal_error("canonicalization", "no memory for the canonical form");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::CANONICALIZATION,
+            .message = "no memory for the canonical form",
+        };
     }
     xmlDocSetRootElement(copy_document.get(), copy);
     xml::declare_namespaces_in_scope(signed_info, xml::Node(copy));
 
     XmlOutputBuffer output(xmlAllocOutputBuffer(nullptr));
     if (output == nullptr) {
-        throw internal_error("canonicalization", "no memory for the canonical form");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::CANONICALIZATION,
+            .message = "no memory for the canonical form",
+        };
     }
     std::string canonical;
     int32_t status = xmlC14NExecute(copy_document.get(), nullptr, nullptr, XML_C14N_EXCLUSIVE_1_0,
@@ -484,7 +508,11 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
                                  const std::string &id, ElementPosition position) {
     DSigContext context(xmlSecDSigCtxCreate(manager));
     if (context == nullptr) {
-        throw internal_error("signature_context", "xmlsec cannot make a signature context");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGNATURE_CONTEXT,
+            .message = "xmlsec cannot make a signature context",
+        };
     }
 
     // The key comes only from the keys manager, which has the key of the certificate of
@@ -497,7 +525,11 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
         xmlSecPtrListAdd(&context->keyInfoReadCtx.enabledKeyData, (xmlSecPtr)raw_certificate) < 0 ||
         xmlSecPtrListAdd(&context->keyInfoWriteCtx.enabledKeyData, (xmlSecPtr)raw_certificate) <
             0) {
-        throw internal_error("signature_context", "xmlsec cannot restrict the key data");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGNATURE_CONTEXT,
+            .message = "xmlsec cannot restrict the key data",
+        };
     }
     context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
     context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
@@ -506,7 +538,11 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
         xmlSecTransformUriTypeEmpty | xmlSecTransformUriTypeSameDocument;
     context->flags |= XMLSEC_DSIG_FLAGS_IGNORE_MANIFESTS;
     if (!enable_permitted_transforms(context.get())) {
-        throw internal_error("signature_context", "xmlsec cannot enable the permitted algorithms");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGNATURE_CONTEXT,
+            .message = "xmlsec cannot enable the permitted algorithms",
+        };
     }
 
     int32_t status = xmlSecDSigCtxVerify(context.get(), signature.raw);

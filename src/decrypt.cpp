@@ -26,17 +26,33 @@
 static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
     KeysManager manager(xmlSecKeysMngrCreate());
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
-        throw internal_error("keys_manager", "xmlsec cannot make a keys manager");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::KEYS_MANAGER,
+            .message = "xmlsec cannot make a keys manager",
+        };
     }
     XmlSecKey loaded = xmlsec_key(key.pkey);
     if (loaded == nullptr) {
-        throw internal_error("key", "xmlsec cannot use a private key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::KEY,
+            .message = "xmlsec cannot use a private key",
+        };
     }
     if (xmlSecKeySetName(loaded.get(), BAD_CAST name.c_str()) < 0) {
-        throw internal_error("key", "xmlsec cannot name a private key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::KEY,
+            .message = "xmlsec cannot name a private key",
+        };
     }
     if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), loaded.get()) < 0) {
-        throw internal_error("key", "xmlsec cannot use a private key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::KEY,
+            .message = "xmlsec cannot use a private key",
+        };
     }
     // The manager owns the key after this line.
     (void)loaded.release();
@@ -44,6 +60,7 @@ static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
 }
 
 // Each key that has an encryption certificate in the descriptor, and each retired key.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 DecryptionKeys make_decryption_keys(const std::vector<PrivateKey> &private_keys,
                                     const std::vector<PrivateKey> &retired_keys,
                                     const RoleDescriptor &entity) {
@@ -614,6 +631,7 @@ struct EncryptedShape {
 // Examines an encrypted element before xmlsec gets it. Returns true if the element has the
 // shape that SAML uses: one xenc:EncryptedData, with encrypted keys that are in the same
 // element. Fills `shape` with the number of encrypted keys and the transport properties.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static bool encrypted_permitted(xml::Node element, xml::Node data, profiles::Profile profile,
                                 EncryptedShape &shape) {
     // The children of the element: one xenc:EncryptedData, and encrypted keys.
@@ -775,7 +793,11 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
         XmlNodeOwner key_name_owner(xmlNewDocNode(recipient.value().raw->doc, nullptr,
                                                   BAD_CAST "KeyName", BAD_CAST name.c_str()));
         if (key_name_owner == nullptr) {
-            throw internal_error("decryption", "no memory for the recipient key name");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::DECRYPTION,
+                .message = "no memory for the recipient key name",
+            };
         }
         xmlNode *key_name = key_name_owner.get();
         xmlNs *namespace_uri = xmlSearchNsByHref(recipient.value().raw->doc, recipient.value().raw,
@@ -784,7 +806,11 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
             namespace_uri = xmlNewNs(key_name, BAD_CAST xml::NS_DSIG, nullptr);
         }
         if (namespace_uri == nullptr) {
-            throw internal_error("decryption", "no memory for the recipient key name");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::DECRYPTION,
+                .message = "no memory for the recipient key name",
+            };
         }
         xmlSetNs(key_name, namespace_uri);
         xmlAddChild(recipient.value().raw, key_name_owner.release());
@@ -799,6 +825,7 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
 //
 // The change stays if no key decrypts the data. An element that stays encrypted is never
 // read again, so the change has no effect on a result.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static void move_keys_into_key_info(xml::Node element, xml::Node data) {
     std::optional<xml::Node> key_info = data.find_one_child(xml::DSIG.KeyInfo);
     if (element.count(xml::XENC.EncryptedKey) == 0 || !key_info.has_value()) {
@@ -876,8 +903,11 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         // private key operation, which takes much more time than other work.
         key_operations = key_operations + shape.encrypted_keys;
         if (key_operations > MAX_KEY_OPERATIONS) {
-            throw limit_error("key_operations",
-                              "the message needs too many private key operations");
+            throw Refusal{
+                .reason = ErrorReason::LIMIT,
+                .detail = ErrorDetail::KEY_OPERATIONS,
+                .message = "the message needs too many private key operations",
+            };
         }
 
         if (shape.key_agreement) {
@@ -885,7 +915,11 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         }
         EncContext context(xmlSecEncCtxCreate(keys.keys[index].manager.get()));
         if (context == nullptr) {
-            throw internal_error("encryption_context", "xmlsec cannot make an encryption context");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::ENCRYPTION_CONTEXT,
+                .message = "xmlsec cannot make an encryption context",
+            };
         }
         context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
         context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
@@ -903,8 +937,11 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
                         0 ||
                     xmlSecPtrListAdd(&context->keyInfoWriteCtx.enabledKeyData,
                                      (xmlSecPtr)key_data) < 0) {
-                    throw internal_error("encryption_context",
-                                         "xmlsec cannot restrict the key data");
+                    throw Refusal{
+                        .reason = ErrorReason::INTERNAL_ERROR,
+                        .detail = ErrorDetail::ENCRYPTION_CONTEXT,
+                        .message = "xmlsec cannot restrict the key data",
+                    };
                 }
             }
         }
@@ -944,7 +981,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
             content = std::move(parsed);
         } catch (const Refusal &refusal) {
             // A defect of the process is not a cause of the message.
-            if (refusal.code == CODE_INTERNAL_ERROR) {
+            if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
                 throw;
             }
             continue;

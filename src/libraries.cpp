@@ -27,6 +27,7 @@ static void ignore_xml_error(void *user_data, const xmlError *error) {
 // loads nothing and gives no input, so the parser stops with an error. The process reads
 // each document from memory or from a file that it opens itself, and these reads do not
 // call the loader.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static xmlParserInput *refuse_resource(const char *url, const char *public_id,
                                        xmlParserCtxt *context) {
     (void)url;
@@ -36,6 +37,7 @@ static xmlParserInput *refuse_resource(const char *url, const char *public_id,
 }
 
 // xmlsec calls this function for each of its errors. It writes nothing, for the same cause.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static void ignore_xmlsec_error(const char *file, int32_t line, const char *function,
                                 const char *object, const char *subject, int32_t reason,
                                 const char *message) {

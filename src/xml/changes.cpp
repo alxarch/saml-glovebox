@@ -19,7 +19,11 @@ xmlNode *ensure_extensions(xmlDoc *document) {
     }
     xmlNode *extensions = xmlNewDocNode(document, root.raw->ns, BAD_CAST "Extensions", nullptr);
     if (extensions == nullptr) {
-        throw internal_error("extensions", "libxml2 cannot make an element");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::EXTENSIONS,
+            .message = "libxml2 cannot make an element",
+        };
     }
     xmlNode *last_signature = nullptr;
     xmlNode *first_other = nullptr;
@@ -70,7 +74,11 @@ void prepare_descriptor(xmlDoc *document, const std::string &valid_until) {
     }
     xmlUnsetProp(root.raw, BAD_CAST "cacheDuration");
     if (xmlSetProp(root.raw, BAD_CAST "validUntil", BAD_CAST valid_until.c_str()) == nullptr) {
-        throw internal_error("valid_until", "libxml2 cannot set validUntil");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::VALID_UNTIL,
+            .message = "libxml2 cannot set validUntil",
+        };
     }
     remove_comments(document->children);
 }
@@ -79,11 +87,19 @@ void prepare_descriptor(xmlDoc *document, const std::string &valid_until) {
 static xmlNode *new_mdrpi_element(xmlDoc *document, const char *local_name) {
     XmlNodeOwner element_owner(xmlNewDocNode(document, nullptr, BAD_CAST local_name, nullptr));
     if (element_owner == nullptr) {
-        throw internal_error("mdrpi", "libxml2 cannot make an element");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::MDRPI,
+            .message = "libxml2 cannot make an element",
+        };
     }
     xmlNs *ns = xmlNewNs(element_owner.get(), BAD_CAST NS_MDRPI, BAD_CAST "mdrpi");
     if (ns == nullptr) {
-        throw internal_error("mdrpi", "libxml2 cannot declare a namespace");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::MDRPI,
+            .message = "libxml2 cannot declare a namespace",
+        };
     }
     xmlSetNs(element_owner.get(), ns);
     return element_owner.release();
@@ -141,7 +157,11 @@ std::optional<PublicationValues> add_publication(xmlDoc *document, const Publica
     for (const PublicationValues &values : publications) {
         xmlNode *publication = xmlNewChild(path, path->ns, BAD_CAST "Publication", nullptr);
         if (publication == nullptr) {
-            throw internal_error("mdrpi", "libxml2 cannot make an element");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::MDRPI,
+                .message = "libxml2 cannot make an element",
+            };
         }
         set_publication_attributes(publication, values);
     }

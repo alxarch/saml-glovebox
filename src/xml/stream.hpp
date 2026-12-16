@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../handles.hpp"
+#include "../words.hpp"
 #include "doc.hpp"
 
 namespace xml {
@@ -41,7 +42,7 @@ struct StreamRead {
     DigestContext digest;
     // Set by the read function when it stops the parser: the detail and the text of the
     // Refusal.
-    std::string failure_detail;
+    std::optional<ErrorDetail> failure_detail;
     std::string failure_message;
 };
 

@@ -73,6 +73,7 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/content_tests.o build/testing/watchdog_tests.o \
   build/testing/rpc_tests.o build/testing/descriptor_fixtures.o \
   build/testing/descriptor_test_support.o build/testing/descriptor_json_tests.o \
+  build/testing/refusal_tests.o \
   build/testing/descriptor_xml_tests.o build/testing/text_test_support.o \
   build/testing/worst_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)

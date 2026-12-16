@@ -7,6 +7,7 @@
 #include "../xml/xml.hpp"
 #include "unit_tests.hpp"
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void expect_decode_error(const std::string &text, const std::string &code) {
     bool refused = false;
     try {
@@ -21,6 +22,7 @@ void expect_decode_error(const std::string &text, const std::string &code) {
     CHECK(refused);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void expect_rule_problem(const std::string &text, const std::string &code) {
     SamlDescriptor descriptor = saml_of(json::decode_descriptor(text));
     std::vector<DescriptorProblem> problems = descriptor_rule_problems(descriptor);
@@ -47,6 +49,7 @@ ReadDescriptor read_xml(const std::string &text, const std::vector<profiles::Pro
     return read_descriptor(xml::root_of(document.get()), profiles);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void expect_xml_error(const std::string &text, const std::string &code,
                       const std::vector<profiles::Profile> &profiles) {
     bool refused = false;

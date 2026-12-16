@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "../algorithms.hpp"
+#include "../words.hpp"
 
 namespace profiles {
 
@@ -60,6 +61,6 @@ bool permits_key_agreement(Profile profile);
 
 // The rule ID of an algorithm that a profile does not permit. The caller puts it in the
 // signature error.
-std::string algorithm_rule(Profile profile);
+std::optional<ErrorRule> algorithm_rule(Profile profile);
 
 } // namespace profiles

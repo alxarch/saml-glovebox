@@ -17,6 +17,7 @@
 #include "json/descriptor.hpp"
 
 // A time in the form 2026-12-06T10:00:00Z (descriptor-XML-07).
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static std::string read_time(const std::string &text, const std::string &where) {
     std::string value(trim(text));
     std::string_view form = "0000-00-00T00:00:00Z";

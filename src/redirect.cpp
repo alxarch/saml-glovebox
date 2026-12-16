@@ -65,7 +65,11 @@ static std::string inflate_message(const std::string &deflated) {
     z_stream stream = {};
     // -15: raw DEFLATE, with no zlib header, as the binding tells.
     if (inflateInit2(&stream, -15) != Z_OK) {
-        throw internal_error("inflate", "zlib cannot start");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::INFLATE,
+            .message = "zlib cannot start",
+        };
     }
     stream.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(deflated.data()));
     stream.avail_in = static_cast<uInt>(deflated.size());
@@ -83,7 +87,11 @@ static std::string inflate_message(const std::string &deflated) {
         inflated.append(buffer.data(), buffer.size() - stream.avail_out);
         if (inflated.size() > MAX_MESSAGE_BYTES) {
             inflateEnd(&stream);
-            throw limit_error("message_too_large", "the message is too large after inflation");
+            throw Refusal{
+                .reason = ErrorReason::LIMIT,
+                .detail = ErrorDetail::MESSAGE_TOO_LARGE,
+                .message = "the message is too large after inflation",
+            };
         }
         if (status == Z_OK && stream.avail_in == 0 && stream.avail_out != 0) {
             // The data ended before the end of the DEFLATE stream.
@@ -92,7 +100,11 @@ static std::string inflate_message(const std::string &deflated) {
     }
     inflateEnd(&stream);
     if (status != Z_STREAM_END) {
-        throw malformed("deflate", "the message is not DEFLATE data");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::DEFLATE,
+            .message = "the message is not DEFLATE data",
+        };
     }
     return inflated;
 }
@@ -149,11 +161,19 @@ RedirectMessage read_redirect_query(const std::string &query) {
         // A different parameter is not a part of the binding. It is ignored, and the
         // signature is not for it.
         if (again) {
-            throw malformed("query", "the query string has a parameter two times");
+            throw Refusal{
+                .reason = ErrorReason::MALFORMED,
+                .detail = ErrorDetail::QUERY,
+                .message = "the query string has a parameter two times",
+            };
         }
     }
     if (message.field.empty()) {
-        throw malformed("query", "the query string has no SAMLRequest and no SAMLResponse");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::QUERY,
+            .message = "the query string has no SAMLRequest and no SAMLResponse",
+        };
     }
 
     std::optional<std::string> decoded_message = percent_decode(raw_message);
@@ -164,7 +184,11 @@ RedirectMessage read_redirect_query(const std::string &query) {
     if (!decoded_message.has_value() || !decoded_relay_state.has_value() ||
         !decoded_algorithm.has_value() || !decoded_signature.has_value() ||
         !decoded_encoding.has_value()) {
-        throw malformed("query", "the query string has percent-encoding that is not correct");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::QUERY,
+            .message = "the query string has percent-encoding that is not correct",
+        };
     }
     const std::string &encoded = decoded_message.value();
     message.relay_state = decoded_relay_state.value();
@@ -172,22 +196,38 @@ RedirectMessage read_redirect_query(const std::string &query) {
     const std::string &encoded_signature = decoded_signature.value();
     const std::string &encoding = decoded_encoding.value();
     if (has_encoding && encoding != "urn:oasis:names:tc:SAML:2.0:bindings:URL-Encoding:DEFLATE") {
-        throw unsupported("encoding", "the encoding of the message is not DEFLATE");
+        throw Refusal{
+            .reason = ErrorReason::UNSUPPORTED,
+            .detail = ErrorDetail::ENCODING,
+            .message = "the encoding of the message is not DEFLATE",
+        };
     }
 
     std::optional<std::string> deflated = decode_base64(encoded);
     if (!deflated.has_value()) {
-        throw malformed("base64", "the message is not base64 text");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::BASE64,
+            .message = "the message is not base64 text",
+        };
     }
     message.xml = inflate_message(deflated.value());
 
     if (has_signature) {
         if (!has_algorithm) {
-            throw malformed("query", "the query string has a Signature and no SigAlg");
+            throw Refusal{
+                .reason = ErrorReason::MALFORMED,
+                .detail = ErrorDetail::QUERY,
+                .message = "the query string has a Signature and no SigAlg",
+            };
         }
         std::optional<std::string> signature = decode_base64(encoded_signature);
         if (!signature.has_value()) {
-            throw malformed("base64", "the signature of the query string is not base64 text");
+            throw Refusal{
+                .reason = ErrorReason::MALFORMED,
+                .detail = ErrorDetail::BASE64,
+                .message = "the signature of the query string is not base64 text",
+            };
         }
         message.signature = signature.value();
         message.is_signed = true;
@@ -260,6 +300,7 @@ static std::string ecdsa_der(const std::string &raw) {
     return result;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 bool signature_value_valid(SignatureMethod method, const std::string &signature_value,
                            const std::string &signed_bytes, const Certificate &certificate) {
     bool elliptic = signature_method_is_elliptic(method);

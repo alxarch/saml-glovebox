@@ -57,8 +57,11 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
     hash = {.hex = feed.sha256};
     xml::Node root = xml::root_of(feed.document.get());
     if (root.name() != xml::MD.EntitiesDescriptor && root.name() != xml::MD.EntityDescriptor) {
-        throw malformed("root",
-                        "the root of the feed is not md:EntitiesDescriptor or md:EntityDescriptor");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::ROOT,
+            .message = "the root of the feed is not md:EntitiesDescriptor or md:EntityDescriptor",
+        };
     }
     bool require_valid_until = true;
     const SignatureTrust *pinned = signature_trust(source.trust);
@@ -67,7 +70,11 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
         xml::register_ids(feed.document.get());
         std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
         if (!signature.has_value()) {
-            throw signature_error("missing", "the root of the feed has no one signature");
+            throw Refusal{
+                .reason = ErrorReason::SIGNATURE,
+                .detail = ErrorDetail::MISSING,
+                .message = "the root of the feed has no one signature",
+            };
         }
         SigningCertificates certificates = prepare_certificates(pinned->certificates);
         SignatureResult result = verify_signature({
@@ -78,8 +85,11 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
             .limits = Limits{},
         });
         if (!is_valid_signature(result)) {
-            throw signature_error(
-                "invalid", "the signature of the feed is not valid with a pinned certificate");
+            throw Refusal{
+                .reason = ErrorReason::SIGNATURE,
+                .detail = ErrorDetail::INVALID,
+                .message = "the signature of the feed is not valid with a pinned certificate",
+            };
         }
     } else {
         require_valid_until = configured_trust(source.trust)->require_valid_until;
@@ -89,16 +99,34 @@ static std::optional<Time> verify_pass(const FeedSource &source, const std::stri
     if (text.has_value()) {
         valid_until = parse_time(text.value());
         if (!valid_until.has_value()) {
-            throw malformed("valid_until", "the validUntil of the feed is not a time in UTC");
+            throw Refusal{
+                .reason = ErrorReason::MALFORMED,
+                .detail = ErrorDetail::VALID_UNTIL,
+                .message = "the validUntil of the feed is not a time in UTC",
+            };
         }
         if (valid_until.value() <= now) {
-            throw condition_error("valid_until", "the feed is not valid at this time");
+            throw Refusal{
+                .reason = ErrorReason::CONDITION,
+                .detail = ConditionCheck::VALID_UNTIL,
+                .message = "the feed is not valid at this time",
+                .data = ConditionErrorData{.check = ConditionCheck::VALID_UNTIL},
+            };
         }
         if (valid_until.value() > now + source.max_validity) {
-            throw condition_error("valid_until", "the validity of the feed is too long");
+            throw Refusal{
+                .reason = ErrorReason::CONDITION,
+                .detail = ConditionCheck::VALID_UNTIL,
+                .message = "the validity of the feed is too long",
+                .data = ConditionErrorData{.check = ConditionCheck::VALID_UNTIL},
+            };
         }
     } else if (require_valid_until) {
-        throw malformed("valid_until", "the feed has no validUntil");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::VALID_UNTIL,
+            .message = "the feed has no validUntil",
+        };
     }
     // The DOM of a large feed is most of the memory of the run.
     feed.document.reset();
@@ -137,6 +165,7 @@ static std::vector<std::string> logo_path_texts(xmlDoc *document) {
 }
 
 // Pass 2: each descriptor to `descriptors`. Throws a Refusal if the body is refused.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static void extract_pass(const std::string &path, const std::string &descriptors, Time now,
                          VerifiedBody &verified) {
     xml::FeedReader reader = xml::open_feed_reader(path, FEED_LIMITS);
@@ -151,7 +180,11 @@ static void extract_pass(const std::string &path, const std::string &descriptors
         for (const std::string &text : item.group_valid_until) {
             std::optional<Time> time = parse_time(text);
             if (!time.has_value()) {
-                throw malformed("valid_until", "a validUntil of the feed is not a time in UTC");
+                throw Refusal{
+                    .reason = ErrorReason::MALFORMED,
+                    .detail = ErrorDetail::VALID_UNTIL,
+                    .message = "a validUntil of the feed is not a time in UTC",
+                };
             }
             limit = earliest(limit, time.value());
         }
@@ -197,7 +230,11 @@ static void extract_pass(const std::string &path, const std::string &descriptors
     }
     std::string sha256 = xml::finish_feed_reader(reader);
     if (sha256 != verified.body.hex) {
-        throw malformed("body_changed", "the body changed between the two passes");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::BODY_CHANGED,
+            .message = "the body changed between the two passes",
+        };
     }
     verified.publication = reader.root_publication;
 }
@@ -283,12 +320,17 @@ ExitStatus run_feed_verify(const FeedVerify &command) {
         BodyHash read_hash;
         verified.feed_valid_until = verify_pass(source, body_path, now, read_hash);
         if (!(read_hash == expected)) {
-            throw malformed("body_hash", "the bytes of the body are not those of its name");
+            throw Refusal{
+                .reason = ErrorReason::MALFORMED,
+                .detail = ErrorDetail::BODY_HASH,
+                .message = "the bytes of the body are not those of its name",
+            };
         }
         extract_pass(body_path, descriptors, now, verified);
     } catch (const Refusal &refusal) {
         remove_tree(temporary);
-        if (refusal.code == CODE_INTERNAL_ERROR && refusal.detail == "read") {
+        if (refusal.reason == ErrorReason::INTERNAL_ERROR &&
+            refusal_detail_is(refusal.detail, ErrorDetail::READ)) {
             throw;
         }
         write_refused(directory, {
@@ -296,15 +338,15 @@ ExitStatus run_feed_verify(const FeedVerify &command) {
                                      .body = hash,
                                      .refused_at = now,
                                      .trust = trust,
-                                     .reason = refusal.reason,
-                                     .detail = refusal.detail,
+                                     .reason = std::string(error_reason_text(refusal.reason)),
+                                     .detail = std::string(refusal_detail_text(refusal.detail)),
                                      .message = refusal.message,
                                  });
         log_event("warning", "body_refused",
                   {{.name = "url", .text = source.url},
                    {.name = "body", .text = hash.hex},
-                   {.name = "reason", .text = refusal.reason},
-                   {.name = "detail", .text = refusal.detail},
+                   {.name = "reason", .text = std::string(error_reason_text(refusal.reason))},
+                   {.name = "detail", .text = std::string(refusal_detail_text(refusal.detail))},
                    {.name = "message", .text = refusal.message}});
         return ExitStatus::REFUSED;
     }

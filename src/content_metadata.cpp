@@ -908,9 +908,10 @@ static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescrip
     return sp;
 }
 
-static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescriptor &role,
-                                  xml::Node role_element, xml::Node extensions,
-                                  const ValuePrefixCoverage &coverage) {
+static IdpDescriptor
+describe_idp(const DescribedCommon &common, const RoleDescriptor &role,
+             // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+             xml::Node role_element, xml::Node extensions, const ValuePrefixCoverage &coverage) {
     IdpDescriptor idp = {
         .entity_id = {.text = common.entity_id},
         .want_authn_requests_signed = role.want_authn_requests_signed,
@@ -1098,7 +1099,11 @@ EntityFacts entity_facts(xml::Node root, const std::string &entity_id) {
         root.attr("entityID").transform(trim).transform(copy_text).value_or("");
     if (root.name() != xml::MD.EntityDescriptor || in_document != entity_id || entity_id.empty() ||
         entity_id.size() > MAX_ENTITY_ID_BYTES) {
-        throw malformed("entity_id", "the document is not the descriptor of the entity");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::ENTITY_ID,
+            .message = "the document is not the descriptor of the entity",
+        };
     }
     bool idp = !saml2_role_elements(root, xml::MD.IDPSSODescriptor).empty();
     bool sp = !saml2_role_elements(root, xml::MD.SPSSODescriptor).empty();
@@ -1112,5 +1117,9 @@ EntityFacts entity_facts(xml::Node root, const std::string &entity_id) {
     if (sp) {
         return {.roles = EntitySpOnly{.sp = published_role(root, Role::SP)}};
     }
-    throw malformed("no_role", "the document has no SAML 2.0 role descriptor");
+    throw Refusal{
+        .reason = ErrorReason::MALFORMED,
+        .detail = ErrorDetail::NO_ROLE,
+        .message = "the document has no SAML 2.0 role descriptor",
+    };
 }

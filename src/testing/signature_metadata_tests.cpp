@@ -21,10 +21,12 @@
 #include "../verify.hpp"
 #include "signature_fixtures.hpp"
 #include "signature_support.hpp"
+#include "signature_test_sections.hpp"
 #include "text_test_support.hpp"
 #include "unit_tests.hpp"
 
 namespace {
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void expect_metadata_refused(const std::string &encoded, const std::string &cause,
                              const std::string &entity) {
     bool caught = false;
@@ -32,12 +34,12 @@ void expect_metadata_refused(const std::string &encoded, const std::string &caus
         (void)verify_post_message(encoded, response_expectation());
     } catch (const Refusal &refusal) {
         caught = true;
-        CHECK_EQ(refusal.code, CODE_METADATA);
-        CHECK_EQ(refusal.detail, cause);
+        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_METADATA);
+        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), cause);
         const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
         CHECK(data != nullptr);
         if (data != nullptr) {
-            CHECK_EQ(data->cause, cause);
+            CHECK_EQ(std::string(metadata_cause_text(data->cause)), cause);
             CHECK_EQ(data->entity, entity);
             CHECK_EQ(data->path, metadata_path(process_state().metadata_dir, entity));
         }
@@ -293,7 +295,7 @@ void run_metadata_tests() {
             response_expectation());
         CHECK(false);
     } catch (const Refusal &refusal) {
-        CHECK(refusal.code != 0);
+        CHECK(static_cast<int32_t>(error_code(refusal.reason)) != 0);
     }
     const std::vector<std::string> entries_after =
         directory_entries(fixture_directory + "/metadata");

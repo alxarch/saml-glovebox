@@ -28,7 +28,11 @@
 std::string new_id() {
     std::array<uint8_t, 20> bytes = {};
     if (RAND_bytes(bytes.data(), static_cast<int32_t>(bytes.size())) != 1) {
-        throw internal_error("random", "OpenSSL cannot make random bytes");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::RANDOM,
+            .message = "OpenSSL cannot make random bytes",
+        };
     }
     static const char digits[] = "0123456789abcdef";
     std::string id = "_";
@@ -103,28 +107,48 @@ xmlNode *signature_template(xmlDoc *document, const SignatureTemplate &shape) {
         xmlSecTmplSignatureCreateNsPref(document, xmlSecTransformExclC14NId,
                                         signing_transform(shape.method), nullptr, BAD_CAST "ds");
     if (signature == nullptr) {
-        throw internal_error("sign", "xmlsec cannot make a signature element");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot make a signature element",
+        };
     }
     XmlNodeOwner owner(signature);
     xmlNode *reference = xmlSecTmplSignatureAddReference(
         signature, xmlSecTransformSha256Id, nullptr, BAD_CAST shape.uri.c_str(), nullptr);
     if (reference == nullptr ||
         xmlSecTmplReferenceAddTransform(reference, xmlSecTransformEnvelopedId) == nullptr) {
-        throw internal_error("sign", "xmlsec cannot make the reference of a signature");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot make the reference of a signature",
+        };
     }
     xmlNode *canonicalization =
         xmlSecTmplReferenceAddTransform(reference, xmlSecTransformExclC14NId);
     if (canonicalization == nullptr) {
-        throw internal_error("sign", "xmlsec cannot make the reference of a signature");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot make the reference of a signature",
+        };
     }
     if (shape.inclusive_prefixes.has_value() &&
         xmlSecTmplTransformAddC14NInclNamespaces(
             canonicalization, BAD_CAST shape.inclusive_prefixes.value().c_str()) < 0) {
-        throw internal_error("sign", "xmlsec cannot make the reference of a signature");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot make the reference of a signature",
+        };
     }
     xmlNode *key_info = xmlSecTmplSignatureEnsureKeyInfo(signature, nullptr);
     if (key_info == nullptr || xmlSecTmplKeyInfoAddX509Data(key_info) == nullptr) {
-        throw internal_error("sign", "xmlsec cannot make the key information of a signature");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot make the key information of a signature",
+        };
     }
     return owner.release();
 }
@@ -136,17 +160,29 @@ void sign_template(xmlNode *signature, const PrivateKey &key, const Certificate 
         xmlSecCryptoAppKeyCertLoadMemory(
             loaded.get(), reinterpret_cast<const xmlSecByte *>(der.data()),
             static_cast<xmlSecSize>(der.size()), xmlSecKeyDataFormatCertDer) < 0) {
-        throw internal_error("sign", "xmlsec cannot use the signing key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot use the signing key",
+        };
     }
 
     DSigContext context(xmlSecDSigCtxCreate(nullptr));
     if (context == nullptr) {
-        throw internal_error("sign", "xmlsec cannot make a signature context");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot make a signature context",
+        };
     }
     // The context owns the key after this line, and releases it.
     context->signKey = loaded.release();
     if (xmlSecDSigCtxSign(context.get(), signature) < 0) {
-        throw internal_error("sign", "xmlsec cannot sign the message");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "xmlsec cannot sign the message",
+        };
     }
 }
 
@@ -155,7 +191,11 @@ void sign_element(xmlDoc *document, const std::string &id, const SigningContext 
     xml::register_ids(document);
     xmlAttr *id_attribute = xmlGetID(document, BAD_CAST id.c_str());
     if (id_attribute == nullptr || id_attribute->parent == nullptr) {
-        throw internal_error("sign", "the element to sign is not in the message");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "the element to sign is not in the message",
+        };
     }
     xmlNode *element = id_attribute->parent;
 
@@ -172,7 +212,11 @@ void sign_element(xmlDoc *document, const std::string &id, const SigningContext 
     // SAML: the signature is after the issuer.
     std::optional<xml::Node> issuer = xml::Node(element).find_one_child(xml::SAML.Issuer);
     if (!issuer.has_value() || xmlAddNextSibling(issuer.value().raw, signature) == nullptr) {
-        throw internal_error("sign", "the element to sign has no issuer");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "the element to sign has no issuer",
+        };
     }
     (void)signature_owner.release();
 
@@ -183,7 +227,11 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
                         const Certificate &certificate) {
     xmlNode *root = xmlDocGetRootElement(document);
     if (root == nullptr) {
-        throw internal_error("sign", "the document has no root element");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "the document has no root element",
+        };
     }
     // The type of a typed attribute value of the descriptor has the prefix "xs". Only a value
     // uses it, so exclusive canonicalization covers its declaration only if the PrefixList
@@ -203,7 +251,11 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
         added = xmlAddPrevSibling(first, signature);
     }
     if (added == nullptr) {
-        throw internal_error("sign", "the signature cannot be put in the document");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "the signature cannot be put in the document",
+        };
     }
     (void)signature_owner.release();
     sign_template(signature, key, certificate);
@@ -224,7 +276,11 @@ std::string serialize(xmlDoc *document) {
     xmlDocDumpMemoryEnc(document, &text, &size, "UTF-8");
     XmlText owned(text);
     if (text == nullptr || size <= 0) {
-        throw internal_error("serialize", "the message cannot be written as XML");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SERIALIZE,
+            .message = "the message cannot be written as XML",
+        };
     }
     return std::string(reinterpret_cast<const char *>(text), static_cast<size_t>(size));
 }
@@ -238,15 +294,20 @@ static void check_authn_context_choices(xml::Node element) {
             size_t alternatives = child.count(xml::SAML.AuthnContextClassRef) +
                                   child.count(xml::SAML.AuthnContextDeclRef);
             if (alternatives != 1 || child.count(xml::SAML.AuthnContextDecl) != 0) {
-                throw internal_error(
-                    "own_message",
-                    "the message has an authentication context that is not one choice");
+                throw Refusal{
+                    .reason = ErrorReason::INTERNAL_ERROR,
+                    .detail = ErrorDetail::OWN_MESSAGE,
+                    .message = "the message has an authentication context that is not one choice",
+                };
             }
             try {
                 (void)AuthnContext::from_element(child);
             } catch (const Refusal &) {
-                throw internal_error(
-                    "own_message", "the message has an authentication context that breaks a rule");
+                throw Refusal{
+                    .reason = ErrorReason::INTERNAL_ERROR,
+                    .detail = ErrorDetail::OWN_MESSAGE,
+                    .message = "the message has an authentication context that breaks a rule",
+                };
             }
         }
         check_authn_context_choices(child);
@@ -282,26 +343,35 @@ void check_own_message(const std::string &xml, RootSignature root_signature,
                 .limits = context.limits,
             });
             if (element.count(xml::DSIG.Signature) != 1 || !is_valid_signature(result)) {
-                throw internal_error("own_signature",
-                                     "the process cannot verify its own signature");
+                throw Refusal{
+                    .reason = ErrorReason::INTERNAL_ERROR,
+                    .detail = ErrorDetail::OWN_SIGNATURE,
+                    .message = "the process cannot verify its own signature",
+                };
             }
             if (element == root) {
                 root_verified = true;
             }
         }
         if (root_signature == RootSignature::REQUIRED && !root_verified) {
-            throw internal_error("own_signature", "the message has no signature");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::OWN_SIGNATURE,
+                .message = "the message has no signature",
+            };
         }
     } catch (const Refusal &refusal) {
-        if (refusal.code == CODE_INTERNAL_ERROR) {
+        if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
             throw;
         }
         // A rule for incoming messages refuses the message: the caller gave values that make
         // a message that a peer with the same rules would refuse. It is a fault of the
         // parameters, and not of a message of a peer.
-        throw invalid_params(refusal.detail,
-                             "the message that the parameters make breaks a rule: " +
-                                 refusal.message);
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = refusal.detail,
+            .message = "the message that the parameters make breaks a rule: " + refusal.message,
+        };
     }
 }
 
@@ -319,7 +389,11 @@ static std::string deflate_raw(const std::string &text) {
     z_stream stream = {};
     if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) !=
         Z_OK) {
-        throw internal_error("deflate", "zlib cannot start");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::DEFLATE,
+            .message = "zlib cannot start",
+        };
     }
     std::string deflated(deflateBound(&stream, static_cast<uLong>(text.size())), '\0');
     stream.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(text.data()));
@@ -330,7 +404,11 @@ static std::string deflate_raw(const std::string &text) {
     size_t size = deflated.size() - stream.avail_out;
     deflateEnd(&stream);
     if (status != Z_STREAM_END) {
-        throw internal_error("deflate", "zlib cannot deflate the message");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::DEFLATE,
+            .message = "zlib cannot deflate the message",
+        };
     }
     deflated.resize(size);
     return deflated;
@@ -366,7 +444,11 @@ static std::string sign_text(const std::string &text, SignatureMethod method,
     const Pkey &key = signing_key(signing).pkey;
     DigestContext context(EVP_MD_CTX_new());
     if (context == nullptr) {
-        throw internal_error("sign", "OpenSSL cannot make a signature context");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "OpenSSL cannot make a signature context",
+        };
     }
     std::string signature;
     size_t size = 0;
@@ -387,7 +469,11 @@ static std::string sign_text(const std::string &text, SignatureMethod method,
         signature.resize(size);
     }
     if (!done) {
-        throw internal_error("sign", "OpenSSL cannot sign the query string");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "OpenSSL cannot sign the query string",
+        };
     }
     if (!signature_method_is_elliptic(method)) {
         return signature;
@@ -398,7 +484,11 @@ static std::string sign_text(const std::string &text, SignatureMethod method,
     const uint8_t *position = reinterpret_cast<const uint8_t *>(signature.data());
     ECDSA_SIG *parsed = d2i_ECDSA_SIG(nullptr, &position, static_cast<int64_t>(signature.size()));
     if (parsed == nullptr) {
-        throw internal_error("sign", "OpenSSL gave an ECDSA signature that cannot be read");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "OpenSSL gave an ECDSA signature that cannot be read",
+        };
     }
     int32_t number_size = (EVP_PKEY_get_bits(key.get()) + 7) / 8;
     std::string raw(static_cast<size_t>(number_size) * 2, '\0');
@@ -408,11 +498,16 @@ static std::string sign_text(const std::string &text, SignatureMethod method,
         BN_bn2binpad(ECDSA_SIG_get0_s(parsed), out + number_size, number_size) == number_size;
     ECDSA_SIG_free(parsed);
     if (!converted) {
-        throw internal_error("sign", "the ECDSA signature cannot be written");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGN,
+            .message = "the ECDSA signature cannot be written",
+        };
     }
     return raw;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 std::string encode_redirect(const std::string &xml, const std::string &field,
                             const std::string &relay_state, QuerySignature signature,
                             const SigningContext &context) {
@@ -448,14 +543,22 @@ static const char *ec_curve_uri(std::string_view group) {
 static Pkey generate_ephemeral_key(EVP_PKEY *recipient) {
     PkeyContext context(EVP_PKEY_CTX_new_from_pkey(nullptr, recipient, nullptr));
     if (context == nullptr) {
-        throw internal_error("encrypt", "OpenSSL cannot make a key agreement context");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "OpenSSL cannot make a key agreement context",
+        };
     }
     EVP_PKEY *generated = nullptr;
     bool done =
         EVP_PKEY_keygen_init(context.get()) > 0 && EVP_PKEY_generate(context.get(), &generated) > 0;
     Pkey ephemeral(generated);
     if (!done) {
-        throw internal_error("encrypt", "OpenSSL cannot make an ephemeral key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "OpenSSL cannot make an ephemeral key",
+        };
     }
     return ephemeral;
 }
@@ -465,7 +568,11 @@ static Pkey generate_ephemeral_key(EVP_PKEY *recipient) {
 static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey &ephemeral) {
     KeysManager manager(xmlSecKeysMngrCreate());
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
-        throw internal_error("encrypt", "xmlsec cannot make a keys manager");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make a keys manager",
+        };
     }
     XmlSecKey recipient(
         xmlSecCryptoAppKeyLoadMemory(reinterpret_cast<const xmlSecByte *>(certificate.der.data()),
@@ -473,14 +580,22 @@ static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey 
                                      xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr));
     if (recipient == nullptr || xmlSecKeySetName(recipient.get(), BAD_CAST "_recipient") < 0 ||
         xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), recipient.get()) < 0) {
-        throw internal_error("encrypt", "xmlsec cannot use the encryption certificate");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot use the encryption certificate",
+        };
     }
     (void)recipient.release();
 
     XmlSecKey originator = xmlsec_key(ephemeral);
     if (originator == nullptr || xmlSecKeySetName(originator.get(), BAD_CAST "_originator") < 0 ||
         xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), originator.get()) < 0) {
-        throw internal_error("encrypt", "xmlsec cannot use the ephemeral key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot use the ephemeral key",
+        };
     }
     // The manager owns the key after this line.
     (void)originator.release();
@@ -492,12 +607,19 @@ static void add_ec_key_value(xmlNode *parent, EVP_PKEY *key) {
     std::array<char, 64> group = {};
     size_t group_size = 0;
     if (EVP_PKEY_get_group_name(key, group.data(), group.size(), &group_size) != 1) {
-        throw internal_error("encrypt", "OpenSSL cannot read the curve of the ephemeral key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "OpenSSL cannot read the curve of the ephemeral key",
+        };
     }
     const char *uri = ec_curve_uri(group.data());
     if (uri == nullptr) {
-        throw internal_error("encrypt",
-                             "the curve of the ephemeral key is not in the eIDAS profile");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "the curve of the ephemeral key is not in the eIDAS profile",
+        };
     }
     // The provider gives the uncompressed point, as ECKeyValue wants: 0x04 and the two
     // coordinates.
@@ -505,16 +627,28 @@ static void add_ec_key_value(xmlNode *parent, EVP_PKEY *key) {
     size_t length = 0;
     if (EVP_PKEY_get_octet_string_param(key, OSSL_PKEY_PARAM_PUB_KEY, point.data(), point.size(),
                                         &length) != 1) {
-        throw internal_error("encrypt", "OpenSSL cannot read the ephemeral public key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "OpenSSL cannot read the ephemeral public key",
+        };
     }
     int32_t bits = EVP_PKEY_get_bits(key);
     if (bits <= 0) {
-        throw internal_error("encrypt", "OpenSSL cannot read the size of the ephemeral key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "OpenSSL cannot read the size of the ephemeral key",
+        };
     }
     size_t coordinate = (static_cast<size_t>(bits) + 7) / 8;
     if (length != 1 + 2 * coordinate || point[0] != 0x04) {
-        throw internal_error("encrypt", "OpenSSL gave an ephemeral public key that is not an "
-                                        "uncompressed point of its curve");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "OpenSSL gave an ephemeral public key that is not an "
+                       "uncompressed point of its curve",
+        };
     }
     std::string bytes(reinterpret_cast<const char *>(point.data()), length);
     xmlNode *key_value = xmlSecAddChild(parent, BAD_CAST "KeyValue", xmlSecDSigNs);
@@ -546,42 +680,70 @@ static xmlNode *add_ecdh_agreement(xmlNode *key_info, EVP_PKEY *ephemeral,
                                    const Certificate &certificate) {
     xmlNode *agreement = xmlSecAddChild(key_info, BAD_CAST "AgreementMethod", xmlSecEncNs);
     if (agreement == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the key agreement");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the key agreement",
+        };
     }
     xmlSetProp(agreement, BAD_CAST "Algorithm", BAD_CAST "http://www.w3.org/2009/xmlenc11#ECDH-ES");
     xmlNode *derivation = xmlSecAddChild(agreement, BAD_CAST "KeyDerivationMethod", xmlSecEnc11Ns);
     if (derivation == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the key derivation");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the key derivation",
+        };
     }
     xmlSetProp(derivation, BAD_CAST "Algorithm",
                BAD_CAST "http://www.w3.org/2009/xmlenc11#ConcatKDF");
     xmlNode *params = xmlSecAddChild(derivation, BAD_CAST "ConcatKDFParams", xmlSecEnc11Ns);
     if (params == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the key derivation");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the key derivation",
+        };
     }
     xmlSetProp(params, BAD_CAST "AlgorithmID", BAD_CAST "");
     xmlSetProp(params, BAD_CAST "PartyUInfo", BAD_CAST "");
     xmlSetProp(params, BAD_CAST "PartyVInfo", BAD_CAST "");
     xmlNode *digest = xmlSecAddChild(params, BAD_CAST "DigestMethod", xmlSecDSigNs);
     if (digest == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the key derivation digest");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the key derivation digest",
+        };
     }
     xmlSetProp(digest, BAD_CAST "Algorithm", BAD_CAST "http://www.w3.org/2001/04/xmlenc#sha256");
     xmlNode *originator = xmlSecAddChild(agreement, BAD_CAST "OriginatorKeyInfo", xmlSecEncNs);
     if (originator == nullptr ||
         xmlSecTmplKeyInfoAddKeyName(originator, BAD_CAST "_originator") == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the originator key information");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the originator key information",
+        };
     }
     add_ec_key_value(originator, ephemeral);
     xmlNode *recipient = xmlSecAddChild(agreement, BAD_CAST "RecipientKeyInfo", xmlSecEncNs);
     if (recipient == nullptr ||
         xmlSecTmplKeyInfoAddKeyName(recipient, BAD_CAST "_recipient") == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the recipient key information");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the recipient key information",
+        };
     }
     xmlNode *x509 = xmlSecTmplKeyInfoAddX509Data(recipient);
     xmlNode *certificate_node = x509 == nullptr ? nullptr : xmlSecTmplX509DataAddCertificate(x509);
     if (certificate_node == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the recipient certificate");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the recipient certificate",
+        };
     }
     xmlNodeSetContent(certificate_node, BAD_CAST certificate.base64.c_str());
     return agreement;
@@ -611,7 +773,11 @@ static void declare_namespaces_in_scope(xmlNode *element) {
         }
         if (!declared_here && xmlNewNs(element, ns->href, ns->prefix) == nullptr) {
             xmlFree(static_cast<void *>(in_scope));
-            throw internal_error("out_of_memory", "no memory for the message");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::OUT_OF_MEMORY,
+                .message = "no memory for the message",
+            };
         }
     }
     xmlFree(static_cast<void *>(in_scope));
@@ -647,14 +813,22 @@ void encrypt_element(const EncryptElement &input) {
         break;
     }
     if (data_transform == xmlSecTransformIdUnknown) {
-        throw internal_error("encrypt", "the data algorithm is not known");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "the data algorithm is not known",
+        };
     }
 
     // The SAML element that carries the encrypted data, in the place of the element.
     xmlNode *wrapper = xmlNewDocNode(element->doc, xml::namespace_in_scope(element, xml::NS_SAML),
                                      BAD_CAST wrapper_name, nullptr);
     if (wrapper == nullptr || xmlAddPrevSibling(element, wrapper) == nullptr) {
-        throw internal_error("out_of_memory", "no memory for the message");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::OUT_OF_MEMORY,
+            .message = "no memory for the message",
+        };
     }
     xmlUnlinkNode(element);
     xmlAddChild(wrapper, element);
@@ -682,7 +856,11 @@ void encrypt_element(const EncryptElement &input) {
         break;
     }
     if (transport_transform == xmlSecTransformIdUnknown) {
-        throw internal_error("encrypt", "the key transport is not known");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "the key transport is not known",
+        };
     }
 
     // The template of the encrypted data: the data algorithm, and one encrypted key with
@@ -690,7 +868,11 @@ void encrypt_element(const EncryptElement &input) {
     xmlNode *data = xmlSecTmplEncDataCreate(element->doc, data_transform, nullptr,
                                             xmlSecTypeEncElement, nullptr, nullptr);
     if (data == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the encrypted data element");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the encrypted data element",
+        };
     }
     // The context below owns `data` only after the encryption: until then this function
     // releases it on an error.
@@ -703,7 +885,11 @@ void encrypt_element(const EncryptElement &input) {
     }
     if (xmlSecTmplEncDataEnsureCipherValue(data) == nullptr || encrypted_key == nullptr ||
         xmlSecTmplEncDataEnsureCipherValue(encrypted_key) == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make the encrypted key element");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make the encrypted key element",
+        };
     }
     if (key_transport == KeyTransportAlgorithm::RSA_OAEP_SHA256) {
         xmlNode *method = xmlSecTmplEncDataGetEncMethodNode(encrypted_key);
@@ -712,7 +898,11 @@ void encrypt_element(const EncryptElement &input) {
                                             "http://www.w3.org/2001/04/xmlenc#sha256") < 0 ||
             xmlSecTmplTransformAddRsaMgf(method, BAD_CAST
                                          "http://www.w3.org/2009/xmlenc11#mgf1sha256") < 0) {
-            throw internal_error("encrypt", "xmlsec cannot make the key transport parameters");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::ENCRYPT,
+                .message = "xmlsec cannot make the key transport parameters",
+            };
         }
     }
 
@@ -724,12 +914,20 @@ void encrypt_element(const EncryptElement &input) {
     if (key_transport == KeyTransportAlgorithm::ECDH_ES) {
         Pkey recipient_key = certificate_public_key(certificate);
         if (recipient_key == nullptr) {
-            throw internal_error("encrypt", "OpenSSL cannot read the encryption certificate");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::ENCRYPT,
+                .message = "OpenSSL cannot read the encryption certificate",
+            };
         }
         ephemeral = generate_ephemeral_key(recipient_key.get());
         xmlNode *encrypted_key_info = xmlSecTmplEncDataEnsureKeyInfo(encrypted_key, nullptr);
         if (encrypted_key_info == nullptr) {
-            throw internal_error("encrypt", "xmlsec cannot make the key information");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::ENCRYPT,
+                .message = "xmlsec cannot make the key information",
+            };
         }
         add_ecdh_agreement(encrypted_key_info, ephemeral.get(), certificate);
         peer_manager = ecdh_keys_manager(certificate, ephemeral);
@@ -738,7 +936,11 @@ void encrypt_element(const EncryptElement &input) {
     }
     EncContext context(xmlSecEncCtxCreate(peer_manager.get()));
     if (context == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make an encryption context");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make an encryption context",
+        };
     }
     context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
     context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
@@ -749,12 +951,20 @@ void encrypt_element(const EncryptElement &input) {
     }
     context->encKey = xmlSecKeyGenerate(key_type, key_bits, xmlSecKeyDataTypeSession);
     if (context->encKey == nullptr) {
-        throw internal_error("encrypt", "xmlsec cannot make a random key");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot make a random key",
+        };
     }
     // xmlSecEncCtxXmlEncrypt puts `data` in the document, in the place of the element, and
     // releases the element.
     if (xmlSecEncCtxXmlEncrypt(context.get(), data, element) < 0) {
-        throw internal_error("encrypt", "xmlsec cannot encrypt the element");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::ENCRYPT,
+            .message = "xmlsec cannot encrypt the element",
+        };
     }
     if (key_transport == KeyTransportAlgorithm::ECDH_ES) {
         // The names were for the lookup of the two keys. The message has the public key and

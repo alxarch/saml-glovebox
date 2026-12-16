@@ -25,14 +25,6 @@
 
 // ---- metadata.self ----
 
-// An internal error with the code of a rule of the descriptor in data.rule.
-static Refusal descriptor_internal_error(const std::string &detail, const std::string &rule,
-                                         const std::string &message) {
-    Refusal refusal = internal_error(detail, rule + ": " + message);
-    refusal.rule = rule;
-    return refusal;
-}
-
 // The validUntil of the metadata of the local entity: the present time and the period of the
 // settings, and not after the end of a certificate of the descriptor. Throws an internal
 // error with descriptor-CERT-03 if a certificate is not valid at the present time, and with
@@ -43,20 +35,32 @@ static int64_t self_metadata_valid_until(int64_t now, int64_t period) {
         std::optional<int64_t> start = parse_utc_time(certificate.not_before);
         std::optional<int64_t> end = parse_utc_time(certificate.not_after);
         if (!start.has_value() || !end.has_value()) {
-            throw internal_error("certificate", "a certificate of the descriptor has no time");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::CERTIFICATE,
+                .message = "a certificate of the descriptor has no time",
+            };
         }
         if (now < start.value() || now > end.value()) {
-            throw descriptor_internal_error("certificate", "descriptor-CERT-03",
-                                            "the certificate with the SHA-256 " +
-                                                certificate.sha256 + " is not valid at this time");
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::CERTIFICATE,
+                .message = "descriptor-CERT-03: the certificate with the SHA-256 " +
+                           certificate.sha256 + " is not valid at this time",
+                .rule = ErrorRule::DESCRIPTOR_CERT_03,
+            };
         }
         if (end.value() < valid_until) {
             valid_until = end.value();
         }
     }
     if (valid_until <= now) {
-        throw descriptor_internal_error("valid_until", "descriptor-ISSUE-01",
-                                        "validUntil is not after the present time");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::VALID_UNTIL,
+            .message = "descriptor-ISSUE-01: validUntil is not after the present time",
+            .rule = ErrorRule::DESCRIPTOR_ISSUE_01,
+        };
     }
     return valid_until;
 }
@@ -67,7 +71,12 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
     // descriptor-SELF-01: the strict reader gives the descriptor and the issuance data again.
     std::optional<std::string> problem = descriptor_self_problem(xml, resolved, issuance);
     if (problem.has_value()) {
-        throw descriptor_internal_error("descriptor", "descriptor-SELF-01", problem.value());
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::DESCRIPTOR,
+            .message = "descriptor-SELF-01: " + problem.value(),
+            .rule = ErrorRule::DESCRIPTOR_SELF_01,
+        };
     }
 
     // The signature verifies with the signing certificate, with the rules for a signature of
@@ -84,14 +93,22 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
                                       .certificates = certificates,
                                       .limits = limits,
                                   }))) {
-        throw internal_error("own_signature", "the process cannot verify its own signature");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::OWN_SIGNATURE,
+            .message = "the process cannot verify its own signature",
+        };
     }
 }
 
 SelfMetadata metadata_self() {
     const ProcessState &state = process_state();
     if (!state.settings.self_metadata_valid_for_seconds.has_value()) {
-        throw method_not_found();
+        throw Refusal{
+            .reason = ErrorReason::METHOD_NOT_FOUND,
+            .detail = ErrorDetail::METHOD_NOT_FOUND,
+            .message = "the method does not exist",
+        };
     }
     int64_t now = now_seconds();
     const SigningContext signing = make_signing_context(now);

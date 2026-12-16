@@ -87,7 +87,11 @@ std::string call_method(const json::Request &request, const std::string &line) {
     if (test_response.has_value()) {
         return test_response.value();
     }
-    throw method_not_found();
+    throw Refusal{
+        .reason = ErrorReason::METHOD_NOT_FOUND,
+        .detail = ErrorDetail::METHOD_NOT_FOUND,
+        .message = "the method does not exist",
+    };
 }
 
 } // namespace rpc

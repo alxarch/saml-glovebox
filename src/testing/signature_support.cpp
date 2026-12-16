@@ -22,9 +22,8 @@ std::string transform(const std::string &algorithm, const std::string &content) 
     return "<ds:Transform Algorithm=\"" + algorithm + "\">" + content + "</ds:Transform>";
 }
 
-std::string signature_template(const std::string &reference_id,
-                               const std::string &canonicalization, const std::string &method,
-                               const std::string &digest,
+std::string signature_template(const std::string &reference_id, const std::string &canonicalization,
+                               const std::string &method, const std::string &digest,
                                const std::optional<std::string> &transforms,
                                const std::optional<std::string> &uri,
                                const std::string &more_references, const std::string &more) {
@@ -41,9 +40,8 @@ std::string signature_template(const std::string &reference_id,
            "</ds:Signature>";
 }
 
-std::string fake_signature(const std::string &reference_id,
-                           const std::string &canonicalization, const std::string &method,
-                           const std::string &digest,
+std::string fake_signature(const std::string &reference_id, const std::string &canonicalization,
+                           const std::string &method, const std::string &digest,
                            const std::optional<std::string> &transforms,
                            const std::optional<std::string> &uri,
                            const std::string &more_references, const std::string &more) {
@@ -69,6 +67,7 @@ std::string response(const std::string &signature, const std::string &content,
            content + "</samlp:Response>";
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void write_file(const std::string &path, const std::string &content) {
     std::FILE *file = std::fopen(path.c_str(), "wb");
     if (file == nullptr) {
@@ -93,15 +92,15 @@ Expectation response_expectation() {
     return Expectation{.root_names = {"Response"}};
 }
 
-void expect_verify_refused(const std::string &encoded, const Expectation &expectation,
-                           int32_t code, const std::string &detail) {
+void expect_verify_refused(const std::string &encoded, const Expectation &expectation, int32_t code,
+                           const std::string &detail) {
     bool refused = false;
     try {
         (void)verify_post_message(encoded, expectation);
     } catch (const Refusal &refusal) {
         refused = true;
-        CHECK_EQ(refusal.code, code);
-        CHECK_EQ(refusal.detail, detail);
+        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), code);
+        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), detail);
     } catch (...) {
         refused = true;
         CHECK(false);
@@ -109,8 +108,7 @@ void expect_verify_refused(const std::string &encoded, const Expectation &expect
     CHECK(refused);
 }
 
-void expect_verify_refused(const std::string &encoded, int32_t code,
-                           const std::string &detail) {
+void expect_verify_refused(const std::string &encoded, int32_t code, const std::string &detail) {
     expect_verify_refused(encoded, response_expectation(), code, detail);
 }
 

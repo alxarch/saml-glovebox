@@ -328,6 +328,7 @@ static std::string option_name(const std::string &path) {
 }
 
 // Checks one value of a setting. `source` names the option or the field in the error.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static void check_value(const SettingDefinition &definition, const std::string &value,
                         const std::string &source) {
     if (definition.type == SettingType::INTEGER) {

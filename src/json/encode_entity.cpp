@@ -146,7 +146,11 @@ std::string encode_entity_file(const EntityFacts &facts) {
     }
     std::optional<std::string> text = write_json(file);
     if (!text.has_value()) {
-        throw internal_error("json", "a JSON file cannot be written");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::JSON,
+            .message = "a JSON file cannot be written",
+        };
     }
     return text.value() + "\n";
 }

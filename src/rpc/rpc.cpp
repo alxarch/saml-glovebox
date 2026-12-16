@@ -20,7 +20,11 @@ Handled handle_line(const std::string &line) {
         handled.method = request.method;
         handled.response = call_method(request, line);
         if (handled.response.size() > MAX_RESPONSE_BYTES) {
-            throw limit_error("response_too_large", "the response is too large");
+            throw Refusal{
+                .reason = ErrorReason::LIMIT,
+                .detail = ErrorDetail::RESPONSE_TOO_LARGE,
+                .message = "the response is too large",
+            };
         }
         return handled;
     } catch (const Refusal &refusal) {
@@ -28,7 +32,7 @@ Handled handle_line(const std::string &line) {
         if (handled.id.empty()) {
             handled.id = json::read_request_id(line);
         }
-        handled.code = refusal.code;
+        handled.code = static_cast<int32_t>(error_code(refusal.reason));
         handled.response = json::write_error_response(handled.id, refusal);
     } catch (...) {
         // An exception that is not a Refusal: the state of the process after it is not
@@ -41,10 +45,14 @@ Handled handle_line(const std::string &line) {
 }
 
 Handled handle_too_long_line() {
-    Refusal refusal = limit_error("request_too_large", "the request line is too long");
+    Refusal refusal = Refusal{
+        .reason = ErrorReason::LIMIT,
+        .detail = ErrorDetail::REQUEST_TOO_LARGE,
+        .message = "the request line is too long",
+    };
     Handled handled = {
         .response = json::write_error_response("", refusal),
-        .code = refusal.code,
+        .code = static_cast<int32_t>(error_code(refusal.reason)),
     };
     return handled;
 }

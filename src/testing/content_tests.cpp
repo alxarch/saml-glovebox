@@ -91,8 +91,8 @@ void expect_refused(const std::function<void()> &action, int32_t code, const std
         (void)action();
     } catch (const Refusal &refusal) {
         refused = true;
-        CHECK_EQ(refusal.code, code);
-        CHECK_EQ(refusal.detail, detail);
+        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), code);
+        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), detail);
     } catch (...) {
         refused = true;
         CHECK(false);

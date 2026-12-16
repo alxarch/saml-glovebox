@@ -45,19 +45,6 @@ static std::string kind_of_cast(const std::string &error) {
     return "of a different type";
 }
 
-// True for a detail word: lower-case letters and "_".
-static bool is_detail_word(std::string_view text) {
-    if (text.empty()) {
-        return false;
-    }
-    for (char character : text) {
-        if ((character < 'a' || character > 'z') && character != '_') {
-            return false;
-        }
-    }
-    return true;
-}
-
 Refusal params_refusal(const std::string &message) {
     // reflect-cpp puts "Failed to parse field 'name': " in front of the error of a member,
     // one time for each level. The last name is the member with the problem.
@@ -77,25 +64,43 @@ Refusal params_refusal(const std::string &message) {
     // The text of the request is not in the message: a name that the object has and the
     // method does not have is not repeated.
     if (error.starts_with("Value named '")) {
-        return invalid_params("unknown_parameter", "the method does not have this parameter");
+        return Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::UNKNOWN_PARAMETER,
+            .message = "the method does not have this parameter",
+        };
     }
     static const std::string MISSING = "Field named '";
     if (error.starts_with(MISSING)) {
         size_t end = error.find('\'', MISSING.size());
-        return invalid_params("missing_parameter",
-                              "a necessary parameter is missing: " +
-                                  error.substr(MISSING.size(), end - MISSING.size()));
+        return Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::MISSING_PARAMETER,
+            .message = "a necessary parameter is missing: " +
+                       error.substr(MISSING.size(), end - MISSING.size()),
+        };
     }
     size_t colon = error.find(": ");
-    if (colon != std::string::npos && is_detail_word(std::string_view(error).substr(0, colon))) {
-        std::string text = error.substr(colon + 2);
-        if (text.ends_with(":")) {
-            text = text + " " + name;
+    if (colon != std::string::npos) {
+        const std::optional<ErrorDetail> detail =
+            error_detail_from_text(std::string_view(error).substr(0, colon));
+        if (detail.has_value()) {
+            std::string text = error.substr(colon + 2);
+            if (text.ends_with(":")) {
+                text = text + " " + name;
+            }
+            return Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = detail.value(),
+                .message = text,
+            };
         }
-        return invalid_params(error.substr(0, colon), text);
     }
-    return invalid_params("wrong_type",
-                          "the parameter must be " + kind_of_cast(error) + ": " + name);
+    return Refusal{
+        .reason = ErrorReason::INVALID_PARAMS,
+        .detail = ErrorDetail::WRONG_TYPE,
+        .message = "the parameter must be " + kind_of_cast(error) + ": " + name,
+    };
 }
 
 // ---- The conversions ----
@@ -409,9 +414,8 @@ static const char OTHER_BINDING[] =
 static rfl::Result<PostInput> read_post_message(const ReflectReader &reader,
                                                 const ReflectInput &var) {
     return ReflectParser<PostMessageJson>::read(reader, var)
-        .transform([](const PostMessageJson &value) {
-            return PostInput{.encoded = value.encoded.text};
-        });
+        .transform(
+            [](const PostMessageJson &value) { return PostInput{.encoded = value.encoded.text}; });
 }
 
 static rfl::Result<RedirectInput> read_redirect_message(const ReflectReader &reader,

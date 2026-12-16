@@ -2849,7 +2849,8 @@
               "name_id_policy",
               "authn_context",
               "required_attribute",
-              "profile"
+              "profile",
+              "valid_until"
             ],
             "description": "For `condition`: the SAML check that failed."
           },

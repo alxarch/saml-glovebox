@@ -409,7 +409,11 @@ static std::string entity_file(const Selected &selected, const std::string &plac
     }
     std::optional<std::string> bytes = read_limited(store_file.path, MAX_METADATA_BYTES);
     if (!bytes.has_value()) {
-        throw limit_error("descriptor_too_large", "the signed descriptor is larger than 1 MiB");
+        throw Refusal{
+            .reason = ErrorReason::LIMIT,
+            .detail = ErrorDetail::DESCRIPTOR_TOO_LARGE,
+            .message = "the signed descriptor is larger than 1 MiB",
+        };
     }
     xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, Limits{});
     EntityFacts facts = entity_facts(xml::root_of(document.get()), selected.entity_id);
@@ -418,6 +422,7 @@ static std::string entity_file(const Selected &selected, const std::string &plac
 }
 
 // The new URL of a logo with the assets base URL, or nothing if the logo has no path.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static std::optional<std::string> logo_url(const std::string &base_url, const std::string &text) {
     std::optional<std::string> path_text = logo_path_text(text);
     if (!path_text.has_value()) {
@@ -452,12 +457,20 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     std::optional<std::string> bytes =
         read_limited(join(context.descriptors, selected.hash.hex + ".xml"), MAX_METADATA_BYTES);
     if (!bytes.has_value()) {
-        throw limit_error("descriptor_too_large", "the descriptor is larger than 1 MiB");
+        throw Refusal{
+            .reason = ErrorReason::LIMIT,
+            .detail = ErrorDetail::DESCRIPTOR_TOO_LARGE,
+            .message = "the descriptor is larger than 1 MiB",
+        };
     }
     // The name of a descriptor file is the SHA-256 of its bytes: a file that changed after
     // stage A is not signed.
     if (sha256_hex(bytes.value()) != selected.hash.hex) {
-        throw malformed("descriptor_hash", "the bytes of the descriptor are not those of its name");
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::DESCRIPTOR_HASH,
+            .message = "the bytes of the descriptor are not those of its name",
+        };
     }
     xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, Limits{});
     xml::prepare_descriptor(document.get(), time_text(selected.valid_until));
@@ -626,7 +639,11 @@ static void write_manifest(const ManifestWrite &input) {
     for (const std::pair<const std::string, std::string> &item : files) {
         std::string target = join(entity_directory, item.first);
         if (link(item.second.c_str(), target.c_str()) != 0) {
-            throw internal_error("io", "cannot link the file " + target);
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::IO,
+                .message = "cannot link the file " + target,
+            };
         }
     }
     write_new_file(join(temporary, "entities.jsonl"), json::encode_manifest_entities(entities));
@@ -641,7 +658,11 @@ static void write_manifest(const ManifestWrite &input) {
     unlink(link_temporary.c_str());
     std::string target = "manifests/" + manifest.manifest_id;
     if (symlink(target.c_str(), link_temporary.c_str()) != 0) {
-        throw internal_error("io", "cannot make the link " + link_temporary);
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::IO,
+            .message = "cannot make the link " + link_temporary,
+        };
     }
     rename_path(link_temporary, join(channel_directory, "current"));
     sync_directory(channel_directory);
@@ -847,14 +868,15 @@ static ChannelOutcome publish_channel(const Channel &channel, const Run &run) {
         try {
             file = signed_file(chosen, run.store, context, renew_at);
         } catch (const Refusal &refusal) {
-            if (refusal.code == CODE_INTERNAL_ERROR && refusal.detail == "io") {
+            if (refusal.reason == ErrorReason::INTERNAL_ERROR &&
+                refusal_detail_is(refusal.detail, ErrorDetail::IO)) {
                 throw;
             }
             skipped["rpc_check"] = skipped["rpc_check"] + 1;
             log_event("warning", "descriptor_skipped",
                       {{.name = "channel", .text = channel.name},
                        {.name = "entity", .text = chosen.entity_id},
-                       {.name = "detail", .text = refusal.detail},
+                       {.name = "detail", .text = std::string(refusal_detail_text(refusal.detail))},
                        {.name = "message", .text = refusal.message}});
             continue;
         }

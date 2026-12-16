@@ -86,22 +86,13 @@ struct PriorityNumber {
 template <class T> static std::string file_text(const T &value, yyjson_write_flag flags) {
     std::optional<std::string> text = write_json(value, flags);
     if (!text.has_value()) {
-        throw internal_error("json", "a JSON file cannot be written");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::JSON,
+            .message = "a JSON file cannot be written",
+        };
     }
     return text.value();
-}
-
-// True for a detail word of a value type of this file: lower-case letters and "_".
-static bool is_detail_word(std::string_view text) {
-    if (text.empty()) {
-        return false;
-    }
-    for (char character : text) {
-        if ((character < 'a' || character > 'z') && character != '_') {
-            return false;
-        }
-    }
-    return true;
 }
 
 // The kind of value of a cast that reflect-cpp could not make.
@@ -134,6 +125,7 @@ static std::string quoted_name(const std::string &error, const std::string &pref
 // message names the file, the problem and the place of the value: the members from the
 // root, with "." between them. reflect-cpp puts "Failed to parse field 'name': " in front of
 // the error of a member, one time for each level.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static Refusal file_refusal(const std::string &path, const std::string &error_text) {
     static const std::string FIELD = "Failed to parse field '";
     std::string place;
@@ -155,31 +147,55 @@ static Refusal file_refusal(const std::string &path, const std::string &error_te
 
     static const std::string UNKNOWN = "Value named '";
     if (error.starts_with(UNKNOWN)) {
-        return invalid_params("unknown_member", file + " has a member that it must not have" +
-                                                    where + ": " + quoted_name(error, UNKNOWN));
+        return Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::UNKNOWN_MEMBER,
+            .message = file + " has a member that it must not have" + where + ": " +
+                       quoted_name(error, UNKNOWN),
+        };
     }
     static const std::string MISSING = "Field named '";
     if (error.starts_with(MISSING)) {
-        return invalid_params("missing_member",
-                              file + " has no member " + quoted_name(error, MISSING) + where);
+        return Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::MISSING_MEMBER,
+            .message = file + " has no member " + quoted_name(error, MISSING) + where,
+        };
     }
     size_t colon = error.find(": ");
-    if (colon != std::string::npos && is_detail_word(std::string_view(error).substr(0, colon))) {
-        return invalid_params(error.substr(0, colon), file + " has a value that is not correct" +
-                                                          where + ": " + error.substr(colon + 2));
+    if (colon != std::string::npos) {
+        const std::optional<ErrorDetail> detail =
+            error_detail_from_text(std::string_view(error).substr(0, colon));
+        if (detail.has_value()) {
+            return Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = detail.value(),
+                .message = file + " has a value that is not correct" + where + ": " +
+                           error.substr(colon + 2),
+            };
+        }
     }
-    return invalid_params("wrong_type", file + " has a value that is not correct" + where +
-                                            ": the value must be " + kind_of_cast(error));
+    return Refusal{
+        .reason = ErrorReason::INVALID_PARAMS,
+        .detail = ErrorDetail::WRONG_TYPE,
+        .message = file + " has a value that is not correct" + where + ": the value must be " +
+                   kind_of_cast(error),
+    };
 }
 
 // The value of type T of the JSON text of the file `path`. Throws the Refusal
 // "invalid_params" for text that is not JSON, and for the first problem of its content.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 template <class T> static T file_value(const std::string &text, const std::string &path) {
     rfl::Result<T> read = read_json<T>(text);
     if (!read) {
         std::string error = read.error().what();
         if (error.starts_with("Could not parse document")) {
-            throw invalid_params("not_json", "the file " + path + " is not JSON");
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::NOT_JSON,
+                .message = "the file " + path + " is not JSON",
+            };
         }
         throw file_refusal(path, error);
     }
@@ -668,16 +684,21 @@ static Trust to_model(const SignatureTrustJson &trust, const std::string &url,
     for (const BoundedText<MAX_PEM_BYTES> &pem : trust.certificates.items) {
         std::optional<Certificate> certificate = certificate_from_pem(pem.text);
         if (!certificate.has_value()) {
-            throw invalid_params("certificate", "the file " + path +
-                                                    " has a certificate that cannot be read, for "
-                                                    "the source " +
-                                                    url);
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::CERTIFICATE,
+                .message = "the file " + path +
+                           " has a certificate that cannot be read, for "
+                           "the source " +
+                           url,
+            };
         }
         result.certificates.push_back(certificate.value());
     }
     return result;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 static Trust to_model(const ConfiguredTrustJson &trust, const std::string &url,
                       const std::string &path) {
     (void)url;
@@ -692,18 +713,23 @@ static Trust to_model(const TrustJson &trust, const std::string &url, const std:
 
 static Channel to_model(const ChannelJson &channel, const std::string &path) {
     if (!is_channel_name(channel.name)) {
-        throw invalid_params("out_of_range",
-                             "the file " + path +
-                                 " has a channel name that is not permitted: " + channel.name);
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::OUT_OF_RANGE,
+            .message =
+                "the file " + path + " has a channel name that is not permitted: " + channel.name,
+        };
     }
     Channel result = {.name = channel.name};
     if (channel.assets_base_url.value.has_value()) {
         const std::string &base_url = channel.assets_base_url.value.value();
         if (!is_assets_base_url(base_url)) {
-            throw invalid_params("out_of_range",
-                                 "the file " + path + " has an assets_base_url that is not an " +
-                                     "http or https URL that ends with /, for the channel " +
-                                     channel.name);
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::OUT_OF_RANGE,
+                .message = "the file " + path + " has an assets_base_url that is not an " +
+                           "http or https URL that ends with /, for the channel " + channel.name,
+            };
         }
         result.assets_base_url = base_url;
     }
@@ -847,6 +873,7 @@ std::string encode_verified_entities(const std::vector<VerifiedEntity> &entities
     return text;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 std::vector<VerifiedEntity> decode_verified_entities(const std::string &text,
                                                      const std::string &path) {
     std::vector<VerifiedEntity> entities;
@@ -950,6 +977,7 @@ std::string encode_manifest_entities(const std::vector<ManifestEntity> &entities
     return text;
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 std::vector<ManifestEntity> decode_manifest_entities(const std::string &text,
                                                      const std::string &path) {
     std::vector<ManifestEntity> entities;

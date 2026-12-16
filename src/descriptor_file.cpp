@@ -26,6 +26,7 @@ std::string descriptor_problems_text(const std::string &path,
     return text + " (the descriptor " + path + ")";
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 SamlDescriptor checked_descriptor(const std::string &path, const std::string &text) {
     Descriptor decoded;
     try {

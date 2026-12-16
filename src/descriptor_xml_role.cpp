@@ -55,7 +55,11 @@ static std::vector<xml::Element> encryption_method_elements(const DescriptorKey 
 static std::string resolved_der_base64(const DescriptorCertificate &certificate) {
     switch (source_of(certificate)) {
     case CertificateFile::source:
-        throw internal_error("descriptor", "the descriptor has a certificate that is not resolved");
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::DESCRIPTOR,
+            .message = "the descriptor has a certificate that is not resolved",
+        };
     case CertificateInline::source:
         return std::get<CertificateInline>(certificate).der_base64.text;
     }

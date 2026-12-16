@@ -92,9 +92,10 @@ static void expect_inline_certificate(const CertificateInline &source, const std
     }
 }
 
-static DescriptorCertificate resolve_certificate(const DescriptorCertificate &certificate,
-                                                 const std::string &directory,
-                                                 const std::string &pointer) {
+static DescriptorCertificate
+resolve_certificate(const DescriptorCertificate &certificate,
+                    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+                    const std::string &directory, const std::string &pointer) {
     switch (source_of(certificate)) {
     case CertificateInline::source:
         expect_inline_certificate(std::get<CertificateInline>(certificate), pointer);

@@ -24,7 +24,7 @@ bool is_implemented(Profile profile);
 
 // The stable rule IDs of a profile, for process.info and the proof tests. The list is empty
 // for a profile that this version does not implement.
-std::vector<std::string> rule_ids(Profile profile);
+std::vector<ErrorRule> rule_ids(Profile profile);
 
 // True if a LogoutRequest of this profile needs at least one SessionIndex when the
 // requester has `requester_role`. SAML Web SSO/SLO 4.4.4.1: a session participant (SP)

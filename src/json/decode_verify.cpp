@@ -109,7 +109,11 @@ static AuthnContextRequirement to_params(const AuthnContextRequirementJson &valu
     }
     result.class_refs = texts_of(value.class_refs);
     if (result.class_refs.empty()) {
-        throw invalid_params("authn_context", "class_refs is necessary");
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::AUTHN_CONTEXT,
+            .message = "class_refs is necessary",
+        };
     }
     return result;
 }
@@ -130,7 +134,11 @@ required_attributes_of(const std::optional<std::vector<Text>> &value) {
     }
     std::vector<std::string> names = texts_of(value);
     if (names.empty()) {
-        throw invalid_params("required_attributes", "required_attributes is not empty");
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::REQUIRED_ATTRIBUTES,
+            .message = "required_attributes is not empty",
+        };
     }
     return names;
 }
@@ -140,7 +148,11 @@ static Requirement to_params(const RequirementJson &value) {
         std::optional<std::string> force_authn_since = text_of(solicited->force_authn_since);
         if (force_authn_since.has_value() &&
             !parse_utc_time(force_authn_since.value()).has_value()) {
-            throw invalid_params("force_authn_since", "force_authn_since is not a time in UTC");
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::FORCE_AUTHN_SINCE,
+                .message = "force_authn_since is not a time in UTC",
+            };
         }
         return Solicited{
             .request_id = solicited->request_id.text,

@@ -11,6 +11,7 @@
 #include "../handles.hpp"
 #include "../limits.hpp"
 #include "../text.hpp"
+#include "../words.hpp"
 #include "../xml_shape.hpp"
 #include "children.hpp"
 #include "doc.hpp"
@@ -146,13 +147,13 @@ struct Node {
     std::optional<Node> find_one_child(const Name &wanted) const;
     // The first child with this name. Throws a Refusal ("malformed", `reason`) if the
     // element has none.
-    Node expect_child(const Name &wanted, const char *reason) const;
+    Node expect_child(const Name &wanted, ErrorDetail reason) const;
     // The one child with this name. Throws a Refusal ("malformed", `reason`) if the element
     // has none, or more than one.
-    Node expect_one_child(const Name &wanted, const char *reason) const;
+    Node expect_one_child(const Name &wanted, ErrorDetail reason) const;
     // The child with this name, or nothing. Throws a Refusal ("malformed", `reason`) if the
     // element has more than one.
-    std::optional<Node> expect_at_most_one_child(const Name &wanted, const char *reason) const;
+    std::optional<Node> expect_at_most_one_child(const Name &wanted, ErrorDetail reason) const;
 
     // The value of the attribute with no namespace, or nothing if the element does not have
     // it. The methods of std::optional give the other forms:

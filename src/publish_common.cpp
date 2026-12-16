@@ -333,7 +333,11 @@ std::vector<std::string> list_directory(const std::string &path) {
 
 // Throws the internal error "io" with the cause of errno.
 static void throw_io(const std::string &what, const std::string &path) {
-    throw internal_error("io", what + " " + path + ": " + std::string(std::strerror(errno)));
+    throw Refusal{
+        .reason = ErrorReason::INTERNAL_ERROR,
+        .detail = ErrorDetail::IO,
+        .message = what + " " + path + ": " + std::string(std::strerror(errno)),
+    };
 }
 
 void make_directory(const std::string &path) {
@@ -352,6 +356,7 @@ void sync_directory(const std::string &path) {
     }
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void write_new_file(const std::string &path, const std::string &bytes) {
     FileDescriptor descriptor(open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644));
     if (descriptor.value < 0) {
@@ -373,6 +378,7 @@ void write_new_file(const std::string &path, const std::string &bytes) {
     }
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void write_file_atomically(const std::string &directory, const std::string &name,
                            const std::string &bytes) {
     std::string temporary = join(directory, "." + name + "." + std::to_string(getpid()) + ".tmp");

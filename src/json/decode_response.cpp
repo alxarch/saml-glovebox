@@ -87,9 +87,12 @@ static AuthnContext to_params(const AuthnContextJson &value) {
         .authenticating_authorities = texts_of(value.authenticating_authorities),
     };
     if (context.class_ref.has_value() && context.decl_ref.has_value()) {
-        throw invalid_params("authn_context",
-                             "an authentication context must have a class_ref or a decl_ref, "
-                             "and not the two");
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::AUTHN_CONTEXT,
+            .message = "an authentication context must have a class_ref or a decl_ref, "
+                       "and not the two",
+        };
     }
     if (!context.class_ref.has_value() && !context.decl_ref.has_value()) {
         context.class_ref = DEFAULT_AUTHN_CONTEXT_CLASS;
@@ -108,7 +111,11 @@ static ConditionsInput to_params(const ConditionsInputJson &value, const std::st
     for (const std::vector<EntityText> &restriction :
          value.audiences.value_or(std::vector<std::vector<EntityText>>{})) {
         if (restriction.empty()) {
-            throw invalid_params("wrong_type", "an item of audiences must be a list of entity IDs");
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::WRONG_TYPE,
+                .message = "an item of audiences must be a list of entity IDs",
+            };
         }
         std::vector<std::string> audiences;
         for (const EntityText &audience : restriction) {
