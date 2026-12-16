@@ -27,7 +27,7 @@ Request read_request(const std::string &line);
 std::string read_request_id(const std::string &line);
 
 // The response line for an error. `id` is the ID as JSON text, or "" for the ID null.
-// Returns "" if the line cannot be written.
+// If the line cannot be written, returns a constant internal-error response, never "".
 std::string write_error_response(const std::string &id, const Refusal &refusal);
 
 // Reads the OpenRPC document that the build put in the executable. Call it one time at

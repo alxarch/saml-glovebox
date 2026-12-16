@@ -363,7 +363,13 @@ std::string write_error_response(const std::string &id, const Refusal &refusal) 
                   .message = refusal.message,
                   .data = data},
     };
-    return write_json(response).value_or("");
+    // An error response must never be an empty line: the caller would wait for a response
+    // that it cannot parse. If the error data cannot be written (for example it has text
+    // that is not UTF-8), the line is a constant internal error. This is a defect of the
+    // process and not a cause of the message, so the constant is enough to fail closed.
+    static const std::string FALLBACK =
+        R"({"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error","data":{"reason":"internal_error","detail":"response"}}})";
+    return write_json(response).value_or(FALLBACK);
 }
 
 // ---- rpc.discover ----
