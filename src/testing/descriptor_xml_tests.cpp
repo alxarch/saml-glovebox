@@ -102,7 +102,7 @@ TEST_CASE("descriptor XML cases") {
         DescriptorXmlExpectation expectation;
     };
 
-    static const std::vector<DescriptorXmlCase> CASES = {
+    static const std::vector<DescriptorXmlCase> cases = {
         {"SP with all members / as written", descriptor_sp_all_members, {}, {}},
         {"SP with all members / unknown element",
          descriptor_sp_all_members,
@@ -347,7 +347,7 @@ TEST_CASE("descriptor XML cases") {
         resolve_descriptor(saml_of(json::decode_descriptor(roundtrip_sp_all_members_json)), ".");
     const std::string canonical = written_xml(canonical_descriptor, issuance);
 
-    for (const DescriptorXmlCase &test_case : CASES) {
+    for (const DescriptorXmlCase &test_case : cases) {
         SUBCASE(test_case.name) {
             const std::string xml = mutate_test_xml(test_case.base, test_case.mutations);
             if (test_case.expectation.error.has_value()) {
