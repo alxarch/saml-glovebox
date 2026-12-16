@@ -557,6 +557,17 @@ class DecryptLimitTest(DecryptTestCase):
             self, self.verify(document(64)), -32001, "too_many_signatures", 1
         )
 
+    def test_malformed_encrypted_wrappers_count_towards_the_limit(self):
+        def document(count):
+            return self.unverified_root(
+                extensions="<samlp:Extensions>"
+                + "<saml:EncryptedAssertion/>" * count
+                + "</samlp:Extensions>"
+            )
+
+        self.assertEqual(self.result(document(8))["not_decrypted"], 8)
+        check_error(self, self.verify(document(9)), -32001, "too_many_encrypted", 1)
+
     def test_other_encrypted_names(self):
         for name in ["EncryptedID", "EncryptedAttribute"]:
             with self.subTest(name=name):
