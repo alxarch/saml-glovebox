@@ -56,6 +56,8 @@ LDFLAGS := -static -Wl,--gc-sections
 # a test change links faster. It stays static so the test-unit image needs no Fil-C files.
 TEST_LDFLAGS := -static
 LIBS := -lyyjson $(shell $(PKG_CONFIG) --static --libs $(PACKAGES))
+# The unit-test executable uses a yyjson library that has JSON Pointer and JSON Patch.
+TEST_LIBS := -lyyjson_test $(filter-out -lyyjson,$(LIBS))
 
 # Each directory of src/ with code of a namespace (docs/code-style.md, "Namespaces").
 NAMESPACES := xml json rpc profiles
@@ -89,7 +91,7 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/decrypt_tests.o \
   build/testing/xml_test_support.o build/testing/worst_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
-	$(CXX) $(TEST_LDFLAGS) -o $@ $^ $(LIBS)
+	$(CXX) $(TEST_LDFLAGS) -o $@ $^ $(TEST_LIBS)
 
 unit-tests: build/saml-glovebox-unit-test
 	./build/saml-glovebox-unit-test

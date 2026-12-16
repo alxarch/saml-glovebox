@@ -180,21 +180,24 @@ RUN fetch zlib \
     && make -j"$(nproc)" libz.a \
     && make install
 
-# yyjson, the JSON library: one C file. YYJSON_FLAGS removes the parts that the executable
-# does not use: JSON that is not standard, JSON Pointer and JSON Patch, and files.
+# yyjson, the JSON library: one C file. libyyjson.a has the parts that the executable uses.
+# libyyjson_test.a adds JSON Pointer and JSON Patch for the unit tests. YYJSON_FLAGS removes
+# JSON that is not standard and file functions from both libraries.
 FROM library-base AS yyjson
 ARG YYJSON_VERSION=0.13.0
 ARG YYJSON_SHA256=34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae
-ENV YYJSON_FLAGS="-DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_UTILS=1 -DYYJSON_DISABLE_FILE=1"
+ENV YYJSON_FLAGS="-DYYJSON_DISABLE_NON_STANDARD=1 -DYYJSON_DISABLE_FILE=1"
 RUN fetch yyjson \
       "https://github.com/ibireme/yyjson/archive/refs/tags/${YYJSON_VERSION}.tar.gz" \
       "${YYJSON_SHA256}" \
     && cd /src/yyjson \
     && mkdir -p /static/lib /static/include \
-    && $CC $CFLAGS $YYJSON_FLAGS -c src/yyjson.c -o yyjson.o \
+    && $CC $CFLAGS $YYJSON_FLAGS -DYYJSON_DISABLE_UTILS=1 -c src/yyjson.c -o yyjson.o \
     && ar rcs /static/lib/libyyjson.a yyjson.o \
+    && $CC $CFLAGS $YYJSON_FLAGS -c src/yyjson.c -o yyjson-test.o \
+    && ar rcs /static/lib/libyyjson_test.a yyjson-test.o \
     && cp src/yyjson.h /static/include/ \
-    && rm yyjson.o
+    && rm yyjson.o yyjson-test.o
 
 # reflect-cpp: the headers and the C++ files that read and write the JSON of the descriptor.
 # The stage only downloads it. `libraries` copies the sources to /src/reflect-cpp: the Makefile compiles the two C++ files of the JSON
