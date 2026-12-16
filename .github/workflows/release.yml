@@ -1,8 +1,8 @@
 name: release
 
-# A push to main that changes the Dockerfile's library versions runs the tests and builds
-# of the release on native machines of each architecture. If all of them pass, this
-# workflow creates the tag and the GitHub release. A failed build leaves no tag.
+# A push to main that changes the Dockerfile's library versions runs the default target
+# (tests and executable) on both architectures and the PostgreSQL tests. If all pass,
+# this workflow creates the tag and the GitHub release. A failed check leaves no tag.
 on:
   push:
     branches: [main]
@@ -48,7 +48,7 @@ jobs:
             echo "version=${tag#v}" >>"$GITHUB_OUTPUT"
           fi
 
-  # The default target runs the tests, once for each architecture.
+  # The default target runs the tests and copies the executable from the test stage.
   build:
     needs: tag
     if: needs.tag.outputs.tag != ''
@@ -66,16 +66,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Version
         run: echo "VERSION=${{ needs.tag.outputs.version }}" >>"$GITHUB_ENV"
-      # The tests, with the version of the release, before the executable is taken.
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/${{ matrix.arch }}
-          target: test
-          no-cache-filters: test
-          provenance: false
-          build-args: VERSION=${{ env.VERSION }}
-          cache-from: type=gha,scope=${{ matrix.arch }}
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -94,8 +84,24 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  release:
+  # The PostgreSQL replay tests. The test image and PostgreSQL run in containers on
+  # one Docker network, as in the README.
+  postgres:
     needs: [tag, build]
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, Linux, X64, docker]
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test PostgreSQL 16, 17 and 18
+        env:
+          DOCKER_PLATFORM: linux/amd64
+        run: tools/test-postgres.sh
+
+  release:
+    needs: [tag, build, postgres]
     if: needs.tag.outputs.tag != ''
     runs-on: [self-hosted, apple-container]
     permissions:

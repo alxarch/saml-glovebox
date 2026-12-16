@@ -468,6 +468,22 @@ RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
 
+# The Python SDK tests, in an image with the production executable. The suite includes the
+# ReplayProtectedClient tests (the replay-guarded client) and the tests that start the real
+# executable. Build this target with `make test-python`, or test it with `make test`.
+FROM python:3.13-slim AS test-python
+RUN apt-get update \
+    && apt-get install --assume-yes --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m pip install --no-cache-dir \
+      "pydantic>=2.7,<3" "pytest>=8.4.1"
+COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
+COPY python /project/python
+COPY openrpc.json /project/openrpc.json
+ENV SAML_GLOVEBOX=/usr/bin/saml-glovebox PYTHONPATH=/project/python
+WORKDIR /project/python
+RUN python -m pytest -q -rs
+
 # The executable, with no other file, from the test stage: a build of this target runs the
 # tests before it gives the executable. The `untested` target does not run the tests.
 FROM scratch AS saml-glovebox
