@@ -340,50 +340,143 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature algorithms and references") {
     };
     using Action = XmlMutation::Action;
     start_signature_fixture();
-    Settings base = fixture_settings();
 
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
-    start_process(base);
-    for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
-                            "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {
-        const XmlMutation mutation = {
-            .action = Action::SET_ATTRIBUTE,
-            .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
-            .name = "Algorithm",
-            .value = uri,
-        };
-        expect_verify_refused(encode_base64(mutate_test_xml(signed_response, {mutation})),
-                              CODE_SIGNATURE, "not_permitted");
+    struct AlgorithmCase {
+        const char *name;
+        const char *document;
+        SignatureMethod method;
+        DigestMethod digest;
+    };
+    const std::vector<AlgorithmCase> algorithms = {
+        {"RSA-SHA1", signed_sha1, SignatureMethod::RSA_SHA1, DigestMethod::SHA1},
+        {"RSA-SHA512", signed_sha512, SignatureMethod::RSA_SHA512, DigestMethod::SHA512},
+    };
+    for (const AlgorithmCase &row : algorithms) {
+        SUBCASE(row.name) {
+            check_signature_algorithm(
+                verify_post_message(encode_base64(row.document), response_expectation()),
+                row.method, row.digest);
+        }
     }
 
-    check_signature_algorithm(
-        verify_post_message(encode_base64(signed_sha1), response_expectation()),
-        SignatureMethod::RSA_SHA1, DigestMethod::SHA1);
-    check_signature_algorithm(
-        verify_post_message(encode_base64(signed_sha512), response_expectation()),
-        SignatureMethod::RSA_SHA512, DigestMethod::SHA512);
-
-    CHECK(verify_post_message(encode_base64(signed_empty_uri), response_expectation()).root_signed);
-    VerifiedMessage empty_uri =
-        verify_post_message(encode_base64(signed_empty_uri), response_expectation());
-    CHECK_EQ(empty_uri.signatures.size(), 1);
-    if (empty_uri.signatures.size() == 1) {
-        CHECK_EQ(empty_uri.signatures[0].coverage.target, SignatureTarget::WHOLE_DOCUMENT);
+    struct RefusedAlgorithmCase {
+        const char *name;
+        const char *uri;
+    };
+    const std::vector<RefusedAlgorithmCase> refused_algorithms = {
+        {"MGF1-SHA1 signature method", "http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1"},
+        {"MGF1-SHA224 signature method", "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"},
+    };
+    for (const RefusedAlgorithmCase &row : refused_algorithms) {
+        SUBCASE(row.name) {
+            const XmlMutation mutation = {
+                .action = Action::SET_ATTRIBUTE,
+                .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
+                .name = "Algorithm",
+                .value = row.uri,
+            };
+            expect_verify_refused(encode_base64(mutate_test_xml(signed_response, {mutation})),
+                                  CODE_SIGNATURE, "not_permitted");
+        }
     }
-    expect_verify_refused(
-        encode_base64(response("", assertion("_a1", "", "user@example.org",
-                                             fake_signature("_a1", EXCLUSIVE, RSA_SHA256,
-                                                            DIGEST_SHA256, std::nullopt, "")))),
-        CODE_SIGNATURE, "wrong_reference");
+
+    SUBCASE("empty reference URI") {
+        CHECK(verify_post_message(encode_base64(signed_empty_uri), response_expectation())
+                  .root_signed);
+        VerifiedMessage empty_uri =
+            verify_post_message(encode_base64(signed_empty_uri), response_expectation());
+        CHECK_EQ(empty_uri.signatures.size(), 1);
+        if (empty_uri.signatures.size() == 1) {
+            CHECK_EQ(empty_uri.signatures[0].coverage.target, SignatureTarget::WHOLE_DOCUMENT);
+        }
+    }
 }
 
-TEST_CASE_FIXTURE(SignatureFixture, "signed element limits and canonicalization") {
-    static const char signed_response[] = {
-#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
-    };
+TEST_CASE_FIXTURE(SignatureFixture, "assertion reference with an empty URI") {
     static const char signed_assertion[] = {
 #embed "fixtures/signed_assertion_rsa_sha256.xml" suffix(, '\0')
     };
+    using Action = XmlMutation::Action;
+    start_signature_fixture();
+    const XmlMutation empty_uri = {
+        .action = Action::SET_ATTRIBUTE,
+        .xpath = "/samlp:Response/saml:Assertion/ds:Signature/ds:SignedInfo/ds:Reference",
+        .name = "URI",
+        .value = "",
+    };
+    const std::string document = mutate_test_xml(signed_assertion, {empty_uri});
+    expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "wrong_reference");
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "signed element ID limits") {
+    static const char signed_extension[] = {
+#embed "fixtures/signed_assertion_with_signed_extension.xml" suffix(, '\0')
+    };
+    using Action = XmlMutation::Action;
+    start_signature_fixture();
+
+    struct LongIdCase {
+        const char *name;
+        int length;
+        SignatureReason reason;
+    };
+    const std::vector<LongIdCase> cases = {
+        {"256-character ID", 256, SignatureReason::NOT_VERIFIED},
+        {"257-character ID", 257, SignatureReason::NOT_PERMITTED},
+    };
+    for (const LongIdCase &row : cases) {
+        SUBCASE(row.name) {
+            const std::string long_id(static_cast<size_t>(row.length), 'i');
+            const XmlMutation set_id = {
+                .action = Action::SET_ATTRIBUTE,
+                .xpath = "//Signed",
+                .name = "ID",
+                .value = long_id,
+            };
+            const XmlMutation set_uri = {
+                .action = Action::SET_ATTRIBUTE,
+                .xpath = "//Signed/ds:Signature/ds:SignedInfo/ds:Reference",
+                .name = "URI",
+                .value = "#" + long_id,
+            };
+            const std::string document = mutate_test_xml(signed_extension, {set_id, set_uri});
+            VerifiedMessage result =
+                verify_post_message(encode_base64(document), response_expectation());
+            CHECK_EQ(result.removed.size(), 1);
+            if (result.removed.size() == 1) {
+                CHECK_EQ(result.removed[0].reason, row.reason);
+            }
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "many signed elements are removed") {
+    static const char signed_assertion[] = {
+#embed "fixtures/signed_assertion_rsa_sha256.xml" suffix(, '\0')
+    };
+    using Action = XmlMutation::Action;
+    start_signature_fixture();
+
+    std::vector<std::string> elements;
+    for (int number = 0; number < 60; number++) {
+        const std::string id = "_s" + std::to_string(number);
+        elements.push_back(signed_element(id, {fake_signature(id)}));
+    }
+    const XmlMutation insert_extensions = {
+        .action = Action::INSERT_BEFORE_FRAGMENT,
+        .xpath = "/samlp:Response/samlp:Status",
+        .fragment = signed_extensions(elements),
+    };
+    const std::string document = mutate_test_xml(signed_assertion, {insert_extensions});
+    VerifiedMessage result = verify_post_message(encode_base64(document), response_expectation());
+    CHECK_EQ(result.removed.size(), 60);
+    for (const RemovedElement &element : result.removed) {
+        CHECK_EQ(element.reason, SignatureReason::NOT_VERIFIED);
+    }
+    CHECK_EQ(top_assertions(result).size(), 1);
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "canonicalization removes no elements") {
     static const char signed_canonical_exclusive[] = {
 #embed "fixtures/signed_response_canonical_exclusive.xml" suffix(, '\0')
     };
@@ -399,133 +492,136 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed element limits and canonicalization"
     static const char signature_canonical_exclusive_double_comment_bytes[] = {
 #embed "fixtures/signature/signed_response_canonical_exclusive_double_comment.xml" suffix(, '\0')
     };
-    const std::string signature_canonical_exclusive_double_comment =
-        compact_xml(signature_canonical_exclusive_double_comment_bytes);
     static const char signature_canonical_exclusive_prefix_double_comment_bytes[] = {
 #embed "fixtures/signature/canonical_exclusive_prefix_double_comment.xml" suffix(, '\0')
     };
-    const std::string signature_canonical_exclusive_prefix_double_comment =
-        compact_xml(signature_canonical_exclusive_prefix_double_comment_bytes);
+    struct CanonicalizationCase {
+        const char *name;
+        std::string document;
+    };
+    const std::vector<CanonicalizationCase> cases = {
+        {"exclusive canonicalization", signed_canonical_exclusive},
+        {"exclusive canonicalization with prefixes", signed_canonical_exclusive_prefix},
+        {"exclusive canonicalization with comments", signed_canonical_comments},
+        {"exclusive canonicalization with comments and prefixes", signed_canonical_comments_prefix},
+        {"exclusive canonicalization with a double comment",
+         compact_xml(signature_canonical_exclusive_double_comment_bytes)},
+        {"exclusive canonicalization with prefixes and a double comment",
+         compact_xml(signature_canonical_exclusive_prefix_double_comment_bytes)},
+    };
+    start_signature_fixture();
+    for (const CanonicalizationCase &row : cases) {
+        SUBCASE(row.name) {
+            CHECK(verify_post_message(encode_base64(row.document), response_expectation())
+                      .removed.empty());
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "canonicalization refusals") {
     static const char signature_canonical_comments_double_comment_bytes[] = {
 #embed "fixtures/signature/signed_response_canonical_comments_double_comment.xml" suffix(, '\0')
     };
-    const std::string signature_canonical_comments_double_comment =
-        compact_xml(signature_canonical_comments_double_comment_bytes);
     static const char signature_canonical_comments_prefix_double_comment_bytes[] = {
 #embed "fixtures/signature/canonical_comments_prefix_double_comment.xml" suffix(, '\0')
     };
-    const std::string signature_canonical_comments_prefix_double_comment =
-        compact_xml(signature_canonical_comments_prefix_double_comment_bytes);
+    struct CanonicalizationRefusalCase {
+        const char *name;
+        std::string document;
+    };
+    const std::vector<CanonicalizationRefusalCase> cases = {
+        {"comments with a double comment",
+         compact_xml(signature_canonical_comments_double_comment_bytes)},
+        {"comments with prefixes and a double comment",
+         compact_xml(signature_canonical_comments_prefix_double_comment_bytes)},
+    };
+    start_signature_fixture();
+    for (const CanonicalizationRefusalCase &row : cases) {
+        SUBCASE(row.name) {
+            expect_verify_refused(encode_base64(row.document), CODE_SIGNATURE, "not_verified");
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(SignatureFixture, "signature placement refusals") {
+    static const char signed_response[] = {
+#embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
+    };
     static const char signature_wrapping_moved_signature_bytes[] = {
 #embed "fixtures/signature/wrapping_moved_signature.xml" suffix(, '\0')
     };
-    const std::string signature_wrapping_moved_signature =
-        compact_xml(signature_wrapping_moved_signature_bytes);
     using Action = XmlMutation::Action;
-    const auto assertion_with_extensions = [&](const std::string &extensions) {
-        const XmlMutation mutation = {
-            .action = Action::INSERT_BEFORE_FRAGMENT,
-            .xpath = "/samlp:Response/samlp:Status",
-            .fragment = extensions,
-        };
-        return mutate_test_xml(signed_assertion, {mutation});
-    };
     start_signature_fixture();
-
-    for (int length : {256, 257}) {
-        const std::string long_id(static_cast<size_t>(length), 'i');
-        const std::string extension =
-            signed_extensions({signed_element(long_id, {fake_signature(long_id)})});
-        VerifiedMessage result = verify_post_message(
-            encode_base64(assertion_with_extensions(extension)), response_expectation());
-        CHECK_EQ(result.removed.size(), 1);
-        if (result.removed.size() == 1) {
-            CHECK_EQ(result.removed[0].reason, (length == 256 ? SignatureReason::NOT_VERIFIED
-                                                              : SignatureReason::NOT_PERMITTED));
-        }
-    }
-
-    std::vector<std::string> many_elements;
-    for (int number = 0; number < 60; number++) {
-        const std::string id = "_s" + std::to_string(number);
-        many_elements.push_back(signed_element(id, {fake_signature(id)}));
-    }
-    VerifiedMessage many_result = verify_post_message(
-        encode_base64(assertion_with_extensions(signed_extensions(many_elements))),
-        response_expectation());
-    CHECK_EQ(many_result.removed.size(), 60);
-    for (const RemovedElement &element : many_result.removed) {
-        CHECK_EQ(element.reason, SignatureReason::NOT_VERIFIED);
-    }
-    CHECK_EQ(top_assertions(many_result).size(), 1);
-
-    for (const char *document : {signed_canonical_exclusive, signed_canonical_exclusive_prefix,
-                                 signed_canonical_comments, signed_canonical_comments_prefix}) {
-        CHECK(verify_post_message(encode_base64(document), response_expectation()).removed.empty());
-    }
-    for (const std::string &document : {signature_canonical_exclusive_double_comment,
-                                        signature_canonical_exclusive_prefix_double_comment}) {
-        CHECK(verify_post_message(encode_base64(document), response_expectation()).removed.empty());
-    }
-    for (const std::string &document : {signature_canonical_comments_double_comment,
-                                        signature_canonical_comments_prefix_double_comment}) {
-        expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_verified");
-    }
-
     const XmlMutation duplicate_signature = {
         .action = Action::DUPLICATE,
         .xpath = "/samlp:Response/ds:Signature",
     };
-    const std::string duplicated = mutate_test_xml(signed_response, {duplicate_signature});
-    expect_verify_refused(encode_base64(duplicated), CODE_SIGNATURE, "two_signatures");
-
-    expect_verify_refused(encode_base64(signature_wrapping_moved_signature), CODE_SIGNATURE,
-                          "wrong_reference");
+    struct PlacementRefusalCase {
+        const char *name;
+        std::string document;
+        const char *detail;
+    };
+    const std::vector<PlacementRefusalCase> cases = {
+        {"duplicate response signature", mutate_test_xml(signed_response, {duplicate_signature}),
+         "two_signatures"},
+        {"moved response signature", compact_xml(signature_wrapping_moved_signature_bytes),
+         "wrong_reference"},
+    };
+    for (const PlacementRefusalCase &row : cases) {
+        SUBCASE(row.name) {
+            expect_verify_refused(encode_base64(row.document), CODE_SIGNATURE, row.detail);
+        }
+    }
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "signed element cases") {
-    static const char signed_assertion[] = {
-#embed "fixtures/signed_assertion_rsa_sha256.xml" suffix(, '\0')
+    static const char signed_extension[] = {
+#embed "fixtures/signed_assertion_with_signed_extension.xml" suffix(, '\0')
     };
     using Action = XmlMutation::Action;
-    const auto assertion_with_extensions = [&](const std::string &extensions) {
-        const XmlMutation mutation = {
-            .action = Action::INSERT_BEFORE_FRAGMENT,
-            .xpath = "/samlp:Response/samlp:Status",
-            .fragment = extensions,
-        };
-        return mutate_test_xml(signed_assertion, {mutation});
-    };
     start_signature_fixture();
     struct SignedElementCase {
         const char *name;
-        bool has_id;
-        std::vector<std::string> signatures;
+        std::vector<XmlMutation> mutations;
         SignatureReason reason;
     };
-    const std::vector<SignedElementCase> signed_element_cases = {
-        {"signature does not verify", true, {fake_signature("_s1")}, SignatureReason::NOT_VERIFIED},
-        {"signed element without an ID", false, {fake_signature("_s1")}, SignatureReason::NO_ID},
+    const std::vector<SignedElementCase> cases = {
+        {"signature does not verify", {}, SignatureReason::NOT_VERIFIED},
+        {"signed element without an ID",
+         {{
+             .action = Action::REMOVE_ATTRIBUTE,
+             .xpath = "//Signed",
+             .name = "ID",
+         }},
+         SignatureReason::NO_ID},
         {"two signatures on one element",
-         true,
-         {fake_signature("_s1"), fake_signature("_s1")},
+         {{
+             .action = Action::DUPLICATE,
+             .xpath = "//Signed/ds:Signature",
+         }},
          SignatureReason::TWO_SIGNATURES},
         {"inclusive canonicalization",
-         true,
-         {fake_signature("_s1", INCLUSIVE)},
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "//Signed/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .name = "Algorithm",
+             .value = INCLUSIVE,
+         }},
          SignatureReason::NOT_PERMITTED},
         {"signature for another ID",
-         true,
-         {fake_signature("_other")},
+         {{
+             .action = Action::SET_ATTRIBUTE,
+             .xpath = "//Signed/ds:Signature/ds:SignedInfo/ds:Reference",
+             .name = "URI",
+             .value = "#_other",
+         }},
          SignatureReason::WRONG_REFERENCE},
     };
-    for (const SignedElementCase &row : signed_element_cases) {
+    for (const SignedElementCase &row : cases) {
         SUBCASE(row.name) {
-
-            const std::string extension = signed_extensions(
-                {signed_element(row.has_id ? "_s1" : "", row.signatures, "secret")});
-            VerifiedMessage result = verify_post_message(
-                encode_base64(assertion_with_extensions(extension)), response_expectation());
+            const std::string document = mutate_test_xml(signed_extension, row.mutations);
+            VerifiedMessage result =
+                verify_post_message(encode_base64(document), response_expectation());
             CHECK_EQ(result.removed.size(), 1);
             if (result.removed.size() == 1) {
                 CHECK_EQ(result.removed[0].name, "Signed");
