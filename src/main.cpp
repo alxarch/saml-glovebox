@@ -28,7 +28,6 @@
 #include "selftest.hpp"
 #include "settings.hpp"
 #include "version.hpp"
-#include "watchdog.hpp"
 
 // The exit status for an error at start: a setting, the descriptor or a key is not correct.
 static const int32_t EXIT_START_ERROR = 2;
@@ -64,7 +63,6 @@ static int32_t serve() {
     // JSON.
     int64_t requests = 0;
     rpc::load_schema();
-    watchdog_start();
     log_start(request_ms, metadata_trust_text(process_state().settings.metadata_trust),
               process_state().metadata_trust.size());
 
@@ -81,11 +79,8 @@ static int32_t serve() {
             return 0;
         }
 
-        // The time of the request starts here: the line is read. The response write and
-        // the request log are part of the request, so a blocked pipe stops the process
-        // at the deadline instead of waiting with no end.
+        // The time of the request for its log line starts here: the line is read.
         std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-        watchdog_begin(request_ms);
         rpc::Handled handled;
         if (status == rpc::LINE_STATUS_TOO_LONG) {
             handled = rpc::handle_too_long_line();
@@ -97,7 +92,6 @@ static int32_t serve() {
             std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
 
         if (!rpc::write_line(handled.response)) {
-            watchdog_end();
             log_stop("stdout is closed");
             return 1;
         }
@@ -108,10 +102,8 @@ static int32_t serve() {
         requests = requests + 1;
         if (max_requests > 0 && requests >= max_requests) {
             log_max_requests(requests);
-            watchdog_end();
             return 0;
         }
-        watchdog_end();
     }
 }
 

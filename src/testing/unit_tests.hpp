@@ -70,7 +70,6 @@ void run_test(std::string_view name, const std::function<void()> &body);
 void run_signature_tests();
 void run_content_tests();
 void run_refusal_tests();
-void run_watchdog_tests();
 void run_rpc_tests();
 void run_descriptor_json_tests();
 void run_descriptor_xml_tests();

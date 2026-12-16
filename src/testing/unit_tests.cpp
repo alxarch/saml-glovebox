@@ -69,7 +69,6 @@ int main() {
         run_signature_tests();
         run_content_tests();
         run_refusal_tests();
-        run_watchdog_tests();
         run_rpc_tests();
         run_descriptor_json_tests();
         run_descriptor_xml_tests();
