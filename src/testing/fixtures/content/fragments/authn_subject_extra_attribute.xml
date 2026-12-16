@@ -1,1 +1,3 @@
-<saml:Subject extra="x"><saml:NameID>alice</saml:NameID></saml:Subject>
+<saml:Subject extra="x">
+  <saml:NameID>alice</saml:NameID>
+</saml:Subject>

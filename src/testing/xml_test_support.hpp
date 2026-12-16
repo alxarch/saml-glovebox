@@ -60,6 +60,9 @@ void apply_xml_mutations(xmlDoc *document, const std::vector<XmlMutation> &mutat
 std::string serialize_test_xml(xmlDoc *document);
 std::string serialize_test_node(xmlNode *node);
 std::string xml_element_fragment(const xml::Element &element);
+// The XML with the white-space-only text nodes removed. A formatted fixture file keeps its
+// readable layout, and a test of signed bytes uses the same XML as the compact signature.
+std::string compact_xml(std::string_view xml);
 // The fragment of `element`, without namespace declarations on the element itself. The
 // namespaces are declared on a wrapper around the element, as they are in the document
 // where the fragment is inserted.

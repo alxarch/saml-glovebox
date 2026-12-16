@@ -1,1 +1,3 @@
-<saml:Subject><saml:BaseID xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ex="urn:example" xsi:type="ex:SomeIDType" NameQualifier="q"/></saml:Subject>
+<saml:Subject>
+  <saml:BaseID xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ex="urn:example" xsi:type="ex:SomeIDType" NameQualifier="q"/>
+</saml:Subject>
