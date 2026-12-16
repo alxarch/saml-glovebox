@@ -428,7 +428,9 @@ static std::optional<std::string> logo_url(const std::string &base_url, const st
 }
 
 // The signed file of a selected descriptor: one that can be used again, or a new one. The
-// lock of its place makes one process sign it while the others wait and then use it.
+// lock of its place makes one process sign it while the others wait and then use it. A file
+// of the place that cannot be used again is replaced by the new signed file, even when it
+// has the name of the new one: a signature that is made is always the file that is used.
 // Throws a Refusal if the new signed file is refused: the caller skips the descriptor.
 static SignedFile signed_file(const Selected &selected, const std::string &store,
                               const SignContext &context, Time renew_at) {
@@ -485,9 +487,7 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     std::string signed_bytes = serialize(document.get());
     check_metadata_document(signed_bytes, selected.entity_id, {publisher.certificate});
     std::string name = compact_time(selected.valid_until) + ".xml";
-    if (!path_exists(join(place, name))) {
-        write_file_atomically(place, name, signed_bytes);
-    }
+    write_file_atomically(place, name, signed_bytes);
     result.file = {.path = join(place, name), .valid_until = selected.valid_until};
     result.facts_path = entity_file(selected, place, result.file);
     return result;

@@ -116,6 +116,13 @@ def events(lines, name):
     return [line for line in lines if line.get("event") == name]
 
 
+def publication_id(text):
+    """The publicationId of the MDRPI PublicationInfo of a published descriptor."""
+    root = xml.etree.ElementTree.fromstring(text)
+    info = root.find(f"{{{MD}}}Extensions/{{{MDRPI}}}PublicationInfo")
+    return None if info is None else info.get("publicationId")
+
+
 class Workspace:
     """The downloads, the verified directory, the output and a request, for one test."""
 
@@ -821,6 +828,29 @@ class RunTest(unittest.TestCase):
         self.assertEqual(status, EXIT_OK, lines)
         self.assertEqual(events(lines, "channel_published")[0]["signatures"], 1)
         self.assertIn(b'ID="changed"', work.published(saml.IDP))
+
+    def test_a_new_signature_replaces_a_signed_file_that_is_not_reusable(self):
+        work = Workspace()
+        work.settings["mdrpi"] = {"publisher": "https://mdq.example.org/"}
+        work.add_source(FEED)
+        # The validUntil of the feed caps the selected validUntil below the renewal time, so
+        # the next run signs the descriptor again with the same validUntil.
+        work.add_body(
+            FEED,
+            signed(feed([entity(saml.IDP)], valid_until=utc(2 * 86400))),
+        )
+        status, lines = work.run()
+        self.assertEqual(status, EXIT_OK, lines)
+        first = work.manifest()["manifest_id"]
+        self.assertEqual(publication_id(work.published(saml.IDP)), first)
+        status, lines = work.run()
+        self.assertEqual(status, EXIT_OK, lines)
+        self.assertEqual(events(lines, "channel_published")[0]["signatures"], 1)
+        second = work.manifest()["manifest_id"]
+        self.assertNotEqual(second, first)
+        # The file that the manifest references is the new signature, not the old file of
+        # the same name that was not reusable.
+        self.assertEqual(publication_id(work.published(saml.IDP)), second)
 
     def test_two_channels_share_one_signature(self):
         work = Workspace()

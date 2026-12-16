@@ -2357,6 +2357,13 @@ all others. A descriptor is signed one time for all channels that select it, als
 processes that run at the same time (13.5.9). With `settings.mdrpi`, a file that is used
 again keeps the `creationInstant`, `publicationId` and path of the run that signed it.
 
+When no file of the place can be used again, the new signed document is written atomically
+to the name of its `validUntil`, and replaces a file with that name if it exists. The file
+of an earlier manifest is a hard link (13.5.9), so the earlier manifest keeps the bytes that
+it published. A run reports a new signature only for a file that it wrote, and the manifest
+references that file. An existing file with the selected name that the reuse rules do not
+accept is never used, and a new signature is never discarded because of it.
+
 Each new body is verified (13.5.5) also when its descriptors did not change: nothing is
 taken from a body that is not verified.
 
@@ -2393,7 +2400,9 @@ taken from a body that is not verified.
     lock a different process holds is not changed, and the status is 3.
   - A place of the store: an exclusive `flock` of its `.lock` while the process looks for
     a file to use again and, if there is none, signs and writes one. A second process
-    waits, then finds the file and uses it.
+    waits, then finds the file and uses it. A file of the place that cannot be used again
+    is replaced under the lock, by a temporary file and a rename, even if it has the name
+    of the new file.
   - The store: each process holds a shared `flock` of `.store.lock` while it works. The
     clean-up of the store takes the exclusive lock without waiting, so it runs only when no
     other process of stage B works, and no file that a process is about to link is
