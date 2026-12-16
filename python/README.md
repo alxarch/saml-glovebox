@@ -113,3 +113,6 @@ SAML_GLOVEBOX=/usr/bin/saml-glovebox uv run pytest
 ```
 
 The second command also runs the tests that start the real executable.
+
+From the repository root, `make test-python` runs this suite in a container with the
+tested executable, including the `ReplayProtectedClient` tests.

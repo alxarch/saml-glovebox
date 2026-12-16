@@ -207,6 +207,22 @@ test fails.
 [patches/](patches/README.md) has the changes of xmlsec that are not in a release. The start
 of each file states its reason.
 
+## Tests
+
+```sh
+make test
+```
+
+`make test` builds the tested image, runs the Python SDK tests in a Python image with the
+production executable, and runs the PostgreSQL replay tests against PostgreSQL 16, 17 and
+18 in containers on a Docker network. The Python tests include the
+`ReplayProtectedClient` tests (the replay-guarded client) and the tests that start the real
+executable.
+
+The parts are also available as `make tested-image`, `make test-python` and
+`make test-postgres`. `POSTGRES_VERSIONS` selects the PostgreSQL versions. The target needs
+Docker; the first Python test build gets pydantic and pytest from PyPI.
+
 ## Checks of the sources
 
 ```sh

@@ -96,46 +96,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Test PostgreSQL 16, 17 and 18
-        run: |
-          image="saml-glovebox-test-postgres:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            for version in 16 17 18; do
-              name="saml-glovebox-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${version}"
-              docker rm -f "$name" >/dev/null 2>&1 || true
-              docker network rm "$name" >/dev/null 2>&1 || true
-            done
-            docker image rm "$image" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-          docker build --platform linux/amd64 --target test-postgres \
-            --build-arg VERSION="${VERSION}" -t "$image" .
-          for version in 16 17 18; do
-            name="saml-glovebox-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${version}"
-            echo "PostgreSQL ${version}"
-            docker network create "$name"
-            docker run -d --name "$name" --network "$name" \
-              -e POSTGRES_USER=saml_glovebox \
-              -e POSTGRES_PASSWORD=saml_glovebox \
-              -e POSTGRES_DB=saml_glovebox \
-              "postgres:${version}"
-            ready=0
-            for attempt in $(seq 1 30); do
-              if docker exec "$name" pg_isready --username saml_glovebox >/dev/null 2>&1; then
-                ready=1
-                break
-              fi
-              sleep 2
-            done
-            if [ "$ready" != 1 ]; then
-              docker logs "$name"
-              exit 1
-            fi
-            docker run --rm --network "$name" \
-              -e SAML_GLOVEBOX_POSTGRES_URL="postgresql://saml_glovebox:saml_glovebox@${name}:5432/saml_glovebox" \
-              "$image"
-            docker rm -f "$name" >/dev/null
-            docker network rm "$name" >/dev/null
-          done
+        env:
+          DOCKER_PLATFORM: linux/amd64
+        run: tools/test-postgres.sh
 
   release:
     needs: [tag, build, postgres]
