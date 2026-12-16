@@ -23,6 +23,7 @@
 
 // A message after verification (verify.hpp).
 struct VerifiedMessage;
+struct ContentPolicy;
 
 // ---- Shapes of SAML data that a result and a request can have ----
 
@@ -489,7 +490,8 @@ struct LogoutRequestDetails {
 
     // The content of a verified samlp:LogoutRequest element. Throws a Refusal if it has
     // no name ID that the process can read.
-    static LogoutRequestDetails from_element(const VerifiedMessage &message, xml::Node root);
+    static LogoutRequestDetails from_element(const VerifiedMessage &message, xml::Node root,
+                                             const ContentPolicy &policy);
 };
 
 // The fields that a LogoutRequest and a LogoutResponse both have.

@@ -171,10 +171,13 @@ VerifiedResponse response_verify(const ResponseVerifyParams &params) {
         .policy = policy,
     };
 
-    VerificationPolicy verification = make_verification_policy(now_seconds());
-    VerifiedMessage message = verify_post_message(params.message.encoded, expectation, verification);
-    std::vector<CheckedAssertion> checked = check_response(message, params.requirement);
-    return response_content(message, checked);
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
+    VerifiedMessage message =
+        verify_post_message(params.message.encoded, expectation, verification);
+    std::vector<CheckedAssertion> checked =
+        check_response(message, params.requirement, make_check_policy(now));
+    return response_content(message, checked, make_content_policy());
 }
 
 Expectation Expectation::for_authn_request(bool want_authn_requests_signed) {
@@ -230,10 +233,11 @@ DecodedAuthnRequest authn_request_decode(const AuthnRequestDecodeParams &params)
     const ProcessState &state = process_state();
     Expectation expectation =
         Expectation::for_authn_request(state.entity.want_authn_requests_signed);
-    VerificationPolicy verification = make_verification_policy(now_seconds());
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
     VerifiedMessage message =
         verify_message(params.message, expectation, "SAMLRequest", verification);
-    Endpoint endpoint = check_authn_request(message);
+    Endpoint endpoint = check_authn_request(message, make_check_policy(now));
     return authn_request_content(message, endpoint);
 }
 
@@ -248,18 +252,21 @@ Expectation Expectation::for_logout(const std::string &root_name, const std::str
 
 VerifiedLogoutRequest logout_request_verify(const LogoutRequestVerifyParams &params) {
     Expectation expectation = Expectation::for_logout("LogoutRequest", params.issuer);
-    VerificationPolicy verification = make_verification_policy(now_seconds());
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
     VerifiedMessage message =
         verify_message(params.message, expectation, "SAMLRequest", verification);
-    check_logout(message, Unsolicited{.issuer = params.issuer});
-    return logout_request_content(message);
+    check_logout(message, Unsolicited{.issuer = params.issuer}, make_check_policy(now));
+    return logout_request_content(message, make_content_policy());
 }
 
 VerifiedLogoutResponse logout_response_verify(const LogoutResponseVerifyParams &params) {
     Expectation expectation = Expectation::for_logout("LogoutResponse", params.issuer);
-    VerificationPolicy verification = make_verification_policy(now_seconds());
+    int64_t now = now_seconds();
+    VerificationPolicy verification = make_verification_policy(now);
     VerifiedMessage message =
         verify_message(params.message, expectation, "SAMLResponse", verification);
-    check_logout(message, Solicited{.request_id = params.request_id, .issuer = params.issuer});
+    check_logout(message, Solicited{.request_id = params.request_id, .issuer = params.issuer},
+                 make_check_policy(now));
     return logout_response_content(message);
 }

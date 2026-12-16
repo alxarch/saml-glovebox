@@ -26,6 +26,7 @@ const std::string BASE_ID =
 const std::string AUTHZ_DECISION =
     "<saml:AuthzDecisionStatement Resource=\"r\" Decision=\"Permit\">"
     "<saml:Action Namespace=\"n\">a</saml:Action></saml:AuthzDecisionStatement>";
+const profiles::Selection TEST_PROFILES;
 
 std::string response(const std::string &content) {
     return "<samlp:Response " + NAMESPACES +
@@ -70,7 +71,9 @@ AuthnRequestDetails parse_authn_request(const std::string &content,
 
 LogoutRequestDetails parse_logout_request(const std::string &content) {
     VerifiedMessage verified = message(logout_request(content), true);
-    return LogoutRequestDetails::from_element(verified, xml::root_of(verified.document.get()));
+    ContentPolicy policy = {.profiles = TEST_PROFILES};
+    return LogoutRequestDetails::from_element(verified, xml::root_of(verified.document.get()),
+                                              policy);
 }
 
 Assertion parse_response_assertion(const std::string &content, const std::string &attributes = "") {

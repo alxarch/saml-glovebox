@@ -4,6 +4,8 @@
 #include <stdexcept>
 
 #include "build.hpp"
+#include "checks.hpp"
+#include "content.hpp"
 #include "descriptor_file.hpp"
 #include "descriptor_model.hpp"
 #include "descriptor_rules.hpp"
@@ -63,6 +65,27 @@ VerificationPolicy make_verification_policy(int64_t now) {
         .decrypt_signed_only = state.settings.decrypt_signed_only,
         .decryption = state.decryption,
         .metadata = make_metadata_policy(now),
+    };
+}
+
+CheckPolicy make_check_policy(int64_t now) {
+    return {
+        .local_entity = state.entity,
+        .clock_skew_seconds = state.settings.clock_skew_seconds,
+        .max_message_age_seconds = state.settings.max_message_age_seconds,
+        .allow_unsolicited = state.settings.allow_unsolicited,
+        .enforce_audience = state.settings.enforce_audience,
+        .enforce_destination_when_signed = state.settings.enforce_destination_when_signed,
+        .enforce_authn_statement = state.settings.enforce_authn_statement,
+        .now = now,
+    };
+}
+
+ContentPolicy make_content_policy() {
+    return {
+        .profiles = state.settings.profile,
+        .local_role = state.entity.role,
+        .clock_skew_seconds = state.settings.clock_skew_seconds,
     };
 }
 

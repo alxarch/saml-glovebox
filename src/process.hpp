@@ -16,6 +16,8 @@
 struct SamlDescriptor;
 struct MetadataPolicy;
 struct VerificationPolicy;
+struct CheckPolicy;
+struct ContentPolicy;
 
 struct ProcessState {
     Settings settings;
@@ -67,6 +69,12 @@ MetadataPolicy make_metadata_policy(int64_t now);
 
 // The verification policy of the started process with the time `now`.
 VerificationPolicy make_verification_policy(int64_t now);
+
+// The checks policy of the started process with the time `now`.
+CheckPolicy make_check_policy(int64_t now);
+
+// The content policy of the started process.
+ContentPolicy make_content_policy();
 
 // Gives the limits of the settings their default values (SPECIFICATION.md, section 11), for
 // a command that reads XML with the rules of the process but does not start it:
