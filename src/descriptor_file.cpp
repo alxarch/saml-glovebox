@@ -18,7 +18,9 @@ std::string descriptor_problems_text(const std::string &path,
             text += "; ";
         }
         text += problem.code + ": ";
-        if (!problem.pointer.empty()) {
+        if (problem.xml_path.has_value()) {
+            text += "at " + problem.xml_path.value() + ": ";
+        } else if (!problem.pointer.empty()) {
             text += "at " + problem.pointer + ": ";
         }
         text += problem.message;

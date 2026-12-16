@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,7 +22,26 @@ struct Marked {
     std::vector<bool> used;
     // The name of the element, for a message.
     std::string where;
+    // The position of the element in the document, for an error message. It stays until
+    // the last copy of this Marked is gone.
+    std::shared_ptr<class XmlPath> path;
 };
+
+// The position of the element of the strict reader that is being read, as the names of the
+// elements from the root, each with its namespace. The nested readers push and pop it.
+class XmlPath {
+  public:
+    explicit XmlPath(xml::Node element);
+    ~XmlPath();
+    XmlPath(const XmlPath &) = delete;
+    XmlPath &operator=(const XmlPath &) = delete;
+
+  private:
+    std::string previous;
+};
+
+// The path of the element that the reader is at, or "" outside the reader.
+std::string current_xml_path();
 
 // The children of an element in the order of the XML schema. `next` is the position of
 // the first child that the reader did not take.

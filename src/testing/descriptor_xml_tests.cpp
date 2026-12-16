@@ -367,3 +367,56 @@ TEST_CASE("descriptor XML cases") {
         }
     }
 }
+
+TEST_CASE("descriptor XML errors keep the XML path and the wrapped rule") {
+    static const char descriptor_sp_all_members[] = {
+#embed "fixtures/descriptor_xml/sp_all_members.xml" suffix(, '\0')
+    };
+    using Action = XmlMutation::Action;
+    const std::vector<profiles::Profile> conforms_to = {profiles::WEB_SSO};
+
+    const XmlMutation unknown_element = {
+        .action = Action::INSERT_BEFORE_FRAGMENT,
+        .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat",
+        .fragment = R"XML(
+            <md:ManageNameIDService
+                Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+                Location="https://sp.example.org/m"/>
+        )XML",
+    };
+    const std::string unknown = mutate_test_xml(descriptor_sp_all_members, {unknown_element});
+    bool refused = false;
+    try {
+        (void)read_xml(unknown, conforms_to);
+    } catch (const DescriptorError &error) {
+        refused = true;
+        CHECK_EQ(error.problem.code, "descriptor-XML-01");
+        CHECK(error.problem.xml_path.has_value());
+        if (error.problem.xml_path.has_value()) {
+            CHECK(error.problem.xml_path.value().find("EntityDescriptor") != std::string::npos);
+            CHECK(error.problem.xml_path.value().find("SPSSODescriptor") != std::string::npos);
+        }
+    }
+    CHECK(refused);
+
+    const XmlMutation duplicate_index = {
+        .action = Action::SET_ATTRIBUTE,
+        .xpath = "(//md:AssertionConsumerService)[2]",
+        .name = "index",
+        .value = "0",
+    };
+    const std::string rule = mutate_test_xml(descriptor_sp_all_members, {duplicate_index});
+    bool refused_rule = false;
+    try {
+        (void)read_xml(rule, conforms_to);
+    } catch (const DescriptorError &error) {
+        refused_rule = true;
+        CHECK_EQ(error.problem.code, "descriptor-XML-16");
+        CHECK(error.problem.origin_code.has_value());
+        if (error.problem.origin_code.has_value()) {
+            CHECK_EQ(error.problem.origin_code.value(), "descriptor-INDEX-01");
+        }
+        CHECK(!error.problem.pointer.empty());
+    }
+    CHECK(refused_rule);
+}

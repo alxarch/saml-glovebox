@@ -236,7 +236,8 @@ static void expect_valid(const SamlDescriptor &descriptor) {
     if (!problems.empty()) {
         throw DescriptorError{{.code = "descriptor-XML-16",
                                .pointer = problems[0].pointer,
-                               .message = problems[0].code + ": " + problems[0].message}};
+                               .message = problems[0].code + ": " + problems[0].message,
+                               .origin_code = problems[0].code}};
     }
 }
 
@@ -321,6 +322,7 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
 }
 
 ReadDescriptor read_descriptor(xml::Node root, const std::vector<profiles::Profile> &conforms_to) {
+    XmlPath root_path(root);
     if (root.name() != xml::MD.EntityDescriptor) {
         throw xml_error("02", "the root is not md:EntityDescriptor");
     }
