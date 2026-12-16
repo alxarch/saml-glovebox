@@ -74,5 +74,8 @@ Expectation policy_expectation(SignaturePolicy policy);
 std::string padded_message(size_t size);
 void check_signature_algorithm(const VerifiedMessage &message, SignatureMethod method,
                                DigestMethod digest);
+const VerifiedSignature &single_signature(const VerifiedMessage &message);
+const RemovedElement &single_removed(const VerifiedMessage &message);
+xml::Node single_top_assertion(const VerifiedMessage &message);
 std::optional<SignatureReason> signature_invalid_reason(const std::string &xml);
 void expect_signature_invalid(const std::string &xml, SignatureReason reason);
