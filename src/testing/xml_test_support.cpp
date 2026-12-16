@@ -137,16 +137,10 @@ xmlNode *parse_fragment(xmlNode *context, std::string_view fragment) {
 }
 
 std::string fragment_of(const XmlMutation &mutation) {
-    if (mutation.fragment != nullptr && !mutation.raw_fragment.empty()) {
-        throw std::runtime_error("a mutation has both a fragment element and a raw fragment");
-    }
-    if (mutation.fragment != nullptr) {
-        return xml_element_fragment(*mutation.fragment);
-    }
-    if (mutation.raw_fragment.empty()) {
+    if (mutation.fragment.empty()) {
         throw std::runtime_error("a fragment mutation has no fragment");
     }
-    return std::string(mutation.raw_fragment);
+    return mutation.fragment;
 }
 
 // Detaches one node of the parsed fragment list from the list.

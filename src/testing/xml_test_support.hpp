@@ -34,11 +34,10 @@ struct XmlMutation {
     std::string xpath;
     std::string name;
     std::string value;
-    // The fragment of an insertion or replacement, as struct-DOM data. `raw_fragment` is for
-    // XML that the test constructs as a string (for example a malformed fragment or a
-    // transformed fixture) and must not be used for a static test fragment.
-    const xml::Element *fragment = nullptr;
-    std::string_view raw_fragment = {};
+    // The XML fragment of an insertion or replacement. Use the XML raw string delimiter:
+    // R"XML(<foo/>)XML". A multiline fragment starts on the line after the opening
+    // delimiter, and its closing delimiter is on its own line.
+    std::string fragment;
 };
 
 // Parses a fixture with the rules of an incoming message. The test document must be valid
