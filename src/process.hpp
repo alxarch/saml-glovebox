@@ -18,6 +18,7 @@ struct MetadataPolicy;
 struct VerificationPolicy;
 struct CheckPolicy;
 struct ContentPolicy;
+struct SigningContext;
 
 struct ProcessState {
     Settings settings;
@@ -75,6 +76,9 @@ CheckPolicy make_check_policy(int64_t now);
 
 // The content policy of the started process.
 ContentPolicy make_content_policy();
+
+// The signing context of the started process.
+SigningContext make_signing_context();
 
 // Gives the limits of the settings their default values (SPECIFICATION.md, section 11), for
 // a command that reads XML with the rules of the process but does not start it:

@@ -15,12 +15,23 @@
 #include "descriptor.hpp"
 #include "handles.hpp"
 #include "keys.hpp"
+#include "limits.hpp"
 #include "types.hpp"
 #include "xml/writer.hpp"
 
 // A new ID for a message or an assertion: "_" and 40 hexadecimal digits from the random
 // generator of OpenSSL.
 std::string new_id();
+
+// The local signing key and the data that the signatures use. The caller gives every
+// value: the building layer reads no process state.
+struct SigningContext {
+    const RoleDescriptor &local_entity;
+    const std::vector<PrivateKey> &keys;
+    const SigningPair &signing_pair;
+    RsaPadding rsa_padding = RsaPadding::PKCS1;
+    const Limits &limits;
+};
 
 // The present time plus `offset_seconds` as SAML text in UTC: "2026-12-01T10:00:00Z".
 std::string utc_text(int64_t offset_seconds);
@@ -52,7 +63,7 @@ void sign_template(xmlNode *signature, const PrivateKey &key, const Certificate 
 // Signs the element of the document that has the ID `id`: an enveloped signature with
 // exclusive canonicalization, one reference to the element, and the signing certificate of
 // the local entity in ds:KeyInfo. The signature element is put after the saml:Issuer child.
-void sign_element(xmlDoc *document, const std::string &id);
+void sign_element(xmlDoc *document, const std::string &id, const SigningContext &context);
 
 // Signs the root of the document with `method` and `key`: an enveloped
 // signature with exclusive canonicalization, one reference with an empty URI (the whole
@@ -63,18 +74,18 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
 
 // Signs the root of the document as sign_root_with_key does, with the signing key of the
 // local entity and the algorithm of signing_signature_method.
-void sign_root(xmlDoc *document);
+void sign_root(xmlDoc *document, const SigningContext &context);
 
 // The algorithm of each signature that the process makes. ECDSA always uses SHA-256. An RSA
 // key uses SHA-256 with the padding of the setting signature.rsa_padding.
-SignatureMethod signing_signature_method();
+SignatureMethod signing_signature_method(const SigningContext &context);
 
 // The certificate of the signing key of the local entity: the first signing certificate of
 // the descriptor that has a key.
-const Certificate &signing_certificate();
+const Certificate &signing_certificate(const SigningContext &context);
 
 // The size in bits of the signing key of the local entity.
-int64_t signing_key_bits();
+int64_t signing_key_bits(const SigningContext &context);
 
 // The document as XML text in UTF-8.
 std::string serialize(xmlDoc *document);
@@ -90,7 +101,8 @@ enum class RootSignature : std::uint8_t {
 // root, with the signing certificate of the local entity. With REQUIRED, the root must have
 // a signature. Throws an internal error if the process would refuse its own message. A
 // redirect message has no signature in its XML; its query signature is not examined.
-void check_own_message(const std::string &xml, RootSignature root_signature);
+void check_own_message(const std::string &xml, RootSignature root_signature,
+                       const SigningContext &context);
 
 // One element to encrypt for a certificate of a peer.
 struct EncryptElement {
@@ -121,4 +133,5 @@ enum class QuerySignature : std::uint8_t {
 // ("SAMLRequest" or "SAMLResponse"), `relay_state` if it is not "", and, with SIGNED,
 // SigAlg and Signature with the signing key of the local entity.
 std::string encode_redirect(const std::string &xml, const std::string &field,
-                            const std::string &relay_state, QuerySignature signature);
+                            const std::string &relay_state, QuerySignature signature,
+                            const SigningContext &context);

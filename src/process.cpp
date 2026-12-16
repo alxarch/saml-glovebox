@@ -89,6 +89,19 @@ ContentPolicy make_content_policy() {
     };
 }
 
+SigningContext make_signing_context() {
+    if (!state.signing.has_value()) {
+        throw internal_error("signing_key", "the local entity has no signing key");
+    }
+    return {
+        .local_entity = state.entity,
+        .keys = state.keys,
+        .signing_pair = state.signing.value(),
+        .rsa_padding = state.settings.signature_rsa_padding,
+        .limits = state.settings.limits,
+    };
+}
+
 // descriptor-CONFORM-01: each profile that the settings name, for the default or for a
 // peer, is in `conforms_to`. web_sso is the base profile: each list has it.
 static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
@@ -193,8 +206,9 @@ void start_process(const Settings &settings) {
         throw StartError{"signature.rsa_padding is pss, but the signing key is not an RSA key "
                          "of 3072 bits at least"};
     }
+    SigningContext signing = make_signing_context();
     std::vector<DescriptorProblem> problems = descriptor_signing_method_problems(
-        local_entity_descriptor, signing_signature_method(), signing_key_bits());
+        local_entity_descriptor, signing_signature_method(signing), signing_key_bits(signing));
     if (!problems.empty()) {
         throw StartError{descriptor_problems_text(state.settings.descriptor, problems)};
     }

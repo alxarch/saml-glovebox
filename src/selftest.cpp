@@ -52,6 +52,7 @@ static void verify_fixed_vector() {
 // Signs a small response with the local key and verifies the serialized form with the
 // rules for an incoming message.
 static void verify_own_signature() {
+    const SigningContext signing = make_signing_context();
     xml::Element response = {
         .name = xml::SAMLP.Response,
         .attributes =
@@ -63,13 +64,13 @@ static void verify_own_signature() {
         .namespaces = MESSAGE_NAMESPACES,
         .children =
             {
-                {.name = xml::SAML.Issuer, .text = process_state().entity.entity_id},
+                {.name = xml::SAML.Issuer, .text = signing.local_entity.entity_id},
             },
     };
-    xml::Doc document = xml::build_document(response, limits());
-    sign_element(document.get(), "_selftest");
+    xml::Doc document = xml::build_document(response, signing.limits);
+    sign_element(document.get(), "_selftest", signing);
     std::string text = serialize(document.get());
-    check_own_message(text, RootSignature::REQUIRED);
+    check_own_message(text, RootSignature::REQUIRED, signing);
 }
 
 void run_self_test() {

@@ -151,7 +151,8 @@ struct MessageToEncode {
 // Signs the message if `sign` is true, checks the XML with the rules of the process, and
 // encodes it for the binding. For POST the XML signature is self-verified; for redirect
 // the query signature is made by encode_redirect and is not re-verified here.
-static EncodedMessage encode_message(const MessageToEncode &message) {
+static EncodedMessage encode_message(const MessageToEncode &message,
+                                     const SigningContext &signing) {
     EncodedMessage result = {
         .id = message.id,
         .issue_instant = message.issue_instant,
@@ -169,17 +170,18 @@ static EncodedMessage encode_message(const MessageToEncode &message) {
     if (message.binding == Binding::POST) {
         // The signature of this binding is in the XML.
         if (message.sign) {
-            sign_element(message.document, message.id);
+            sign_element(message.document, message.id, signing);
         }
         std::string xml = serialize(message.document);
-        check_own_message(xml, root_signature);
+        check_own_message(xml, root_signature, signing);
         result.encoded = encode_post(xml);
     } else {
         // The signature of this binding is for the query string. The XML has none.
         std::string xml = serialize(message.document);
-        check_own_message(xml, RootSignature::ALLOW_ABSENT);
+        check_own_message(xml, RootSignature::ALLOW_ABSENT, signing);
         result.query =
-            encode_redirect(xml, message.form_field, message.relay_state, query_signature);
+            encode_redirect(xml, message.form_field, message.relay_state, query_signature,
+                            signing);
     }
     return result;
 }
@@ -279,6 +281,7 @@ static xml::Element scoping_element(const Scoping &scoping) {
 EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
     expect_role(Role::SP);
     const ProcessState &state = process_state();
+    const SigningContext signing = make_signing_context();
     const AuthnRequestDetails &options = params.options;
 
     // The destination is the single sign-on service of the metadata of the identity
@@ -396,7 +399,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
         .form_field = "SAMLRequest",
         .relay_state = params.relay_state,
         .sign = sign,
-    });
+    }, signing);
 }
 
 // ---- response.create ----
@@ -675,6 +678,7 @@ static bool certificate_suits_key_transport(const Certificate &certificate,
 EncodedMessage response_create(const ResponseCreateParams &params) {
     expect_role(Role::IDP);
     const ProcessState &state = process_state();
+    const SigningContext signing = make_signing_context();
 
     // A response with the status "success" has assertions, and a different status has none.
     // A service provider must not get a success with no assertion from a mistake of the
@@ -779,13 +783,13 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
     // Order of the work: sign each assertion, encrypt it, sign the response.
     if (sign_assertions) {
         for (const std::string &assertion_id : assertion_ids) {
-            sign_element(document.get(), assertion_id);
+            sign_element(document.get(), assertion_id, signing);
         }
     }
     size_t encrypted_count = 0;
     if (encrypt) {
         // The signatures of the assertions cannot be examined after the encryption.
-        check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT);
+        check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT, signing);
         for (xml::Node assertion : xml::root_of(document.get()).children(xml::SAML.Assertion)) {
             encrypt_element({
                 .element = assertion.raw,
@@ -806,7 +810,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
         .destination = location,
         .form_field = "SAMLResponse",
         .sign = sign_response,
-    });
+    }, signing);
     result.assertion_ids = assertion_ids;
     result.encrypted = encrypted_count > 0;
     return result;
@@ -816,6 +820,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
 
 EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
     const ProcessState &state = process_state();
+    const SigningContext signing = make_signing_context();
     const profiles::Profile &profile = profiles::for_peer(state.settings.profile, params.peer);
     if (profiles::logout_needs_session_index(profile, state.entity.role) &&
         params.session_indexes.empty()) {
@@ -862,11 +867,12 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
         .relay_state = params.relay_state,
         // A logout message is always signed.
         .sign = true,
-    });
+    }, signing);
 }
 
 EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) {
     const ProcessState &state = process_state();
+    const SigningContext signing = make_signing_context();
     const profiles::Profile peer_profile = profiles::for_peer(state.settings.profile, params.peer);
     if (params.binding.has_value()) {
         profiles::check_logout_create(peer_profile, params.binding.value(),
@@ -905,5 +911,5 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
         .relay_state = params.relay_state,
         // A logout message is always signed.
         .sign = true,
-    });
+    }, signing);
 }
