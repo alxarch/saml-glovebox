@@ -283,6 +283,7 @@ ENV CLANG_TIDY=clang-tidy-22 CCACHE_COMPILERTYPE=clang
 RUN useradd --create-home --shell /bin/bash --uid 1000 vscode \
     && install -d -o vscode -g vscode /project \
     && install -d -o vscode -g vscode -m 0700 /home/vscode/.ssh
+ENV HOME=/home/vscode
 USER vscode
 WORKDIR /project
 

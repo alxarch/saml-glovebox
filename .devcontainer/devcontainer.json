@@ -7,15 +7,11 @@
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/project,type=bind",
   "workspaceFolder": "/project",
-  "mounts": [
-    "source=${localEnv:SSH_AUTH_SOCK},target=/ssh-agent,type=bind"
-  ],
   "remoteUser": "vscode",
   "remoteEnv": {
     "PYTHONPATH": "/project/python",
     "SAML_GLOVEBOX": "/project/build/saml-glovebox",
-    "SSH_AUTH_SOCK": "/ssh-agent",
-    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}"
+    "PATH": "${containerEnv:HOME}/.local/bin:${containerEnv:PATH}"
   },
   "forwardPorts": [4500],
   "portsAttributes": {
