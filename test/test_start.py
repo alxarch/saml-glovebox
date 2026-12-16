@@ -33,6 +33,7 @@ from harness import (
     key,
     key_descriptor,
     metadata_dir,
+    schema_path,
     signing_and_encryption_key,
     signing_key,
     sp_descriptor,
@@ -1429,9 +1430,7 @@ class SettingsTest(unittest.TestCase):
     def test_settings_schema_is_the_file_of_the_repository(self):
         status, error, output = start("schema", "settings")
         self.assertEqual((status, error), (0, ""))
-        with open(
-            os.path.join(os.path.dirname(__file__), "settings.schema.json")
-        ) as file:
+        with open(schema_path("settings.schema.json")) as file:
             self.assertEqual(output, file.read())
         schema = json.loads(output)
         self.assertEqual(schema["additionalProperties"], False)

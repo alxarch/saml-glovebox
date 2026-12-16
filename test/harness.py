@@ -7,6 +7,17 @@ import tempfile
 
 EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
 
+TEST_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+REPOSITORY_DIRECTORY = os.path.dirname(TEST_DIRECTORY)
+
+
+def schema_path(name):
+    """Return the path of a schema file beside the tests or in the repository root."""
+    beside_tests = os.path.join(TEST_DIRECTORY, name)
+    if os.path.exists(beside_tests):
+        return beside_tests
+    return os.path.join(REPOSITORY_DIRECTORY, name)
+
 # The command words of the jsonrpc commands (SPECIFICATION.md, section 4.1).
 SERVE = ["jsonrpc", "serve"]
 CHECK = ["jsonrpc", "check"]

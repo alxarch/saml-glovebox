@@ -17,8 +17,10 @@ import json
 import os
 import re
 
+from harness import schema_path
+
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
-SCHEMA_PATH = os.path.join(DIRECTORY, "descriptor.schema.json")
+SCHEMA_PATH = schema_path("descriptor.schema.json")
 EXAMPLES = os.path.join(DIRECTORY, "descriptor")
 
 # The profiles of the settings of saml-glovebox. Each one has a definition NAME_rules.
