@@ -366,17 +366,30 @@ std::string padded_message(size_t size) {
     return serialize_test_node(xmlDocGetRootElement(padded.get()));
 }
 
+const VerifiedSignature &single_signature(const VerifiedMessage &message) {
+    CHECK_EQ(message.signatures.size(), 1);
+    return message.signatures.at(0);
+}
+
+const RemovedElement &single_removed(const VerifiedMessage &message) {
+    CHECK_EQ(message.removed.size(), 1);
+    return message.removed.at(0);
+}
+
+xml::Node single_top_assertion(const VerifiedMessage &message) {
+    const std::vector<xml::Node> assertions = top_assertions(message);
+    CHECK_EQ(assertions.size(), 1);
+    return assertions.at(0);
+}
+
 void check_signature_algorithm(const VerifiedMessage &message, SignatureMethod method,
                                DigestMethod digest) {
-    CHECK_EQ(message.signatures.size(), 1);
-    if (message.signatures.size() == 1) {
-        const VerifiedSignature &signature = message.signatures[0];
-        CHECK_EQ(signature.algorithm, method);
-        const std::optional<DigestMethod> &actual = signature.digest;
-        CHECK(actual.has_value());
-        if (actual.has_value()) {
-            CHECK_EQ(actual.value(), digest);
-        }
+    const VerifiedSignature &signature = single_signature(message);
+    CHECK_EQ(signature.algorithm, method);
+    const std::optional<DigestMethod> &actual = signature.digest;
+    CHECK(actual.has_value());
+    if (actual.has_value()) {
+        CHECK_EQ(actual.value(), digest);
     }
 }
 

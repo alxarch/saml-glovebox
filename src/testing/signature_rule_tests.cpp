@@ -97,10 +97,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
         CHECK(certificate_bytes.has_value());
         if (certificate_bytes.has_value()) {
             Certificate certificate = certificate_from_der(certificate_bytes.value());
-            CHECK_EQ(certificates.signatures.size(), 1);
-            if (certificates.signatures.size() == 1) {
-                CHECK_EQ(certificates.signatures[0].certificate_sha256, certificate.sha256);
-            }
+            const VerifiedSignature &signature = single_signature(certificates);
+            CHECK_EQ(signature.certificate_sha256, certificate.sha256);
         }
     }
 
@@ -423,10 +421,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature algorithms and references") {
                   .root_signed);
         VerifiedMessage empty_uri =
             verify_post_message(encode_base64(signed_empty_uri), response_expectation());
-        CHECK_EQ(empty_uri.signatures.size(), 1);
-        if (empty_uri.signatures.size() == 1) {
-            CHECK_EQ(empty_uri.signatures[0].coverage.target, SignatureTarget::WHOLE_DOCUMENT);
-        }
+        const VerifiedSignature &signature = single_signature(empty_uri);
+        CHECK_EQ(signature.coverage.target, SignatureTarget::WHOLE_DOCUMENT);
     }
 }
 
@@ -480,10 +476,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed element ID limits") {
             const std::string document = mutate_test_xml(signed_extension, {set_id, set_uri});
             VerifiedMessage result =
                 verify_post_message(encode_base64(document), response_expectation());
-            CHECK_EQ(result.removed.size(), 1);
-            if (result.removed.size() == 1) {
-                CHECK_EQ(result.removed[0].reason, row.reason);
-            }
+            const RemovedElement &removed = single_removed(result);
+            CHECK_EQ(removed.reason, row.reason);
         }
     }
 }
@@ -660,11 +654,9 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed element cases") {
             const std::string document = mutate_test_xml(signed_extension, row.mutations);
             VerifiedMessage result =
                 verify_post_message(encode_base64(document), response_expectation());
-            CHECK_EQ(result.removed.size(), 1);
-            if (result.removed.size() == 1) {
-                CHECK_EQ(result.removed[0].name, "Signed");
-                CHECK_EQ(result.removed[0].reason, row.reason);
-            }
+            const RemovedElement &removed = single_removed(result);
+            CHECK_EQ(removed.name, "Signed");
+            CHECK_EQ(removed.reason, row.reason);
             CHECK_EQ(top_assertions(result).size(), 1);
         }
     }

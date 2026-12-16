@@ -324,43 +324,32 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed message verification") {
     CHECK_EQ(result.issuer, idp_entity_id);
     CHECK(result.root_signed);
     CHECK(result.removed.empty());
-    CHECK_EQ(result.signatures.size(), 1);
-    if (result.signatures.size() == 1) {
-        const VerifiedSignature &signature = result.signatures[0];
-        CHECK_EQ(signature.element, "Response");
-        CHECK_EQ(signature.id, "_r1");
-        CHECK_EQ(signature.algorithm, SignatureMethod::RSA_SHA256);
-        CHECK(signature.digest.has_value());
-        if (signature.digest.has_value()) {
-            CHECK_EQ(signature.digest.value(), DigestMethod::SHA256);
-        }
-        const std::optional<std::string> certificate_bytes = decode_base64(certificate_base64);
-        CHECK(certificate_bytes.has_value());
-        if (certificate_bytes.has_value()) {
-            Certificate certificate = certificate_from_der(certificate_bytes.value());
-            CHECK_EQ(signature.certificate_sha256, certificate.sha256);
-        }
+    const VerifiedSignature &signature = single_signature(result);
+    CHECK_EQ(signature.element, "Response");
+    CHECK_EQ(signature.id, "_r1");
+    CHECK_EQ(signature.algorithm, SignatureMethod::RSA_SHA256);
+    CHECK(signature.digest.has_value());
+    if (signature.digest.has_value()) {
+        CHECK_EQ(signature.digest.value(), DigestMethod::SHA256);
+    }
+    const std::optional<std::string> certificate_bytes = decode_base64(certificate_base64);
+    CHECK(certificate_bytes.has_value());
+    if (certificate_bytes.has_value()) {
+        Certificate certificate = certificate_from_der(certificate_bytes.value());
+        CHECK_EQ(signature.certificate_sha256, certificate.sha256);
     }
     CHECK_EQ(result.metadata.path, metadata_path(process_state().metadata_dir, idp_entity_id));
-    std::vector<xml::Node> assertions = top_assertions(result);
-    CHECK_EQ(assertions.size(), 1);
-    if (assertions.size() == 1) {
-        CHECK(!has_verified_signature(result, assertions[0]));
-    }
+    const xml::Node assertion = single_top_assertion(result);
+    CHECK(!has_verified_signature(result, assertion));
 
     VerifiedMessage assertion_result =
         verify_post_message(encoded_assertion, response_expectation());
     CHECK(!assertion_result.root_signed);
-    CHECK_EQ(assertion_result.signatures.size(), 1);
-    if (assertion_result.signatures.size() == 1) {
-        CHECK_EQ(assertion_result.signatures[0].element, "Assertion");
-        CHECK_EQ(assertion_result.signatures[0].id, "_a1");
-    }
-    std::vector<xml::Node> signed_assertions = top_assertions(assertion_result);
-    CHECK_EQ(signed_assertions.size(), 1);
-    if (signed_assertions.size() == 1) {
-        CHECK(has_verified_signature(assertion_result, signed_assertions[0]));
-    }
+    const VerifiedSignature &assertion_signature = single_signature(assertion_result);
+    CHECK_EQ(assertion_signature.element, "Assertion");
+    CHECK_EQ(assertion_signature.id, "_a1");
+    const xml::Node signed_assertion_node = single_top_assertion(assertion_result);
+    CHECK(has_verified_signature(assertion_result, signed_assertion_node));
 
     VerifiedMessage spaced =
         verify_post_message(whitespace_base64(encoded), response_expectation());
@@ -640,12 +629,10 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
     VerifiedMessage none =
         verify_post_message(encode_base64(unsigned_assertion), response_expectation());
     CHECK(top_assertions(none).empty());
-    CHECK_EQ(none.removed.size(), 1);
-    if (none.removed.size() == 1) {
-        CHECK_EQ(none.removed[0].name, "Assertion");
-        CHECK_EQ(none.removed[0].id, "_a1");
-        CHECK_EQ(none.removed[0].reason, SignatureReason::NOT_SIGNED);
-    }
+    const RemovedElement &none_removed = single_removed(none);
+    CHECK_EQ(none_removed.name, "Assertion");
+    CHECK_EQ(none_removed.id, "_a1");
+    CHECK_EQ(none_removed.reason, SignatureReason::NOT_SIGNED);
 
     expect_verify_refused(encode_base64(signed_assertion),
                           policy_expectation(SignaturePolicy::RESPONSE), CODE_SIGNATURE,
@@ -657,10 +644,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
     VerifiedMessage assertion_policy = verify_post_message(
         encode_base64(signed_response), policy_expectation(SignaturePolicy::ASSERTIONS));
     CHECK(top_assertions(assertion_policy).empty());
-    CHECK_EQ(assertion_policy.removed.size(), 1);
-    if (assertion_policy.removed.size() == 1) {
-        CHECK_EQ(assertion_policy.removed[0].reason, SignatureReason::NOT_SIGNED);
-    }
+    const RemovedElement &assertion_policy_removed = single_removed(assertion_policy);
+    CHECK_EQ(assertion_policy_removed.reason, SignatureReason::NOT_SIGNED);
     VerifiedMessage signed_assertion_policy = verify_post_message(
         encode_base64(signed_assertion), policy_expectation(SignaturePolicy::ASSERTIONS));
     CHECK_EQ(top_assertions(signed_assertion_policy).size(), 1);
@@ -672,36 +657,25 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
     VerifiedMessage signed_advice =
         verify_post_message(encode_base64(signed_assertion_advice), response_expectation());
     CHECK(signed_advice.removed.empty());
-    std::vector<xml::Node> signed_advice_assertions = top_assertions(signed_advice);
-    CHECK_EQ(signed_advice_assertions.size(), 1);
-    if (signed_advice_assertions.size() == 1) {
-        CHECK(signed_advice_assertions[0].all_text().find("advice@example.org") !=
-              std::string::npos);
-    }
+    const xml::Node signed_advice_assertion = single_top_assertion(signed_advice);
+    CHECK(signed_advice_assertion.all_text().find("advice@example.org") != std::string::npos);
 
     const std::string unsigned_advice_document =
         mutate_test_xml(signed_assertion_advice, {remove_assertion_signature});
     VerifiedMessage unsigned_advice =
         verify_post_message(encode_base64(unsigned_advice_document), response_expectation());
     CHECK(top_assertions(unsigned_advice).empty());
-    CHECK_EQ(unsigned_advice.removed.size(), 1);
-    if (unsigned_advice.removed.size() == 1) {
-        CHECK_EQ(unsigned_advice.removed[0].id, "_a1");
-    }
+    const RemovedElement &unsigned_advice_removed = single_removed(unsigned_advice);
+    CHECK_EQ(unsigned_advice_removed.id, "_a1");
 
     VerifiedMessage bad_advice =
         verify_post_message(encode_base64(signed_assertion_bad_advice), response_expectation());
-    CHECK_EQ(bad_advice.removed.size(), 1);
-    if (bad_advice.removed.size() == 1) {
-        CHECK_EQ(bad_advice.removed[0].name, "Assertion");
-        CHECK_EQ(bad_advice.removed[0].id, "_advice");
-        CHECK_EQ(bad_advice.removed[0].reason, SignatureReason::NOT_VERIFIED);
-    }
-    std::vector<xml::Node> bad_advice_assertions = top_assertions(bad_advice);
-    CHECK_EQ(bad_advice_assertions.size(), 1);
-    if (bad_advice_assertions.size() == 1) {
-        CHECK_EQ(bad_advice_assertions[0].all_text().find("advice@example.org"), std::string::npos);
-    }
+    const RemovedElement &bad_advice_removed = single_removed(bad_advice);
+    CHECK_EQ(bad_advice_removed.name, "Assertion");
+    CHECK_EQ(bad_advice_removed.id, "_advice");
+    CHECK_EQ(bad_advice_removed.reason, SignatureReason::NOT_VERIFIED);
+    const xml::Node bad_advice_assertion = single_top_assertion(bad_advice);
+    CHECK_EQ(bad_advice_assertion.all_text().find("advice@example.org"), std::string::npos);
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
@@ -807,12 +781,10 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
         VerifiedMessage wrong_namespace = verify_post_message(
             encode_base64(response_wrong_signature_namespace), response_expectation());
         CHECK(top_assertions(wrong_namespace).empty());
-        CHECK_EQ(wrong_namespace.removed.size(), 1);
-        if (wrong_namespace.removed.size() == 1) {
-            CHECK_EQ(wrong_namespace.removed[0].name, "Assertion");
-            CHECK_EQ(wrong_namespace.removed[0].id, "_a1");
-            CHECK_EQ(wrong_namespace.removed[0].reason, SignatureReason::NOT_SIGNED);
-        }
+        const RemovedElement &removed = single_removed(wrong_namespace);
+        CHECK_EQ(removed.name, "Assertion");
+        CHECK_EQ(removed.id, "_a1");
+        CHECK_EQ(removed.reason, SignatureReason::NOT_SIGNED);
     }
 
     SUBCASE("namespace-qualified ID attribute") {
