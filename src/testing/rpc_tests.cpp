@@ -11,26 +11,27 @@
 #include "../refusal.hpp"
 #include "../rpc/rpc.hpp"
 
-TEST_CASE("rpc request loop") {
-    const auto run_child = [] {
-        const pid_t child = fork();
-        if (child < 0) {
-            throw std::runtime_error("cannot fork for the request-loop test");
-        }
-        if (child == 0) {
-            (void)rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.throw"})");
-            _exit(0);
-        }
-        int status = 0;
-        if (waitpid(child, &status, 0) != child) {
-            throw std::runtime_error("cannot wait for the request-loop test");
-        }
-        if (!WIFEXITED(status)) {
-            return -1;
-        }
-        return WEXITSTATUS(status);
-    };
+// Runs the request loop in a child process and returns its exit status.
+static int run_child() {
+    const pid_t child = fork();
+    if (child < 0) {
+        throw std::runtime_error("cannot fork for the request-loop test");
+    }
+    if (child == 0) {
+        (void)rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.throw"})");
+        _exit(0);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) != child) {
+        throw std::runtime_error("cannot wait for the request-loop test");
+    }
+    if (!WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
 
+TEST_CASE("rpc request loop") {
     SUBCASE("an unexpected exception stops with the unexpected status") {
         CHECK_EQ(run_child(), EXIT_UNEXPECTED);
     }

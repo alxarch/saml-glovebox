@@ -25,6 +25,65 @@
 #include "signature_support.hpp"
 #include "xml_test_support.hpp"
 
+// The settings of a metadata trust with the given certificates.
+static Settings signed_metadata_settings(const std::vector<std::string> &certificates) {
+    Settings settings = fixture_settings();
+    settings.metadata_trust = MetadataTrust::SIGNED;
+    settings.metadata_trust_certificates = certificates;
+    return settings;
+}
+
+// Checks that verification refuses metadata with the expected cause, entity and path.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
+static void expect_metadata_refused(const std::string &encoded, const std::string &cause,
+                                    const std::string &entity) {
+    bool caught = false;
+    try {
+        (void)verify_post_message(encoded, response_expectation());
+    } catch (const Refusal &refusal) {
+        caught = true;
+        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_METADATA);
+        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), cause);
+        const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
+        CHECK(data != nullptr);
+        if (data != nullptr) {
+            CHECK_EQ(std::string(metadata_cause_text(data->cause)), cause);
+            CHECK_EQ(data->entity, entity);
+            CHECK_EQ(data->path, metadata_path(process_state().metadata_dir, entity));
+        }
+    } catch (...) {
+        caught = true;
+        CHECK(false);
+    }
+    CHECK(caught);
+}
+
+// Sets the modification time of the metadata file.
+static void set_metadata_age(const std::string &path, time_t time) {
+    utimbuf times{.actime = time, .modtime = time};
+    if (utime(path.c_str(), &times) != 0) {
+        throw std::runtime_error("cannot set the time of " + path);
+    }
+}
+
+// Returns the sorted names of the files in a directory.
+static std::vector<std::string> directory_entries(const std::string &path) {
+    DIR *directory = opendir(path.c_str());
+    if (directory == nullptr) {
+        throw std::runtime_error("cannot list " + path);
+    }
+    std::vector<std::string> entries;
+    while (dirent *entry = readdir(directory)) {
+        const std::string name = entry->d_name;
+        if (name != "." && name != "..") {
+            entries.push_back(name);
+        }
+    }
+    closedir(directory);
+    std::sort(entries.begin(), entries.end());
+    return entries;
+}
+
 TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
@@ -48,13 +107,6 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
 #embed "fixtures/fixture_other_certificate.b64" suffix(, '\0')
     };
     using Action = XmlMutation::Action;
-
-    const auto signed_metadata_settings = [](const std::vector<std::string> &certificates) {
-        Settings settings = fixture_settings();
-        settings.metadata_trust = MetadataTrust::SIGNED;
-        settings.metadata_trust_certificates = certificates;
-        return settings;
-    };
 
     start_signature_fixture();
 
@@ -149,30 +201,6 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     };
     using Action = XmlMutation::Action;
 
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-    const auto expect_metadata_refused = [](const std::string &encoded, const std::string &cause,
-                                            const std::string &entity) {
-        bool caught = false;
-        try {
-            (void)verify_post_message(encoded, response_expectation());
-        } catch (const Refusal &refusal) {
-            caught = true;
-            CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_METADATA);
-            CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), cause);
-            const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
-            CHECK(data != nullptr);
-            if (data != nullptr) {
-                CHECK_EQ(std::string(metadata_cause_text(data->cause)), cause);
-                CHECK_EQ(data->entity, entity);
-                CHECK_EQ(data->path, metadata_path(process_state().metadata_dir, entity));
-            }
-        } catch (...) {
-            caught = true;
-            CHECK(false);
-        }
-        CHECK(caught);
-    };
-
     start_signature_fixture();
 
     Settings base = fixture_settings();
@@ -226,13 +254,6 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     }
 
     SUBCASE("metadata file age") {
-        const auto set_metadata_age = [](const std::string &path, time_t time) {
-            utimbuf times{.actime = time, .modtime = time};
-            if (utime(path.c_str(), &times) != 0) {
-                throw std::runtime_error("cannot set the time of " + path);
-            }
-        };
-
         set_metadata_age(metadata_file, std::time(nullptr) - 3700);
         expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
         set_metadata_age(metadata_file, std::time(nullptr) - 3500);
@@ -378,23 +399,6 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     }
 
     SUBCASE("metadata reads do not change the file") {
-        const auto directory_entries = [](const std::string &path) {
-            DIR *directory = opendir(path.c_str());
-            if (directory == nullptr) {
-                throw std::runtime_error("cannot list " + path);
-            }
-            std::vector<std::string> entries;
-            while (dirent *entry = readdir(directory)) {
-                const std::string name = entry->d_name;
-                if (name != "." && name != "..") {
-                    entries.push_back(name);
-                }
-            }
-            closedir(directory);
-            std::sort(entries.begin(), entries.end());
-            return entries;
-        };
-
         const size_t metadata_file_limit = size_t{1024} * 1024;
         write_file(metadata_file, idp_metadata);
         const std::vector<std::string> entries_before =
