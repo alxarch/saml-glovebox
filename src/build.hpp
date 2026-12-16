@@ -31,10 +31,11 @@ struct SigningContext {
     const SigningPair &signing_pair;
     RsaPadding rsa_padding = RsaPadding::PKCS1;
     const Limits &limits;
+    int64_t now = 0;
 };
 
-// The present time plus `offset_seconds` as SAML text in UTC: "2026-12-01T10:00:00Z".
-std::string utc_text(int64_t offset_seconds);
+// `now` plus `offset_seconds` as SAML text in UTC: "2026-12-01T10:00:00Z".
+std::string utc_text(int64_t now, int64_t offset_seconds);
 
 // The declarations of the root of each message: `samlp` and `saml`.
 extern const std::vector<xml::Namespace> MESSAGE_NAMESPACES;

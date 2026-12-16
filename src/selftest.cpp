@@ -12,6 +12,7 @@
 #include "refusal.hpp"
 #include "selftest_vector.hpp"
 #include "signature.hpp"
+#include "times.hpp"
 #include "xml/xml.hpp"
 
 // The fixed signature was made once with xmlsec1 and OpenSSL. Its key is not in the
@@ -52,14 +53,14 @@ static void verify_fixed_vector() {
 // Signs a small response with the local key and verifies the serialized form with the
 // rules for an incoming message.
 static void verify_own_signature() {
-    const SigningContext signing = make_signing_context();
+    const SigningContext signing = make_signing_context(now_seconds());
     xml::Element response = {
         .name = xml::SAMLP.Response,
         .attributes =
             {
                 {{"ID"}, "_selftest"},
                 {{"Version"}, "2.0"},
-                {{"IssueInstant"}, utc_text(0)},
+                {{"IssueInstant"}, utc_text(signing.now, 0)},
             },
         .namespaces = MESSAGE_NAMESPACES,
         .children =

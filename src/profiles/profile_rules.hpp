@@ -83,8 +83,9 @@ void check_required_attributes(Profile profile, const VerifiedMessage &message,
 // Rules of an outgoing message of the profile of the peer. `destination_binding` is the
 // binding of the endpoint that the create method selected. Throws invalid_params.
 void check_authn_request_create(const AuthnRequestCreateParams &params, Profile profile,
-                                Binding destination_binding);
-void check_response_create(const ResponseCreateParams &params, Profile profile);
+                                Binding destination_binding, const RoleDescriptor &local_entity);
+void check_response_create(const ResponseCreateParams &params, Profile profile,
+                           const RoleDescriptor &local_entity);
 // `request` is true for logout_request.create and false for logout_response.create.
 // The kind of logout message that a create method makes.
 enum class LogoutMessageKind : std::uint8_t {

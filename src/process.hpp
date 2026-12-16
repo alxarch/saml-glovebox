@@ -19,6 +19,7 @@ struct VerificationPolicy;
 struct CheckPolicy;
 struct ContentPolicy;
 struct SigningContext;
+struct CreationContext;
 
 struct ProcessState {
     Settings settings;
@@ -78,7 +79,10 @@ CheckPolicy make_check_policy(int64_t now);
 ContentPolicy make_content_policy();
 
 // The signing context of the started process.
-SigningContext make_signing_context();
+SigningContext make_signing_context(int64_t now);
+
+// The creation context of the started process with the time `now`.
+CreationContext make_creation_context(int64_t now);
 
 // Gives the limits of the settings their default values (SPECIFICATION.md, section 11), for
 // a command that reads XML with the rules of the process but does not start it:

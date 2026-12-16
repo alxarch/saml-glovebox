@@ -10,9 +10,16 @@
 #include "../json/encode.hpp"
 #include "../metadata_description.hpp"
 #include "../methods.hpp"
+#include "../process.hpp"
 #include "../refusal.hpp"
+#include "../times.hpp"
 
 namespace rpc {
+
+// The creation context of one request of a create method.
+static CreationContext creation_context() {
+    return make_creation_context(now_seconds());
+}
 
 void load_schema() {
     json::load_openrpc();
@@ -53,19 +60,20 @@ std::string call_method(const json::Request &request, const std::string &line) {
     }
     if (name == "authn_request.create") {
         AuthnRequestCreateParams decoded = json::decode_authn_request_create_params(line);
-        return json::encode_encoded_message(id, authn_request_create(decoded));
+        return json::encode_encoded_message(id, authn_request_create(decoded, creation_context()));
     }
     if (name == "response.create") {
         ResponseCreateParams decoded = json::decode_response_create_params(line);
-        return json::encode_encoded_message(id, response_create(decoded));
+        return json::encode_encoded_message(id, response_create(decoded, creation_context()));
     }
     if (name == "logout_request.create") {
         LogoutRequestCreateParams decoded = json::decode_logout_request_create_params(line);
-        return json::encode_encoded_message(id, logout_request_create(decoded));
+        return json::encode_encoded_message(id, logout_request_create(decoded, creation_context()));
     }
     if (name == "logout_response.create") {
         LogoutResponseCreateParams decoded = json::decode_logout_response_create_params(line);
-        return json::encode_encoded_message(id, logout_response_create(decoded));
+        return json::encode_encoded_message(id,
+                                            logout_response_create(decoded, creation_context()));
     }
     if (name == "metadata.describe") {
         MetadataDescribeParams decoded = json::decode_metadata_describe_params(line);

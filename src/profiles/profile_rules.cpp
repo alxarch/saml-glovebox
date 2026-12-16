@@ -9,7 +9,6 @@
 #include "../descriptor.hpp"
 #include "../keys.hpp"
 #include "../limits.hpp"
-#include "../process.hpp"
 #include "../refusal.hpp"
 #include "../settings.hpp"
 #include "../times.hpp"
@@ -738,7 +737,8 @@ static bool has_required_eidas_attribute(const EidasRequest &request, std::strin
     return false;
 }
 
-static void check_eidas_authn_request(const AuthnRequestCreateParams &params) {
+static void check_eidas_authn_request(const AuthnRequestCreateParams &params,
+                                      const RoleDescriptor &local_entity) {
     const AuthnRequestDetails &options = params.options;
     if (!options.eidas.has_value()) {
         throw invalid_params("eidas", "eidas-REQ-07",
@@ -819,7 +819,7 @@ static void check_eidas_authn_request(const AuthnRequestCreateParams &params) {
             }
         }
     }
-    const std::optional<SpType> &metadata_type = process_state().entity.sp_type;
+    const std::optional<SpType> &metadata_type = local_entity.sp_type;
     if (metadata_type.has_value() && request.sp_type.has_value()) {
         throw invalid_params("sp_type", "eidas-REQ-07",
                              "the metadata and the request must not both give SPType");
@@ -831,7 +831,8 @@ static void check_eidas_authn_request(const AuthnRequestCreateParams &params) {
 }
 
 void check_authn_request_create(const AuthnRequestCreateParams &params, Profile profile,
-                                Binding destination_binding) {
+                                Binding destination_binding,
+                                const RoleDescriptor &local_entity) {
     switch (profile) {
     case Profile::WEB_SSO:
         if (params.options.eidas.has_value()) {
@@ -866,7 +867,7 @@ void check_authn_request_create(const AuthnRequestCreateParams &params, Profile 
         return;
     }
     case Profile::EIDAS:
-        check_eidas_authn_request(params);
+        check_eidas_authn_request(params, local_entity);
         return;
     }
     throw internal_error("profile", "the profile has no authn request create rule");
@@ -974,7 +975,8 @@ static void check_eidas_response_create(const ResponseCreateParams &params) {
     }
 }
 
-void check_response_create(const ResponseCreateParams &params, Profile profile) {
+void check_response_create(const ResponseCreateParams &params, Profile profile,
+                           const RoleDescriptor &local_entity) {
     if (profile == Profile::EIDAS) {
         check_eidas_response_create(params);
         return;
@@ -1031,7 +1033,7 @@ void check_response_create(const ResponseCreateParams &params, Profile profile) 
         std::string_view scope(text);
         scope = scope.substr(scope.find('@') + 1);
         bool declared = false;
-        for (const std::string &item : process_state().entity.scopes) {
+        for (const std::string &item : local_entity.scopes) {
             if (item == scope) {
                 declared = true;
             }

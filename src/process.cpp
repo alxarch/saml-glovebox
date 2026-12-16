@@ -6,6 +6,7 @@
 #include "build.hpp"
 #include "checks.hpp"
 #include "content.hpp"
+#include "create.hpp"
 #include "descriptor_file.hpp"
 #include "descriptor_model.hpp"
 #include "descriptor_rules.hpp"
@@ -16,6 +17,7 @@
 #include "metadata.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
+#include "times.hpp"
 #include "verify.hpp"
 #include "xml/xml.hpp"
 
@@ -89,7 +91,7 @@ ContentPolicy make_content_policy() {
     };
 }
 
-SigningContext make_signing_context() {
+SigningContext make_signing_context(int64_t now) {
     if (!state.signing.has_value()) {
         throw internal_error("signing_key", "the local entity has no signing key");
     }
@@ -99,6 +101,19 @@ SigningContext make_signing_context() {
         .signing_pair = state.signing.value(),
         .rsa_padding = state.settings.signature_rsa_padding,
         .limits = state.settings.limits,
+        .now = now,
+    };
+}
+
+CreationContext make_creation_context(int64_t now) {
+    return {
+        .profiles = state.settings.profile,
+        .metadata = make_metadata_policy(now),
+        .signing = make_signing_context(now),
+        .response_signing = state.settings.response_signing,
+        .response_encryption = state.settings.response_encryption,
+        .response_encryption_algorithm = state.settings.response_encryption_algorithm,
+        .response_key_transport = state.settings.response_key_transport,
     };
 }
 
@@ -206,7 +221,7 @@ void start_process(const Settings &settings) {
         throw StartError{"signature.rsa_padding is pss, but the signing key is not an RSA key "
                          "of 3072 bits at least"};
     }
-    SigningContext signing = make_signing_context();
+    SigningContext signing = make_signing_context(now_seconds());
     std::vector<DescriptorProblem> problems = descriptor_signing_method_problems(
         local_entity_descriptor, signing_signature_method(signing), signing_key_bits(signing));
     if (!problems.empty()) {

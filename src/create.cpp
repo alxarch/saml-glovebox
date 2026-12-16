@@ -5,16 +5,23 @@
 #include "build.hpp"
 #include "files.hpp"
 #include "keys.hpp"
-#include "limits.hpp"
 #include "metadata.hpp"
-#include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
 #include "times.hpp"
+#include "words.hpp"
 #include "xml/xml.hpp"
 
 // ---- Small helpers ----
+
+// The local entity must have the role `role`.
+static void expect_local_role(const RoleDescriptor &entity, Role role) {
+    if (entity.role != role) {
+        throw method_not_for_role("the method is for a local entity with the role " +
+                                  std::string(role_text(role)));
+    }
+}
 
 // "true" or "false": the text of an xs:boolean attribute.
 static std::string bool_text(bool value) {
@@ -79,8 +86,8 @@ static Endpoint peer_endpoint(const PeerMetadata &metadata, EndpointKind kind,
 // ---- Elements that more than one message has ----
 
 // saml:Issuer with the entity ID of the local entity.
-static xml::Element issuer_element() {
-    return {.name = xml::SAML.Issuer, .text = process_state().entity.entity_id};
+static xml::Element issuer_element(const CreationContext &context) {
+    return {.name = xml::SAML.Issuer, .text = context.signing.local_entity.entity_id};
 }
 
 static xml::Element name_id_element(const NameId &value) {
@@ -191,9 +198,10 @@ static EncodedMessage encode_message(const MessageToEncode &message,
 // The location of the assertion consumer service of the local entity that gets the
 // response: the one with the index `index`, or the default one. The response comes with
 // HTTP-POST.
-static std::string local_consumer_service(const std::optional<int64_t> &index) {
+static std::string local_consumer_service(const std::optional<int64_t> &index,
+                                          const CreationContext &context) {
     std::vector<Endpoint> services;
-    for (const Endpoint &endpoint : process_state().entity.endpoints) {
+    for (const Endpoint &endpoint : context.signing.local_entity.endpoints) {
         if (endpoint.kind == EndpointKind::ASSERTION_CONSUMER_SERVICE &&
             endpoint.binding == Binding::POST) {
             services.push_back(endpoint);
@@ -278,24 +286,27 @@ static xml::Element scoping_element(const Scoping &scoping) {
     return element;
 }
 
-EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
-    expect_role(Role::SP);
-    const ProcessState &state = process_state();
-    const SigningContext signing = make_signing_context();
+EncodedMessage authn_request_create(const AuthnRequestCreateParams &params,
+                                    const CreationContext &context) {
+    expect_local_role(context.signing.local_entity, Role::SP);
     const AuthnRequestDetails &options = params.options;
 
     // The destination is the single sign-on service of the metadata of the identity
     // provider: the caller cannot send a request to a URL that the metadata does not have.
-    const profiles::Profile peer_profile = profiles::for_peer(state.settings.profile, params.idp);
+    const profiles::Profile peer_profile = profiles::for_peer(context.profiles, params.idp);
     if (params.binding.has_value()) {
-        profiles::check_authn_request_create(params, peer_profile, params.binding.value());
+        profiles::check_authn_request_create(params, peer_profile, params.binding.value(),
+                                             context.signing.local_entity);
     }
-    PeerMetadata metadata = load_peer_metadata(params.idp, make_metadata_policy(now_seconds()));
+    PeerMetadata metadata = load_peer_metadata(params.idp, context.metadata);
     Endpoint destination =
         peer_endpoint(metadata, EndpointKind::SINGLE_SIGN_ON_SERVICE, params.binding, params.idp);
-    profiles::check_authn_request_create(params, peer_profile, destination.binding);
-    bool sign = state.entity.authn_requests_signed || metadata.role.want_authn_requests_signed;
-    std::string consumer = local_consumer_service(options.assertion_consumer_service_index);
+    profiles::check_authn_request_create(params, peer_profile, destination.binding,
+                                         context.signing.local_entity);
+    bool sign = context.signing.local_entity.authn_requests_signed ||
+                metadata.role.want_authn_requests_signed;
+    std::string consumer =
+        local_consumer_service(options.assertion_consumer_service_index, context);
     const bool eidas = peer_profile == profiles::EIDAS;
 
     std::optional<std::string> protocol_binding;
@@ -313,7 +324,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
     }
 
     std::string id = new_id();
-    std::string issue_instant = utc_text(0);
+    std::string issue_instant = utc_text(context.signing.now, 0);
     xml::Element request = {
         .name = xml::SAMLP.AuthnRequest,
         .attributes =
@@ -331,7 +342,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
                  options.attribute_consuming_service_index.transform(number_text)},
             },
         .namespaces = MESSAGE_NAMESPACES,
-        .children = {issuer_element()},
+        .children = {issuer_element(context)},
     };
     // The other children, in the order of the SAML schema: Extensions, Subject,
     // NameIDPolicy, RequestedAuthnContext, Scoping.
@@ -341,8 +352,9 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
                                  "an eidas AuthnRequest needs the eidas member");
         }
         const EidasRequest &eidas_request = options.eidas.value();
-        std::optional<SpType> sp_type =
-            state.entity.sp_type.has_value() ? state.entity.sp_type : eidas_request.sp_type;
+        std::optional<SpType> sp_type = context.signing.local_entity.sp_type.has_value()
+                                           ? context.signing.local_entity.sp_type
+                                           : eidas_request.sp_type;
         if (!sp_type.has_value()) {
             throw invalid_params("sp_type", "eidas-REQ-07",
                                  "the metadata or the request must give SPType");
@@ -389,7 +401,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
         request.children.push_back(scoping_element(options.scoping.value()));
     }
 
-    xml::Doc document = xml::build_document(request, limits());
+    xml::Doc document = xml::build_document(request, context.signing.limits);
     return encode_message({
         .document = document.get(),
         .id = id,
@@ -399,7 +411,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
         .form_field = "SAMLRequest",
         .relay_state = params.relay_state,
         .sign = sign,
-    }, signing);
+    }, context.signing);
 }
 
 // ---- response.create ----
@@ -460,7 +472,7 @@ static xml::Element attribute_value_element(const AttributeValue &value) {
 
 // saml:Subject: the name ID, and one bearer confirmation for the destination.
 static xml::Element subject_element(const SubjectInput &subject, const std::string &destination,
-                                    const std::string &in_response_to) {
+                                    const std::string &in_response_to, int64_t now) {
     std::string recipient = subject.confirmation.recipient;
     if (recipient.empty()) {
         recipient = destination;
@@ -470,7 +482,7 @@ static xml::Element subject_element(const SubjectInput &subject, const std::stri
         .attributes =
             {
                 {{"Recipient"}, recipient},
-                {{"NotOnOrAfter"}, utc_text(subject.confirmation.lifetime_seconds)},
+                {{"NotOnOrAfter"}, utc_text(now, subject.confirmation.lifetime_seconds)},
                 {{"InResponseTo"}, text_if_not_empty(in_response_to)},
                 {{"Address"}, subject.confirmation.address},
             },
@@ -496,13 +508,13 @@ static xml::Element audience_restriction_element(const std::vector<std::string> 
 }
 
 // saml:Conditions: the times, and the audiences.
-static xml::Element conditions_element(const ConditionsInput &conditions) {
+static xml::Element conditions_element(const ConditionsInput &conditions, int64_t now) {
     xml::Element element = {
         .name = xml::SAML.Conditions,
         .attributes =
             {
-                {{"NotBefore"}, utc_text(-conditions.not_before_skew_seconds)},
-                {{"NotOnOrAfter"}, utc_text(conditions.lifetime_seconds)},
+                {{"NotBefore"}, utc_text(now, -conditions.not_before_skew_seconds)},
+                {{"NotOnOrAfter"}, utc_text(now, conditions.lifetime_seconds)},
             },
     };
     for (const std::vector<std::string> &audiences : conditions.audiences) {
@@ -525,7 +537,7 @@ static xml::Element conditions_element(const ConditionsInput &conditions) {
     return element;
 }
 
-static xml::Element authn_statement_element(const AuthnStatementInput &statement) {
+static xml::Element authn_statement_element(const AuthnStatementInput &statement, int64_t now) {
     // The caller gives the time: it has the time that its identity provider gave, and the
     // rules to decide if that time shows a new login. No default is correct, because the
     // present time can tell that an old login is new.
@@ -543,7 +555,9 @@ static xml::Element authn_statement_element(const AuthnStatementInput &statement
             {
                 {{"AuthnInstant"}, instant},
                 {{"SessionIndex"}, session_index},
-                {{"SessionNotOnOrAfter"}, statement.session_lifetime_seconds.transform(utc_text)},
+                {{"SessionNotOnOrAfter"},
+                 statement.session_lifetime_seconds.transform(
+                     [now](int64_t lifetime) { return utc_text(now, lifetime); })},
             },
     };
     // SAML: the locality is before the context.
@@ -582,24 +596,25 @@ static xml::Element authn_statement_element(const AuthnStatementInput &statement
 // One saml:Assertion with the ID `id`.
 static xml::Element assertion_element(const AssertionInput &input, const std::string &id,
                                       const std::string &destination,
-                                      const std::string &in_response_to) {
+                                      const std::string &in_response_to,
+                                      const CreationContext &context) {
     xml::Element assertion = {
         .name = xml::SAML.Assertion,
         .attributes =
             {
                 {{"ID"}, id},
                 {{"Version"}, "2.0"},
-                {{"IssueInstant"}, utc_text(0)},
+                {{"IssueInstant"}, utc_text(context.signing.now, 0)},
             },
         .children =
             {
-                issuer_element(),
-                subject_element(input.subject, destination, in_response_to),
-                conditions_element(input.conditions),
+                issuer_element(context),
+                subject_element(input.subject, destination, in_response_to, context.signing.now),
+                conditions_element(input.conditions, context.signing.now),
             },
     };
     for (const AuthnStatementInput &statement : input.authn_statements) {
-        assertion.children.push_back(authn_statement_element(statement));
+        assertion.children.push_back(authn_statement_element(statement, context.signing.now));
     }
     // The attributes, in one statement.
     if (!input.attributes.empty()) {
@@ -675,10 +690,9 @@ static bool certificate_suits_key_transport(const Certificate &certificate,
     return false;
 }
 
-EncodedMessage response_create(const ResponseCreateParams &params) {
-    expect_role(Role::IDP);
-    const ProcessState &state = process_state();
-    const SigningContext signing = make_signing_context();
+EncodedMessage response_create(const ResponseCreateParams &params,
+                               const CreationContext &context) {
+    expect_local_role(context.signing.local_entity, Role::IDP);
 
     // A response with the status "success" has assertions, and a different status has none.
     // A service provider must not get a success with no assertion from a mistake of the
@@ -706,21 +720,22 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
         }
     }
 
-    profiles::check_response_create(params, profiles::for_peer(state.settings.profile, params.sp));
+    profiles::check_response_create(params, profiles::for_peer(context.profiles, params.sp),
+                                    context.signing.local_entity);
 
     // The destination must be an assertion consumer service of the metadata of the service
     // provider: the caller cannot send a response to a different URL.
-    PeerMetadata metadata = load_peer_metadata(params.sp, make_metadata_policy(now_seconds()));
+    PeerMetadata metadata = load_peer_metadata(params.sp, context.metadata);
     std::string location = peer_consumer_service(metadata, params.destination, params.sp);
 
     // What to sign and if to encrypt, from the settings and the metadata.
     // A response with no assertion has no assertion to sign: sign the root with each
     // setting, so that no response is unsigned.
     bool sign_response =
-        state.settings.response_signing != ResponseSign::ASSERTIONS || params.assertions.empty();
+        context.response_signing != ResponseSign::ASSERTIONS || params.assertions.empty();
     // A POST response always signs its assertions: the Web SSO profile requires it.
     bool sign_assertions = true;
-    KeyTransportAlgorithm transport = state.settings.response_key_transport;
+    KeyTransportAlgorithm transport = context.response_key_transport;
     Certificate encryption_certificate;
     bool has_encryption_certificate = false;
     bool can_encrypt = false;
@@ -734,12 +749,12 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
             can_encrypt = true;
         }
     }
-    bool encrypt = state.settings.response_encryption != EncryptAssertions::NEVER;
+    bool encrypt = context.response_encryption != EncryptAssertions::NEVER;
     if (encrypt && !can_encrypt) {
         // A certificate that the key transport cannot use is not a reason to send the
         // assertion unencrypted: the operator selected the transport explicitly.
         if (has_encryption_certificate ||
-            state.settings.response_encryption == EncryptAssertions::REQUIRED) {
+            context.response_encryption == EncryptAssertions::REQUIRED) {
             throw metadata_error({
                 .cause = "no_certificate",
                 .message = "the metadata of the entity has no encryption certificate for the "
@@ -752,7 +767,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
     }
 
     std::string id = new_id();
-    std::string issue_instant = utc_text(0);
+    std::string issue_instant = utc_text(context.signing.now, 0);
     xml::Element response = {
         .name = xml::SAMLP.Response,
         .attributes =
@@ -764,7 +779,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
                 {{"InResponseTo"}, text_if_not_empty(params.in_response_to)},
             },
         .namespaces = MESSAGE_NAMESPACES,
-        .children = {issuer_element()},
+        .children = {issuer_element(context)},
     };
     if (!params.extensions.empty()) {
         response.children.push_back({.name = xml::SAMLP.Extensions,
@@ -776,26 +791,27 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
         std::string assertion_id = new_id();
         assertion_ids.push_back(assertion_id);
         response.children.push_back(
-            assertion_element(input, assertion_id, location, params.in_response_to));
+            assertion_element(input, assertion_id, location, params.in_response_to, context));
     }
-    xml::Doc document = xml::build_document(response, limits());
+    xml::Doc document = xml::build_document(response, context.signing.limits);
 
     // Order of the work: sign each assertion, encrypt it, sign the response.
     if (sign_assertions) {
         for (const std::string &assertion_id : assertion_ids) {
-            sign_element(document.get(), assertion_id, signing);
+            sign_element(document.get(), assertion_id, context.signing);
         }
     }
     size_t encrypted_count = 0;
     if (encrypt) {
         // The signatures of the assertions cannot be examined after the encryption.
-        check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT, signing);
+        check_own_message(serialize(document.get()), RootSignature::ALLOW_ABSENT,
+                          context.signing);
         for (xml::Node assertion : xml::root_of(document.get()).children(xml::SAML.Assertion)) {
             encrypt_element({
                 .element = assertion.raw,
                 .wrapper_name = "EncryptedAssertion",
                 .certificate = encryption_certificate,
-                .data_algorithm = state.settings.response_encryption_algorithm,
+                .data_algorithm = context.response_encryption_algorithm,
                 .key_transport = transport,
             });
             encrypted_count++;
@@ -810,7 +826,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
         .destination = location,
         .form_field = "SAMLResponse",
         .sign = sign_response,
-    }, signing);
+    }, context.signing);
     result.assertion_ids = assertion_ids;
     result.encrypted = encrypted_count > 0;
     return result;
@@ -818,11 +834,10 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
 
 // ---- The logout create methods ----
 
-EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
-    const ProcessState &state = process_state();
-    const SigningContext signing = make_signing_context();
-    const profiles::Profile &profile = profiles::for_peer(state.settings.profile, params.peer);
-    if (profiles::logout_needs_session_index(profile, state.entity.role) &&
+EncodedMessage logout_request_create(const LogoutRequestCreateParams &params,
+                                     const CreationContext &context) {
+    const profiles::Profile &profile = profiles::for_peer(context.profiles, params.peer);
+    if (profiles::logout_needs_session_index(profile, context.signing.local_entity.role) &&
         params.session_indexes.empty()) {
         throw invalid_params(
             "session_index",
@@ -831,14 +846,14 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
     if (params.binding.has_value()) {
         profiles::check_logout_create(profile, params.binding.value(), profiles::LOGOUT_REQUEST);
     }
-    PeerMetadata metadata = load_peer_metadata(params.peer, make_metadata_policy(now_seconds()));
+    PeerMetadata metadata = load_peer_metadata(params.peer, context.metadata);
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
     profiles::check_logout_create(profile, service.binding, profiles::LOGOUT_REQUEST);
     std::string destination = service.location;
 
     std::string id = new_id();
-    std::string issue_instant = utc_text(0);
+    std::string issue_instant = utc_text(context.signing.now, 0);
     xml::Element request = {
         .name = xml::SAMLP.LogoutRequest,
         .attributes =
@@ -847,16 +862,16 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
                 {{"Version"}, "2.0"},
                 {{"IssueInstant"}, issue_instant},
                 {{"Destination"}, destination},
-                {{"NotOnOrAfter"}, utc_text(300)},
+                {{"NotOnOrAfter"}, utc_text(context.signing.now, 300)},
                 {{"Reason"}, params.reason},
             },
         .namespaces = MESSAGE_NAMESPACES,
-        .children = {issuer_element(), name_id_element(params.name_id)},
+        .children = {issuer_element(context), name_id_element(params.name_id)},
     };
     for (const std::string &session_index : params.session_indexes) {
         request.children.push_back({.name = xml::SAMLP.SessionIndex, .text = session_index});
     }
-    xml::Doc document = xml::build_document(request, limits());
+    xml::Doc document = xml::build_document(request, context.signing.limits);
     return encode_message({
         .document = document.get(),
         .id = id,
@@ -867,18 +882,17 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
         .relay_state = params.relay_state,
         // A logout message is always signed.
         .sign = true,
-    }, signing);
+    }, context.signing);
 }
 
-EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) {
-    const ProcessState &state = process_state();
-    const SigningContext signing = make_signing_context();
-    const profiles::Profile peer_profile = profiles::for_peer(state.settings.profile, params.peer);
+EncodedMessage logout_response_create(const LogoutResponseCreateParams &params,
+                                      const CreationContext &context) {
+    const profiles::Profile peer_profile = profiles::for_peer(context.profiles, params.peer);
     if (params.binding.has_value()) {
         profiles::check_logout_create(peer_profile, params.binding.value(),
                                       profiles::LOGOUT_RESPONSE);
     }
-    PeerMetadata metadata = load_peer_metadata(params.peer, make_metadata_policy(now_seconds()));
+    PeerMetadata metadata = load_peer_metadata(params.peer, context.metadata);
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
     profiles::check_logout_create(peer_profile, service.binding, profiles::LOGOUT_RESPONSE);
@@ -886,7 +900,7 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
     std::string destination = service.response_location.value_or(service.location);
 
     std::string id = new_id();
-    std::string issue_instant = utc_text(0);
+    std::string issue_instant = utc_text(context.signing.now, 0);
     xml::Element response = {
         .name = xml::SAMLP.LogoutResponse,
         .attributes =
@@ -898,9 +912,9 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
                 {{"InResponseTo"}, params.in_response_to},
             },
         .namespaces = MESSAGE_NAMESPACES,
-        .children = {issuer_element(), status_element(params.status)},
+        .children = {issuer_element(context), status_element(params.status)},
     };
-    xml::Doc document = xml::build_document(response, limits());
+    xml::Doc document = xml::build_document(response, context.signing.limits);
     return encode_message({
         .document = document.get(),
         .id = id,
@@ -911,5 +925,5 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
         .relay_state = params.relay_state,
         // A logout message is always signed.
         .sign = true,
-    }, signing);
+    }, context.signing);
 }

@@ -89,12 +89,13 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
 
 SelfMetadata metadata_self() {
     const ProcessState &state = process_state();
-    const SigningContext signing = make_signing_context();
     if (!state.settings.self_metadata_valid_for_seconds.has_value()) {
         throw method_not_found();
     }
+    int64_t now = now_seconds();
+    const SigningContext signing = make_signing_context(now);
     int64_t valid_until = self_metadata_valid_until(
-        now_seconds(), state.settings.self_metadata_valid_for_seconds.value());
+        now, state.settings.self_metadata_valid_for_seconds.value());
     DescriptorIssuance issuance = {.valid_until = utc_seconds_text(valid_until)};
     xml::Doc document = write_descriptor(local_descriptor(), issuance, limits());
     sign_root(document.get(), signing);

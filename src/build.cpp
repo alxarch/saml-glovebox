@@ -39,8 +39,8 @@ std::string new_id() {
     return id;
 }
 
-std::string utc_text(int64_t offset_seconds) {
-    return utc_seconds_text(now_seconds() + offset_seconds);
+std::string utc_text(int64_t now, int64_t offset_seconds) {
+    return utc_seconds_text(now + offset_seconds);
 }
 
 const std::vector<xml::Namespace> MESSAGE_NAMESPACES = {{"samlp", xml::NS_SAMLP},
