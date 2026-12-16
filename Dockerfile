@@ -376,26 +376,6 @@ RUN --mount=type=cache,id=saml-glovebox-ccache,target=/cache/ccache,sharing=lock
 FROM scratch AS cache-save
 COPY --from=cache-files /saved /
 
-# The headers that the compiler reads, for the editor of a developer: tools/editor-setup.py
-# writes them to .headers/ and makes compile_commands.json. flags.txt has the compiler
-# options of `make lint`, one on each line. Each directory in the options is copied to the
-# same path under /headers, with the symbolic links replaced by their files. The build does
-# not need this stage.
-FROM libraries AS header-files
-COPY Makefile /project/
-RUN set -eu; \
-    make --silent -C /project editor-flags >/flags.txt; \
-    mkdir /headers; \
-    mv /flags.txt /headers/flags.txt; \
-    cp -RL --parents /static/include /headers/; \
-    cp -RL --parents /src/reflect-cpp/include /headers/; \
-    sed -n -e 's/^-I//' -e '/^\//p' /headers/flags.txt | while read -r dir; do \
-      if [ ! -e "/headers${dir}" ]; then cp -RL --parents "${dir}" /headers/; fi; \
-    done
-
-FROM scratch AS headers
-COPY --from=header-files /headers /
-
 # The packages of the test images below, in one layer: the openssl and xmlsec1
 # commands, Python and the PostgreSQL client. No build tools and no Fil-C files.
 FROM ${DEBIAN_IMAGE} AS test-base

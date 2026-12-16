@@ -71,7 +71,6 @@ with neither the process refuses to start. `process.info` gives the effective
 | [docs/code-style.md](docs/code-style.md) | The rules that keep the C++ plain for a reader who does not write C++ |
 | [docs/check-schema.py](docs/check-schema.py) | Checks `openrpc.json`: references, and each example against its schema |
 | [docs/render-docs.py](docs/render-docs.py) | Writes one HTML page that shows `openrpc.json` for a person to read, from `docs/docs-template.html` |
-| [tools/editor-setup.py](tools/editor-setup.py) | Gives an editor the headers and the compiler options of the build (section Editor) |
 
 `openrpc.json` is in the executable: `saml-glovebox schema openrpc` and the method `rpc.discover` give
 it. The first command checks the document, and the second makes a page to read:
@@ -134,9 +133,24 @@ clang-format -i src/keys.cpp
 From the host, `devcontainer exec --workspace-folder . make test` runs a make target in the
 container. An editor with the Dev Containers extension opens the environment from
 `.devcontainer/devcontainer.json`; the configuration installs clangd 22 and the clangd
-extension for VS Code and writes `compile_commands.json`. The VS Code tasks `build`, `test`,
-`check` and `format` run the make targets in the container. The `dev` stage of the Dockerfile
-is the image of the container.
+extension for VS Code. `.devcontainer/post-create.sh` writes `compile_commands.json` and
+installs Codex CLI for the `vscode` user. `.devcontainer/codex-app-server.sh` starts
+`codex app-server --listen ws://127.0.0.1:4500` when the container starts, and VS Code
+forwards port 4500 to the host. The app server uses the container's credentials, so sign in
+once in the container's terminal, then connect from the host:
+
+```sh
+# In the container
+codex login
+
+# On the host
+codex --remote ws://127.0.0.1:4500
+```
+
+In the container, `.devcontainer/codex-app-server.sh` accepts `start`, `stop`, `restart` and
+`status`. Restart the server after signing in if it was already running. The VS Code tasks
+`build`, `test`, `check` and `format` run the make targets in the container. The `dev` stage
+of the Dockerfile is the image of the container.
 
 Pass variables to make as usual; for example
 `devcontainer exec --workspace-folder . make VERSION=1.2.3 build`.
@@ -310,28 +324,18 @@ instrumented executable does not link (SPECIFICATION.md, section 15.5).
 
 ## Editor
 
-The headers of the libraries and of Fil-C are in the dev container and in the build image.
-To write `compile_commands.json`, run:
+The headers of the libraries and of Fil-C are in the dev container. The dev container
+configuration runs `.devcontainer/post-create.sh` when it creates the container. The script
+runs `make compile-commands`, which writes `compile_commands.json` with the sources of
+`ALL_SOURCES` and the compiler options of `make editor-flags`.
+
+To write `compile_commands.json` again, run in the container:
 
 ```sh
-python3 tools/editor-setup.py
+make compile-commands
 ```
 
-In the dev container, the script obtains the compiler options of `make editor-flags`. The
-dev container configuration runs the script when it creates the container and installs the
-clangd extension for VS Code. For an editor outside the container, the script builds the
-Dockerfile target `headers` into `.headers/` and writes `compile_commands.json` with the
-compiler options of `make lint`, with each image path changed to its path in `.headers/`.
-
-Git ignores `.headers/` and `compile_commands.json`. An editor with clangd finds
-`compile_commands.json` by itself. For the Microsoft C/C++
-extension of VS Code, add this line to the configuration in `.vscode/c_cpp_properties.json`:
-
-```json
-"compileCommands": "${workspaceFolder}/compile_commands.json"
-```
-
-Run the script again when the version of a library or of Fil-C changes.
+Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 
 ## CI and releases
 

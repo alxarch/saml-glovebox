@@ -12,7 +12,15 @@
     "PYTHONPATH": "/project/python",
     "SAML_GLOVEBOX": "/project/build/saml-glovebox"
   },
-  "postCreateCommand": ["python3", "tools/editor-setup.py"],
+  "forwardPorts": [4500],
+  "portsAttributes": {
+    "4500": {
+      "label": "Codex app server",
+      "onAutoForward": "silent"
+    }
+  },
+  "postCreateCommand": ["sh", ".devcontainer/post-create.sh"],
+  "postStartCommand": ["sh", ".devcontainer/codex-app-server.sh", "start"],
   "customizations": {
     "vscode": {
       "extensions": [
