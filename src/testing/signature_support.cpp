@@ -144,14 +144,19 @@ std::string signature_fragment(const std::string &reference_id, const std::strin
     xml::Doc document = build_test_document(wrapper);
     std::vector<XmlMutation> mutations;
     if (transforms.has_value() && !transforms.value().empty()) {
-        mutations.push_back(
-            xpath_append_fragment("//ds:Reference/ds:Transforms", transforms.value()));
+        mutations.push_back({.action = XmlMutation::Action::APPEND_FRAGMENT,
+                             .xpath = "//ds:Reference/ds:Transforms",
+                             .raw_fragment = transforms.value()});
     }
     if (!more_references.empty()) {
-        mutations.push_back(xpath_append_fragment("//ds:Signature/ds:SignedInfo", more_references));
+        mutations.push_back({.action = XmlMutation::Action::APPEND_FRAGMENT,
+                             .xpath = "//ds:Signature/ds:SignedInfo",
+                             .raw_fragment = more_references});
     }
     if (!more.empty()) {
-        mutations.push_back(xpath_append_fragment("//ds:Signature", more));
+        mutations.push_back({.action = XmlMutation::Action::APPEND_FRAGMENT,
+                             .xpath = "//ds:Signature",
+                             .raw_fragment = more});
     }
     apply_xml_mutations(document.get(), mutations);
     return serialize_test_node(xmlDocGetRootElement(document.get())->children);
@@ -201,11 +206,15 @@ std::string signed_element(const std::string &id, const std::vector<std::string>
     std::vector<XmlMutation> mutations;
     for (const std::string &signature : signatures) {
         if (!signature.empty()) {
-            mutations.push_back(xpath_append_fragment("//Signed", signature));
+            mutations.push_back({.action = XmlMutation::Action::APPEND_FRAGMENT,
+                                 .xpath = "//Signed",
+                                 .raw_fragment = signature});
         }
     }
     if (!text.empty()) {
-        mutations.push_back(xpath_append_fragment("//Signed", text));
+        mutations.push_back({.action = XmlMutation::Action::APPEND_FRAGMENT,
+                             .xpath = "//Signed",
+                             .raw_fragment = text});
     }
     return xml_fragment_with_namespaces(element, {{"ds", xml::NS_DSIG}, {"saml", xml::NS_SAML}},
                                         mutations);
@@ -215,7 +224,9 @@ std::string signed_extensions(const std::vector<std::string> &elements) {
     xml::Element extensions = {.name = xml::SAMLP.Extensions};
     std::vector<XmlMutation> mutations;
     for (const std::string &element : elements) {
-        mutations.push_back(xpath_append_fragment("//samlp:Extensions", element));
+        mutations.push_back({.action = XmlMutation::Action::APPEND_FRAGMENT,
+                             .xpath = "//samlp:Extensions",
+                             .raw_fragment = element});
     }
     return xml_fragment_with_namespaces(
         extensions, {{"samlp", xml::NS_SAMLP}, {"ds", xml::NS_DSIG}, {"saml", xml::NS_SAML}},
@@ -227,10 +238,14 @@ std::string response(const std::string &signature, const std::string &content,
     xml::Doc document = build_test_document(response_element(response_id));
     std::vector<XmlMutation> mutations;
     if (!signature.empty()) {
-        mutations.push_back(xpath_insert_after("/samlp:Response/saml:Issuer", signature));
+        mutations.push_back({.action = XmlMutation::Action::INSERT_AFTER_FRAGMENT,
+                             .xpath = "/samlp:Response/saml:Issuer",
+                             .raw_fragment = signature});
     }
     if (!content.empty()) {
-        mutations.push_back(xpath_append_fragment("/samlp:Response", content));
+        mutations.push_back({.action = XmlMutation::Action::APPEND_FRAGMENT,
+                             .xpath = "/samlp:Response",
+                             .raw_fragment = content});
     }
     apply_xml_mutations(document.get(), mutations);
     return serialize_test_node(xmlDocGetRootElement(document.get()));
@@ -303,11 +318,14 @@ std::string assertion(const std::string &assertion_id, const std::string &conten
     xml::Doc document = build_test_document(wrapper);
     std::vector<XmlMutation> mutations;
     if (!signature.empty()) {
-        mutations.push_back(xpath_insert_after("//saml:Assertion/saml:Issuer", signature));
+        mutations.push_back({.action = XmlMutation::Action::INSERT_AFTER_FRAGMENT,
+                             .xpath = "//saml:Assertion/saml:Issuer",
+                             .raw_fragment = signature});
     }
     if (!content.empty()) {
-        mutations.push_back(
-            xpath_insert_before("//saml:Assertion/saml:AttributeStatement", content));
+        mutations.push_back({.action = XmlMutation::Action::INSERT_BEFORE_FRAGMENT,
+                             .xpath = "//saml:Assertion/saml:AttributeStatement",
+                             .raw_fragment = content});
     }
     apply_xml_mutations(document.get(), mutations);
     return serialize_test_node(xmlDocGetRootElement(document.get())->children);
@@ -315,8 +333,9 @@ std::string assertion(const std::string &assertion_id, const std::string &conten
 
 std::string response_with_issuer(const std::string &issuer) {
     xml::Doc document = build_test_document(response_element("_r1"));
-    apply_xml_mutations(document.get(),
-                        {xpath_replace_with_fragment("/samlp:Response/saml:Issuer", issuer)});
+    apply_xml_mutations(document.get(), {{.action = XmlMutation::Action::REPLACE_CHILDREN_FRAGMENT,
+                                          .xpath = "/samlp:Response/saml:Issuer",
+                                          .raw_fragment = issuer}});
     return serialize_test_node(xmlDocGetRootElement(document.get()));
 }
 
@@ -338,9 +357,9 @@ std::string padded_message(size_t size) {
     const std::string document = response("");
     const size_t comment_size = size - document.size() - 7;
     xml::Doc padded = build_test_document(response_element("_r1"));
-    apply_xml_mutations(padded.get(),
-                        {xpath_insert_comment_before("/samlp:Response/samlp:Status",
-                                                     std::string(comment_size, 'x'))});
+    apply_xml_mutations(padded.get(), {{.action = XmlMutation::Action::INSERT_COMMENT_BEFORE,
+                                        .xpath = "/samlp:Response/samlp:Status",
+                                        .value = std::string(comment_size, 'x')}});
     return serialize_test_node(xmlDocGetRootElement(padded.get()));
 }
 
