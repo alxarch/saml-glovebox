@@ -881,11 +881,40 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         return false;
     }
 
+    // Work on a copy of the encrypted element. A failed decryption must leave the element
+    // in the document as it was, and the sanitizing below moves and removes nodes. The
+    // copy has its own document, with the namespace declarations that are in scope in the
+    // original tree, so xmlsec examines the same names and references.
+    xml::Doc working_document(xmlNewDoc(BAD_CAST "1.0"));
+    if (working_document == nullptr) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::DECRYPTION,
+            .message = "no memory for the copy of an encrypted element",
+        };
+    }
+    xmlNode *working_root = xmlDocCopyNode(element.raw, working_document.get(), 1);
+    if (working_root == nullptr) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::DECRYPTION,
+            .message = "no memory for the copy of an encrypted element",
+        };
+    }
+    xmlDocSetRootElement(working_document.get(), working_root);
+    xml::Node working(working_root);
+    xml::declare_namespaces_in_scope(element, working);
+    xml::register_ids(working_document.get());
+    std::optional<xml::Node> working_data = working.find_one_child(xml::XENC.EncryptedData);
+    if (!working_data.has_value()) {
+        return false;
+    }
+
     // Move keys that the message put beside the data into its KeyInfo, then sanitize each
     // key wherever it is. The collect is after the move, so a moved key is included.
-    move_keys_into_key_info(element, data);
+    move_keys_into_key_info(working, working_data.value());
     std::vector<xml::Node> encrypted_key_nodes;
-    collect_encrypted_keys(element, encrypted_key_nodes);
+    collect_encrypted_keys(working, encrypted_key_nodes);
     remove_encrypted_key_key_info(encrypted_key_nodes);
 
     size_t count = keys.keys.size();
@@ -948,7 +977,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
 
         // The decrypted data goes to a buffer and not to the document, so that the limits
         // apply before the XML parser reads it. The context owns the buffer.
-        xmlSecBuffer *buffer = xmlSecEncCtxDecryptToBuffer(context.get(), data.raw);
+        xmlSecBuffer *buffer =
+            xmlSecEncCtxDecryptToBuffer(context.get(), working_data.value().raw);
         if (buffer == nullptr || context->type == nullptr) {
             continue;
         }
@@ -992,6 +1022,23 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     if (content == nullptr) {
         return false;
     }
-    xml::replace_with_content(data.raw, std::move(content));
+    // The insertion is part of the same answer as the decryption: replace_with_content
+    // registers the IDs before it changes the tree, so a refusal leaves the element as it
+    // was. The encrypted keys that were beside the data go with it.
+    try {
+        xml::replace_with_content(data.raw, std::move(content));
+    } catch (const Refusal &refusal) {
+        if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
+            throw;
+        }
+        return false;
+    }
+    std::vector<xml::Node> sibling_keys;
+    for (xml::Node key : element.children(xml::XENC.EncryptedKey)) {
+        sibling_keys.push_back(key);
+    }
+    for (xml::Node key : sibling_keys) {
+        xml::remove_node(key.raw);
+    }
     return true;
 }

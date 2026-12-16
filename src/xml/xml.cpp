@@ -347,23 +347,36 @@ DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts
 }
 
 void replace_with_content(xmlNode *replaced, DetachedNodes content) {
+    // Register the IDs before the tree changes. If one cannot be registered, remove the
+    // IDs that this call registered and throw with the document as it was. `content` is
+    // the result of parse_added_content, so each of its IDs is new.
     std::vector<xmlNode *> elements;
+    for (xmlNode *node = content.get(); node != nullptr; node = node->next) {
+        if (node->type == XML_ELEMENT_NODE) {
+            elements.push_back(node);
+        }
+    }
+    try {
+        for (xmlNode *element : elements) {
+            register_ids_in(element);
+        }
+    } catch (...) {
+        for (xmlNode *element : elements) {
+            remove_ids_in(element);
+        }
+        throw;
+    }
+
     xmlNode *node = content.release();
     while (node != nullptr) {
         xmlNode *next = node->next;
         node->next = nullptr;
         node->prev = nullptr;
-        if (node->type == XML_ELEMENT_NODE) {
-            elements.push_back(node);
-        }
         // A text node can be merged with the text before it, and then released.
         xmlAddPrevSibling(replaced, node);
         node = next;
     }
     remove_node(replaced);
-    for (xmlNode *element : elements) {
-        register_ids_in(element);
-    }
 }
 
 // Registers one attribute as an ID. Throws a Refusal if a different element has the ID.
