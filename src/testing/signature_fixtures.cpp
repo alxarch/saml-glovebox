@@ -197,3 +197,111 @@ const char IDP_METADATA[] = {
 const char IDP_ENTITY_ID[] = {
 #embed "fixtures/idp_entity_id.txt" suffix(, '\0')
 };
+
+const char SIGNATURE_RESPONSE_OTHER_PROTOCOL[] = {
+#embed "fixtures/signature/response_other_protocol.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_DOCTYPE_RESPONSE[] = {
+#embed "fixtures/signature/doctype_response.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_NOT_XML[] = {
+#embed "fixtures/signature/not_xml.txt" suffix(, '\0')
+};
+
+const char SIGNATURE_ATTRIBUTE_VALUE[] = {
+#embed "fixtures/signature/attribute_value.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_FRAGMENT_UNDECLARED_ELEMENT[] = {
+#embed "fixtures/signature/fragment_undeclared_element.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_FRAGMENT_UNDECLARED_ATTRIBUTE[] = {
+#embed "fixtures/signature/fragment_undeclared_attribute.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_FRAGMENT_EVIL_OBJECT[] = {
+#embed "fixtures/signature/fragment_evil_object.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_ISSUER_WITH_COMMENT[] = {
+#embed "fixtures/signature/issuer_id_with_comment.txt" suffix(, '\0')
+};
+
+const char SIGNATURE_FRAGMENT_DUPLICATE_REFERENCE[] = {
+#embed "fixtures/signature/fragment_duplicate_reference.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_FRAGMENT_DUPLICATE_NAMESPACE_ATTRIBUTE[] = {
+#embed "fixtures/signature/fragment_duplicate_namespace_attribute.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_FRAGMENT_DEFAULT_NAMESPACE_LONG[] = {
+#embed "fixtures/signature/fragment_default_namespace_long.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_FRAGMENT_WRONG_NAMESPACE_SIGNATURE[] = {
+#embed "fixtures/signature/fragment_wrong_namespace_signature.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_RESPONSE_DEFAULT_NAMESPACE[] = {
+#embed "fixtures/signature/signed_response_default_namespace.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT[] = {
+#embed "fixtures/signature/signed_response_canonical_exclusive_double_comment.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT[] = {
+#embed "fixtures/signature/canonical_exclusive_prefix_double_comment.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT[] = {
+#embed "fixtures/signature/signed_response_canonical_comments_double_comment.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT[] = {
+#embed "fixtures/signature/canonical_comments_prefix_double_comment.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED[] = {
+#embed "fixtures/signature/wrapping_evil_before_signed.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED[] = {
+#embed "fixtures/signature/wrapping_evil_after_signed.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_DUPLICATE_ID[] = {
+#embed "fixtures/signature/wrapping_duplicate_id.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS[] = {
+#embed "fixtures/signature/wrapping_assertion_in_extensions.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_ADVICE_WITH_EVIL[] = {
+#embed "fixtures/signature/wrapping_advice_with_evil.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_ADVICE_CHANGED[] = {
+#embed "fixtures/signature/wrapping_advice_changed.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_OBJECT_WITH_EVIL[] = {
+#embed "fixtures/signature/wrapping_object_with_evil.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS[] = {
+#embed "fixtures/signature/wrapping_nested_response_no_status.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_COMMENT_IN_TEXT[] = {
+#embed "fixtures/signature/wrapping_comment_in_text.xml" suffix(, '\0')
+};
+
+const char SIGNATURE_WRAPPING_MOVED_SIGNATURE[] = {
+#embed "fixtures/signature/wrapping_moved_signature.xml" suffix(, '\0')
+};

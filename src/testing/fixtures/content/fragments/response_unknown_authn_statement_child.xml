@@ -1,0 +1,1 @@
+<saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z"><x:Unknown xmlns:x="urn:example"/><saml:AuthnContext><saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>

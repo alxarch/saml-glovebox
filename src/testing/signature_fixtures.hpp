@@ -174,3 +174,60 @@ extern const char IDP_METADATA[];
 
 // The fixture IDP entity ID. (idp_entity_id.txt)
 extern const char IDP_ENTITY_ID[];
+
+// An unsigned Response with another protocol namespace. (response_other_protocol.xml)
+extern const char SIGNATURE_RESPONSE_OTHER_PROTOCOL[];
+
+// A document type declaration before an unsigned Response. (doctype_response.xml)
+extern const char SIGNATURE_DOCTYPE_RESPONSE[];
+
+// Text that is not XML. (not_xml.txt)
+extern const char SIGNATURE_NOT_XML[];
+
+// A saml:AttributeValue with an xs prefix. (attribute_value.xml)
+extern const char SIGNATURE_ATTRIBUTE_VALUE[];
+
+// A fragment with an undeclared element prefix. (fragment_undeclared_element.xml)
+extern const char SIGNATURE_FRAGMENT_UNDECLARED_ELEMENT[];
+
+// A fragment with an undeclared attribute prefix. (fragment_undeclared_attribute.xml)
+extern const char SIGNATURE_FRAGMENT_UNDECLARED_ATTRIBUTE[];
+
+// A signature object with an evil assertion. (fragment_evil_object.xml)
+extern const char SIGNATURE_FRAGMENT_EVIL_OBJECT[];
+
+// The IdP entity ID with a comment in the text. (issuer_id_with_comment.txt)
+extern const char SIGNATURE_ISSUER_WITH_COMMENT[];
+
+// A second reference to the signed response. (fragment_duplicate_reference.xml)
+extern const char SIGNATURE_FRAGMENT_DUPLICATE_REFERENCE[];
+
+// An element with two prefixes for the same namespace. (fragment_duplicate_namespace_attribute.xml)
+extern const char SIGNATURE_FRAGMENT_DUPLICATE_NAMESPACE_ATTRIBUTE[];
+
+// An element with a long default namespace. (fragment_default_namespace_long.xml)
+extern const char SIGNATURE_FRAGMENT_DEFAULT_NAMESPACE_LONG[];
+
+// A fake signature in another namespace. (fragment_wrong_namespace_signature.xml)
+extern const char SIGNATURE_FRAGMENT_WRONG_NAMESPACE_SIGNATURE[];
+
+// A signed Response with default namespace declarations. (signed_response_default_namespace.xml)
+extern const char SIGNATURE_RESPONSE_DEFAULT_NAMESPACE[];
+
+// Canonicalization fixtures with a changed comment. (signed_response_canonical_*.xml)
+extern const char SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT[];
+extern const char SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT[];
+extern const char SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT[];
+extern const char SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT[];
+
+// Signature wrapping inputs. (wrapping_*.xml)
+extern const char SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED[];
+extern const char SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED[];
+extern const char SIGNATURE_WRAPPING_DUPLICATE_ID[];
+extern const char SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS[];
+extern const char SIGNATURE_WRAPPING_ADVICE_WITH_EVIL[];
+extern const char SIGNATURE_WRAPPING_ADVICE_CHANGED[];
+extern const char SIGNATURE_WRAPPING_OBJECT_WITH_EVIL[];
+extern const char SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS[];
+extern const char SIGNATURE_WRAPPING_COMMENT_IN_TEXT[];
+extern const char SIGNATURE_WRAPPING_MOVED_SIGNATURE[];

@@ -1,0 +1,1 @@
+<saml:AttributeStatement><saml:Attribute Name="a" extra="x"><saml:AttributeValue>v</saml:AttributeValue></saml:Attribute></saml:AttributeStatement>
