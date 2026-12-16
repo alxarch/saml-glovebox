@@ -2,24 +2,176 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "../refusal.hpp"
 #include "../verify.hpp"
-#include "text_test_support.hpp"
+#include "../xml/names.hpp"
+#include "../xml/writer.hpp"
 #include "unit_tests.hpp"
+#include "xml_test_support.hpp"
 
-const std::string NAMESPACES = "xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" "
-                               "xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
-                               "xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"";
 const std::string ENVELOPED = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 const std::string EXCLUSIVE = "http://www.w3.org/2001/10/xml-exc-c14n#";
 const std::string INCLUSIVE = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
 const std::string RSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
 const std::string DIGEST_SHA256 = "http://www.w3.org/2001/04/xmlenc#sha256";
 
-std::string transform(const std::string &algorithm, const std::string &content) {
-    return "<ds:Transform Algorithm=\"" + algorithm + "\">" + content + "</ds:Transform>";
+namespace {
+const char IDP_ISSUER[] = "https://idp.example.org/idp";
+
+xml::Element response_element(const std::string &response_id) {
+    return {
+        .name = xml::SAMLP.Response,
+        .attributes =
+            {
+                {{"ID"}, response_id},
+                {{"Version"}, "2.0"},
+                {{"IssueInstant"}, "2026-01-01T00:00:00Z"},
+            },
+        .namespaces =
+            {
+                {"samlp", xml::NS_SAMLP},
+                {"saml", xml::NS_SAML},
+                {"ds", xml::NS_DSIG},
+            },
+        .children =
+            {
+                {.name = xml::SAML.Issuer, .text = IDP_ISSUER},
+                {.name = xml::SAMLP.Status,
+                 .children =
+                     {
+                         {.name = xml::SAMLP.StatusCode,
+                          .attributes = {{{"Value"},
+                                          "urn:oasis:names:tc:SAML:2.0:status:Success"}}},
+                     }},
+            },
+    };
+}
+
+xml::Element assertion_element(const std::string &assertion_id, const std::string &text) {
+    return {
+        .name = xml::SAML.Assertion,
+        .attributes =
+            {
+                {{"ID"}, assertion_id},
+                {{"Version"}, "2.0"},
+                {{"IssueInstant"}, "2026-01-01T00:00:00Z"},
+            },
+        .children =
+            {
+                {.name = xml::SAML.Issuer, .text = IDP_ISSUER},
+                {.name = xml::SAML.AttributeStatement,
+                 .children =
+                     {
+                         {.name = xml::SAML.Attribute,
+                          .attributes = {{{"Name"}, "mail"}},
+                          .children = {{.name = xml::SAML.AttributeValue, .text = text}}},
+                     }},
+            },
+    };
+}
+
+xml::Element transform_element(const std::string &algorithm,
+                               const std::optional<xml::Element> &content) {
+    xml::Element element = {
+        .name = xml::DSIG.Transform,
+        .attributes = {{{"Algorithm"}, algorithm}},
+    };
+    if (content.has_value()) {
+        element.children.push_back(content.value());
+    }
+    return element;
+}
+
+xml::Element signature_element(const std::string &reference_id, const std::string &canonicalization,
+                               const std::string &method, const std::string &digest,
+                               const std::optional<std::string> &transforms,
+                               const std::optional<std::string> &uri, bool fake) {
+    const std::string effective_uri = uri.has_value() ? uri.value() : "#" + reference_id;
+    xml::Element transforms_element = {.name = xml::DSIG.Transforms};
+    if (!transforms.has_value()) {
+        transforms_element.children.push_back(transform_element(ENVELOPED, std::nullopt));
+        transforms_element.children.push_back(transform_element(EXCLUSIVE, std::nullopt));
+    }
+    xml::Element reference = {
+        .name = xml::DSIG.Reference,
+        .attributes = {{{"URI"}, effective_uri}},
+        .children =
+            {
+                std::move(transforms_element),
+                {.name = xml::DSIG.DigestMethod, .attributes = {{{"Algorithm"}, digest}}},
+                {.name = xml::DSIG.DigestValue,
+                 .text = fake ? std::optional<std::string>("AAAA") : std::nullopt},
+            },
+    };
+    return {
+        .name = xml::DSIG.Signature,
+        .children =
+            {
+                {.name = xml::DSIG.SignedInfo,
+                 .children =
+                     {
+                         {.name = xml::DSIG.CanonicalizationMethod,
+                          .attributes = {{{"Algorithm"}, canonicalization}}},
+                         {.name = xml::DSIG.SignatureMethod,
+                          .attributes = {{{"Algorithm"}, method}}},
+                         std::move(reference),
+                     }},
+                {.name = xml::DSIG.SignatureValue,
+                 .text = fake ? std::optional<std::string>("AAAA") : std::nullopt},
+                {.name = xml::DSIG.KeyInfo, .children = {{.name = xml::DSIG.X509Data}}},
+            },
+    };
+}
+
+std::string signature_fragment(const std::string &reference_id, const std::string &canonicalization,
+                               const std::string &method, const std::string &digest,
+                               const std::optional<std::string> &transforms,
+                               const std::optional<std::string> &uri,
+                               const std::string &more_references, const std::string &more,
+                               bool fake) {
+    const xml::Element wrapper = {
+        .name = {"wrapper", ""},
+        .namespaces = {{"ds", xml::NS_DSIG}, {"saml", xml::NS_SAML}},
+        .children = {signature_element(reference_id, canonicalization, method, digest, transforms,
+                                       uri, fake)},
+    };
+    xml::Doc document = build_test_document(wrapper);
+    std::vector<XmlMutation> mutations;
+    if (transforms.has_value() && !transforms.value().empty()) {
+        mutations.push_back(
+            xpath_append_fragment("//ds:Reference/ds:Transforms", transforms.value()));
+    }
+    if (!more_references.empty()) {
+        mutations.push_back(xpath_append_fragment("//ds:Signature/ds:SignedInfo", more_references));
+    }
+    if (!more.empty()) {
+        mutations.push_back(xpath_append_fragment("//ds:Signature", more));
+    }
+    apply_xml_mutations(document.get(), mutations);
+    return serialize_test_node(xmlDocGetRootElement(document.get())->children);
+}
+} // namespace
+
+std::string transform(const std::string &algorithm, const std::optional<xml::Element> &content) {
+    return xml_fragment_with_namespaces(transform_element(algorithm, content),
+                                        {{"ds", xml::NS_DSIG}});
+}
+
+std::string transform(const std::string &algorithm, const std::vector<xml::Element> &contents) {
+    xml::Element element = {
+        .name = xml::DSIG.Transform,
+        .attributes = {{{"Algorithm"}, algorithm}},
+    };
+    for (const xml::Element &content : contents) {
+        element.children.push_back(content);
+    }
+    return xml_fragment_with_namespaces(element, {{"ds", xml::NS_DSIG}});
 }
 
 std::string signature_template(const std::string &reference_id, const std::string &canonicalization,
@@ -27,17 +179,8 @@ std::string signature_template(const std::string &reference_id, const std::strin
                                const std::optional<std::string> &transforms,
                                const std::optional<std::string> &uri,
                                const std::string &more_references, const std::string &more) {
-    const std::string effective_uri = uri.has_value() ? uri.value() : "#" + reference_id;
-    const std::string effective_transforms =
-        transforms.has_value() ? transforms.value() : transform(ENVELOPED) + transform(EXCLUSIVE);
-    return "<ds:Signature><ds:SignedInfo>"
-           "<ds:CanonicalizationMethod Algorithm=\"" +
-           canonicalization + "\"/><ds:SignatureMethod Algorithm=\"" + method +
-           "\"/><ds:Reference URI=\"" + effective_uri + "\"><ds:Transforms>" +
-           effective_transforms + "</ds:Transforms><ds:DigestMethod Algorithm=\"" + digest +
-           "\"/><ds:DigestValue/></ds:Reference>" + more_references +
-           "</ds:SignedInfo><ds:SignatureValue/><ds:KeyInfo><ds:X509Data/></ds:KeyInfo>" + more +
-           "</ds:Signature>";
+    return signature_fragment(reference_id, canonicalization, method, digest, transforms, uri,
+                              more_references, more, false);
 }
 
 std::string fake_signature(const std::string &reference_id, const std::string &canonicalization,
@@ -45,26 +188,52 @@ std::string fake_signature(const std::string &reference_id, const std::string &c
                            const std::optional<std::string> &transforms,
                            const std::optional<std::string> &uri,
                            const std::string &more_references, const std::string &more) {
-    std::string signature = signature_template(reference_id, canonicalization, method, digest,
-                                               transforms, uri, more_references, more);
-    const std::string digest_value = "<ds:DigestValue>AAAA</ds:DigestValue>";
-    const std::string signature_value = "<ds:SignatureValue>AAAA</ds:SignatureValue>";
-    signature.replace(signature.find("<ds:DigestValue/>"), std::string("<ds:DigestValue/>").size(),
-                      digest_value);
-    signature.replace(signature.find("<ds:SignatureValue/>"),
-                      std::string("<ds:SignatureValue/>").size(), signature_value);
-    return signature;
+    return signature_fragment(reference_id, canonicalization, method, digest, transforms, uri,
+                              more_references, more, true);
+}
+
+std::string signed_element(const std::string &id, const std::vector<std::string> &signatures,
+                           const std::string &text) {
+    xml::Element element = {.name = {"Signed", ""}};
+    if (!id.empty()) {
+        element.attributes.push_back({{"ID"}, id});
+    }
+    std::vector<XmlMutation> mutations;
+    for (const std::string &signature : signatures) {
+        if (!signature.empty()) {
+            mutations.push_back(xpath_append_fragment("//Signed", signature));
+        }
+    }
+    if (!text.empty()) {
+        mutations.push_back(xpath_append_fragment("//Signed", text));
+    }
+    return xml_fragment_with_namespaces(element, {{"ds", xml::NS_DSIG}, {"saml", xml::NS_SAML}},
+                                        mutations);
+}
+
+std::string signed_extensions(const std::vector<std::string> &elements) {
+    xml::Element extensions = {.name = xml::SAMLP.Extensions};
+    std::vector<XmlMutation> mutations;
+    for (const std::string &element : elements) {
+        mutations.push_back(xpath_append_fragment("//samlp:Extensions", element));
+    }
+    return xml_fragment_with_namespaces(
+        extensions, {{"samlp", xml::NS_SAMLP}, {"ds", xml::NS_DSIG}, {"saml", xml::NS_SAML}},
+        mutations);
 }
 
 std::string response(const std::string &signature, const std::string &content,
                      const std::string &response_id) {
-    return "<samlp:Response " + NAMESPACES + " ID=\"" + response_id +
-           "\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
-           "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>" +
-           signature +
-           "<samlp:Status><samlp:StatusCode "
-           "Value=\"urn:oasis:names:tc:SAML:2.0:status:Success\"/></samlp:Status>" +
-           content + "</samlp:Response>";
+    xml::Doc document = build_test_document(response_element(response_id));
+    std::vector<XmlMutation> mutations;
+    if (!signature.empty()) {
+        mutations.push_back(xpath_insert_after("/samlp:Response/saml:Issuer", signature));
+    }
+    if (!content.empty()) {
+        mutations.push_back(xpath_append_fragment("/samlp:Response", content));
+    }
+    apply_xml_mutations(document.get(), mutations);
+    return serialize_test_node(xmlDocGetRootElement(document.get()));
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
@@ -126,17 +295,29 @@ Settings fixture_settings() {
 
 std::string assertion(const std::string &assertion_id, const std::string &content,
                       const std::string &text, const std::string &signature) {
-    return "<saml:Assertion ID=\"" + assertion_id +
-           "\" Version=\"2.0\" IssueInstant=\"2026-01-01T00:00:00Z\">"
-           "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>" +
-           signature + content +
-           "<saml:AttributeStatement><saml:Attribute Name=\"mail\"><saml:AttributeValue>" + text +
-           "</saml:AttributeValue></saml:Attribute></saml:AttributeStatement></saml:Assertion>";
+    const xml::Element wrapper = {
+        .name = {"wrapper", ""},
+        .namespaces = {{"saml", xml::NS_SAML}, {"ds", xml::NS_DSIG}},
+        .children = {assertion_element(assertion_id, text)},
+    };
+    xml::Doc document = build_test_document(wrapper);
+    std::vector<XmlMutation> mutations;
+    if (!signature.empty()) {
+        mutations.push_back(xpath_insert_after("//saml:Assertion/saml:Issuer", signature));
+    }
+    if (!content.empty()) {
+        mutations.push_back(
+            xpath_insert_before("//saml:Assertion/saml:AttributeStatement", content));
+    }
+    apply_xml_mutations(document.get(), mutations);
+    return serialize_test_node(xmlDocGetRootElement(document.get())->children);
 }
 
 std::string response_with_issuer(const std::string &issuer) {
-    return replace_once(response(""), "<saml:Issuer>https://idp.example.org/idp</saml:Issuer>",
-                        "<saml:Issuer>" + issuer + "</saml:Issuer>");
+    xml::Doc document = build_test_document(response_element("_r1"));
+    apply_xml_mutations(document.get(),
+                        {xpath_replace_with_fragment("/samlp:Response/saml:Issuer", issuer)});
+    return serialize_test_node(xmlDocGetRootElement(document.get()));
 }
 
 void expect_verify_ok(const std::string &encoded) {
@@ -155,9 +336,12 @@ Expectation policy_expectation(SignaturePolicy policy) {
 
 std::string padded_message(size_t size) {
     const std::string document = response("");
-    const size_t comment = size - document.size() - 7;
-    return replace_once(document, "<samlp:Status>",
-                        "<!--" + std::string(comment, 'x') + "--><samlp:Status>");
+    const size_t comment_size = size - document.size() - 7;
+    xml::Doc padded = build_test_document(response_element("_r1"));
+    apply_xml_mutations(padded.get(),
+                        {xpath_insert_comment_before("/samlp:Response/samlp:Status",
+                                                     std::string(comment_size, 'x'))});
+    return serialize_test_node(xmlDocGetRootElement(padded.get()));
 }
 
 void check_signature_algorithm(const VerifiedMessage &message, SignatureMethod method,

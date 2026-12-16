@@ -73,9 +73,12 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/content_tests.o build/testing/watchdog_tests.o \
   build/testing/rpc_tests.o build/testing/descriptor_fixtures.o \
   build/testing/descriptor_test_support.o build/testing/descriptor_json_tests.o \
+  build/testing/descriptor_xml_fixtures.o \
   build/testing/refusal_tests.o \
   build/testing/descriptor_xml_tests.o build/testing/text_test_support.o \
-  build/testing/worst_tests.o
+  build/testing/content_fixtures.o \
+  build/testing/metadata_fixtures.o \
+  build/testing/xml_test_support.o build/testing/worst_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
 	strip $@
@@ -96,9 +99,19 @@ build/embedded.o: override COMPILER_LAUNCHER :=
 # fixtures under src/testing/fixtures/. The rules also name the files, so a changed
 # fixture rebuilds the object.
 build/testing/signature_fixtures.o: override COMPILER_LAUNCHER :=
-build/testing/signature_fixtures.o: $(wildcard src/testing/fixtures/*)
+build/testing/signature_fixtures.o: $(wildcard src/testing/fixtures/* \
+  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
 build/testing/descriptor_fixtures.o: override COMPILER_LAUNCHER :=
 build/testing/descriptor_fixtures.o: $(wildcard src/testing/fixtures/*)
+build/testing/descriptor_xml_fixtures.o: override COMPILER_LAUNCHER :=
+build/testing/descriptor_xml_fixtures.o: $(wildcard src/testing/fixtures/* \
+  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
+build/testing/content_fixtures.o: override COMPILER_LAUNCHER :=
+build/testing/content_fixtures.o: $(wildcard src/testing/fixtures/* \
+  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
+build/testing/metadata_fixtures.o: override COMPILER_LAUNCHER :=
+build/testing/metadata_fixtures.o: $(wildcard src/testing/fixtures/* \
+  src/testing/fixtures/*/* src/testing/fixtures/*/*/*)
 
 # Only build/version.o has the version, so a different VERSION compiles one file.
 build/version.o: CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'

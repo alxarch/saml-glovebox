@@ -1,0 +1,1 @@
+<saml:Advice><saml:Assertion ID="_advice" Version="2.0" IssueInstant="2026-01-01T00:00:00Z"><saml:Issuer>https://idp.example.org/idp</saml:Issuer><saml:AuthzDecisionStatement Resource="r" Decision="Permit"><saml:Action Namespace="n">a</saml:Action></saml:AuthzDecisionStatement></saml:Assertion></saml:Advice>
