@@ -1,6 +1,0 @@
-<saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z">
-  <saml:AuthnContext>
-    <saml:AuthnContextClassRef>urn:x</saml:AuthnContextClassRef>
-    <saml:AuthnContextDeclRef>urn:y</saml:AuthnContextDeclRef>
-  </saml:AuthnContext>
-</saml:AuthnStatement>
