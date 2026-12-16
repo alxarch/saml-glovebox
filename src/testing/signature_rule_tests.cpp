@@ -12,11 +12,13 @@
 #include "../refusal.hpp"
 #include "../signature.hpp"
 #include "../verify.hpp"
+#include "../xml/names.hpp"
+#include "../xml/writer.hpp"
 #include "signature_fixtures.hpp"
 #include "signature_support.hpp"
 #include "signature_test_sections.hpp"
-#include "text_test_support.hpp"
 #include "unit_tests.hpp"
+#include "xml_test_support.hpp"
 
 namespace {
 struct RefusalCase {
@@ -25,6 +27,19 @@ struct RefusalCase {
     int32_t code;
     std::string detail;
 };
+
+std::string nested_elements(int depth) {
+    xml::Element element = {.name = {"a", ""}};
+    for (int level = 1; level < depth; level++) {
+        element = {.name = {"a", ""}, .children = {std::move(element)}};
+    }
+    return xml_element_fragment(element);
+}
+
+std::string assertion_with_extensions(const std::string &extensions) {
+    return mutate_test_xml(SIGNED_ASSERTION,
+                           {xpath_insert_before("/samlp:Response/samlp:Status", extensions)});
+}
 } // namespace
 
 void run_verify_tests() {
@@ -48,8 +63,7 @@ void run_verify_tests() {
 
         expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER), CODE_SIGNATURE,
                               "not_verified");
-        CHECK(std::string(SIGNED_RESPONSE_OTHER_SIGNER_CERT).find("<ds:X509Certificate>") !=
-              std::string::npos);
+        CHECK(xml_has_element(SIGNED_RESPONSE_OTHER_SIGNER_CERT, "//ds:X509Certificate"));
         expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER_CERT), CODE_SIGNATURE,
                               "not_verified");
 
@@ -104,38 +118,32 @@ void run_verify_tests() {
                               "message_too_large");
     });
 
-    std::string logout = response("");
-    logout = replace_once(logout, "<samlp:Response", "<samlp:LogoutResponse");
-    logout = replace_once(logout, "</samlp:Response>", "</samlp:LogoutResponse>");
+    const std::string logout =
+        mutate_test_xml(response(""), {xpath_set_local_name("/samlp:Response", "LogoutResponse")});
     std::string utf16 = "\xFF\xFE";
     for (char character : response("")) {
         utf16 += character;
         utf16 += '\0';
     }
-    std::string deep;
-    for (int number = 0; number < 70; number++) {
-        deep += "<a>";
-    }
-    for (int number = 0; number < 70; number++) {
-        deep += "</a>";
-    }
+    const std::string deep = nested_elements(70);
     const std::vector<RefusalCase> cases = {
         {"another message type", logout, CODE_UNSUPPORTED, "message_type"},
-        {"another protocol namespace",
-         replace_all(response(""), "urn:oasis:names:tc:SAML:2.0:protocol", "urn:other"),
-         CODE_UNSUPPORTED, "message_type"},
-        {"SAML version 1.1", replace_once(response(""), "Version=\"2.0\"", "Version=\"1.1\""),
+        {"another protocol namespace", SIGNATURE_RESPONSE_OTHER_PROTOCOL, CODE_UNSUPPORTED,
+         "message_type"},
+        {"SAML version 1.1",
+         mutate_test_xml(response(""), {xpath_set_attribute("/samlp:Response", "Version", "1.1")}),
          CODE_UNSUPPORTED, "version"},
-        {"missing SAML version", replace_once(response(""), " Version=\"2.0\"", ""),
+        {"missing SAML version",
+         mutate_test_xml(response(""), {xpath_remove_attribute("/samlp:Response", "Version")}),
          CODE_UNSUPPORTED, "version"},
-        {"not XML", "not xml", CODE_MALFORMED, "not_xml"},
-        {"doctype declaration", std::string("<!DOCTYPE a [<!ENTITY e \"x\">]>") + response(""),
-         CODE_MALFORMED, "doctype"},
+        {"not XML", SIGNATURE_NOT_XML, CODE_MALFORMED, "not_xml"},
+        {"doctype declaration", SIGNATURE_DOCTYPE_RESPONSE, CODE_MALFORMED, "doctype"},
         {"UTF-16 XML", utf16, CODE_MALFORMED, "not_xml"},
         {"too deep", response("", deep), CODE_LIMIT, "too_deep"},
-        {"undeclared element prefix", response("", "<undeclared:a/>"), CODE_MALFORMED, "not_xml"},
-        {"undeclared attribute prefix", response("", "<a undeclared:b=\"c\"/>"), CODE_MALFORMED,
-         "not_xml"},
+        {"undeclared element prefix", response("", SIGNATURE_FRAGMENT_UNDECLARED_ELEMENT),
+         CODE_MALFORMED, "not_xml"},
+        {"undeclared attribute prefix", response("", SIGNATURE_FRAGMENT_UNDECLARED_ATTRIBUTE),
+         CODE_MALFORMED, "not_xml"},
     };
     for (const RefusalCase &row : cases) {
         run_test(row.name,
@@ -152,10 +160,7 @@ void run_signature_rule_tests() {
         start_process(base);
 
         VerifiedMessage message;
-        message.document =
-            xml::parse("<saml:AttributeValue xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" "
-                       "xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">value</saml:AttributeValue>",
-                       MAX_MESSAGE_BYTES, Limits{});
+        message.document = parse_test_xml(SIGNATURE_ATTRIBUTE_VALUE);
         xml::Node root = xml::root_of(message.document.get());
         message.root_signed = true;
         message.signatures.push_back(VerifiedSignature{
@@ -169,9 +174,11 @@ void run_signature_rule_tests() {
     run_test("InclusiveNamespaces belongs only to canonicalization", [] {
         CHECK(verify_post_message(encode_base64(SIGNED_INCLUSIVE), response_expectation())
                   .root_signed);
-        const std::string prefixes =
-            "<ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" "
-            "PrefixList=\"xs\"/>";
+        const xml::Element prefixes = {
+            .name = xml::EXC_C14N.InclusiveNamespaces,
+            .attributes = {{{"PrefixList"}, "xs"}},
+            .namespaces = {{"ec", xml::NS_EXC_C14N}},
+        };
         const std::string transforms = transform(ENVELOPED, prefixes) + transform(EXCLUSIVE);
         const std::string document =
             response(fake_signature("_r1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transforms));
@@ -214,8 +221,13 @@ void run_signature_rule_tests() {
         start_process(base);
         for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
                                 "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {
-            expect_verify_refused(encode_base64(replace_once(SIGNED_RESPONSE, RSA_SHA256, uri)),
-                                  CODE_SIGNATURE, "not_permitted");
+            expect_verify_refused(
+                encode_base64(mutate_test_xml(
+                    SIGNED_RESPONSE,
+                    {xpath_set_attribute("/samlp:Response/ds:Signature/ds:SignedInfo/"
+                                         "ds:SignatureMethod",
+                                         "Algorithm", uri)})),
+                CODE_SIGNATURE, "not_permitted");
         }
 
         check_signature_algorithm(
@@ -243,12 +255,10 @@ void run_signature_rule_tests() {
     run_test("signed element limits and canonicalization", [&] {
         for (int length : {256, 257}) {
             const std::string long_id(static_cast<size_t>(length), 'i');
-            const std::string extension = "<samlp:Extensions><Signed ID=\"" + long_id + "\">" +
-                                          fake_signature(long_id) + "</Signed></samlp:Extensions>";
-            VerifiedMessage result =
-                verify_post_message(encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
-                                                               extension + "<samlp:Status>")),
-                                    response_expectation());
+            const std::string extension =
+                signed_extensions({signed_element(long_id, {fake_signature(long_id)})});
+            VerifiedMessage result = verify_post_message(
+                encode_base64(assertion_with_extensions(extension)), response_expectation());
             CHECK_EQ(result.removed.size(), 1);
             if (result.removed.size() == 1) {
                 CHECK_EQ(result.removed[0].reason,
@@ -257,15 +267,13 @@ void run_signature_rule_tests() {
             }
         }
 
-        std::string many;
+        std::vector<std::string> many_elements;
         for (int number = 0; number < 60; number++) {
-            many += "<Signed ID=\"_s" + std::to_string(number) + "\">" +
-                    fake_signature("_s" + std::to_string(number)) + "</Signed>";
+            const std::string id = "_s" + std::to_string(number);
+            many_elements.push_back(signed_element(id, {fake_signature(id)}));
         }
         VerifiedMessage many_result = verify_post_message(
-            encode_base64(
-                replace_once(SIGNED_ASSERTION, "<samlp:Status>",
-                             "<samlp:Extensions>" + many + "</samlp:Extensions><samlp:Status>")),
+            encode_base64(assertion_with_extensions(signed_extensions(many_elements))),
             response_expectation());
         CHECK_EQ(many_result.removed.size(), 60);
         for (const RemovedElement &element : many_result.removed) {
@@ -278,67 +286,52 @@ void run_signature_rule_tests() {
             CHECK(verify_post_message(encode_base64(document), response_expectation())
                       .removed.empty());
         }
-        for (const char *document :
-             {SIGNED_CANONICAL_EXCLUSIVE, SIGNED_CANONICAL_EXCLUSIVE_PREFIX}) {
-            CHECK(verify_post_message(encode_base64(replace_once(document, "<!-- a comment -->",
-                                                                 "<!-- a  comment -->")),
-                                      response_expectation())
+        for (const char *document : {SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT,
+                                     SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT}) {
+            CHECK(verify_post_message(encode_base64(document), response_expectation())
                       .removed.empty());
         }
-        for (const char *document : {SIGNED_CANONICAL_COMMENTS, SIGNED_CANONICAL_COMMENTS_PREFIX}) {
-            expect_verify_refused(
-                encode_base64(replace_once(document, "<!-- a comment -->", "<!-- a  comment -->")),
-                CODE_SIGNATURE, "not_verified");
+        for (const char *document : {SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT,
+                                     SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT}) {
+            expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_verified");
         }
 
-        const std::string signed_response = SIGNED_RESPONSE;
-        const size_t signature_start = signed_response.find("<ds:Signature");
-        const size_t signature_end =
-            signed_response.find("</ds:Signature>") + std::string("</ds:Signature>").size();
         const std::string duplicated =
-            signed_response.substr(0, signature_end) +
-            signed_response.substr(signature_start, signature_end - signature_start) +
-            signed_response.substr(signature_end);
+            mutate_test_xml(SIGNED_RESPONSE, {xpath_duplicate("/samlp:Response/ds:Signature")});
         expect_verify_refused(encode_base64(duplicated), CODE_SIGNATURE, "two_signatures");
 
-        const std::string signed_assertion = SIGNED_ASSERTION;
-        const size_t assertion_signature_start = signed_assertion.find("<ds:Signature");
-        const size_t assertion_signature_end =
-            signed_assertion.find("</ds:Signature>") + std::string("</ds:Signature>").size();
-        const std::string signature_block = signed_assertion.substr(
-            assertion_signature_start, assertion_signature_end - assertion_signature_start);
-        const std::string evil = assertion("_evil", "", "evil@example.org", signature_block);
-        std::string moved = signed_assertion.substr(0, assertion_signature_start) +
-                            signed_assertion.substr(assertion_signature_end);
-        moved = replace_once(moved, "</samlp:Response>", evil + "</samlp:Response>");
-        expect_verify_refused(encode_base64(moved), CODE_SIGNATURE, "wrong_reference");
+        expect_verify_refused(encode_base64(SIGNATURE_WRAPPING_MOVED_SIGNATURE), CODE_SIGNATURE,
+                              "wrong_reference");
     });
 
     struct SignedElementCase {
         std::string_view name;
-        std::string attributes;
-        std::string signature;
+        bool has_id;
+        std::vector<std::string> signatures;
         SignatureReason reason;
     };
     const std::vector<SignedElementCase> signed_element_cases = {
-        {"signature does not verify", " ID=\"_s1\"", fake_signature("_s1"),
-         SignatureReason::NOT_VERIFIED},
-        {"signed element without an ID", "", fake_signature("_s1"), SignatureReason::NO_ID},
-        {"two signatures on one element", " ID=\"_s1\"",
-         fake_signature("_s1") + fake_signature("_s1"), SignatureReason::TWO_SIGNATURES},
-        {"inclusive canonicalization", " ID=\"_s1\"", fake_signature("_s1", INCLUSIVE),
+        {"signature does not verify", true, {fake_signature("_s1")}, SignatureReason::NOT_VERIFIED},
+        {"signed element without an ID", false, {fake_signature("_s1")}, SignatureReason::NO_ID},
+        {"two signatures on one element",
+         true,
+         {fake_signature("_s1"), fake_signature("_s1")},
+         SignatureReason::TWO_SIGNATURES},
+        {"inclusive canonicalization",
+         true,
+         {fake_signature("_s1", INCLUSIVE)},
          SignatureReason::NOT_PERMITTED},
-        {"signature for another ID", " ID=\"_s1\"", fake_signature("_other"),
+        {"signature for another ID",
+         true,
+         {fake_signature("_other")},
          SignatureReason::WRONG_REFERENCE},
     };
     for (const SignedElementCase &row : signed_element_cases) {
         run_test(row.name, [&] {
-            const std::string extension = "<samlp:Extensions><Signed" + row.attributes + ">" +
-                                          row.signature + "secret</Signed></samlp:Extensions>";
-            VerifiedMessage result =
-                verify_post_message(encode_base64(replace_once(SIGNED_ASSERTION, "<samlp:Status>",
-                                                               extension + "<samlp:Status>")),
-                                    response_expectation());
+            const std::string extension = signed_extensions(
+                {signed_element(row.has_id ? "_s1" : "", row.signatures, "secret")});
+            VerifiedMessage result = verify_post_message(
+                encode_base64(assertion_with_extensions(extension)), response_expectation());
             CHECK_EQ(result.removed.size(), 1);
             if (result.removed.size() == 1) {
                 CHECK_EQ(result.removed[0].name, "Signed");

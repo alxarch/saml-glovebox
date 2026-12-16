@@ -17,22 +17,44 @@
 #include "signature_fixtures.hpp"
 #include "signature_support.hpp"
 #include "unit_tests.hpp"
+#include "xml_test_support.hpp"
 
 namespace {
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-std::string signed_element(const std::string &element_id, const std::string &content = "",
-                           const std::string &signature = "") {
-    const std::string effective_signature =
-        signature.empty() ? fake_signature(element_id) : signature;
-    return "<Signed ID=\"" + element_id + "\">" + effective_signature + content + "</Signed>";
-}
-
 std::string repeat(const std::string &text, size_t count) {
     std::string result;
     for (size_t number = 0; number < count; number++) {
         result += text;
     }
     return result;
+}
+
+std::string nested_a(int depth, const std::string &text = "") {
+    xml::Element element = {
+        .name = {"a", ""},
+        .text = text.empty() ? std::optional<std::string>() : std::optional<std::string>(text),
+    };
+    for (int level = 1; level < depth; level++) {
+        element = {.name = {"a", ""}, .children = {std::move(element)}};
+    }
+    return xml_element_fragment(element);
+}
+
+std::string reference_fragment() {
+    return xml_fragment_with_namespaces(
+        {.name = xml::DSIG.Reference,
+         .attributes = {{{"URI"}, "#_s0"}},
+         .children =
+             {
+                 {.name = xml::DSIG.DigestMethod, .attributes = {{{"Algorithm"}, DIGEST_SHA256}}},
+                 {.name = xml::DSIG.DigestValue, .text = "AAAA"},
+             }},
+        {{"ds", xml::NS_DSIG}});
+}
+
+std::string manifest_fragment(const std::string &reference, size_t count) {
+    return xml_fragment_with_namespaces(
+        {.name = {"Object", xml::NS_DSIG}, .children = {{.name = {"Manifest", xml::NS_DSIG}}}},
+        {{"ds", xml::NS_DSIG}}, {xpath_append_fragment("//ds:Manifest", repeat(reference, count))});
 }
 
 void expect_refused(const std::string &xml, int32_t code, const std::string &detail) {
@@ -83,60 +105,62 @@ void run_worst_tests() {
     run_fixture();
 
     run_test("message size limits", [] {
-        (void)verify_ok(response("", "<a>" + std::string(2090000, 'x') + "</a>"));
-        expect_refused(response("", "<a>" + std::string(2097152, 'x') + "</a>"), CODE_LIMIT,
-                       "message_too_large");
+        (void)verify_ok(response(
+            "", xml_element_fragment({.name = {"a", ""}, .text = std::string(2090000, 'x')})));
+        expect_refused(response("", xml_element_fragment(
+                                        {.name = {"a", ""}, .text = std::string(2097152, 'x')})),
+                       CODE_LIMIT, "message_too_large");
     });
 
     run_test("parser element limits", [] {
-        std::string content;
-        for (int number = 0; number < 9990; number++) {
-            content += "<a/>";
-        }
+        const std::string element = xml_element_fragment({.name = {"a", ""}});
+        std::string content = repeat(element, 9990);
         (void)verify_ok(response("", content));
-        for (int number = 9990; number < 19990; number++) {
-            content += "<a/>";
-        }
+        content += repeat(element, 10000);
         expect_refused(response("", content), CODE_LIMIT, "too_many_elements");
     });
 
     run_test("parser attribute limits", [] {
-        std::string one = "<a";
+        std::vector<std::string> attribute_names;
         for (int number = 0; number < 64; number++) {
-            one += " a" + std::to_string(number) + "=\"x\"";
+            attribute_names.push_back("a" + std::to_string(number));
         }
-        (void)verify_ok(response("", one + "/>"));
-        std::string many;
-        for (int number = 0; number < 450; number++) {
-            many += "<a";
-            for (int attribute = 0; attribute < 60; attribute++) {
-                many += " a" + std::to_string(attribute) + "=\"x\"";
-            }
-            many += "/>";
+        xml::Element one_element = {.name = {"a", ""}};
+        for (int number = 0; number < 64; number++) {
+            one_element.attributes.push_back({{attribute_names[static_cast<size_t>(number)]}, "x"});
         }
-        expect_refused(response("", many), CODE_LIMIT, "too_many_attributes");
+        (void)verify_ok(response("", xml_element_fragment(one_element)));
+        xml::Element many_element = {.name = {"a", ""}};
+        for (int attribute = 0; attribute < 60; attribute++) {
+            many_element.attributes.push_back(
+                {{attribute_names[static_cast<size_t>(attribute)]}, "x"});
+        }
+        expect_refused(response("", repeat(xml_element_fragment(many_element), 450)), CODE_LIMIT,
+                       "too_many_attributes");
     });
 
     run_test("parser depth and namespace limits", [] {
-        const std::string deep_ok =
-            repeat("<a>", 62) + std::string(2000000, 'x') + repeat("</a>", 62);
-        (void)verify_ok(response("", deep_ok));
-        expect_refused(response("", repeat("<a>", 64) + repeat("</a>", 64)), CODE_LIMIT,
-                       "too_deep");
-        std::string namespaces;
+        (void)verify_ok(response("", nested_a(62, std::string(2000000, 'x'))));
+        expect_refused(response("", nested_a(64)), CODE_LIMIT, "too_deep");
+        std::vector<xml::Namespace> namespaces;
         for (int number = 0; number < 44; number++) {
-            namespaces +=
-                " xmlns:n" + std::to_string(number) + "=\"urn:n" + std::to_string(number) + "\"";
+            const std::string name = "n" + std::to_string(number);
+            namespaces.push_back({name, "urn:" + name});
         }
-        expect_refused(response("", "<a" + namespaces + "/>"), CODE_LIMIT, "too_many_namespaces");
-        expect_refused(response("", "<a xmlns:p=\"urn:" + std::string(1000000, 'u') + "\"/>"),
-                       CODE_LIMIT, "namespace_too_long");
+        expect_refused(
+            response("", xml_element_fragment({.name = {"a", ""}, .namespaces = namespaces})),
+            CODE_LIMIT, "too_many_namespaces");
+        expect_refused(
+            response("", xml_element_fragment(
+                             {.name = {"a", ""},
+                              .namespaces = {{"p", "urn:" + std::string(1000000, 'u')}}})),
+            CODE_LIMIT, "namespace_too_long");
     });
 
     run_test("signed element with a long ID", [] {
         const std::string long_id(1000000, 'x');
         VerifiedMessage result = verify_ok(
-            response("", "<samlp:Extensions>" + signed_element(long_id) + "</samlp:Extensions>"));
+            response("", signed_extensions({signed_element(long_id, {fake_signature(long_id)})})));
         CHECK_EQ(result.removed.size(), 1);
         if (result.removed.size() == 1) {
             CHECK_EQ(result.removed[0].reason, SignatureReason::NOT_PERMITTED);
@@ -144,58 +168,41 @@ void run_worst_tests() {
     });
 
     run_test("signed elements that do not verify", [] {
-        std::string content;
+        const std::string inner = repeat(xml_element_fragment({.name = {"a", ""}}), 150);
+        std::vector<std::string> elements;
         for (int number = 0; number < 60; number++) {
-            std::string inner;
-            for (int element = 0; element < 150; element++) {
-                inner += "<a/>";
-            }
-            content += signed_element("_s" + std::to_string(number), inner);
+            const std::string id = "_s" + std::to_string(number);
+            elements.push_back(signed_element(id, {fake_signature(id)}, inner));
         }
-        VerifiedMessage result =
-            verify_ok(response("", "<samlp:Extensions>" + content + "</samlp:Extensions>"));
+        VerifiedMessage result = verify_ok(response("", signed_extensions(elements)));
         check_removed(result.removed, 60, SignatureReason::NOT_VERIFIED);
     });
 
     run_test("signature removal rules", [] {
-        const std::string reference = "<ds:Reference URI=\"#_s0\"><ds:DigestMethod Algorithm=\"" +
-                                      DIGEST_SHA256 +
-                                      "\"/><ds:DigestValue>AAAA</ds:DigestValue></ds:Reference>";
+        const std::string reference = reference_fragment();
         const std::vector<RemovalCase> cases = {
             {"XPointer expression",
-             response("", "<samlp:Extensions>" +
-                              signed_element("_s0", "",
-                                             fake_signature("_s0", EXCLUSIVE, RSA_SHA256,
-                                                            DIGEST_SHA256, std::nullopt,
-                                                            "#xpointer(//*[count(//*)&gt;0])")) +
-                              "</samlp:Extensions>"),
+             response("", signed_extensions({signed_element(
+                              "_s0",
+                              {fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                              std::nullopt, "#xpointer(//*[count(//*)&gt;0])")})})),
              SignatureReason::WRONG_REFERENCE, 1},
             {"200 transforms",
-             response("",
-                      "<samlp:Extensions>" +
-                          signed_element("_s0", "",
-                                         fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                                        repeat(transform(EXCLUSIVE), 200))) +
-                          "</samlp:Extensions>"),
+             response("", signed_extensions({signed_element(
+                              "_s0", {fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                                     repeat(transform(EXCLUSIVE), 200))})})),
              SignatureReason::NOT_PERMITTED, 1},
             {"manifest with 200 references",
-             response("",
-                      "<samlp:Extensions>" +
-                          signed_element("_s0", "",
-                                         fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
-                                                        std::nullopt, std::nullopt, "",
-                                                        "<ds:Object><ds:Manifest>" +
-                                                            repeat(reference, 200) +
-                                                            "</ds:Manifest></ds:Object>")) +
-                          "</samlp:Extensions>"),
+             response("", signed_extensions({signed_element(
+                              "_s0", {fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                                     std::nullopt, std::nullopt, "",
+                                                     manifest_fragment(reference, 200))})})),
              SignatureReason::NOT_PERMITTED, 1},
             {"200 references in a signature",
-             response("", "<samlp:Extensions>" +
-                              signed_element("_s0", "",
-                                             fake_signature("_s0", EXCLUSIVE, RSA_SHA256,
-                                                            DIGEST_SHA256, std::nullopt,
-                                                            std::nullopt, repeat(reference, 199))) +
-                              "</samlp:Extensions>"),
+             response("", signed_extensions({signed_element(
+                              "_s0", {fake_signature("_s0", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
+                                                     std::nullopt, std::nullopt,
+                                                     repeat(reference, 199))})})),
              SignatureReason::WRONG_REFERENCE, 1},
         };
         for (const RemovalCase &row : cases) {
@@ -207,21 +214,22 @@ void run_worst_tests() {
     });
 
     run_test("65 signatures are refused", [] {
-        std::string content;
+        std::vector<std::string> elements;
         for (int number = 0; number < 65; number++) {
-            content += signed_element("_s" + std::to_string(number));
+            const std::string id = "_s" + std::to_string(number);
+            elements.push_back(signed_element(id, {fake_signature(id)}));
         }
-        expect_refused(response("", "<samlp:Extensions>" + content + "</samlp:Extensions>"),
-                       CODE_LIMIT, "too_many_signatures");
+        expect_refused(response("", signed_extensions(elements)), CODE_LIMIT,
+                       "too_many_signatures");
     });
 
     run_test("63 signatures with a wrong reference", [] {
-        std::string content;
+        std::vector<std::string> elements;
         for (int number = 0; number < 63; number++) {
-            content += signed_element("_s" + std::to_string(number), "", fake_signature("_other"));
+            elements.push_back(
+                signed_element("_s" + std::to_string(number), {fake_signature("_other")}));
         }
-        VerifiedMessage result =
-            verify_ok(response("", "<samlp:Extensions>" + content + "</samlp:Extensions>"));
+        VerifiedMessage result = verify_ok(response("", signed_extensions(elements)));
         check_removed(result.removed, 63, SignatureReason::WRONG_REFERENCE);
     });
 
@@ -233,14 +241,16 @@ void run_worst_tests() {
             }
             prefixes += "samlp";
         }
-        const std::string includes = "<ec:InclusiveNamespaces xmlns:ec=\"" + EXCLUSIVE +
-                                     "\" PrefixList=\"" + prefixes + "\"/>";
+        const xml::Element includes = {
+            .name = xml::EXC_C14N.InclusiveNamespaces,
+            .attributes = {{{"PrefixList"}, prefixes}},
+            .namespaces = {{"ec", xml::NS_EXC_C14N}},
+        };
         const std::string signature =
             fake_signature("_s1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256,
                            transform(ENVELOPED) + transform(EXCLUSIVE, includes));
         VerifiedMessage result =
-            verify_ok(response("", "<samlp:Extensions>" + signed_element("_s1", "", signature) +
-                                       "</samlp:Extensions>"));
+            verify_ok(response("", signed_extensions({signed_element("_s1", {signature})})));
         check_removed(result.removed, 1, SignatureReason::NOT_PERMITTED);
     });
 }

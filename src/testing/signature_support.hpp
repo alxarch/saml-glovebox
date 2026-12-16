@@ -5,12 +5,13 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "../process.hpp"
 #include "../times.hpp"
 #include "../verify.hpp"
+#include "../xml/writer.hpp"
 
-extern const std::string NAMESPACES;
 extern const std::string ENVELOPED;
 extern const std::string EXCLUSIVE;
 extern const std::string INCLUSIVE;
@@ -25,7 +26,9 @@ inline VerifiedMessage verify_post_message(const std::string &encoded,
     return ::verify_post_message(encoded, expectation, make_verification_policy(now_seconds()));
 }
 
-std::string transform(const std::string &algorithm, const std::string &content = "");
+std::string transform(const std::string &algorithm,
+                      const std::optional<xml::Element> &content = std::nullopt);
+std::string transform(const std::string &algorithm, const std::vector<xml::Element> &contents);
 
 std::string signature_template(const std::string &reference_id,
                                const std::string &canonicalization = EXCLUSIVE,
@@ -43,6 +46,13 @@ std::string fake_signature(const std::string &reference_id,
                            const std::optional<std::string> &transforms = std::nullopt,
                            const std::optional<std::string> &uri = std::nullopt,
                            const std::string &more_references = "", const std::string &more = "");
+
+// A signed element for the tests of the generic signed element rules: an optional ID, the
+// signature fragments, and text after them.
+std::string signed_element(const std::string &id, const std::vector<std::string> &signatures,
+                           const std::string &text = "");
+// The contents of samlp:Extensions from signed element fragments.
+std::string signed_extensions(const std::vector<std::string> &elements);
 
 std::string response(const std::string &signature, const std::string &content = "",
                      const std::string &response_id = "_r1");
