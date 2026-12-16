@@ -412,7 +412,7 @@ static std::string entity_file(const Selected &selected, const std::string &plac
     if (!bytes.has_value()) {
         throw limit_error("descriptor_too_large", "the signed descriptor is larger than 1 MiB");
     }
-    xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, limits());
+    xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, Limits{});
     EntityFacts facts = entity_facts(xml::root_of(document.get()), selected.entity_id);
     write_file_atomically(place, entity_file_name(), json::encode_entity_file(facts));
     return path;
@@ -460,7 +460,7 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     if (sha256_hex(bytes.value()) != selected.hash.hex) {
         throw malformed("descriptor_hash", "the bytes of the descriptor are not those of its name");
     }
-        xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, limits());
+        xml::Doc document = xml::parse(bytes.value(), MAX_METADATA_BYTES, Limits{});
     xml::prepare_descriptor(document.get(), time_text(selected.valid_until));
     // Change 7 (section 13.5.14): each logo with a path gets the URL assets_base_url +
     // path.
@@ -485,7 +485,7 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     xml::put_root_signature(document.get(), signature);
     sign_template(signature, publisher.key, publisher.certificate);
     std::string signed_bytes = serialize(document.get());
-    check_metadata_document(signed_bytes, selected.entity_id, {publisher.certificate}, limits());
+    check_metadata_document(signed_bytes, selected.entity_id, {publisher.certificate}, Limits{});
     std::string name = compact_time(selected.valid_until) + ".xml";
     write_file_atomically(place, name, signed_bytes);
     result.file = {.path = join(place, name), .valid_until = selected.valid_until};
@@ -978,7 +978,6 @@ ExitStatus run_publish(const Publish &command) {
             throw StartError{"--channel names a channel that is not in the request: " + name};
         }
     }
-    use_default_limits();
     make_directory(run.store);
     log_event("info", "publish_start",
               {{.name = "version", .text = saml_glovebox_version()},

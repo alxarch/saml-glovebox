@@ -31,7 +31,7 @@ static void verify_fixed_vector() {
         throw StartError{"the self-test certificate cannot be loaded"};
     }
 
-    xml::Doc document = xml::parse(SELFTEST_VECTOR, MAX_MESSAGE_BYTES, limits());
+    xml::Doc document = xml::parse(SELFTEST_VECTOR, MAX_MESSAGE_BYTES, Limits{});
     xml::register_ids(document.get());
     xml::Node root = xml::root_of(document.get());
     std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
@@ -43,7 +43,7 @@ static void verify_fixed_vector() {
         .signature = signature.value(),
         .position = ElementPosition::ROOT,
         .certificates = prepared,
-        .limits = limits(),
+        .limits = Limits{},
     });
     if (!is_valid_signature(result)) {
         throw StartError{"the self-test signature is not valid"};
