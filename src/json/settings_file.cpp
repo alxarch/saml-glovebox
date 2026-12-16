@@ -11,6 +11,7 @@
 #include "../limits.hpp"
 #include "../refusal.hpp"
 #include "../settings.hpp"
+#include "levels.hpp"
 #include "reflect.hpp"
 
 namespace json {
@@ -191,6 +192,11 @@ static void read_file_object(const rfl::Generic::Object &object, const std::stri
 }
 
 SettingsFile read_settings_file(std::string_view bytes, const std::string &path) {
+    // The depth check is before the parser, as for a request and a descriptor: the parser
+    // uses memory for each level, and the settings file is read at start.
+    if (json_depth(bytes) > MAX_JSON_DEPTH) {
+        throw StartError{"the settings file has too many JSON levels: " + path};
+    }
     rfl::Result<rfl::Generic> document = rfl::json::read<rfl::Generic>(bytes);
     if (!document) {
         throw StartError{"the settings file is not JSON: " + path};
