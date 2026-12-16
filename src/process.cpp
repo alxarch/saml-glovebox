@@ -11,8 +11,10 @@
 #include "files.hpp"
 #include "limits.hpp"
 #include "metadata_dir.hpp"
+#include "metadata.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
+#include "verify.hpp"
 #include "xml/xml.hpp"
 
 static ProcessState state;
@@ -37,6 +39,31 @@ void expect_role(Role role) {
 
 const Limits &limits() {
     return state.settings.limits;
+}
+
+MetadataPolicy make_metadata_policy(int64_t now) {
+    return {
+        .limits = state.settings.limits,
+        .profiles = state.settings.profile,
+        .directory = state.metadata_dir,
+        .directory_fd = state.metadata_directory,
+        .trust = state.settings.metadata_trust,
+        .trust_certificates = state.metadata_trust,
+        .max_age_seconds = state.settings.metadata_max_age_seconds,
+        .require_valid_until = state.settings.metadata_require_valid_until,
+        .local_role = state.entity.role,
+        .now = now,
+    };
+}
+
+VerificationPolicy make_verification_policy(int64_t now) {
+    return {
+        .limits = state.settings.limits,
+        .profiles = state.settings.profile,
+        .decrypt_signed_only = state.settings.decrypt_signed_only,
+        .decryption = state.decryption,
+        .metadata = make_metadata_policy(now),
+    };
 }
 
 // descriptor-CONFORM-01: each profile that the settings name, for the default or for a
@@ -136,6 +163,7 @@ void start_process(const Settings &settings) {
     state.keys = load_private_keys(state.settings.keys);
     state.retired_keys = load_private_keys(state.settings.retired_keys);
     state.signing = pair_keys(state.entity, state.keys, state.retired_keys);
+    state.decryption = make_decryption_keys(state.keys, state.retired_keys, state.entity);
     profiles::check_start(state.settings, state.entity);
     if (state.settings.signature_rsa_padding == RsaPadding::PSS &&
         !signing_key_suits_pss(state.entity)) {

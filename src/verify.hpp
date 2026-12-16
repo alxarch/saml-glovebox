@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "decryption_keys.hpp"
 #include "handles.hpp"
 #include "metadata.hpp"
 #include "profiles/profiles.hpp"
@@ -70,13 +71,24 @@ struct Expectation {
     // A rule for encrypted elements in addition to decryption.signed_only.
     EncryptedElementPolicy encrypted_elements = EncryptedElementPolicy::AS_CONFIGURED;
 
-    // What authn_request.decode expects of a message. Throws a Refusal if the local entity
-    // does not have the role idp. The body is in methods.cpp.
-    static Expectation for_authn_request();
+    // What authn_request.decode expects of a message, with the local entity flag that says
+    // that the process signs its authentication requests. The caller checks the role of
+    // the local entity. The body is in methods.cpp.
+    static Expectation for_authn_request(bool want_authn_requests_signed);
     // What a logout method expects of a message: the root `root_name`, from `issuer` ("" for
     // each issuer). A logout message always needs a signature: of the XML, or of the query
     // string. The body is in methods.cpp.
     static Expectation for_logout(const std::string &root_name, const std::string &issuer);
+};
+
+// The policy and the data of one verification: the limits, the profiles of the peers, the
+// setting for encrypted content, the local decryption keys and the metadata of the issuer.
+struct VerificationPolicy {
+    const Limits &limits;
+    const profiles::Selection &profiles;
+    bool decrypt_signed_only = false;
+    const DecryptionKeys &decryption;
+    MetadataPolicy metadata;
 };
 
 // Verifies one message. `xml` is the XML of the message, after the decoding of its binding.
@@ -84,15 +96,18 @@ struct Expectation {
 // the HTTP-POST binding: a valid signature of the query string counts as a signature of the
 // root. The result has `redirect`. Throws a Refusal if the message breaks a rule.
 VerifiedMessage verify_message(const std::string &xml, const Expectation &expectation,
-                               const std::optional<RedirectMessage> &redirect);
+                               const std::optional<RedirectMessage> &redirect,
+                               const VerificationPolicy &policy);
 
 // Decodes the value of a form field of the HTTP-POST binding (base64 text) and verifies the
 // message.
-VerifiedMessage verify_post_message(const std::string &encoded, const Expectation &expectation);
+VerifiedMessage verify_post_message(const std::string &encoded, const Expectation &expectation,
+                                    const VerificationPolicy &policy);
 
 // Reads the raw query string of the HTTP-Redirect binding and verifies the message. The
 // result has what the query string has, in `redirect`.
-VerifiedMessage verify_redirect_message(const std::string &query, const Expectation &expectation);
+VerifiedMessage verify_redirect_message(const std::string &query, const Expectation &expectation,
+                                        const VerificationPolicy &policy);
 
 // The assertions of a message that are in no other assertion: the saml:Assertion children of
 // the root, and the decrypted assertion of each saml:EncryptedAssertion child of the root,

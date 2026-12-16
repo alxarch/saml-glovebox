@@ -485,7 +485,7 @@ static SignedFile signed_file(const Selected &selected, const std::string &store
     xml::put_root_signature(document.get(), signature);
     sign_template(signature, publisher.key, publisher.certificate);
     std::string signed_bytes = serialize(document.get());
-    check_metadata_document(signed_bytes, selected.entity_id, {publisher.certificate});
+    check_metadata_document(signed_bytes, selected.entity_id, {publisher.certificate}, limits());
     std::string name = compact_time(selected.valid_until) + ".xml";
     write_file_atomically(place, name, signed_bytes);
     result.file = {.path = join(place, name), .valid_until = selected.valid_until};

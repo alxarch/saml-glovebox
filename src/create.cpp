@@ -287,7 +287,7 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params) {
     if (params.binding.has_value()) {
         profiles::check_authn_request_create(params, peer_profile, params.binding.value());
     }
-    PeerMetadata metadata = load_peer_metadata(params.idp);
+    PeerMetadata metadata = load_peer_metadata(params.idp, make_metadata_policy(now_seconds()));
     Endpoint destination =
         peer_endpoint(metadata, EndpointKind::SINGLE_SIGN_ON_SERVICE, params.binding, params.idp);
     profiles::check_authn_request_create(params, peer_profile, destination.binding);
@@ -706,7 +706,7 @@ EncodedMessage response_create(const ResponseCreateParams &params) {
 
     // The destination must be an assertion consumer service of the metadata of the service
     // provider: the caller cannot send a response to a different URL.
-    PeerMetadata metadata = load_peer_metadata(params.sp);
+    PeerMetadata metadata = load_peer_metadata(params.sp, make_metadata_policy(now_seconds()));
     std::string location = peer_consumer_service(metadata, params.destination, params.sp);
 
     // What to sign and if to encrypt, from the settings and the metadata.
@@ -826,7 +826,7 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params) {
     if (params.binding.has_value()) {
         profiles::check_logout_create(profile, params.binding.value(), profiles::LOGOUT_REQUEST);
     }
-    PeerMetadata metadata = load_peer_metadata(params.peer);
+    PeerMetadata metadata = load_peer_metadata(params.peer, make_metadata_policy(now_seconds()));
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
     profiles::check_logout_create(profile, service.binding, profiles::LOGOUT_REQUEST);
@@ -872,7 +872,7 @@ EncodedMessage logout_response_create(const LogoutResponseCreateParams &params) 
         profiles::check_logout_create(peer_profile, params.binding.value(),
                                       profiles::LOGOUT_RESPONSE);
     }
-    PeerMetadata metadata = load_peer_metadata(params.peer);
+    PeerMetadata metadata = load_peer_metadata(params.peer, make_metadata_policy(now_seconds()));
     Endpoint service =
         peer_endpoint(metadata, EndpointKind::SINGLE_LOGOUT_SERVICE, params.binding, params.peer);
     profiles::check_logout_create(peer_profile, service.binding, profiles::LOGOUT_RESPONSE);

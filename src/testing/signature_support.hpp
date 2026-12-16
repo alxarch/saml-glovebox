@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../process.hpp"
+#include "../times.hpp"
 #include "../verify.hpp"
 
 extern const std::string NAMESPACES;
@@ -15,6 +16,15 @@ extern const std::string EXCLUSIVE;
 extern const std::string INCLUSIVE;
 extern const std::string RSA_SHA256;
 extern const std::string DIGEST_SHA256;
+
+// The tests start a process and verify with its policy. The production functions take the
+// policy explicitly; this bridge keeps the test calls short until they build the policy
+// themselves.
+inline VerifiedMessage verify_post_message(const std::string &encoded,
+                                           const Expectation &expectation) {
+    return ::verify_post_message(encoded, expectation,
+                                 make_verification_policy(now_seconds()));
+}
 
 std::string transform(const std::string &algorithm, const std::string &content = "");
 

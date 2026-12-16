@@ -74,7 +74,7 @@ void run_fixture() {
     settings.metadata_dir = metadata_directory;
     settings.metadata_trust = MetadataTrust::SOURCE;
     start_process(settings);
-    write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
 }
 } // namespace
 

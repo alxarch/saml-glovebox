@@ -5,7 +5,6 @@
 #include "files.hpp"
 #include "limits.hpp"
 #include "metadata_file.hpp"
-#include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
@@ -17,8 +16,8 @@ static std::string metadata_file_name(const std::string &entity_id) {
     return sha1_hex(entity_id) + ".xml";
 }
 
-std::string metadata_path(const std::string &entity_id) {
-    return process_state().metadata_dir + "/" + metadata_file_name(entity_id);
+std::string metadata_path(const std::string &directory, const std::string &entity_id) {
+    return directory + "/" + metadata_file_name(entity_id);
 }
 
 // The coverage of the value prefixes of the metadata document: unrestricted in source mode,
@@ -27,9 +26,9 @@ std::string metadata_path(const std::string &entity_id) {
 // signature rules of a message apply: one reference to the root, the permitted transforms
 // and algorithms. The signature covers the whole document, so its PrefixList applies to every
 // descendant. Nothing if the signature is absent or not valid.
-static std::optional<ValuePrefixCoverage> metadata_signature_coverage(xmlDoc *document) {
-    const ProcessState &state = process_state();
-    switch (state.settings.metadata_trust) {
+static std::optional<ValuePrefixCoverage> metadata_signature_coverage(
+    xmlDoc *document, const MetadataPolicy &policy) {
+    switch (policy.trust) {
     case MetadataTrust::SOURCE:
         return ValuePrefixCoverage::unrestricted();
     case MetadataTrust::SIGNED:
@@ -41,7 +40,7 @@ static std::optional<ValuePrefixCoverage> metadata_signature_coverage(xmlDoc *do
     if (!signature.has_value()) {
         return std::nullopt;
     }
-    SigningCertificates certificates = prepare_certificates(state.metadata_trust);
+    SigningCertificates certificates = prepare_certificates(policy.trust_certificates);
     SignatureResult result = verify_signature({
         .element = root,
         .signature = signature.value(),
@@ -55,9 +54,9 @@ static std::optional<ValuePrefixCoverage> metadata_signature_coverage(xmlDoc *do
     return ValuePrefixCoverage::from_prefixes(valid->coverage.value_prefixes);
 }
 
-Role peer_role() {
+Role peer_role(Role local_role) {
     // The compiler stops if a role has no `case` here.
-    switch (process_state().entity.role) {
+    switch (local_role) {
     case Role::SP:
         return Role::IDP;
     case Role::IDP:
@@ -66,19 +65,19 @@ Role peer_role() {
     return Role::IDP;
 }
 
-PeerMetadata load_peer_metadata(const std::string &entity_id) {
-    return load_peer_document(entity_id, peer_role()).metadata;
+PeerMetadata load_peer_metadata(const std::string &entity_id, const MetadataPolicy &policy) {
+    return load_peer_document(entity_id, peer_role(policy.local_role), policy).metadata;
 }
 
-PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
-    const ProcessState &state = process_state();
+PeerDocument load_peer_document(const std::string &entity_id, Role peer,
+                                const MetadataPolicy &policy) {
     PeerDocument result;
     PeerMetadata &metadata = result.metadata;
     const std::string name = metadata_file_name(entity_id);
-    metadata.path = state.metadata_dir + "/" + name;
+    metadata.path = policy.directory + "/" + name;
 
     MetadataFile file =
-        read_metadata_file(state.metadata_directory.value, name, MAX_METADATA_BYTES);
+        read_metadata_file(policy.directory_fd.value, name, MAX_METADATA_BYTES);
     switch (file.status) {
     case MetadataFileStatus::OK:
         break;
@@ -112,12 +111,11 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
         });
     }
 
-    int64_t now = now_seconds();
-    metadata.age_seconds = now - file.modified_seconds;
+    metadata.age_seconds = policy.now - file.modified_seconds;
     if (metadata.age_seconds < 0) {
         metadata.age_seconds = 0;
     }
-    int64_t max_age = state.settings.metadata_max_age_seconds;
+    int64_t max_age = policy.max_age_seconds;
     if (max_age > 0 && metadata.age_seconds > max_age) {
         throw metadata_error({
             .cause = "stale",
@@ -129,12 +127,12 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     RoleDescriptor role;
     std::optional<ValuePrefixCoverage> value_prefix_coverage;
     try {
-        result.document = xml::parse(file.bytes, MAX_METADATA_BYTES, limits());
+        result.document = xml::parse(file.bytes, MAX_METADATA_BYTES, policy.limits);
         xml::Node root = xml::root_of(result.document.get());
         role = read_role_descriptor(root, peer);
         metadata.valid_until =
             root.attr("validUntil").transform(trim).transform(copy_text).value_or("");
-        value_prefix_coverage = metadata_signature_coverage(result.document.get());
+        value_prefix_coverage = metadata_signature_coverage(result.document.get(), policy);
     } catch (const Refusal &refusal) {
         // A file without the role of the method is not a bad file: the method selects the
         // role and the message selects the entity. Thus a message can cause `no_role`, and
@@ -159,7 +157,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     // The profile of the peer, from the settings by the entity ID. It adds the document,
     // key and role rules of the profile.
     profiles::check_peer_metadata({
-        .profile = profiles::for_peer(state.settings.profile, entity_id),
+        .profile = profiles::for_peer(policy.profiles, entity_id),
         .root = xml::root_of(result.document.get()),
         .role = role,
         .entity = entity_id,
@@ -188,7 +186,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
 
     // With the setting, validUntil is the hard limit of a file whose age the caller extends
     // when its source is down: a file with none cannot be used.
-    if (metadata.valid_until.empty() && state.settings.metadata_require_valid_until) {
+    if (metadata.valid_until.empty() && policy.require_valid_until) {
         throw metadata_error({
             .cause = "invalid",
             .message = "the metadata file has no validUntil",
@@ -206,7 +204,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
                 .path = metadata.path,
             });
         }
-        if (valid_until.value() < now) {
+        if (valid_until.value() < policy.now) {
             throw metadata_error({
                 .cause = "expired",
                 .message = "the metadata of the entity is not valid at this time",
@@ -223,7 +221,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
     for (const Certificate &certificate : role.certificates) {
         if (!certificate.for_signing) {
             used.push_back(certificate);
-        } else if (signing < limits().certificates) {
+        } else if (signing < policy.limits.certificates) {
             used.push_back(certificate);
             signing = signing + 1;
         } else {
@@ -237,8 +235,8 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer) {
 }
 
 void check_metadata_document(const std::string &bytes, const std::string &entity_id,
-                             const std::vector<Certificate> &trust) {
-    xml::Doc document = xml::parse(bytes, MAX_METADATA_BYTES, limits());
+                             const std::vector<Certificate> &trust, const Limits &limits) {
+    xml::Doc document = xml::parse(bytes, MAX_METADATA_BYTES, limits);
     xml::Node root = xml::root_of(document.get());
     std::vector<Role> roles;
     for (Role role : {Role::SP, Role::IDP}) {

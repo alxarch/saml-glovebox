@@ -53,7 +53,7 @@ void run_verify_tests() {
         expect_verify_refused(encode_base64(SIGNED_RESPONSE_OTHER_SIGNER_CERT), CODE_SIGNATURE,
                               "not_verified");
 
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_TWO_CERTS);
         start_process(base);
         VerifiedMessage certificates =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
@@ -67,26 +67,26 @@ void run_verify_tests() {
             }
         }
 
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EC);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_EC);
         start_process(base);
         VerifiedMessage ec =
             verify_post_message(encode_base64(SIGNED_RESPONSE_EC), response_expectation());
         CHECK(ec.root_signed);
 
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IDP_LAST);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_EIGHT_IDP_LAST);
         start_process(base);
         VerifiedMessage eight =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
         CHECK_EQ(eight.metadata.certificates_ignored, 0);
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_EIGHT_IGNORED);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_EIGHT_IGNORED);
         start_process(base);
         VerifiedMessage ignored =
             verify_post_message(encode_base64(SIGNED_RESPONSE), response_expectation());
         CHECK_EQ(ignored.metadata.certificates_ignored, 1);
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_NINE_IDP_IGNORED);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_NINE_IDP_IGNORED);
         start_process(base);
         expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_SIGNATURE, "not_verified");
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
     });
 
@@ -144,7 +144,7 @@ void run_signature_rule_tests() {
 
     run_test("whole document signature without an ID covers a prefix", [&] {
         start_process(base);
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
 
         VerifiedMessage message;
@@ -175,7 +175,7 @@ void run_signature_rule_tests() {
     });
 
     run_test("RSA-PSS signature parameters are reported", [&] {
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA_PSS);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA_PSS);
         start_process(base);
         check_signature_algorithm(
             verify_post_message(encode_base64(SIGNED_PSS_DEFAULT), response_expectation()),
@@ -206,7 +206,7 @@ void run_signature_rule_tests() {
     }
 
     run_test("signature algorithms and references", [&] {
-        write_file(metadata_path(IDP_ENTITY_ID), IDP_METADATA);
+        write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID), IDP_METADATA);
         start_process(base);
         for (const char *uri : {"http://www.w3.org/2007/05/xmldsig-more#sha1-rsa-MGF1",
                                 "http://www.w3.org/2007/05/xmldsig-more#sha224-rsa-MGF1"}) {

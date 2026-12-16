@@ -7,12 +7,15 @@
 #include <vector>
 
 #include "descriptor.hpp"
+#include "decryption_keys.hpp"
 #include "keys.hpp"
 #include "settings.hpp"
 
 // A descriptor of descriptor_model.hpp. Only local_descriptor() names it here, so a file
 // that includes this header does not compile again when a struct of the descriptor changes.
 struct SamlDescriptor;
+struct MetadataPolicy;
+struct VerificationPolicy;
 
 struct ProcessState {
     Settings settings;
@@ -33,6 +36,9 @@ struct ProcessState {
     // The certificates that sign the metadata of peers, from the setting
     // metadata.trust_certificate.
     std::vector<Certificate> metadata_trust;
+    // The key managers for the keys that can decrypt a message. They belong to this process
+    // state and are not shared by another state.
+    DecryptionKeys decryption;
 };
 
 // Does all the work of the start with the settings of the command line: reads the
@@ -54,6 +60,13 @@ void expect_role(Role role);
 
 // The limits of the settings of the process.
 const Limits &limits();
+
+// The metadata policy of the started process with the time `now`. The caller captures the
+// time once for a request and gives the policy to the metadata and verification layers.
+MetadataPolicy make_metadata_policy(int64_t now);
+
+// The verification policy of the started process with the time `now`.
+VerificationPolicy make_verification_policy(int64_t now);
 
 // Gives the limits of the settings their default values (SPECIFICATION.md, section 11), for
 // a command that reads XML with the rules of the process but does not start it:
