@@ -21,19 +21,7 @@
 #include "signature_support.hpp"
 #include "xml_test_support.hpp"
 
-TEST_CASE("worst messages") {
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
+TEST_CASE_FIXTURE(SignatureFixture, "worst messages") {
     using Action = XmlMutation::Action;
 
     const std::string directory = temporary_directory();

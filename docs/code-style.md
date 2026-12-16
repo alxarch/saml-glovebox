@@ -195,7 +195,9 @@ translation units. The production build does not compile doctest or the tests. T
 defines `DOCTEST_CONFIG_NO_POSIX_SIGNALS`, because Fil-C does not support the `sigaltstack`
 call of doctest's fatal-signal handler.
 
-- A test is a `TEST_CASE("name") { ... }` block. A group of related tests uses
+- A test is a `TEST_CASE("name") { ... }` block, or a
+  `TEST_CASE_FIXTURE(SignatureFixture, "name") { ... }` block when it needs the common
+  signature fixture files as members. A group of related tests uses
   `SUBCASE("name") { ... }`. A failure reports the test case and the subcase path.
 - Data cases are rows of a plain struct with a `name` field inside the `TEST_CASE`. The loop
   makes one `SUBCASE(row.name)` per row, so a failure names the row. The content tests in
@@ -211,8 +213,11 @@ call of doctest's fatal-signal handler.
   `src/testing/fixtures/`; its file name says what it is. The test that uses it embeds the
   file with `#embed` in a local lowercase array inside its `TEST_CASE`:
   `static const char signed_response[] = { #embed "fixtures/..." suffix(, '\0') };`.
-  A fixture that several tests use is embedded in each of them. A fixture is not a long
-  string in a test and has no global C++ name.
+  The four files that the signature tests share as setup (`local_sp_descriptor.json`,
+  `local_sp_key.pem`, `idp_metadata.xml` and `idp_entity_id.txt`) are embedded once in
+  `src/testing/signature_support.cpp` and supplied by `SignatureFixture`. A test's own
+  fixture data stays local to that test; the data is never a long string in the test and
+  its embedded array has no global C++ name.
 
 ## Namespaces
 

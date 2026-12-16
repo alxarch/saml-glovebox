@@ -316,6 +316,48 @@ void expect_verify_refused(const std::string &encoded, int32_t code, const std::
 
 std::string fixture_directory;
 
+// The four files that the signature tests share as setup. They are the same everywhere,
+// so they are embedded once here and SignatureFixture gives them to the tests.
+namespace {
+const char local_descriptor_bytes[] = {
+#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
+};
+const char local_key_bytes[] = {
+#embed "fixtures/local_sp_key.pem" suffix(, '\0')
+};
+const char idp_metadata_bytes[] = {
+#embed "fixtures/idp_metadata.xml" suffix(, '\0')
+};
+const char idp_entity_id_bytes[] = {
+#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
+};
+
+const std::string &local_descriptor_fixture() {
+    static const std::string value(local_descriptor_bytes);
+    return value;
+}
+
+const std::string &local_key_fixture() {
+    static const std::string value(local_key_bytes);
+    return value;
+}
+
+const std::string &idp_metadata_fixture() {
+    static const std::string value(idp_metadata_bytes);
+    return value;
+}
+
+const std::string &idp_entity_id_fixture() {
+    static const std::string value(idp_entity_id_bytes);
+    return value;
+}
+} // namespace
+
+SignatureFixture::SignatureFixture()
+    : local_descriptor(local_descriptor_fixture()), local_key(local_key_fixture()),
+      idp_metadata(idp_metadata_fixture()), idp_entity_id(idp_entity_id_fixture()) {
+}
+
 void prepare_signature_libraries() {
     static bool prepared = false;
     if (prepared) {
@@ -325,16 +367,15 @@ void prepare_signature_libraries() {
     prepared = true;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void prepare_signature_environment(std::string_view descriptor, std::string_view key) {
+void prepare_signature_environment() {
     prepare_signature_libraries();
     static bool prepared = false;
     if (prepared) {
         return;
     }
     fixture_directory = temporary_directory();
-    write_file(fixture_directory + "/descriptor.json", std::string(descriptor));
-    write_file(fixture_directory + "/key.pem", std::string(key));
+    write_file(fixture_directory + "/descriptor.json", local_descriptor_fixture());
+    write_file(fixture_directory + "/key.pem", local_key_fixture());
     if (chmod((fixture_directory + "/key.pem").c_str(), 0600) != 0) {
         throw std::runtime_error("cannot set the key permissions");
     }
@@ -345,13 +386,11 @@ void prepare_signature_environment(std::string_view descriptor, std::string_view
     prepared = true;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void start_signature_fixture(std::string_view descriptor, std::string_view key,
-                             std::string_view metadata, std::string_view entity_id) {
-    prepare_signature_environment(descriptor, key);
+void start_signature_fixture() {
+    prepare_signature_environment();
     start_process(fixture_settings());
-    write_file(metadata_path(process_state().metadata_dir, std::string(entity_id)),
-               std::string(metadata));
+    write_file(metadata_path(process_state().metadata_dir, idp_entity_id_fixture()),
+               idp_metadata_fixture());
 }
 
 Settings fixture_settings() {

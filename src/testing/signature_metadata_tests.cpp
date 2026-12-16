@@ -24,7 +24,7 @@
 #include "signature_support.hpp"
 #include "xml_test_support.hpp"
 
-TEST_CASE("signed metadata") {
+TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
     };
@@ -46,18 +46,6 @@ TEST_CASE("signed metadata") {
     static const char other_certificate_base64[] = {
 #embed "fixtures/fixture_other_certificate.b64" suffix(, '\0')
     };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
     using Action = XmlMutation::Action;
 
     const auto signed_metadata_settings = [](const std::vector<std::string> &certificates) {
@@ -67,7 +55,7 @@ TEST_CASE("signed metadata") {
         return settings;
     };
 
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
 
     const std::string federation_path = fixture_directory + "/federation.crt";
     const std::string other_path = fixture_directory + "/other.crt";
@@ -133,7 +121,7 @@ TEST_CASE("signed metadata") {
     start_process(base);
 }
 
-TEST_CASE("metadata file rules") {
+TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     static const char metadata_not_xml[] = {
 #embed "fixtures/metadata/not_xml.txt" suffix(, '\0')
     };
@@ -145,18 +133,6 @@ TEST_CASE("metadata file rules") {
     };
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
-    };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
     };
     using Action = XmlMutation::Action;
 
@@ -253,7 +229,7 @@ TEST_CASE("metadata file rules") {
         }
     };
 
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
 
     Settings base = fixture_settings();
     const std::string metadata_file = metadata_path(process_state().metadata_dir, idp_entity_id);
