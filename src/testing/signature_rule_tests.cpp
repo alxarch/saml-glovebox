@@ -20,7 +20,7 @@
 #include "signature_support.hpp"
 #include "xml_test_support.hpp"
 
-TEST_CASE("verification result") {
+TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
     };
@@ -57,19 +57,7 @@ TEST_CASE("verification result") {
     static const char certificate_base64[] = {
 #embed "fixtures/fixture_idp_certificate.b64" suffix(, '\0')
     };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
     Settings base = fixture_settings();
 
     start_process(base);
@@ -134,20 +122,8 @@ TEST_CASE("verification result") {
     start_process(base);
 }
 
-TEST_CASE("message size limit") {
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+TEST_CASE_FIXTURE(SignatureFixture, "message size limit") {
+    start_signature_fixture();
 
     const size_t message_limit = size_t{2} * 1024 * 1024;
     CHECK_EQ(padded_message(message_limit).size(), message_limit);
@@ -158,19 +134,7 @@ TEST_CASE("message size limit") {
                           "message_too_large");
 }
 
-TEST_CASE("verification refusals") {
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
+TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
     static const char signature_response_other_protocol[] = {
 #embed "fixtures/signature/response_other_protocol.xml" suffix(, '\0')
     };
@@ -196,7 +160,7 @@ TEST_CASE("verification refusals") {
         }
         return xml_element_fragment(element);
     };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
     const XmlMutation logout_mutation = {
         .action = Action::SET_LOCAL_NAME,
         .xpath = "/samlp:Response",
@@ -244,20 +208,8 @@ TEST_CASE("verification refusals") {
     }
 }
 
-TEST_CASE("whole document signature without an ID covers a prefix") {
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+TEST_CASE_FIXTURE(SignatureFixture, "whole document signature without an ID covers a prefix") {
+    start_signature_fixture();
     Settings base = fixture_settings();
 
     start_process(base);
@@ -281,23 +233,11 @@ TEST_CASE("whole document signature without an ID covers a prefix") {
     CHECK(!signature_covers_value_prefix(message, root, "other"));
 }
 
-TEST_CASE("InclusiveNamespaces belongs only to canonicalization") {
+TEST_CASE_FIXTURE(SignatureFixture, "InclusiveNamespaces belongs only to canonicalization") {
     static const char signed_inclusive[] = {
 #embed "fixtures/signed_response_inclusive_namespaces_transform.xml" suffix(, '\0')
     };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
 
     CHECK(verify_post_message(encode_base64(signed_inclusive), response_expectation()).root_signed);
     const xml::Element prefixes = {
@@ -311,7 +251,7 @@ TEST_CASE("InclusiveNamespaces belongs only to canonicalization") {
     expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_permitted");
 }
 
-TEST_CASE("RSA-PSS signature parameters are reported") {
+TEST_CASE_FIXTURE(SignatureFixture, "RSA-PSS signature parameters are reported") {
     static const char idp_metadata_pss[] = {
 #embed "fixtures/idp_metadata_pss_signing_certificate.xml" suffix(, '\0')
     };
@@ -324,19 +264,7 @@ TEST_CASE("RSA-PSS signature parameters are reported") {
     static const char signed_pss_minimal[] = {
 #embed "fixtures/signed_response_rsa_pss_sha256_minimal_parameters.xml" suffix(, '\0')
     };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
     Settings base = fixture_settings();
 
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_pss);
@@ -352,7 +280,7 @@ TEST_CASE("RSA-PSS signature parameters are reported") {
         SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
 }
 
-TEST_CASE("RSA-PSS parameter failures") {
+TEST_CASE_FIXTURE(SignatureFixture, "RSA-PSS parameter failures") {
     static const char idp_metadata_pss[] = {
 #embed "fixtures/idp_metadata_pss_signing_certificate.xml" suffix(, '\0')
     };
@@ -374,19 +302,7 @@ TEST_CASE("RSA-PSS parameter failures") {
     static const char signed_pss_other_mgf[] = {
 #embed "fixtures/signed_response_rsa_pss_other_mgf.xml" suffix(, '\0')
     };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
     Settings base = fixture_settings();
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_pss);
     start_process(base);
@@ -409,7 +325,7 @@ TEST_CASE("RSA-PSS parameter failures") {
     }
 }
 
-TEST_CASE("signature algorithms and references") {
+TEST_CASE_FIXTURE(SignatureFixture, "signature algorithms and references") {
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
     };
@@ -422,20 +338,8 @@ TEST_CASE("signature algorithms and references") {
     static const char signed_sha512[] = {
 #embed "fixtures/signed_response_rsa_sha512.xml" suffix(, '\0')
     };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
-    };
     using Action = XmlMutation::Action;
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
     Settings base = fixture_settings();
 
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
@@ -473,7 +377,7 @@ TEST_CASE("signature algorithms and references") {
         CODE_SIGNATURE, "wrong_reference");
 }
 
-TEST_CASE("signed element limits and canonicalization") {
+TEST_CASE_FIXTURE(SignatureFixture, "signed element limits and canonicalization") {
     static const char signed_response[] = {
 #embed "fixtures/signed_response_rsa_sha256.xml" suffix(, '\0')
     };
@@ -491,18 +395,6 @@ TEST_CASE("signed element limits and canonicalization") {
     };
     static const char signed_canonical_comments_prefix[] = {
 #embed "fixtures/signed_response_canonical_exclusive_with_comments_prefix_list.xml" suffix(, '\0')
-    };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
     };
     static const char signature_canonical_exclusive_double_comment_bytes[] = {
 #embed "fixtures/signature/signed_response_canonical_exclusive_double_comment.xml" suffix(, '\0')
@@ -538,7 +430,7 @@ TEST_CASE("signed element limits and canonicalization") {
         };
         return mutate_test_xml(signed_assertion, {mutation});
     };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
 
     for (int length : {256, 257}) {
         const std::string long_id(static_cast<size_t>(length), 'i');
@@ -591,21 +483,9 @@ TEST_CASE("signed element limits and canonicalization") {
                           "wrong_reference");
 }
 
-TEST_CASE("signed element cases") {
+TEST_CASE_FIXTURE(SignatureFixture, "signed element cases") {
     static const char signed_assertion[] = {
 #embed "fixtures/signed_assertion_rsa_sha256.xml" suffix(, '\0')
-    };
-    static const char local_descriptor[] = {
-#embed "fixtures/local_sp_descriptor.json" suffix(, '\0')
-    };
-    static const char local_key[] = {
-#embed "fixtures/local_sp_key.pem" suffix(, '\0')
-    };
-    static const char idp_metadata[] = {
-#embed "fixtures/idp_metadata.xml" suffix(, '\0')
-    };
-    static const char idp_entity_id[] = {
-#embed "fixtures/idp_entity_id.txt" suffix(, '\0')
     };
     using Action = XmlMutation::Action;
     const auto assertion_with_extensions = [&](const std::string &extensions) {
@@ -616,7 +496,7 @@ TEST_CASE("signed element cases") {
         };
         return mutate_test_xml(signed_assertion, {mutation});
     };
-    start_signature_fixture(local_descriptor, local_key, idp_metadata, idp_entity_id);
+    start_signature_fixture();
     struct SignedElementCase {
         const char *name;
         bool has_id;

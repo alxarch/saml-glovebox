@@ -118,9 +118,10 @@ has only the executable and Python 3, no Fil-C files and no network. The `test-u
 builds the C++ tests of `src/testing/` against the objects of the executable and runs them
 in an image without the Fil-C files. Those tests call the functions directly, including the
 signature examination and the signed-message verification. The fixture files are in
-`src/testing/fixtures/`; each test embeds the files it uses with `#embed`. The test
-executable uses doctest; each row of a table is a doctest subcase, so that a failure names
-the row.
+`src/testing/fixtures/`; a test embeds the files it uses with `#embed`. The four files
+that the signature tests share as setup are embedded once in the test support and
+supplied by `SignatureFixture`. The test executable uses doctest; each row of a table is a
+doctest subcase, so that a failure names the row.
 `test/run_tests.py` runs each module in its own process, and the modules that measure time
 after the others; an argument names a group or a module. The tests are for:
 
