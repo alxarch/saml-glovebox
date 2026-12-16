@@ -541,6 +541,18 @@ class ContentTest(ResponseTestCase):
                 document = sign(document, self.idp, "_r1")
                 check_error(self, self.verify(document), -32002, "status", 1)
 
+    def test_empty_status_detail_is_absent(self):
+        requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
+        document = login_response(
+            "",
+            status=requester,
+            status_content="<samlp:StatusDetail/>",
+            signature=signature_template("_r1"),
+        )
+        document = sign(document, self.idp, "_r1")
+        status = self.result(document)["signed_response"]["status"]
+        self.assertNotIn("detail", status)
+
     def test_success_with_no_assertion_is_refused(self):
         document = sign(
             login_response("", signature=signature_template("_r1")), self.idp, "_r1"

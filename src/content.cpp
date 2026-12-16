@@ -712,7 +712,10 @@ Status Status::from_element(xml::Node status) {
         status.expect_at_most_one_child(xml::SAMLP.StatusDetail, "status");
     if (detail.has_value()) {
         expect_attributes(detail.value(), {}, "status");
-        result.detail = read_elements(detail.value());
+        std::vector<CallerElement> elements = read_elements(detail.value());
+        if (!elements.empty()) {
+            result.detail = std::move(elements);
+        }
     }
     return result;
 }
