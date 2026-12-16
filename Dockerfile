@@ -468,21 +468,33 @@ RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
 
-# The Python SDK tests, in an image with the production executable. The suite includes the
-# ReplayProtectedClient tests (the replay-guarded client) and the tests that start the real
-# executable. Build this target with `make test-python`, or test it with `make test`.
-FROM python:3.13-slim AS test-python
+# The images of the Python SDK tests, with the production executable. The suite includes
+# the ReplayProtectedClient tests (the replay-guarded client), the tests that start the
+# real executable, and the PostgresReplayGuard tests. The PostgresReplayGuard tests need
+# PostgreSQL and run when PGUSER and PGPASSWORD are set; PGHOST and PGPORT default to
+# localhost and 5432.
+FROM python:3.13-slim AS test-python-base
 RUN apt-get update \
     && apt-get install --assume-yes --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir \
-      "pydantic>=2.7,<3" "pytest>=8.4.1"
+      "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4"
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY python /project/python
+COPY sql /project/sql
 COPY openrpc.json /project/openrpc.json
 ENV SAML_GLOVEBOX=/usr/bin/saml-glovebox PYTHONPATH=/project/python
 WORKDIR /project/python
+
+# The Python SDK tests without a PostgreSQL server. Build this target with
+# `make test-python`, or test it with `make test`.
+FROM test-python-base AS test-python
 RUN python -m pytest -q -rs
+
+# The Python SDK tests against a PostgreSQL server on the same Docker network, as the
+# test-postgres image (tools/test-postgres.sh).
+FROM test-python-base AS test-python-postgres
+CMD ["python", "-m", "pytest", "-q", "-rs", "-m", "postgres"]
 
 # The executable, with no other file, from the test stage: a build of this target runs the
 # tests before it gives the executable. The `untested` target does not run the tests.

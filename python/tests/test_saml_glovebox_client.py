@@ -48,6 +48,8 @@ from saml_glovebox.models import (
     PostMessage,
     ProcessInfo,
     RedirectMessage,
+    ReplayContract,
+    ReplayEntry,
     SelfMetadata,
     SolicitedRequirement,
     Status,
@@ -1056,3 +1058,200 @@ def test_real_refusals(real_client):
         client.decode_authn_request(message=PostMessage(binding="post", encoded="PHg+"))
     assert (wrong_role.value.code, wrong_role.value.detail) == (-32601, "role")
     # A refusal is a reply: each call had its own process, which stopped with status 0.
+
+
+# The PostgresReplayGuard tests against a live PostgreSQL server. They run only if
+# PGUSER and PGPASSWORD are set and the optional postgres dependency is installed.
+# PGHOST and PGPORT default to localhost and 5432.
+
+PGUSER = os.environ.get("PGUSER")
+PGPASSWORD = os.environ.get("PGPASSWORD")
+needs_postgres = pytest.mark.skipif(
+    not (PGUSER and PGPASSWORD),
+    reason="PGUSER and PGPASSWORD are not set",
+)
+POSTGRES_SQL = os.path.join(
+    os.path.dirname(__file__), "..", "..", "sql", "replay", "0001_replay.sql"
+)
+POSTGRES_CONTRACT = ReplayContract(
+    authority="gate",
+    dialect="postgres",
+    contract_version=1,
+    schema_version=1,
+    function_version=1,
+)
+
+
+@pytest.fixture(scope="module")
+def postgres_guard_factory():
+    psycopg = pytest.importorskip("psycopg")
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    host = os.environ.get("PGHOST") or "localhost"
+    port = int(os.environ.get("PGPORT") or "5432")
+    database = os.environ.get("PGDATABASE")
+    parameters = {
+        "host": host,
+        "port": port,
+        "user": PGUSER,
+        "password": PGPASSWORD,
+    }
+    if database:
+        parameters["dbname"] = database
+    connection = psycopg.connect(**parameters, autocommit=True)
+    with open(POSTGRES_SQL, encoding="utf-8") as file:
+        sql = file.read()
+    try:
+        connection.execute("DROP SCHEMA IF EXISTS saml_glovebox CASCADE")
+        connection.execute(sql)
+
+        def make_guard(namespace):
+            return PostgresReplayGuard(
+                namespace,
+                host=host,
+                port=port,
+                user=PGUSER,
+                password=PGPASSWORD,
+                dbname=database,
+            )
+
+        yield make_guard, connection
+    finally:
+        connection.execute("DROP SCHEMA IF EXISTS saml_glovebox CASCADE")
+        connection.close()
+
+
+def postgres_namespace():
+    return "test-" + os.urandom(8).hex()
+
+
+def postgres_entry():
+    return ReplayEntry(
+        replay_key=os.urandom(32).hex(),
+        expires_at_ms=int(time.time() * 1000) + 60_000,
+    )
+
+
+def count_replay_rows(connection, namespace):
+    row = connection.execute(
+        "SELECT count(*) FROM saml_glovebox.replay WHERE namespace = %s",
+        (namespace,),
+    ).fetchone()
+    return int(row[0])
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_postgres_guard_reserves_an_assertion_once(postgres_guard_factory):
+    make_guard, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    entry = postgres_entry()
+    guard = make_guard(namespace)
+    guard.lock(POSTGRES_CONTRACT, [entry], Deadline.after(5.0))
+    assert count_replay_rows(connection, namespace) == 1
+    with pytest.raises(ReplayRefused):
+        guard.lock(POSTGRES_CONTRACT, [entry], Deadline.after(5.0))
+    assert count_replay_rows(connection, namespace) == 1
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_postgres_guard_rolls_back_a_partial_set(postgres_guard_factory):
+    make_guard, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    existing = postgres_entry()
+    new = postgres_entry()
+    guard = make_guard(namespace)
+    guard.lock(POSTGRES_CONTRACT, [existing], Deadline.after(5.0))
+    with pytest.raises(ReplayRefused):
+        guard.lock(POSTGRES_CONTRACT, [new, existing], Deadline.after(5.0))
+    assert count_replay_rows(connection, namespace) == 1
+
+
+@pytest.mark.postgres
+@needs_postgres
+@pytest.mark.parametrize(
+    "contract",
+    [
+        ReplayContract(
+            authority="gate",
+            dialect="redis",
+            contract_version=1,
+            schema_version=1,
+            function_version=1,
+        ),
+        ReplayContract(
+            authority="gate",
+            dialect="postgres",
+            contract_version=1,
+            schema_version=2,
+            function_version=1,
+        ),
+        ReplayContract(
+            authority="gate",
+            dialect="postgres",
+            contract_version=1,
+            schema_version=1,
+            function_version=None,
+        ),
+    ],
+)
+def test_the_postgres_guard_refuses_an_unknown_contract(
+    postgres_guard_factory, contract
+):
+    make_guard, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    guard = make_guard(namespace)
+    with pytest.raises(ReplayUnavailable):
+        guard.lock(contract, [postgres_entry()], Deadline.after(5.0))
+    assert count_replay_rows(connection, namespace) == 0
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_postgres_guard_refuses_an_expired_deadline(
+    postgres_guard_factory, monkeypatch
+):
+    make_guard, connection = postgres_guard_factory
+    now = [100.0]
+    monkeypatch.setattr(saml_glovebox_client, "monotonic", lambda: now[0])
+    namespace = postgres_namespace()
+    guard = make_guard(namespace)
+    deadline = Deadline.after(1.0)
+    now[0] += 2.0
+    with pytest.raises(ReplayUnavailable):
+        guard.lock(POSTGRES_CONTRACT, [postgres_entry()], deadline)
+    assert count_replay_rows(connection, namespace) == 0
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_postgres_guard_reserves_no_entries_for_an_empty_set(
+    postgres_guard_factory,
+):
+    make_guard, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    make_guard(namespace).lock(POSTGRES_CONTRACT, [], Deadline.after(5.0))
+    assert count_replay_rows(connection, namespace) == 0
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_postgres_guard_reserves_a_login_through_the_client(
+    postgres_guard_factory,
+):
+    make_guard, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    entry = postgres_entry()
+    reply = verified_with_replay([entry.model_dump(mode="json")])
+    client = ReplayProtectedClient(
+        GloveboxClient(FakeTransport(reply, reply), 5.0),
+        make_guard(namespace),
+    )
+    verified = client.verify_login_response(message=POST, require=UNSOLICITED)
+    assert [replay.model_dump(mode="json") for replay in verified.replay] == [
+        entry.model_dump(mode="json")
+    ]
+    with pytest.raises(ReplayRefused):
+        client.verify_login_response(message=POST, require=UNSOLICITED)
+    assert count_replay_rows(connection, namespace) == 1

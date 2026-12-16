@@ -171,11 +171,12 @@ after the others; an argument names a group or a module. The tests are for:
   the links);
 - the worst message of each shape, with a limit for its time and memory.
 
-The replay DDL and function are tested outside the sealed stage, against a real
-PostgreSQL 16, 17 or 18 server:
+The replay DDL and function, and the Python SDK's optional `PostgresReplayGuard`, are
+tested outside the sealed stage, against a real PostgreSQL 16, 17 or 18 server:
 
 ```sh
 docker build --target test-postgres -t saml-glovebox-test-postgres .
+docker build --target test-python-postgres -t saml-glovebox-test-python-postgres .
 docker network create saml-glovebox-pg-net
 docker run -d --name saml-glovebox-pg --network saml-glovebox-pg-net \
   -e POSTGRES_USER=saml_glovebox -e POSTGRES_PASSWORD=saml_glovebox -e POSTGRES_DB=saml_glovebox \
@@ -183,10 +184,14 @@ docker run -d --name saml-glovebox-pg --network saml-glovebox-pg-net \
 docker run --rm --network saml-glovebox-pg-net \
   -e SAML_GLOVEBOX_POSTGRES_URL=postgresql://saml_glovebox:saml_glovebox@saml-glovebox-pg:5432/saml_glovebox \
   saml-glovebox-test-postgres
+docker run --rm --network saml-glovebox-pg-net \
+  -e PGUSER=saml_glovebox -e PGPASSWORD=saml_glovebox \
+  -e PGHOST=saml-glovebox-pg -e PGPORT=5432 -e PGDATABASE=saml_glovebox \
+  saml-glovebox-test-python-postgres
 ```
 
-The CI job `postgres` runs the same test against PostgreSQL 16, 17 and 18 on the
-self-hosted runner. The test image and the PostgreSQL container share a Docker network.
+The CI job `postgres` runs the same tests against PostgreSQL 16, 17 and 18 on the
+self-hosted runner. The test images and the PostgreSQL container share a Docker network.
 
 The tests sign and encrypt their messages with the `xmlsec1` command of Debian, which is a
 different build than the libraries of the executable. The Python tests call the production
