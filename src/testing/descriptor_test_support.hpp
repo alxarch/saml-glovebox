@@ -8,7 +8,6 @@
 #include "../descriptor_model.hpp"
 #include "../descriptor_xml.hpp"
 #include "../profiles/profiles.hpp"
-#include "text_test_support.hpp"
 
 void expect_decode_error(const std::string &text, const std::string &code);
 void expect_rule_problem(const std::string &text, const std::string &code);

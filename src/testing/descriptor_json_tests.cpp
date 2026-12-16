@@ -16,6 +16,14 @@
 #include "../profiles/profiles.hpp"
 #include "descriptor_test_support.hpp"
 
+static std::string replace_once(std::string text, const std::string &from, const std::string &to) {
+    const size_t position = text.find(from);
+    if (position != std::string::npos) {
+        text.replace(position, from.size(), to);
+    }
+    return text;
+}
+
 TEST_CASE("descriptor JSON and XML") {
     static const char valid_sp_web_sso_json[] = {
 #embed "fixtures/descriptor_web_sso_sp.json" suffix(, '\0')
