@@ -602,6 +602,10 @@ class AuthnRequestPostTest(RequestTestCase):
             self, self.post(logout_request(issuer=SP)), -32007, "message_type", 1
         )
 
+    def test_message_text_is_not_empty(self):
+        check_error(self, self.post(""), -32602, "out_of_range", 1)
+        check_error(self, self.redirect(""), -32602, "out_of_range", 1)
+
     def test_issue_time_in_the_future(self):
         check_error(self, self.post(authn_request(issued=70)), -32005, "time", 1)
 

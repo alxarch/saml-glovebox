@@ -1262,6 +1262,7 @@ class PolicyAndRoleTest(ResponseTestCase):
             for message, detail in [
                 ({"binding": "redirect", "query": "SAMLResponse=x"}, "binding"),
                 ({"binding": "post"}, "missing_parameter"),
+                ({"binding": "post", "encoded": ""}, "out_of_range"),
                 (
                     {"binding": "post", "encoded": "AAAA", "query": "x"},
                     "unknown_parameter",

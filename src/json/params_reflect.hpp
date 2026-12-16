@@ -71,6 +71,8 @@ using MessageIdText = ParamText<1, MAX_SIGNED_ID_BYTES>;
 using RelayStateText = ParamText<1, MAX_RELAY_STATE_BYTES>;
 using BindingWord =
     ParamWord<Binding, binding_from_text, "binding", "the binding must be redirect or post">;
+// The encoded message or the query string of a binding (openrpc.json: 1 to 2800000 characters).
+using MessageText = ParamText<1, 2800000>;
 
 // The parameters of a request line: the member `params` of the root object. A request
 // with no `params` has the parameters of an empty object.
@@ -124,12 +126,12 @@ struct TypeNameJson {
 // The two forms of the member `message` of a verify method.
 struct PostMessageJson {
     rfl::Literal<"post"> binding;
-    std::string encoded;
+    MessageText encoded;
 };
 
 struct RedirectMessageJson {
     rfl::Literal<"redirect"> binding;
-    std::string query;
+    MessageText query;
 };
 
 // The conversions to the structs of types.hpp (decode_shapes.cpp).
