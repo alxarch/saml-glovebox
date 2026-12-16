@@ -145,7 +145,6 @@ def test_partial_reply(standin):
 @pytest.mark.parametrize(
     "status, level, text",
     [
-        (70, logging.ERROR, "time limit"),
         (133, logging.ERROR, "Fil-C safety stop"),
         (1, logging.WARNING, "(status 1)"),
     ],
@@ -167,7 +166,7 @@ def test_a_request_that_stops_the_process_is_not_sent_again(standin):
     assert len(standin.starts()) == 1
 
 
-@pytest.mark.parametrize("status", [1, 70, 133])
+@pytest.mark.parametrize("status", [1, 133])
 def test_a_reply_before_a_nonzero_exit_is_refused(standin, caplog, status):
     with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
         with pytest.raises(NoReply, match=f"status {status}"):

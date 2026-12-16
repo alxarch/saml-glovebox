@@ -20,11 +20,9 @@ process must not stop a second one (SPECIFICATION.md, section 4.4). A process th
 reply in the time limit is killed. The stderr lines of the process go to the Python log
 after it stops, and an exit status that is not 0 is logged with the method. The status 133
 (a Fil-C safety stop, or an exception that no code catches) is an error that a message can
-cause on purpose. Status 70 (the time limit of an earlier process) is still logged as a
-time limit. The reply and stderr of a process are read
-with a byte limit; a larger reply stops the process, and stderr beyond its limit is drained
-and dropped. The process runs in its own process group, so a wrapper and its descendants
-are stopped together.
+cause on purpose. The reply and stderr of a process are read with a byte limit; a larger
+reply stops the process, and stderr beyond its limit is drained and dropped. The process
+runs in its own process group, so a wrapper and its descendants are stopped together.
 """
 
 from __future__ import annotations
@@ -72,10 +70,8 @@ LOG_LEVELS = {
 # The prefix of the keys of a stderr line in the `extra` data of a log record.
 EXTRA_PREFIX = "saml_glovebox_"
 
-# The exit statuses that a message can cause on purpose or that an earlier process returned
-# for its time limit (SPECIFICATION.md, section 4.4).
+# The exit statuses that a message can cause on purpose (SPECIFICATION.md, section 4.4).
 EXIT_ALARMS = {
-    70: "time limit",
     133: "Fil-C safety stop or an exception that no code catches",
 }
 

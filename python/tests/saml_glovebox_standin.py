@@ -36,7 +36,7 @@ def main():
         if method == "exit":
             sys.exit(0)
         if method == "crash":
-            os._exit(params["status"] if params else 70)
+            os._exit(params["status"] if params else 133)
         if method == "reply_then_stop":
             reply["result"] = params.get("value", 1)
             write(reply)
