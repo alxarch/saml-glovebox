@@ -29,6 +29,8 @@ REFLECTCPP_INCLUDE ?= $(REFLECTCPP_DIR)/include
 REFLECTCPP_SOURCES ?= $(REFLECTCPP_DIR)/src/reflectcpp.cpp \
   $(REFLECTCPP_DIR)/src/reflectcpp_json.cpp
 REFLECTCPP_OBJECTS := $(patsubst %.cpp,build/%.o,$(notdir $(REFLECTCPP_SOURCES)))
+# The doctest header of the C++ tests. The production executable does not include it.
+DOCTEST_INCLUDE ?= /src/doctest/include
 # The headers of the libraries are system headers: a warning in them is not a warning in the
 # sources of this project, and -Werror does not stop the build. The analyzer and clang-tidy
 # do not examine the library headers. pkg-config gives its include options with -I.
@@ -40,8 +42,10 @@ REFLECTCPP_CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections \
 
 # -ffunction-sections, -fdata-sections and --gc-sections remove the library code that the
 # executable does not use.
+# Fil-C does not support the sigaltstack call of doctest's fatal-signal handler.
 CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
-  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE)
+  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE) -isystem $(DOCTEST_INCLUDE) \
+  -DDOCTEST_CONFIG_NO_POSIX_SIGNALS
 # -MMD -MP: the compiler writes build/X.d, the headers and the #embed files that build/X.o
 # reads. make reads these files, so a change of a header compiles only the files that read it.
 DEPENDENCY_FLAGS := -MMD -MP
@@ -68,7 +72,7 @@ build/saml-glovebox: $(OBJECTS) build/testing/no_test_methods.o
 	strip $@
 
 # The C++ tests call the functions of the executable directly, not through JSON-RPC. The
-# executable has its own main in src/testing/unit_tests.cpp.
+# unit-test executable defines its doctest main in src/testing/unit_tests.cpp.
 UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/unit_test_methods.o build/testing/unit_tests.o \
   build/testing/signature_tests.o build/testing/signature_fixtures.o \
@@ -162,13 +166,17 @@ ALL_SOURCES := $(SOURCES) $(sort $(wildcard src/testing/*.cpp))
 # The checks of each file run at the same time, one process for each CPU.
 JOBS ?= $(shell nproc)
 ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"' \
-  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE)
+  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(REFLECTCPP_INCLUDE) -isystem $(DOCTEST_INCLUDE) \
+  -DDOCTEST_CONFIG_NO_POSIX_SIGNALS
 # The options of the analyzer only. c++-template-inlining=false: the analyzer does not go
 # into the code of a template, for example of the standard library, when a function of this
 # project calls it. It examines the functions of this project in about half of the time. It
 # knows less about the result of such a call: it can report a problem that is not there.
 # `make analyze` runs the analyzer without this option.
 ANALYZER_CONFIG := -Xclang -analyzer-config -Xclang c++-template-inlining=false
+# The doctest assertion macros trigger a false positive of the analyzer checker
+# clang-analyzer-cplusplus.NewDeleteLeaks; the production sources keep that checker.
+TEST_ANALYZER_CONFIG := -Xclang -analyzer-disable-checker -Xclang cplusplus.NewDeleteLeaks
 # The include directories that the compiler prints, each one as an -isystem option.
 COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
   | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')
@@ -248,12 +256,17 @@ $(LINT_DIR)/%.stamp: src/%.cpp $(LINT_CONFIG) Makefile
 	$(CLANG_TIDY) --quiet --config-file=$(LINT_CONFIG) $< -- $(TIDY_FLAGS)
 	touch $@
 
+$(LINT_DIR)/testing/%.stamp: ANALYZER_CONFIG += $(TEST_ANALYZER_CONFIG)
+
 # The analyzer on all the files, with no records and with its default options: it goes into
 # the code of the templates (ANALYZER_CONFIG does not apply). It takes about two times the
 # time of the analyzer in `lint`, so the CI runs it each night and not for each pull request.
+TEST_ANALYZER_FLAGS := $(ANALYZE_FLAGS) $(TEST_ANALYZER_CONFIG)
 analyze:
-	printf '%s\n' $(ALL_SOURCES) | xargs -P $(JOBS) -I '{}' \
+	printf '%s\n' $(filter-out src/testing/%,$(ALL_SOURCES)) | xargs -P $(JOBS) -I '{}' \
 	  $(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZE_FLAGS) '{}' -o /dev/null
+	printf '%s\n' $(filter src/testing/%,$(ALL_SOURCES)) | xargs -P $(JOBS) -I '{}' \
+	  $(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(TEST_ANALYZER_FLAGS) '{}' -o /dev/null
 
 # The dependency boundaries of src/: the XML layer, the process state, the JSON edge and
 # the low profile policy. It needs Python 3 and reads no compiled code.
