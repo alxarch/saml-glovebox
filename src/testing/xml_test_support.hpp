@@ -13,6 +13,8 @@
 #include "../xml/writer.hpp"
 
 // One change of an XML test document. The fields that an action does not use are empty.
+// Write each mutation literal with one field per line and a trailing comma: clang-format
+// expands a braced initializer that has a trailing comma.
 struct XmlMutation {
     enum class Action {
         REMOVE,

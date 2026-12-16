@@ -89,20 +89,29 @@ std::vector<std::string> directory_entries(const std::string &path) {
 }
 
 std::string metadata_without_role(const std::string &metadata) {
-    return mutate_test_xml(metadata,
-                           {{.action = Action::REMOVE, .xpath = "//md:IDPSSODescriptor"}});
+    const XmlMutation mutation = {
+        .action = Action::REMOVE,
+        .xpath = "//md:IDPSSODescriptor",
+    };
+    return mutate_test_xml(metadata, {mutation});
 }
 
 std::string metadata_with_two_roles(const std::string &metadata) {
-    return mutate_test_xml(metadata,
-                           {{.action = Action::DUPLICATE, .xpath = "//md:IDPSSODescriptor"}});
+    const XmlMutation mutation = {
+        .action = Action::DUPLICATE,
+        .xpath = "//md:IDPSSODescriptor",
+    };
+    return mutate_test_xml(metadata, {mutation});
 }
 
 std::string metadata_with_valid_until(const std::string &metadata, const std::string &value) {
-    return mutate_test_xml(metadata, {{.action = Action::SET_ATTRIBUTE,
-                                       .xpath = "/md:EntityDescriptor",
-                                       .name = "validUntil",
-                                       .value = value}});
+    const XmlMutation mutation = {
+        .action = Action::SET_ATTRIBUTE,
+        .xpath = "/md:EntityDescriptor",
+        .name = "validUntil",
+        .value = value,
+    };
+    return mutate_test_xml(metadata, {mutation});
 }
 
 void set_metadata_age(const std::string &path, time_t time) {
@@ -152,13 +161,14 @@ void run_metadata_signature_tests() {
     start_process(signed_settings);
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
 
-    write_file(
-        metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
-        mutate_test_xml(SIGNED_METADATA,
-                        {{.action = Action::SET_TEXT,
-                          .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor/ds:KeyInfo/ds:X509Data/"
-                                   "ds:X509Certificate",
-                          .value = OTHER_CERTIFICATE}}));
+    const XmlMutation other_certificate = {
+        .action = Action::SET_TEXT,
+        .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor/ds:KeyInfo/ds:X509Data/"
+                 "ds:X509Certificate",
+        .value = OTHER_CERTIFICATE,
+    };
+    write_file(metadata_path(process_state().metadata_dir, IDP_ENTITY_ID),
+               mutate_test_xml(SIGNED_METADATA, {other_certificate}));
     start_process(signed_settings);
     expect_verify_refused(encode_base64(SIGNED_RESPONSE), CODE_METADATA, "signature");
 
@@ -247,11 +257,13 @@ void run_metadata_tests() {
     expect_verify_ok(encode_base64(SIGNED_RESPONSE));
     start_process(base);
 
-    write_file(metadata_file,
-               mutate_test_xml(IDP_METADATA, {{.action = Action::SET_ATTRIBUTE,
-                                               .xpath = "/md:EntityDescriptor",
-                                               .name = "entityID",
-                                               .value = "https://evil.example.org/idp"}}));
+    const XmlMutation evil_entity_id = {
+        .action = Action::SET_ATTRIBUTE,
+        .xpath = "/md:EntityDescriptor",
+        .name = "entityID",
+        .value = "https://evil.example.org/idp",
+    };
+    write_file(metadata_file, mutate_test_xml(IDP_METADATA, {evil_entity_id}));
     expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "invalid", IDP_ENTITY_ID);
 
     for (const std::string &content :
@@ -265,11 +277,13 @@ void run_metadata_tests() {
     expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "no_role", IDP_ENTITY_ID);
     write_file(metadata_file, metadata_with_two_roles(IDP_METADATA));
     expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "invalid", IDP_ENTITY_ID);
-    write_file(metadata_file,
-               mutate_test_xml(IDP_METADATA, {{.action = Action::SET_ATTRIBUTE,
-                                               .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor",
-                                               .name = "use",
-                                               .value = "encryption"}}));
+    const XmlMutation encryption_key = {
+        .action = Action::SET_ATTRIBUTE,
+        .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor",
+        .name = "use",
+        .value = "encryption",
+    };
+    write_file(metadata_file, mutate_test_xml(IDP_METADATA, {encryption_key}));
     expect_metadata_refused(encode_base64(SIGNED_RESPONSE), "no_certificate", IDP_ENTITY_ID);
 
     std::remove(metadata_file.c_str());
