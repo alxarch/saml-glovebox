@@ -66,12 +66,16 @@ void expect_refused(const std::function<void()> &action, int32_t code, const std
     CHECK(refused);
 }
 
-struct AuthnRequestSubcase {
-    std::string_view name;
-    std::vector<XmlMutation> mutations;
+struct AuthnRequestExpectation {
     bool root_signed;
     int32_t code;
     std::string_view detail;
+};
+
+struct AuthnRequestSubcase {
+    std::string_view name;
+    std::vector<XmlMutation> mutations;
+    AuthnRequestExpectation expectation;
 };
 
 void run_authn_request_content_tests() {
@@ -90,9 +94,7 @@ void run_authn_request_content_tests() {
                  </saml:Subject>
              )XML",
          }},
-         false,
-         CODE_MALFORMED,
-         "subject"},
+         {.root_signed = false, .code = CODE_MALFORMED, .detail = "subject"}},
         {"BaseID subject with a signed request",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -107,18 +109,14 @@ void run_authn_request_content_tests() {
                  </saml:Subject>
              )XML",
          }},
-         true,
-         CODE_MALFORMED,
-         "subject"},
+         {.root_signed = true, .code = CODE_MALFORMED, .detail = "subject"}},
         {"empty subject",
          {{
              .action = Action::APPEND_FRAGMENT,
              .xpath = "/samlp:AuthnRequest",
              .fragment = R"XML(<saml:Subject/>)XML",
          }},
-         false,
-         CODE_MALFORMED,
-         "subject"},
+         {.root_signed = false, .code = CODE_MALFORMED, .detail = "subject"}},
         {"subject with an unknown attribute",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -129,9 +127,7 @@ void run_authn_request_content_tests() {
                  </saml:Subject>
              )XML",
          }},
-         false,
-         CODE_MALFORMED,
-         "subject"},
+         {.root_signed = false, .code = CODE_MALFORMED, .detail = "subject"}},
         {"request with an unknown attribute",
          {{
              .action = Action::SET_ATTRIBUTE,
@@ -139,24 +135,20 @@ void run_authn_request_content_tests() {
              .name = "extra",
              .value = "x",
          }},
-         false,
-         CODE_MALFORMED,
-         "authn_request"},
+         {.root_signed = false, .code = CODE_MALFORMED, .detail = "authn_request"}},
         {"unsupported conditions",
          {{
              .action = Action::APPEND_FRAGMENT,
              .xpath = "/samlp:AuthnRequest",
              .fragment = R"XML(<saml:Conditions/>)XML",
          }},
-         false,
-         CODE_UNSUPPORTED,
-         "conditions"},
+         {.root_signed = false, .code = CODE_UNSUPPORTED, .detail = "conditions"}},
     };
     for (const AuthnRequestSubcase &row : cases) {
         run_test(row.name, [&] {
             const std::string xml = mutate_test_xml(CONTENT_AUTHN_REQUEST, row.mutations);
-            expect_refused([&] { (void)parse_authn_request(xml, row.root_signed); }, row.code,
-                           std::string(row.detail));
+            expect_refused([&] { (void)parse_authn_request(xml, row.expectation.root_signed); },
+                           row.expectation.code, std::string(row.expectation.detail));
         });
     }
     run_test("LogoutRequest BaseID is refused", [] {
@@ -176,11 +168,15 @@ void run_authn_request_content_tests() {
     });
 }
 
+struct RefusalExpectation {
+    int32_t code;
+    std::string_view detail;
+};
+
 struct ResponseSubcase {
     std::string_view name;
     std::vector<XmlMutation> mutations;
-    int32_t code;
-    std::string_view detail;
+    RefusalExpectation expectation;
 };
 
 void run_response_content_tests() {
@@ -199,8 +195,7 @@ void run_response_content_tests() {
                  </saml:Subject>
              )XML",
          }},
-         CODE_MALFORMED,
-         "subject"},
+         {.code = CODE_MALFORMED, .detail = "subject"}},
         {"BaseID subject with a NameID",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -216,8 +211,7 @@ void run_response_content_tests() {
                  </saml:Subject>
              )XML",
          }},
-         CODE_MALFORMED,
-         "subject"},
+         {.code = CODE_MALFORMED, .detail = "subject"}},
         {"unsupported AuthzDecisionStatement",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -228,16 +222,14 @@ void run_response_content_tests() {
                  </saml:AuthzDecisionStatement>
              )XML",
          }},
-         CODE_UNSUPPORTED,
-         "assertion"},
+         {.code = CODE_UNSUPPORTED, .detail = "assertion"}},
         {"unknown assertion child",
          {{
              .action = Action::APPEND_FRAGMENT,
              .xpath = "/samlp:Response/saml:Assertion",
              .fragment = R"XML(<x:Unknown xmlns:x="urn:example"/>)XML",
          }},
-         CODE_MALFORMED,
-         "assertion"},
+         {.code = CODE_MALFORMED, .detail = "assertion"}},
         {"unknown subject child",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -249,8 +241,7 @@ void run_response_content_tests() {
                  </saml:Subject>
              )XML",
          }},
-         CODE_MALFORMED,
-         "subject"},
+         {.code = CODE_MALFORMED, .detail = "subject"}},
         {"unknown assertion attribute",
          {{
              .action = Action::SET_ATTRIBUTE,
@@ -258,8 +249,7 @@ void run_response_content_tests() {
              .name = "extra",
              .value = "x",
          }},
-         CODE_MALFORMED,
-         "assertion"},
+         {.code = CODE_MALFORMED, .detail = "assertion"}},
         {"unknown attribute",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -272,8 +262,7 @@ void run_response_content_tests() {
                  </saml:AttributeStatement>
              )XML",
          }},
-         CODE_MALFORMED,
-         "attribute"},
+         {.code = CODE_MALFORMED, .detail = "attribute"}},
         {"unknown attribute statement child",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -284,8 +273,7 @@ void run_response_content_tests() {
                  </saml:AttributeStatement>
              )XML",
          }},
-         CODE_MALFORMED,
-         "attribute_statement"},
+         {.code = CODE_MALFORMED, .detail = "attribute_statement"}},
         {"unknown authentication statement child",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -299,8 +287,7 @@ void run_response_content_tests() {
                  </saml:AuthnStatement>
              )XML",
          }},
-         CODE_MALFORMED,
-         "authn_statement"},
+         {.code = CODE_MALFORMED, .detail = "authn_statement"}},
         {"unsupported authentication context declaration",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -313,8 +300,7 @@ void run_response_content_tests() {
                  </saml:AuthnStatement>
              )XML",
          }},
-         CODE_UNSUPPORTED,
-         "authn_context"},
+         {.code = CODE_UNSUPPORTED, .detail = "authn_context"}},
         {"authentication context with a class and a declaration reference",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -328,8 +314,7 @@ void run_response_content_tests() {
                  </saml:AuthnStatement>
              )XML",
          }},
-         CODE_MALFORMED,
-         "authn_context"},
+         {.code = CODE_MALFORMED, .detail = "authn_context"}},
         {"unknown attribute value attribute",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -342,14 +327,13 @@ void run_response_content_tests() {
                  </saml:AttributeStatement>
              )XML",
          }},
-         CODE_MALFORMED,
-         "attribute_value"},
+         {.code = CODE_MALFORMED, .detail = "attribute_value"}},
     };
     for (const ResponseSubcase &row : cases) {
         run_test(row.name, [&] {
             const std::string xml = mutate_test_xml(CONTENT_RESPONSE_ASSERTION, row.mutations);
-            expect_refused([&] { (void)parse_response_assertion(xml); }, row.code,
-                           std::string(row.detail));
+            expect_refused([&] { (void)parse_response_assertion(xml); }, row.expectation.code,
+                           std::string(row.expectation.detail));
         });
     }
 }
