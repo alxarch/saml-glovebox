@@ -14,6 +14,71 @@
 #include "../json/reflect.hpp"
 #include "../refusal.hpp"
 
+// The member `name` of an object, or nothing if the value is not an object or has no such
+// member.
+static const rfl::Generic *member_of(const rfl::Generic &value, const char *name) {
+    const rfl::Generic::Object *object = std::get_if<rfl::Generic::Object>(&value.variant());
+    if (object == nullptr) {
+        return nullptr;
+    }
+    for (const std::pair<std::string, rfl::Generic> &member : *object) {
+        if (member.first == name) {
+            return &member.second;
+        }
+    }
+    return nullptr;
+}
+
+// The words of the enum member `name` of the ErrorData schema, or an empty list.
+static std::vector<std::string> enum_words(const rfl::Generic *properties, const char *name) {
+    std::vector<std::string> words;
+    if (properties == nullptr) {
+        return words;
+    }
+    const rfl::Generic *property = member_of(*properties, name);
+    if (property == nullptr) {
+        return words;
+    }
+    const rfl::Generic *values = member_of(*property, "enum");
+    if (values == nullptr) {
+        return words;
+    }
+    const rfl::Generic::Array *array = std::get_if<rfl::Generic::Array>(&values->variant());
+    if (array == nullptr) {
+        return words;
+    }
+    for (const rfl::Generic &item : *array) {
+        const std::string *text = std::get_if<std::string>(&item.variant());
+        if (text != nullptr) {
+            words.push_back(*text);
+        }
+    }
+    return words;
+}
+
+// The properties of the ErrorData schema, or nothing if the document has no such schema.
+static const rfl::Generic *error_properties(const rfl::Generic &root) {
+    const rfl::Generic *components = member_of(root, "components");
+    if (components == nullptr) {
+        return nullptr;
+    }
+    const rfl::Generic *schemas = member_of(*components, "schemas");
+    if (schemas == nullptr) {
+        return nullptr;
+    }
+    const rfl::Generic *error_data = member_of(*schemas, "ErrorData");
+    if (error_data == nullptr) {
+        return nullptr;
+    }
+    return member_of(*error_data, "properties");
+}
+
+// The words in order, for a comparison without an order.
+static std::vector<std::string> sorted(std::vector<std::string> words) {
+    std::sort(words.begin(), words.end());
+    return words;
+}
+
 TEST_CASE("refusal contract") {
     struct ReasonWord {
         ErrorReason value;
@@ -303,66 +368,6 @@ TEST_CASE("refusal contract") {
         {ErrorDetail::XML_CHARACTER, "xml_character"},
         {ErrorDetail::XML_ID, "xml_id"},
     };
-    const auto member_of = [](const rfl::Generic &value, const char *name) -> const rfl::Generic * {
-        const rfl::Generic::Object *object = std::get_if<rfl::Generic::Object>(&value.variant());
-        if (object == nullptr) {
-            return nullptr;
-        }
-        for (const std::pair<std::string, rfl::Generic> &member : *object) {
-            if (member.first == name) {
-                return &member.second;
-            }
-        }
-        return nullptr;
-    };
-
-    const auto enum_words = [&](const rfl::Generic *properties, const char *name) {
-        std::vector<std::string> words;
-        if (properties == nullptr) {
-            return words;
-        }
-        const rfl::Generic *property = member_of(*properties, name);
-        if (property == nullptr) {
-            return words;
-        }
-        const rfl::Generic *values = member_of(*property, "enum");
-        if (values == nullptr) {
-            return words;
-        }
-        const rfl::Generic::Array *array = std::get_if<rfl::Generic::Array>(&values->variant());
-        if (array == nullptr) {
-            return words;
-        }
-        for (const rfl::Generic &item : *array) {
-            const std::string *text = std::get_if<std::string>(&item.variant());
-            if (text != nullptr) {
-                words.push_back(*text);
-            }
-        }
-        return words;
-    };
-
-    const auto error_properties = [&](const rfl::Generic &root) -> const rfl::Generic * {
-        const rfl::Generic *components = member_of(root, "components");
-        if (components == nullptr) {
-            return nullptr;
-        }
-        const rfl::Generic *schemas = member_of(*components, "schemas");
-        if (schemas == nullptr) {
-            return nullptr;
-        }
-        const rfl::Generic *error_data = member_of(*schemas, "ErrorData");
-        if (error_data == nullptr) {
-            return nullptr;
-        }
-        return member_of(*error_data, "properties");
-    };
-
-    const auto sorted = [](std::vector<std::string> words) {
-        std::sort(words.begin(), words.end());
-        return words;
-    };
-
     SUBCASE("refusal contract words") {
 
         for (const ReasonWord &row : REASON_WORDS) {

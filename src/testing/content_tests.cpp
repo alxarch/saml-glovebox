@@ -17,6 +17,26 @@
 #include "../xml/xml.hpp"
 #include "xml_test_support.hpp"
 
+// The content parsers that the tests share.
+static AuthnRequestDetails parse_authn_request_content(const std::string &xml, bool root_signed) {
+    VerifiedMessage verified;
+    verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
+    verified.root_signed = root_signed;
+    return AuthnRequestDetails::from_element(verified, xml::root_of(verified.document.get()));
+}
+
+static Assertion parse_response_assertion_content(const std::string &xml) {
+    VerifiedMessage verified;
+    verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
+    verified.root_signed = true;
+    xml::Node root = xml::root_of(verified.document.get());
+    std::optional<xml::Node> found = root.find_child(xml::SAML.Assertion);
+    if (!found.has_value()) {
+        throw std::runtime_error("the test response has no assertion");
+    }
+    return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE, xml::MISSING);
+}
+
 TEST_CASE("authn request content") {
     static const char content_authn_request[] = {
 #embed "fixtures/content/authn_request.xml" suffix(, '\0')
@@ -97,19 +117,12 @@ TEST_CASE("authn request content") {
          }},
          {.root_signed = false, .code = CODE_UNSUPPORTED, .detail = "conditions"}},
     };
-    const auto parse = [](const std::string &xml, bool root_signed) {
-        VerifiedMessage verified;
-        verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
-        verified.root_signed = root_signed;
-        return AuthnRequestDetails::from_element(verified, xml::root_of(verified.document.get()));
-    };
-
     for (const Case &test_case : cases) {
         SUBCASE(test_case.name) {
             const std::string xml = mutate_test_xml(content_authn_request, test_case.mutations);
             bool refused = false;
             try {
-                (void)parse(xml, test_case.expectation.root_signed);
+                (void)parse_authn_request_content(xml, test_case.expectation.root_signed);
             } catch (const Refusal &refusal) {
                 refused = true;
                 CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)),
@@ -287,26 +300,13 @@ TEST_CASE("response content") {
          }},
          {.code = CODE_MALFORMED, .detail = "attribute_value"}},
     };
-    const auto parse = [](const std::string &xml) {
-        VerifiedMessage verified;
-        verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
-        verified.root_signed = true;
-        xml::Node root = xml::root_of(verified.document.get());
-        std::optional<xml::Node> found = root.find_child(xml::SAML.Assertion);
-        if (!found.has_value()) {
-            throw std::runtime_error("the test response has no assertion");
-        }
-        return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE,
-                                       xml::MISSING);
-    };
-
     for (const Case &test_case : cases) {
         SUBCASE(test_case.name) {
             const std::string xml =
                 mutate_test_xml(content_response_assertion, test_case.mutations);
             bool refused = false;
             try {
-                (void)parse(xml);
+                (void)parse_response_assertion_content(xml);
             } catch (const Refusal &refusal) {
                 refused = true;
                 CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)),
@@ -350,19 +350,6 @@ TEST_CASE("advice content") {
          )XML"},
     };
 
-    const auto parse = [](const std::string &xml) {
-        VerifiedMessage verified;
-        verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
-        verified.root_signed = true;
-        xml::Node root = xml::root_of(verified.document.get());
-        std::optional<xml::Node> found = root.find_child(xml::SAML.Assertion);
-        if (!found.has_value()) {
-            throw std::runtime_error("the test response has no assertion");
-        }
-        return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE,
-                                       xml::MISSING);
-    };
-
     for (const Case &test_case : cases) {
         SUBCASE(test_case.name) {
             const XmlMutation mutation = {
@@ -371,7 +358,7 @@ TEST_CASE("advice content") {
                 .fragment = test_case.fragment,
             };
             const std::string xml = mutate_test_xml(content_response_assertion, {mutation});
-            CHECK(!parse(xml).advice.has_value());
+            CHECK(!parse_response_assertion_content(xml).advice.has_value());
         }
     }
 }

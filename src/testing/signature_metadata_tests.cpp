@@ -64,62 +64,71 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
     write_file(other_path, other_certificate_pem);
     Settings base = fixture_settings();
     Settings signed_settings = signed_metadata_settings({federation_path});
+    const std::string metadata_file = metadata_path(process_state().metadata_dir, idp_entity_id);
 
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), signed_metadata);
-    start_process(signed_settings);
-    VerifiedMessage signed_result =
-        verify_post_message(encode_base64(signed_response), response_expectation());
-    CHECK(signed_result.root_signed);
-
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
-               signed_metadata_without_id);
-    start_process(signed_settings);
-    VerifiedMessage without_id_result =
-        verify_post_message(encode_base64(signed_response), response_expectation());
-    CHECK(without_id_result.root_signed);
-
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
-    start_process(signed_settings);
-    expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
-    start_process(base);
-    expect_verify_ok(encode_base64(signed_response));
-
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
-               signed_metadata_other_signer);
-    start_process(signed_settings);
-    expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
-
-    const XmlMutation other_certificate = {
-        .action = Action::SET_TEXT,
-        .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor/ds:KeyInfo/ds:X509Data/"
-                 "ds:X509Certificate",
-        .value = other_certificate_base64,
-    };
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
-               mutate_test_xml(signed_metadata, {other_certificate}));
-    start_process(signed_settings);
-    expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
-
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), signed_metadata);
-    Settings two_trust = signed_metadata_settings({other_path, federation_path});
-    start_process(two_trust);
-    expect_verify_ok(encode_base64(signed_response));
-
-    Settings not_certificate = signed_metadata_settings({fixture_directory + "/key.pem"});
-    bool threw = false;
-    try {
-        start_process(not_certificate);
-    } catch (const StartError &error) {
-        threw = true;
-        CHECK(error.message.find("not a PEM certificate") != std::string::npos);
-    } catch (...) {
-        threw = true;
-        CHECK(false);
+    SUBCASE("signed metadata is accepted") {
+        write_file(metadata_file, signed_metadata);
+        start_process(signed_settings);
+        VerifiedMessage result =
+            verify_post_message(encode_base64(signed_response), response_expectation());
+        CHECK(result.root_signed);
     }
-    CHECK(threw);
 
-    write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
-    start_process(base);
+    SUBCASE("signed metadata without an ID is accepted") {
+        write_file(metadata_file, signed_metadata_without_id);
+        start_process(signed_settings);
+        VerifiedMessage result =
+            verify_post_message(encode_base64(signed_response), response_expectation());
+        CHECK(result.root_signed);
+    }
+
+    SUBCASE("signed trust refuses metadata without a signature") {
+        write_file(metadata_file, idp_metadata);
+        start_process(signed_settings);
+        expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
+        start_process(base);
+        expect_verify_ok(encode_base64(signed_response));
+    }
+
+    SUBCASE("signed trust refuses metadata from another signer") {
+        write_file(metadata_file, signed_metadata_other_signer);
+        start_process(signed_settings);
+        expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
+    }
+
+    SUBCASE("signed trust refuses metadata with another certificate") {
+        const XmlMutation other_certificate = {
+            .action = Action::SET_TEXT,
+            .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor/ds:KeyInfo/ds:X509Data/"
+                     "ds:X509Certificate",
+            .value = other_certificate_base64,
+        };
+        write_file(metadata_file, mutate_test_xml(signed_metadata, {other_certificate}));
+        start_process(signed_settings);
+        expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
+    }
+
+    SUBCASE("two trust certificates accept the signed metadata") {
+        write_file(metadata_file, signed_metadata);
+        Settings two_trust = signed_metadata_settings({other_path, federation_path});
+        start_process(two_trust);
+        expect_verify_ok(encode_base64(signed_response));
+    }
+
+    SUBCASE("a trust key that is not a certificate is refused") {
+        Settings not_certificate = signed_metadata_settings({fixture_directory + "/key.pem"});
+        bool threw = false;
+        try {
+            start_process(not_certificate);
+        } catch (const StartError &error) {
+            threw = true;
+            CHECK(error.message.find("not a PEM certificate") != std::string::npos);
+        } catch (...) {
+            threw = true;
+            CHECK(false);
+        }
+        CHECK(threw);
+    }
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
