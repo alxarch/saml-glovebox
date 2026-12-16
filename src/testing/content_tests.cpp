@@ -1,7 +1,8 @@
 // The C++ tests of the content of verified SAML messages: the parser rules that refuse an
 // identifier, an attribute, or a child element that the JSON cannot hold.
+#include <doctest/doctest.h>
+
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -15,71 +16,21 @@
 #include "../xml/names.hpp"
 #include "../xml/xml.hpp"
 #include "content_fixtures.hpp"
-#include "unit_tests.hpp"
 #include "xml_test_support.hpp"
 
-namespace {
-const profiles::Selection TEST_PROFILES;
-using Action = XmlMutation::Action;
-
-VerifiedMessage message(const std::string &xml, bool root_signed) {
-    VerifiedMessage result;
-    result.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
-    result.root_signed = root_signed;
-    return result;
-}
-
-AuthnRequestDetails parse_authn_request(const std::string &xml, bool root_signed = false) {
-    VerifiedMessage verified = message(xml, root_signed);
-    return AuthnRequestDetails::from_element(verified, xml::root_of(verified.document.get()));
-}
-
-LogoutRequestDetails parse_logout_request(const std::string &xml) {
-    VerifiedMessage verified = message(xml, true);
-    ContentPolicy policy = {.profiles = TEST_PROFILES};
-    return LogoutRequestDetails::from_element(verified, xml::root_of(verified.document.get()),
-                                              policy);
-}
-
-Assertion parse_response_assertion(const std::string &xml) {
-    VerifiedMessage verified = message(xml, true);
-    xml::Node root = xml::root_of(verified.document.get());
-    std::optional<xml::Node> found = root.find_child(xml::SAML.Assertion);
-    if (!found.has_value()) {
-        throw std::runtime_error("the test response has no assertion");
-    }
-    return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE, xml::MISSING);
-}
-
-void expect_refused(const std::function<void()> &action, int32_t code, const std::string &detail) {
-    bool refused = false;
-    try {
-        (void)action();
-    } catch (const Refusal &refusal) {
-        refused = true;
-        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), code);
-        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), detail);
-    } catch (...) {
-        refused = true;
-        CHECK(false);
-    }
-    CHECK(refused);
-}
-
-struct AuthnRequestExpectation {
-    bool root_signed;
-    int32_t code;
-    std::string_view detail;
-};
-
-struct AuthnRequestCase {
-    std::string_view name;
-    std::vector<XmlMutation> mutations;
-    AuthnRequestExpectation expectation;
-};
-
-void run_authn_request_content_tests() {
-    const std::vector<AuthnRequestCase> cases = {
+TEST_CASE("authn request content") {
+    using Action = XmlMutation::Action;
+    struct Expectation {
+        bool root_signed;
+        int32_t code;
+        std::string_view detail;
+    };
+    struct Case {
+        const char *name;
+        std::vector<XmlMutation> mutations;
+        Expectation expectation;
+    };
+    static const std::vector<Case> cases = {
         {"BaseID subject with an unsigned request",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -144,43 +95,45 @@ void run_authn_request_content_tests() {
          }},
          {.root_signed = false, .code = CODE_UNSUPPORTED, .detail = "conditions"}},
     };
-    for (const AuthnRequestCase &row : cases) {
-        run_test(row.name, [&] {
-            const std::string xml = mutate_test_xml(CONTENT_AUTHN_REQUEST, row.mutations);
-            expect_refused([&] { (void)parse_authn_request(xml, row.expectation.root_signed); },
-                           row.expectation.code, std::string(row.expectation.detail));
-        });
+    const auto parse = [](const std::string &xml, bool root_signed) {
+        VerifiedMessage verified;
+        verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
+        verified.root_signed = root_signed;
+        return AuthnRequestDetails::from_element(verified, xml::root_of(verified.document.get()));
+    };
+
+    for (const Case &test_case : cases) {
+        SUBCASE(test_case.name) {
+            const std::string xml = mutate_test_xml(CONTENT_AUTHN_REQUEST, test_case.mutations);
+            bool refused = false;
+            try {
+                (void)parse(xml, test_case.expectation.root_signed);
+            } catch (const Refusal &refusal) {
+                refused = true;
+                CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)),
+                         test_case.expectation.code);
+                CHECK_EQ(refusal_detail_text(refusal.detail), test_case.expectation.detail);
+            } catch (...) {
+                refused = true;
+                CHECK(false);
+            }
+            CHECK(refused);
+        }
     }
-    run_test("LogoutRequest BaseID is refused", [] {
-        const XmlMutation mutation = {
-            .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:LogoutRequest",
-            .fragment = R"XML(
-                <saml:BaseID
-                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                    xmlns:ex="urn:example"
-                    xsi:type="ex:SomeIDType"
-                    NameQualifier="q"/>
-            )XML",
-        };
-        const std::string xml = mutate_test_xml(CONTENT_LOGOUT_REQUEST, {mutation});
-        expect_refused([&] { (void)parse_logout_request(xml); }, CODE_MALFORMED, "name_id");
-    });
 }
 
-struct RefusalExpectation {
-    int32_t code;
-    std::string_view detail;
-};
-
-struct ResponseCase {
-    std::string_view name;
-    std::vector<XmlMutation> mutations;
-    RefusalExpectation expectation;
-};
-
-void run_response_content_tests() {
-    const std::vector<ResponseCase> cases = {
+TEST_CASE("response content") {
+    using Action = XmlMutation::Action;
+    struct Expectation {
+        int32_t code;
+        std::string_view detail;
+    };
+    struct Case {
+        const char *name;
+        std::vector<XmlMutation> mutations;
+        Expectation expectation;
+    };
+    static const std::vector<Case> cases = {
         {"BaseID subject",
          {{
              .action = Action::APPEND_FRAGMENT,
@@ -329,22 +282,47 @@ void run_response_content_tests() {
          }},
          {.code = CODE_MALFORMED, .detail = "attribute_value"}},
     };
-    for (const ResponseCase &row : cases) {
-        run_test(row.name, [&] {
-            const std::string xml = mutate_test_xml(CONTENT_RESPONSE_ASSERTION, row.mutations);
-            expect_refused([&] { (void)parse_response_assertion(xml); }, row.expectation.code,
-                           std::string(row.expectation.detail));
-        });
+    const auto parse = [](const std::string &xml) {
+        VerifiedMessage verified;
+        verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
+        verified.root_signed = true;
+        xml::Node root = xml::root_of(verified.document.get());
+        std::optional<xml::Node> found = root.find_child(xml::SAML.Assertion);
+        if (!found.has_value()) {
+            throw std::runtime_error("the test response has no assertion");
+        }
+        return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE,
+                                       xml::MISSING);
+    };
+
+    for (const Case &test_case : cases) {
+        SUBCASE(test_case.name) {
+            const std::string xml =
+                mutate_test_xml(CONTENT_RESPONSE_ASSERTION, test_case.mutations);
+            bool refused = false;
+            try {
+                (void)parse(xml);
+            } catch (const Refusal &refusal) {
+                refused = true;
+                CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)),
+                         test_case.expectation.code);
+                CHECK_EQ(refusal_detail_text(refusal.detail), test_case.expectation.detail);
+            } catch (...) {
+                refused = true;
+                CHECK(false);
+            }
+            CHECK(refused);
+        }
     }
 }
 
-struct AdviceCase {
-    std::string_view name;
-    std::string fragment;
-};
-
-void run_advice_content_tests() {
-    const std::vector<AdviceCase> cases = {
+TEST_CASE("advice content") {
+    using Action = XmlMutation::Action;
+    struct Case {
+        const char *name;
+        const char *fragment;
+    };
+    static const std::vector<Case> cases = {
         {"an unsupported advice assertion",
          R"XML(
              <saml:Advice>
@@ -363,48 +341,99 @@ void run_advice_content_tests() {
              </saml:Advice>
          )XML"},
     };
-    for (const AdviceCase &row : cases) {
-        run_test(row.name, [&] {
+
+    const auto parse = [](const std::string &xml) {
+        VerifiedMessage verified;
+        verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
+        verified.root_signed = true;
+        xml::Node root = xml::root_of(verified.document.get());
+        std::optional<xml::Node> found = root.find_child(xml::SAML.Assertion);
+        if (!found.has_value()) {
+            throw std::runtime_error("the test response has no assertion");
+        }
+        return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE,
+                                       xml::MISSING);
+    };
+
+    for (const Case &test_case : cases) {
+        SUBCASE(test_case.name) {
             const XmlMutation mutation = {
                 .action = Action::APPEND_FRAGMENT,
                 .xpath = "/samlp:Response/saml:Assertion",
-                .fragment = row.fragment,
+                .fragment = test_case.fragment,
             };
             const std::string xml = mutate_test_xml(CONTENT_RESPONSE_ASSERTION, {mutation});
-            CHECK(!parse_response_assertion(xml).advice.has_value());
-        });
+            CHECK(!parse(xml).advice.has_value());
+        }
     }
 }
 
-void run_content_policy_tests() {
-    run_test("the SessionIndex rule follows the explicit local role", [] {
-        const std::string xml = mutate_test_xml(
-            CONTENT_LOGOUT_REQUEST,
-            {{
-                 .action = Action::APPEND_FRAGMENT,
-                 .xpath = "/samlp:LogoutRequest",
-                 .fragment = R"XML(<saml:Issuer>https://idp.example.org/idp</saml:Issuer>)XML",
-             },
-             {
-                 .action = Action::APPEND_FRAGMENT,
-                 .xpath = "/samlp:LogoutRequest",
-                 .fragment = R"XML(<saml:NameID>alice</saml:NameID>)XML",
-             }});
-        VerifiedMessage verified = message(xml, true);
-        xml::Node root = xml::root_of(verified.document.get());
+TEST_CASE("LogoutRequest BaseID is refused") {
+    const XmlMutation mutation = {
+        .action = XmlMutation::Action::APPEND_FRAGMENT,
+        .xpath = "/samlp:LogoutRequest",
+        .fragment = R"XML(
+            <saml:BaseID
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xmlns:ex="urn:example"
+                xsi:type="ex:SomeIDType"
+                NameQualifier="q"/>
+        )XML",
+    };
+    const std::string xml = mutate_test_xml(CONTENT_LOGOUT_REQUEST, {mutation});
+    bool refused = false;
+    try {
+        VerifiedMessage verified;
+        verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
+        verified.root_signed = true;
         const profiles::Selection profiles;
-        ContentPolicy as_idp = {.profiles = profiles, .local_role = Role::IDP};
-        ContentPolicy as_sp = {.profiles = profiles, .local_role = Role::SP};
-        expect_refused([&] { (void)LogoutRequestDetails::from_element(verified, root, as_idp); },
-                       CODE_MALFORMED, "session_index");
-        CHECK(LogoutRequestDetails::from_element(verified, root, as_sp).session_indexes.empty());
-    });
+        ContentPolicy policy = {.profiles = profiles};
+        (void)LogoutRequestDetails::from_element(verified, xml::root_of(verified.document.get()),
+                                                 policy);
+    } catch (const Refusal &refusal) {
+        refused = true;
+        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_MALFORMED);
+        CHECK_EQ(refusal_detail_text(refusal.detail), "name_id");
+    } catch (...) {
+        refused = true;
+        CHECK(false);
+    }
+    CHECK(refused);
 }
-} // namespace
 
-void run_content_tests() {
-    run_authn_request_content_tests();
-    run_response_content_tests();
-    run_advice_content_tests();
-    run_content_policy_tests();
+TEST_CASE("the SessionIndex rule follows the explicit local role") {
+    const std::string xml = mutate_test_xml(
+        CONTENT_LOGOUT_REQUEST,
+        {{
+             .action = XmlMutation::Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:LogoutRequest",
+             .fragment = R"XML(<saml:Issuer>https://idp.example.org/idp</saml:Issuer>)XML",
+         },
+         {
+             .action = XmlMutation::Action::APPEND_FRAGMENT,
+             .xpath = "/samlp:LogoutRequest",
+             .fragment = R"XML(<saml:NameID>alice</saml:NameID>)XML",
+         }});
+
+    VerifiedMessage verified;
+    verified.document = xml::parse(xml, MAX_MESSAGE_BYTES, Limits{});
+    verified.root_signed = true;
+    xml::Node root = xml::root_of(verified.document.get());
+    const profiles::Selection profiles;
+    ContentPolicy as_idp = {.profiles = profiles, .local_role = Role::IDP};
+    ContentPolicy as_sp = {.profiles = profiles, .local_role = Role::SP};
+
+    bool refused = false;
+    try {
+        (void)LogoutRequestDetails::from_element(verified, root, as_idp);
+    } catch (const Refusal &refusal) {
+        refused = true;
+        CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_MALFORMED);
+        CHECK_EQ(refusal_detail_text(refusal.detail), "session_index");
+    } catch (...) {
+        refused = true;
+        CHECK(false);
+    }
+    CHECK(refused);
+    CHECK(LogoutRequestDetails::from_element(verified, root, as_sp).session_indexes.empty());
 }

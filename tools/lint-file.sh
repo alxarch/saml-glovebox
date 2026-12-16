@@ -17,6 +17,14 @@ CLANG_TIDY=${CLANG_TIDY:-clang-tidy}
 # The options of the analyzer only (Makefile, ANALYZER_CONFIG). -analyzer-werror: a finding
 # of the analyzer is an error and stops `make lint`. -Werror alone does not do that.
 LINT_ANALYZER_CONFIG=${LINT_ANALYZER_CONFIG:-}
+# The doctest assertion macros allocate a String for the expression text. The static analyzer
+# reports a false leak in the copy of that String at every CHECK or CHECK_EQ. The test sources
+# do not run that checker; the production sources do.
+case "$file" in
+  src/testing/*)
+    LINT_ANALYZER_CONFIG="$LINT_ANALYZER_CONFIG -Xclang -analyzer-disable-checker -Xclang cplusplus.NewDeleteLeaks"
+    ;;
+esac
 
 # The options have quotes ('"0.0.0"'), so `eval` reads them as the shell of make does.
 check() {

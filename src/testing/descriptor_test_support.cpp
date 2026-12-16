@@ -5,7 +5,7 @@
 #include "../json/descriptor.hpp"
 #include "../limits.hpp"
 #include "../xml/xml.hpp"
-#include "unit_tests.hpp"
+#include <doctest/doctest.h>
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 void expect_decode_error(const std::string &text, const std::string &code) {
