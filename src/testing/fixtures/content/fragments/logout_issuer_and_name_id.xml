@@ -1,1 +1,2 @@
-<saml:Issuer>https://idp.example.org/idp</saml:Issuer><saml:NameID>alice</saml:NameID>
+<saml:Issuer>https://idp.example.org/idp</saml:Issuer>
+<saml:NameID>alice</saml:NameID>

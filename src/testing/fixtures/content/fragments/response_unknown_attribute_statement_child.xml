@@ -1,1 +1,3 @@
-<saml:AttributeStatement><x:Unknown xmlns:x="urn:example"/></saml:AttributeStatement>
+<saml:AttributeStatement>
+  <x:Unknown xmlns:x="urn:example"/>
+</saml:AttributeStatement>

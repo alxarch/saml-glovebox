@@ -1,1 +1,3 @@
-<ds:Object><saml:Assertion ID="_evil"/></ds:Object>
+<ds:Object>
+  <saml:Assertion ID="_evil"/>
+</ds:Object>

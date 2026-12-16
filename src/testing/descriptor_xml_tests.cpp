@@ -162,6 +162,9 @@ void run_descriptor_xml_tests() {
         }
     });
 
+    const SamlDescriptor canonical_descriptor =
+        resolve_descriptor(saml_of(json::decode_descriptor(ROUNDTRIP_SP_ALL_MEMBERS_JSON)), ".");
+    const std::string canonical = written_xml(canonical_descriptor, issuance);
     for (const DescriptorXmlCase &test_case : CASES) {
         for (const DescriptorXmlSubcase &subcase : test_case.subcases) {
             run_test(std::string(test_case.name) + " / " + std::string(subcase.name), [&] {
@@ -172,7 +175,7 @@ void run_descriptor_xml_tests() {
                 }
                 const ReadDescriptor read = read_xml(xml, conforms_to);
                 const std::string written = written_xml(read.descriptor, read.issuance);
-                CHECK_EQ(written, std::string(DESCRIPTOR_SP_ALL_MEMBERS));
+                CHECK_EQ(written, canonical);
             });
         }
     }

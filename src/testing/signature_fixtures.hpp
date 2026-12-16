@@ -4,6 +4,8 @@
 // here name the cases in the tests.
 #pragma once
 
+#include <string>
+
 // A Response signed by the fixture IdP with RSA-SHA256. (signed_response_rsa_sha256.xml)
 extern const char SIGNED_RESPONSE[];
 
@@ -212,22 +214,22 @@ extern const char SIGNATURE_FRAGMENT_DEFAULT_NAMESPACE_LONG[];
 extern const char SIGNATURE_FRAGMENT_WRONG_NAMESPACE_SIGNATURE[];
 
 // A signed Response with default namespace declarations. (signed_response_default_namespace.xml)
-extern const char SIGNATURE_RESPONSE_DEFAULT_NAMESPACE[];
+extern const std::string SIGNATURE_RESPONSE_DEFAULT_NAMESPACE;
 
 // Canonicalization fixtures with a changed comment. (signed_response_canonical_*.xml)
-extern const char SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT[];
-extern const char SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT[];
-extern const char SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT[];
-extern const char SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT[];
+extern const std::string SIGNATURE_CANONICAL_EXCLUSIVE_DOUBLE_COMMENT;
+extern const std::string SIGNATURE_CANONICAL_EXCLUSIVE_PREFIX_DOUBLE_COMMENT;
+extern const std::string SIGNATURE_CANONICAL_COMMENTS_DOUBLE_COMMENT;
+extern const std::string SIGNATURE_CANONICAL_COMMENTS_PREFIX_DOUBLE_COMMENT;
 
 // Signature wrapping inputs. (wrapping_*.xml)
-extern const char SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED[];
-extern const char SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED[];
-extern const char SIGNATURE_WRAPPING_DUPLICATE_ID[];
-extern const char SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS[];
-extern const char SIGNATURE_WRAPPING_ADVICE_WITH_EVIL[];
-extern const char SIGNATURE_WRAPPING_ADVICE_CHANGED[];
-extern const char SIGNATURE_WRAPPING_OBJECT_WITH_EVIL[];
-extern const char SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS[];
-extern const char SIGNATURE_WRAPPING_COMMENT_IN_TEXT[];
-extern const char SIGNATURE_WRAPPING_MOVED_SIGNATURE[];
+extern const std::string SIGNATURE_WRAPPING_EVIL_BEFORE_SIGNED;
+extern const std::string SIGNATURE_WRAPPING_EVIL_AFTER_SIGNED;
+extern const std::string SIGNATURE_WRAPPING_DUPLICATE_ID;
+extern const std::string SIGNATURE_WRAPPING_ASSERTION_IN_EXTENSIONS;
+extern const std::string SIGNATURE_WRAPPING_ADVICE_WITH_EVIL;
+extern const std::string SIGNATURE_WRAPPING_ADVICE_CHANGED;
+extern const std::string SIGNATURE_WRAPPING_OBJECT_WITH_EVIL;
+extern const std::string SIGNATURE_WRAPPING_NESTED_RESPONSE_NO_STATUS;
+extern const std::string SIGNATURE_WRAPPING_COMMENT_IN_TEXT;
+extern const std::string SIGNATURE_WRAPPING_MOVED_SIGNATURE;
