@@ -249,13 +249,8 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
                 .message = "an encrypted element needs a signed request",
             };
         }
-        // An encrypted element has exactly one EncryptedData. Without it there is no
-        // content that the process decrypted, so the element stays encrypted and none of
-        // its children is read.
-        if (element.count(xml::XENC.EncryptedData) != 1) {
-            walk.message.not_decrypted = walk.message.not_decrypted + 1;
-            return;
-        }
+        // Every recognized encrypted element counts toward the limits before its shape is
+        // examined: a malformed wrapper must not make the process do unbounded work.
         walk.signatures = walk.signatures + 1;
         if (walk.signatures > walk.policy.limits.signatures) {
             throw Refusal{
@@ -278,6 +273,13 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
                 .detail = ErrorDetail::TOO_MANY_ENCRYPTED,
                 .message = "too many encrypted elements in one child of the root",
             };
+        }
+        // An encrypted element has exactly one EncryptedData. Without it there is no
+        // content that the process decrypted, so the element stays encrypted and none of
+        // its children is read.
+        if (element.count(xml::XENC.EncryptedData) != 1) {
+            walk.message.not_decrypted = walk.message.not_decrypted + 1;
+            return;
         }
 
         // With the setting decryption.signed_only, only data that a verified signature
