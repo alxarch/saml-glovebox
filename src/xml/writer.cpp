@@ -99,6 +99,31 @@ static void add_caller_children(xmlNode *element, const std::vector<CallerElemen
     }
 }
 
+// Adds attributes with names that the caller gave to `element`.
+static void add_caller_attributes(xmlNode *element,
+                                  const std::vector<ElementAttribute> &attributes) {
+    for (const ElementAttribute &attribute : attributes) {
+        std::string attribute_uri = attribute.namespace_uri.value_or("");
+        if (!is_xml_name(attribute.name) || attribute.name == "xmlns") {
+            throw invalid_params("element", "the name of an attribute is not an XML name");
+        }
+        check_xml_text(attribute_uri, "namespace");
+        if (attribute_uri == "http://www.w3.org/2000/xmlns/" ||
+            static_cast<int64_t>(attribute_uri.size()) > limits().namespace_uri_bytes) {
+            throw invalid_params("element", "the namespace of an attribute is not permitted");
+        }
+        check_xml_text(attribute.value, attribute.name);
+        xmlNs *attribute_namespace = nullptr;
+        if (!attribute_uri.empty()) {
+            attribute_namespace = namespace_for(element, attribute_uri);
+        }
+        if (xmlNewNsProp(element, attribute_namespace, BAD_CAST attribute.name.c_str(),
+                         BAD_CAST attribute.value.c_str()) == nullptr) {
+            throw internal_error("out_of_memory", "no memory for the message");
+        }
+    }
+}
+
 // The function calls itself for each level: the depth of the JSON of a request has a limit.
 void add_element(xmlNode *parent, const CallerElement &value) {
     const std::string &name = value.name;
@@ -125,26 +150,7 @@ void add_element(xmlNode *parent, const CallerElement &value) {
         xmlSetNs(element, namespace_for(element, uri));
     }
 
-    for (const ElementAttribute &attribute : value.attributes) {
-        std::string attribute_uri = attribute.namespace_uri.value_or("");
-        if (!is_xml_name(attribute.name) || attribute.name == "xmlns") {
-            throw invalid_params("element", "the name of an attribute is not an XML name");
-        }
-        check_xml_text(attribute_uri, "namespace");
-        if (attribute_uri == "http://www.w3.org/2000/xmlns/" ||
-            static_cast<int64_t>(attribute_uri.size()) > limits().namespace_uri_bytes) {
-            throw invalid_params("element", "the namespace of an attribute is not permitted");
-        }
-        check_xml_text(attribute.value, attribute.name);
-        xmlNs *attribute_namespace = nullptr;
-        if (!attribute_uri.empty()) {
-            attribute_namespace = namespace_for(element, attribute_uri);
-        }
-        if (xmlNewNsProp(element, attribute_namespace, BAD_CAST attribute.name.c_str(),
-                         BAD_CAST attribute.value.c_str()) == nullptr) {
-            throw internal_error("out_of_memory", "no memory for the message");
-        }
-    }
+    add_caller_attributes(element, value.attributes);
 
     add_caller_children(element, value.children);
 }
@@ -230,6 +236,7 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
             throw internal_error("out_of_memory", "no memory for the message");
         }
     }
+    add_caller_attributes(element, value.caller_attributes);
 
     if (value.text.has_value()) {
         add_text(element, value.text.value());

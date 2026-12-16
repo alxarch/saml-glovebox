@@ -1770,6 +1770,36 @@ class ResponseCreateTest(IdpTestCase):
         ][0]
         self.assertEqual(second["attributes"], first["attributes"])
 
+    def test_attribute_value_keeps_wrapper_attributes(self):
+        assertion = {
+            "subject": {"name_id": {"value": "u7x2k"}},
+            "authn_statements": [{"authn_instant": "2026-12-01T09:59:58Z"}],
+            "attributes": [
+                {
+                    "name": "urn:oid:1.2.3",
+                    "values": [
+                        {
+                            "element": {
+                                "namespace": "urn:oasis:names:tc:SAML:2.0:assertion",
+                                "name": "AttributeValue",
+                                "attributes": [
+                                    {"namespace": "urn:x", "name": "flag", "value": "1"}
+                                ],
+                                "children": [{"namespace": "urn:x", "name": "Item"}],
+                            }
+                        }
+                    ],
+                }
+            ],
+        }
+        result = self.result(
+            {"assertions": [assertion]}, "--response-encryption", "never"
+        )
+        root = ElementTree.fromstring(base64.b64decode(result["encoded"]))
+        value = root.find(".//{urn:oasis:names:tc:SAML:2.0:assertion}AttributeValue")
+        self.assertEqual(value.get("{urn:x}flag"), "1")
+        self.assertIsNotNone(value.find("{urn:x}Item"))
+
 
 class LogoutCreateTest(IdpTestCase):
     def test_service_provider_logout_request_needs_a_session_index(self):
