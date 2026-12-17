@@ -10,67 +10,58 @@
 #include <utility>
 #include <vector>
 
+#include <yyjson.h>
+
 #include "../embedded.hpp"
-#include "../json/reflect.hpp"
 #include "../refusal.hpp"
 
-// The member `name` of an object, or nothing if the value is not an object or has no such
+// The member `name` of an object, or nullptr if the value is not an object or has no such
 // member.
-static const rfl::Generic *member_of(const rfl::Generic &value, const char *name) {
-    const rfl::Generic::Object *object = std::get_if<rfl::Generic::Object>(&value.variant());
-    if (object == nullptr) {
+static const yyjson_val *member_of(const yyjson_val *value, const char *name) {
+    if (!yyjson_is_obj(value)) {
         return nullptr;
     }
-    for (const std::pair<std::string, rfl::Generic> &member : *object) {
-        if (member.first == name) {
-            return &member.second;
-        }
-    }
-    return nullptr;
+    return yyjson_obj_get(value, name);
 }
 
 // The words of the enum member `name` of the ErrorData schema, or an empty list.
-static std::vector<std::string> enum_words(const rfl::Generic *properties, const char *name) {
+static std::vector<std::string> enum_words(const yyjson_val *properties, const char *name) {
     std::vector<std::string> words;
     if (properties == nullptr) {
         return words;
     }
-    const rfl::Generic *property = member_of(*properties, name);
+    const yyjson_val *property = member_of(properties, name);
     if (property == nullptr) {
         return words;
     }
-    const rfl::Generic *values = member_of(*property, "enum");
-    if (values == nullptr) {
+    const yyjson_val *values = member_of(property, "enum");
+    if (values == nullptr || !yyjson_is_arr(values)) {
         return words;
     }
-    const rfl::Generic::Array *array = std::get_if<rfl::Generic::Array>(&values->variant());
-    if (array == nullptr) {
-        return words;
-    }
-    for (const rfl::Generic &item : *array) {
-        const std::string *text = std::get_if<std::string>(&item.variant());
-        if (text != nullptr) {
-            words.push_back(*text);
+    for (size_t index = 0; index < yyjson_arr_size(values); index++) {
+        const yyjson_val *item = yyjson_arr_get(values, index);
+        if (yyjson_is_str(item)) {
+            words.emplace_back(yyjson_get_str(item), yyjson_get_len(item));
         }
     }
     return words;
 }
 
-// The properties of the ErrorData schema, or nothing if the document has no such schema.
-static const rfl::Generic *error_properties(const rfl::Generic &root) {
-    const rfl::Generic *components = member_of(root, "components");
+// The properties of the ErrorData schema, or nullptr if the document has no such schema.
+static const yyjson_val *error_properties(const yyjson_val *root) {
+    const yyjson_val *components = member_of(root, "components");
     if (components == nullptr) {
         return nullptr;
     }
-    const rfl::Generic *schemas = member_of(*components, "schemas");
+    const yyjson_val *schemas = member_of(components, "schemas");
     if (schemas == nullptr) {
         return nullptr;
     }
-    const rfl::Generic *error_data = member_of(*schemas, "ErrorData");
+    const yyjson_val *error_data = member_of(schemas, "ErrorData");
     if (error_data == nullptr) {
         return nullptr;
     }
-    return member_of(*error_data, "properties");
+    return member_of(error_data, "properties");
 }
 
 // The words in order, for a comparison without an order.
@@ -397,10 +388,11 @@ TEST_CASE("refusal contract") {
 
     SUBCASE("refusal words match OpenRPC") {
 
-        const rfl::Result<rfl::Generic> parsed = json::read_json<rfl::Generic>(openrpc_bytes());
-        CHECK(parsed);
-        if (parsed) {
-            const rfl::Generic *properties = error_properties(parsed.value());
+        const std::string_view bytes = openrpc_bytes();
+        yyjson_doc *document = yyjson_read(bytes.data(), bytes.size(), 0);
+        CHECK(document != nullptr);
+        if (document != nullptr) {
+            const yyjson_val *properties = error_properties(yyjson_doc_get_root(document));
             CHECK(properties != nullptr);
             if (properties != nullptr) {
                 std::vector<std::string> reasons;
@@ -419,6 +411,7 @@ TEST_CASE("refusal contract") {
                 CHECK_EQ(sorted(enum_words(properties, "cause")), sorted(causes));
                 CHECK_EQ(sorted(enum_words(properties, "check")), sorted(checks));
             }
+            yyjson_doc_free(document);
         }
     }
 }

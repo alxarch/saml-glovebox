@@ -1,367 +1,352 @@
 // The shapes of SAML data in a result: an element, a name ID, a value of an attribute, a
-// status, an assertion, and the members that each verified message has
-// (results_reflect.hpp).
+// status, an assertion, and the members that each verified message has (results.hpp).
 #include <memory>
 #include <optional>
 #include <string>
-#include <type_traits>
 #include <variant>
 #include <vector>
 
-#include "results_reflect.hpp"
+#include "results.hpp"
 
 namespace json {
 
-template struct WritePart<NameIdOut>;
-template struct WritePart<StatusOut>;
-template struct WritePart<MetadataUseOut>;
-template struct WritePart<EndpointOut>;
-
-std::optional<bool> only_true(bool flag) {
-    if (!flag) {
-        return std::nullopt;
-    }
-    return true;
+void put_unsigned(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name, uint64_t number) {
+    yyjson_mut_obj_add_uint(doc, object, name, number);
 }
 
-// A text that is only written if it is not empty.
-static std::optional<std::string> unless_empty_text(const std::string &text) {
-    if (text.empty()) {
-        return std::nullopt;
-    }
-    return text;
+// ---- An element ----
+
+// The text of a child that is text, or nullptr for a child that is an element.
+static const CallerText *child_text(const CallerElementChild &child) {
+    return std::get_if<CallerText>(&child);
 }
 
-ElementOut to_result(const CallerElement &element) {
-    std::vector<ElementAttributeOut> attributes;
-    for (const ElementAttribute &attribute : element.attributes) {
-        attributes.push_back(ElementAttributeOut{
-            .namespace_uri = attribute.namespace_uri.value_or(""),
-            .name = attribute.name,
-            .value = attribute.value,
-        });
-    }
-    return ElementOut{
-        .namespace_uri = element.namespace_uri,
-        .name = element.name,
-        .attributes = unless_empty(attributes),
-        .children = unless_empty(element.children),
-    };
-}
-
-NameIdOut to_result(const NameId &name_id) {
-    return NameIdOut{
-        .value = name_id.value,
-        .format = name_id.format,
-        .name_qualifier = name_id.name_qualifier,
-        .sp_name_qualifier = name_id.sp_name_qualifier,
-        .sp_provided_id = name_id.sp_provided_id,
-    };
-}
-
-StatusOut to_result(const Status &status) {
-    return StatusOut{
-        .code = status.code,
-        .sub_codes = unless_empty(status.sub_codes),
-        .message = status.message,
-        .detail = status.detail,
-    };
-}
-
-MetadataUseOut to_result(const MetadataInfo &metadata) {
-    return MetadataUseOut{
-        .path = metadata.path,
-        .valid_until = unless_empty_text(metadata.valid_until),
-        .age_seconds = metadata.age_seconds,
-    };
-}
-
-EndpointOut to_result(const Endpoint &endpoint) {
-    return EndpointOut{
-        .kind = std::string(endpoint_kind_text(endpoint.kind)),
-        .binding = std::string(binding_uri(endpoint.binding)),
-        .location = endpoint.location,
-        .response_location = endpoint.response_location,
-        .index = endpoint.index,
-        .is_default = endpoint.is_default,
-    };
-}
-
-ReplayContractOut to_result(const ReplayContract &contract) {
-    return ReplayContractOut{
-        .authority = contract.authority,
-        .dialect = contract.dialect,
-        .contract_version = contract.contract_version,
-        .schema_version = contract.schema_version,
-        .function_version = contract.function_version,
-        .script_version = contract.script_version,
-        .script_sha256 = contract.script_sha256,
-    };
-}
-
-VerificationOut to_result(const Verification &verification) {
-    VerificationOut result = {.metadata = to_result(verification.metadata)};
-    for (const VerifiedSignature &signature : verification.signatures) {
-        // "" for the signature of a query string, which has no digest algorithm.
-        std::optional<std::string> digest;
-        if (signature.digest.has_value()) {
-            digest = std::string(digest_method_uri(signature.digest.value()));
+// The function calls itself for each level: the depth of a document has a limit.
+yyjson_mut_val *element_value(yyjson_mut_doc *doc, const CallerElement &element) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "namespace", element.namespace_uri);
+    put_text(doc, object, "name", element.name);
+    if (!element.attributes.empty()) {
+        yyjson_mut_val *attributes = yyjson_mut_arr(doc);
+        for (const ElementAttribute &attribute : element.attributes) {
+            yyjson_mut_val *entry = yyjson_mut_obj(doc);
+            // "" for no namespace, as for an element.
+            put_text(doc, entry, "namespace", attribute.namespace_uri.value_or(""));
+            put_text(doc, entry, "name", attribute.name);
+            put_text(doc, entry, "value", attribute.value);
+            yyjson_mut_arr_append(attributes, entry);
         }
-        result.signatures.push_back(SignatureOut{
-            .element = signature.element,
-            // The signature of a query string is for no element with an ID.
-            .id = unless_empty_text(signature.id),
-            .algorithm = std::string(signature_method_uri(signature.algorithm)),
-            .digest = digest,
-            .certificate_sha256 = signature.certificate_sha256,
-        });
+        put_value(doc, object, "attributes", attributes);
     }
+    if (!element.children.empty()) {
+        yyjson_mut_val *children = yyjson_mut_arr(doc);
+        for (const CallerElementChild &child : element.children) {
+            const CallerText *text = child_text(child);
+            if (text != nullptr) {
+                yyjson_mut_arr_append(children, text_value(doc, text->text));
+            } else {
+                yyjson_mut_arr_append(
+                    children, element_value(doc, *std::get<std::shared_ptr<CallerElement>>(child)));
+            }
+        }
+        put_value(doc, object, "children", children);
+    }
+    return object;
+}
+
+yyjson_mut_val *elements_value(yyjson_mut_doc *doc, const std::vector<CallerElement> &elements) {
+    yyjson_mut_val *array = yyjson_mut_arr(doc);
+    for (const CallerElement &element : elements) {
+        yyjson_mut_arr_append(array, element_value(doc, element));
+    }
+    return array;
+}
+
+void put_optional_elements(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                           const std::optional<std::vector<CallerElement>> &elements) {
+    if (elements.has_value()) {
+        put_value(doc, object, name, elements_value(doc, elements.value()));
+    }
+}
+
+// ---- A name ID, a value of an attribute, a status, an endpoint ----
+
+yyjson_mut_val *name_id_value(yyjson_mut_doc *doc, const NameId &name_id) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "value", name_id.value);
+    put_optional_text(doc, object, "format", name_id.format);
+    put_optional_text(doc, object, "name_qualifier", name_id.name_qualifier);
+    put_optional_text(doc, object, "sp_name_qualifier", name_id.sp_name_qualifier);
+    put_optional_text(doc, object, "sp_provided_id", name_id.sp_provided_id);
+    return object;
+}
+
+// One overload for each alternative of AttributeValue. A new alternative is a compile
+// error here until it has a JSON form.
+struct AttributeValueJson {
+    explicit AttributeValueJson(yyjson_mut_doc *value) : doc(value) {
+    }
+
+    yyjson_mut_val *operator()(const AttributeText &value) const {
+        return text_value(doc, value.text);
+    }
+    yyjson_mut_val *operator()(const AttributeNil &) const {
+        return yyjson_mut_null(doc);
+    }
+    yyjson_mut_val *operator()(const AttributeTyped &value) const {
+        yyjson_mut_val *object = yyjson_mut_obj(doc);
+        yyjson_mut_val *type = yyjson_mut_obj(doc);
+        put_text(doc, type, "namespace", value.type.namespace_uri);
+        put_text(doc, type, "name", value.type.name);
+        put_value(doc, object, "type", type);
+        put_text(doc, object, "text", value.text);
+        return object;
+    }
+    yyjson_mut_val *operator()(const AttributeNameId &value) const {
+        yyjson_mut_val *object = yyjson_mut_obj(doc);
+        put_value(doc, object, "name_id", name_id_value(doc, value.name_id));
+        return object;
+    }
+    yyjson_mut_val *operator()(const AttributeElement &value) const {
+        yyjson_mut_val *object = yyjson_mut_obj(doc);
+        put_value(doc, object, "element", element_value(doc, value.element));
+        return object;
+    }
+
+    yyjson_mut_doc *doc;
+};
+
+// The shape `AttributeValue`: text, null, or an object with one of three forms.
+static yyjson_mut_val *attribute_value_value(yyjson_mut_doc *doc, const AttributeValue &value) {
+    return std::visit(AttributeValueJson(doc), value);
+}
+
+yyjson_mut_val *status_value(yyjson_mut_doc *doc, const Status &status) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "code", status.code);
+    if (!status.sub_codes.empty()) {
+        put_texts(doc, object, "sub_codes", status.sub_codes);
+    }
+    put_optional_text(doc, object, "message", status.message);
+    put_optional_elements(doc, object, "detail", status.detail);
+    return object;
+}
+
+yyjson_mut_val *metadata_use_value(yyjson_mut_doc *doc, const MetadataInfo &metadata) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "path", metadata.path);
+    if (!metadata.valid_until.empty()) {
+        put_text(doc, object, "valid_until", metadata.valid_until);
+    }
+    put_integer(doc, object, "age_seconds", metadata.age_seconds);
+    return object;
+}
+
+yyjson_mut_val *endpoint_value(yyjson_mut_doc *doc, const Endpoint &endpoint) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "kind", endpoint_kind_text(endpoint.kind));
+    put_text(doc, object, "binding", binding_uri(endpoint.binding));
+    put_text(doc, object, "location", endpoint.location);
+    put_optional_text(doc, object, "response_location", endpoint.response_location);
+    put_optional_integer(doc, object, "index", endpoint.index);
+    put_optional_bool(doc, object, "is_default", endpoint.is_default);
+    return object;
+}
+
+// ---- The members that each verified message has ----
+
+static yyjson_mut_val *signature_value(yyjson_mut_doc *doc, const VerifiedSignature &signature) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "element", signature.element);
+    // The signature of a query string is for no element with an ID.
+    if (!signature.id.empty()) {
+        put_text(doc, object, "id", signature.id);
+    }
+    put_text(doc, object, "algorithm", signature_method_uri(signature.algorithm));
+    // The signature of a query string has no digest algorithm.
+    if (signature.digest.has_value()) {
+        put_text(doc, object, "digest", digest_method_uri(signature.digest.value()));
+    }
+    put_text(doc, object, "certificate_sha256", signature.certificate_sha256);
+    return object;
+}
+
+static yyjson_mut_val *removed_value(yyjson_mut_doc *doc, const RemovedElement &element) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "name", element.name);
+    if (!element.id.empty()) {
+        put_text(doc, object, "id", element.id);
+    }
+    put_text(doc, object, "reason", signature_reason_text(element.reason));
+    return object;
+}
+
+void put_verification(yyjson_mut_doc *doc, yyjson_mut_val *object,
+                      const Verification &verification) {
+    yyjson_mut_val *signatures = yyjson_mut_arr(doc);
+    for (const VerifiedSignature &signature : verification.signatures) {
+        yyjson_mut_arr_append(signatures, signature_value(doc, signature));
+    }
+    put_value(doc, object, "signatures", signatures);
+    yyjson_mut_val *removed = yyjson_mut_arr(doc);
     for (const RemovedElement &element : verification.removed) {
-        result.removed.push_back(RemovedOut{
-            .name = element.name,
-            .id = unless_empty_text(element.id),
-            .reason = std::string(signature_reason_text(element.reason)),
-        });
+        yyjson_mut_arr_append(removed, removed_value(doc, element));
     }
-    return result;
+    put_value(doc, object, "removed", removed);
+    put_value(doc, object, "metadata", metadata_use_value(doc, verification.metadata));
+}
+
+void put_replay_contract(yyjson_mut_doc *doc, yyjson_mut_val *object,
+                         const ReplayContract &contract) {
+    put_text(doc, object, "authority", contract.authority);
+    put_text(doc, object, "dialect", contract.dialect);
+    put_integer(doc, object, "contract_version", contract.contract_version);
+    put_optional_integer(doc, object, "schema_version", contract.schema_version);
+    put_optional_integer(doc, object, "function_version", contract.function_version);
+    put_optional_integer(doc, object, "script_version", contract.script_version);
+    put_optional_text(doc, object, "script_sha256", contract.script_sha256);
 }
 
 // ---- An assertion ----
 
-struct ConfirmationOut {
-    std::string method;
-    std::optional<std::string> recipient;
-    std::optional<std::string> not_on_or_after;
-    std::optional<std::string> not_before;
-    std::optional<std::string> in_response_to;
-    std::optional<std::string> address;
-};
+static yyjson_mut_val *confirmation_value(yyjson_mut_doc *doc,
+                                          const SubjectConfirmation &confirmation) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "method", confirmation.method);
+    put_optional_text(doc, object, "recipient", confirmation.recipient);
+    put_optional_text(doc, object, "not_on_or_after", confirmation.not_on_or_after);
+    put_optional_text(doc, object, "not_before", confirmation.not_before);
+    put_optional_text(doc, object, "in_response_to", confirmation.in_response_to);
+    put_optional_text(doc, object, "address", confirmation.address);
+    return object;
+}
 
-struct SubjectOut {
-    std::optional<NameIdOut> name_id;
-    std::optional<ConfirmationOut> confirmation;
-};
-
-struct ProxyRestrictionOut {
-    std::optional<int64_t> count;
-    std::vector<std::string> audiences;
-};
-
-struct ConditionsOut {
-    std::optional<std::string> not_before;
-    std::optional<std::string> not_on_or_after;
-    std::vector<std::vector<std::string>> audiences;
-    std::optional<bool> one_time_use;
-    std::optional<ProxyRestrictionOut> proxy_restriction;
-};
-
-struct AuthnContextOut {
-    std::optional<std::string> class_ref;
-    std::optional<std::string> decl_ref;
-    std::optional<std::vector<std::string>> authenticating_authorities;
-};
-
-struct SubjectLocalityOut {
-    std::optional<std::string> address;
-    std::optional<std::string> dns_name;
-};
-
-struct AuthnStatementOut {
-    std::string authn_instant;
-    std::optional<std::string> session_index;
-    std::optional<std::string> session_not_on_or_after;
-    std::optional<AuthnContextOut> context;
-    std::optional<SubjectLocalityOut> subject_locality;
-};
-
-struct AttributeOut {
-    std::string name;
-    std::optional<std::string> name_format;
-    std::optional<std::string> friendly_name;
-    std::vector<AttributeValue> values;
-};
-
-struct AdviceOut {
-    std::vector<std::string> assertion_id_refs;
-    std::vector<std::string> assertion_uri_refs;
-    std::vector<Assertion> assertions;
-    std::vector<CallerElement> elements;
-};
-
-struct AssertionOut {
-    std::string id;
-    std::string issuer;
-    std::string issue_instant;
-    std::string covered_by;
-    std::optional<bool> encrypted;
-    std::optional<SubjectOut> subject;
-    std::optional<ConditionsOut> conditions;
-    std::optional<AdviceOut> advice;
-    std::vector<AuthnStatementOut> authn_statements;
-    std::vector<AttributeOut> attributes;
-    int64_t not_decrypted = 0;
-};
-
-static SubjectOut to_result(const Subject &subject) {
-    SubjectOut result = {.name_id = to_result<NameIdOut>(subject.name_id)};
+static yyjson_mut_val *subject_value(yyjson_mut_doc *doc, const Subject &subject) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    if (subject.name_id.has_value()) {
+        put_value(doc, object, "name_id", name_id_value(doc, subject.name_id.value()));
+    }
     if (subject.confirmation.has_value()) {
-        const SubjectConfirmation &confirmation = subject.confirmation.value();
-        result.confirmation = ConfirmationOut{
-            .method = confirmation.method,
-            .recipient = confirmation.recipient,
-            .not_on_or_after = confirmation.not_on_or_after,
-            .not_before = confirmation.not_before,
-            .in_response_to = confirmation.in_response_to,
-            .address = confirmation.address,
-        };
+        put_value(doc, object, "confirmation",
+                  confirmation_value(doc, subject.confirmation.value()));
     }
-    return result;
+    return object;
 }
 
-static ConditionsOut to_result(const Conditions &conditions) {
-    ConditionsOut result = {
-        .not_before = conditions.not_before,
-        .not_on_or_after = conditions.not_on_or_after,
-        .audiences = conditions.audiences,
-        .one_time_use = only_true(conditions.one_time_use),
-    };
+// `one_time_use` is only written if it is true.
+static yyjson_mut_val *conditions_value(yyjson_mut_doc *doc, const Conditions &conditions) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_optional_text(doc, object, "not_before", conditions.not_before);
+    put_optional_text(doc, object, "not_on_or_after", conditions.not_on_or_after);
+    yyjson_mut_val *audiences = yyjson_mut_arr(doc);
+    for (const std::vector<std::string> &restriction : conditions.audiences) {
+        yyjson_mut_arr_append(audiences, texts_value(doc, restriction));
+    }
+    put_value(doc, object, "audiences", audiences);
+    if (conditions.one_time_use) {
+        put_bool(doc, object, "one_time_use", true);
+    }
     if (conditions.proxy_restriction.has_value()) {
-        result.proxy_restriction = ProxyRestrictionOut{
-            .count = conditions.proxy_restriction.value().count,
-            .audiences = conditions.proxy_restriction.value().audiences,
-        };
+        const ProxyRestriction &restriction = conditions.proxy_restriction.value();
+        yyjson_mut_val *proxy = yyjson_mut_obj(doc);
+        put_optional_integer(doc, proxy, "count", restriction.count);
+        put_texts(doc, proxy, "audiences", restriction.audiences);
+        put_value(doc, object, "proxy_restriction", proxy);
     }
-    return result;
+    return object;
 }
 
-static AuthnStatementOut to_result(const AuthnStatement &statement) {
-    AuthnStatementOut result = {
-        .authn_instant = statement.authn_instant,
-        .session_index = statement.session_index,
-        .session_not_on_or_after = statement.session_not_on_or_after,
-    };
+// `authenticating_authorities` is only written if it has an item.
+static yyjson_mut_val *authn_context_value(yyjson_mut_doc *doc, const AuthnContext &context) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_optional_text(doc, object, "class_ref", context.class_ref);
+    put_optional_text(doc, object, "decl_ref", context.decl_ref);
+    if (!context.authenticating_authorities.empty()) {
+        put_texts(doc, object, "authenticating_authorities", context.authenticating_authorities);
+    }
+    return object;
+}
+
+static yyjson_mut_val *authn_statement_value(yyjson_mut_doc *doc, const AuthnStatement &statement) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "authn_instant", statement.authn_instant);
+    put_optional_text(doc, object, "session_index", statement.session_index);
+    put_optional_text(doc, object, "session_not_on_or_after", statement.session_not_on_or_after);
     if (statement.context.has_value()) {
-        const AuthnContext &context = statement.context.value();
-        result.context = AuthnContextOut{
-            .class_ref = context.class_ref,
-            .decl_ref = context.decl_ref,
-            .authenticating_authorities = unless_empty(context.authenticating_authorities),
-        };
+        put_value(doc, object, "context", authn_context_value(doc, statement.context.value()));
     }
     if (statement.subject_locality.has_value()) {
-        result.subject_locality = SubjectLocalityOut{
-            .address = statement.subject_locality.value().address,
-            .dns_name = statement.subject_locality.value().dns_name,
-        };
+        const SubjectLocality &locality = statement.subject_locality.value();
+        yyjson_mut_val *subject_locality = yyjson_mut_obj(doc);
+        put_optional_text(doc, subject_locality, "address", locality.address);
+        put_optional_text(doc, subject_locality, "dns_name", locality.dns_name);
+        put_value(doc, object, "subject_locality", subject_locality);
     }
-    return result;
+    return object;
 }
 
-static AssertionOut to_result(const Assertion &assertion) {
-    AssertionOut result = {
-        .id = assertion.id,
-        .issuer = assertion.issuer,
-        .issue_instant = assertion.issue_instant,
-        .covered_by = std::string(covered_by_text(assertion.covered_by)),
-        .encrypted = only_true(assertion.encrypted),
-        .not_decrypted = assertion.not_decrypted,
-    };
+static yyjson_mut_val *attribute_value(yyjson_mut_doc *doc, const Attribute &attribute) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "name", attribute.name);
+    put_optional_text(doc, object, "name_format", attribute.name_format);
+    put_optional_text(doc, object, "friendly_name", attribute.friendly_name);
+    yyjson_mut_val *values = yyjson_mut_arr(doc);
+    for (const AttributeValue &value : attribute.values) {
+        yyjson_mut_arr_append(values, attribute_value_value(doc, value));
+    }
+    put_value(doc, object, "values", values);
+    return object;
+}
+
+// An assertion can have assertions in its advice.
+static yyjson_mut_val *advice_value(yyjson_mut_doc *doc, const Advice &advice) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_texts(doc, object, "assertion_id_refs", advice.assertion_id_refs);
+    put_texts(doc, object, "assertion_uri_refs", advice.assertion_uri_refs);
+    put_value(doc, object, "assertions", assertions_value(doc, advice.assertions));
+    put_value(doc, object, "elements", elements_value(doc, advice.elements));
+    return object;
+}
+
+// The shape `Assertion`. `encrypted` is only written if it is true.
+static yyjson_mut_val *assertion_value(yyjson_mut_doc *doc, const Assertion &assertion) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "id", assertion.id);
+    put_text(doc, object, "issuer", assertion.issuer);
+    put_text(doc, object, "issue_instant", assertion.issue_instant);
+    put_text(doc, object, "covered_by", covered_by_text(assertion.covered_by));
+    if (assertion.encrypted) {
+        put_bool(doc, object, "encrypted", true);
+    }
     if (assertion.subject.has_value()) {
-        result.subject = to_result(assertion.subject.value());
+        put_value(doc, object, "subject", subject_value(doc, assertion.subject.value()));
     }
     if (assertion.conditions.has_value()) {
-        result.conditions = to_result(assertion.conditions.value());
+        put_value(doc, object, "conditions", conditions_value(doc, assertion.conditions.value()));
     }
     if (assertion.advice.has_value()) {
-        const Advice &advice = assertion.advice.value();
-        result.advice = AdviceOut{
-            .assertion_id_refs = advice.assertion_id_refs,
-            .assertion_uri_refs = advice.assertion_uri_refs,
-            .assertions = advice.assertions,
-            .elements = advice.elements,
-        };
+        put_value(doc, object, "advice", advice_value(doc, assertion.advice.value()));
     }
+    yyjson_mut_val *authn_statements = yyjson_mut_arr(doc);
     for (const AuthnStatement &statement : assertion.authn_statements) {
-        result.authn_statements.push_back(to_result(statement));
+        yyjson_mut_arr_append(authn_statements, authn_statement_value(doc, statement));
     }
+    put_value(doc, object, "authn_statements", authn_statements);
+    yyjson_mut_val *attributes = yyjson_mut_arr(doc);
     for (const Attribute &attribute : assertion.attributes) {
-        result.attributes.push_back(AttributeOut{
-            .name = attribute.name,
-            .name_format = attribute.name_format,
-            .friendly_name = attribute.friendly_name,
-            .values = attribute.values,
-        });
+        yyjson_mut_arr_append(attributes, attribute_value(doc, attribute));
     }
-    return result;
+    put_value(doc, object, "attributes", attributes);
+    put_integer(doc, object, "not_decrypted", assertion.not_decrypted);
+    return object;
+}
+
+yyjson_mut_val *assertions_value(yyjson_mut_doc *doc, const std::vector<Assertion> &assertions) {
+    yyjson_mut_val *array = yyjson_mut_arr(doc);
+    for (const Assertion &assertion : assertions) {
+        yyjson_mut_arr_append(array, assertion_value(doc, assertion));
+    }
+    return array;
 }
 
 } // namespace json
-
-namespace rfl::parsing {
-
-void Parser<::json::ReflectReader, ::json::ReflectWriter, CallerElement,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const CallerElement &element,
-                                              const ::json::JsonObject &parent) {
-    ::json::ReflectParser<::json::ElementOut>::write(writer, ::json::to_result(element), parent);
-}
-
-void Parser<::json::ReflectReader, ::json::ReflectWriter, CallerElement,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const CallerElement &element,
-                                              const ::json::JsonArray &parent) {
-    ::json::ReflectParser<::json::ElementOut>::write(writer, ::json::to_result(element), parent);
-}
-
-void Parser<::json::ReflectReader, ::json::ReflectWriter, CallerElementChild,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const CallerElementChild &child,
-                                              const ::json::JsonArray &parent) {
-    if (const CallerText *text = std::get_if<CallerText>(&child)) {
-        ::json::ReflectParser<std::string>::write(writer, text->text, parent);
-        return;
-    }
-    ::json::ReflectParser<CallerElement>::write(
-        writer, *std::get<std::shared_ptr<CallerElement>>(child), parent);
-}
-
-// One case for each alternative of AttributeValue. A new alternative is a compile error
-// here until it has a JSON form.
-void Parser<::json::ReflectReader, ::json::ReflectWriter, AttributeValue,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const AttributeValue &value,
-                                              const ::json::JsonArray &parent) {
-    std::visit(
-        [&writer, &parent](const auto &form) {
-            using Form = std::remove_cvref_t<decltype(form)>;
-            if constexpr (std::is_same_v<Form, AttributeText>) {
-                ::json::ReflectParser<std::string>::write(writer, form.text, parent);
-            } else if constexpr (std::is_same_v<Form, AttributeNil>) {
-                Parent<::json::ReflectWriter>::add_null(writer, parent);
-            } else if constexpr (std::is_same_v<Form, AttributeTyped>) {
-                const ::json::TypedValueOut typed = {
-                    .type = {.namespace_uri = form.type.namespace_uri, .name = form.type.name},
-                    .text = form.text,
-                };
-                ::json::ReflectParser<::json::TypedValueOut>::write(writer, typed, parent);
-            } else if constexpr (std::is_same_v<Form, AttributeNameId>) {
-                const ::json::NameIdValueOut name_id = {.name_id = ::json::to_result(form.name_id)};
-                ::json::ReflectParser<::json::NameIdValueOut>::write(writer, name_id, parent);
-            } else {
-                static_assert(std::is_same_v<Form, AttributeElement>);
-                const ::json::ElementValueOut element = {.element = form.element};
-                ::json::ReflectParser<::json::ElementValueOut>::write(writer, element, parent);
-            }
-        },
-        value);
-}
-
-void Parser<::json::ReflectReader, ::json::ReflectWriter, Assertion,
-            ::json::ReflectProcessors>::write(const ::json::ReflectWriter &writer,
-                                              const Assertion &assertion,
-                                              const ::json::JsonArray &parent) {
-    ::json::ReflectParser<::json::AssertionOut>::write(writer, ::json::to_result(assertion),
-                                                       parent);
-}
-
-} // namespace rfl::parsing

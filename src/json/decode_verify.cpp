@@ -2,262 +2,289 @@
 // parameters (decode.hpp).
 #include <optional>
 #include <string>
-#include <utility>
+#include <variant>
 #include <vector>
 
+#include "../limits.hpp"
 #include "../times.hpp"
+#include "../words.hpp"
 #include "decode.hpp"
-#include "params_reflect.hpp"
+#include "params.hpp"
 
 namespace json {
 
 // ---- The parameter `require` ----
 
-// `require.authn_context`: the level of assurance that the response must prove.
-struct AuthnContextRequirementJson {
-    std::optional<ParamWord<Comparison, comparison_from_text, "authn_context",
-                            "the comparison must be exact or minimum">>
-        comparison;
-    std::optional<std::vector<Text>> class_refs;
-};
+// `require.authn_context`: the level of assurance that the response must prove. The
+// member must be an object; each problem of it has its own detail.
+static AuthnContextRequirement read_authn_context_requirement(yyjson_val *value) {
+    if (!yyjson_is_obj(value)) {
+        throw invalid_params(ErrorDetail::AUTHN_CONTEXT, "authn_context must be an object");
+    }
+    AuthnContextRequirement requirement;
+    Members members = expect_members(value, "authn_context");
+    while (members.next()) {
+        if (members.take("comparison")) {
+            std::optional<Comparison> comparison =
+                comparison_from_text(expect_word(members.value, members.name));
+            if (!comparison.has_value()) {
+                throw invalid_params(ErrorDetail::AUTHN_CONTEXT,
+                                     "the comparison must be exact or minimum");
+            }
+            requirement.comparison = comparison.value();
+        } else if (members.take("class_refs")) {
+            requirement.class_refs =
+                expect_texts(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    return requirement;
+}
 
-struct SolicitedJson {
-    rfl::Literal<"solicited"> mode;
-    MessageIdText request_id;
-    EntityText issuer;
-    Text recipient;
-    std::optional<Text> force_authn_since;
-    std::optional<AuthnContextRequirementJson> authn_context;
-    std::optional<std::vector<Text>> required_attributes;
-};
+// `require` with the mode "solicited". read_requirement checked the member `mode`.
+static Solicited read_solicited(yyjson_val *value) {
+    Solicited solicited;
+    Members members = expect_members(value, "require");
+    while (members.next()) {
+        if (members.take("mode")) {
+            continue;
+        }
+        if (members.take("request_id")) {
+            solicited.request_id = expect_text(members.value, members.name, MAX_SIGNED_ID_BYTES);
+        } else if (members.take("issuer")) {
+            solicited.issuer = expect_text(members.value, members.name, MAX_ENTITY_ID_BYTES);
+        } else if (members.take("recipient")) {
+            solicited.recipient = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("force_authn_since")) {
+            solicited.force_authn_since =
+                expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("authn_context")) {
+            solicited.authn_context = read_authn_context_requirement(members.value);
+        } else if (members.take("required_attributes")) {
+            solicited.required_attributes =
+                expect_texts(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("request_id");
+    members.expect("issuer");
+    members.expect("recipient");
+    return solicited;
+}
 
-struct UnsolicitedJson {
-    rfl::Literal<"unsolicited"> mode;
-    std::optional<EntityText> issuer;
-    Text recipient;
-    std::optional<AuthnContextRequirementJson> authn_context;
-    std::optional<std::vector<Text>> required_attributes;
-};
+// `require` with the mode "unsolicited". read_requirement checked the member `mode`.
+static Unsolicited read_unsolicited(yyjson_val *value) {
+    Unsolicited unsolicited;
+    Members members = expect_members(value, "require");
+    while (members.next()) {
+        if (members.take("mode")) {
+            continue;
+        }
+        if (members.take("issuer")) {
+            unsolicited.issuer = expect_text(members.value, members.name, MAX_ENTITY_ID_BYTES);
+        } else if (members.take("recipient")) {
+            unsolicited.recipient = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("authn_context")) {
+            unsolicited.authn_context = read_authn_context_requirement(members.value);
+        } else if (members.take("required_attributes")) {
+            unsolicited.required_attributes =
+                expect_texts(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("recipient");
+    return unsolicited;
+}
 
 // The member `mode` selects the form, and each form has only its own members. A missing
 // mode never selects the weaker check.
-struct RequirementJson {
-    std::variant<SolicitedJson, UnsolicitedJson> form;
-};
-
-} // namespace json
-
-namespace rfl::parsing {
-
-// The member `authn_context` must be an object; each problem of it has its own detail.
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::AuthnContextRequirementJson,
-              ::json::ReflectProcessors> {
-    static Result<::json::AuthnContextRequirementJson> read(const ::json::ReflectReader &reader,
-                                                            const ::json::ReflectInput &var) {
-        if (!reader.to_object(var)) {
-            return error("authn_context: authn_context must be an object");
-        }
-        return ::json::StructPart<::json::AuthnContextRequirementJson>::read(reader, var);
+static Requirement read_requirement(yyjson_val *value) {
+    if (!yyjson_is_obj(value)) {
+        throw wrong_type("an object", "require");
     }
-};
-
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::RequirementJson,
-              ::json::ReflectProcessors> {
-    static Result<::json::RequirementJson> read(const ::json::ReflectReader &reader,
-                                                const ::json::ReflectInput &var) {
-        Result<::json::ReflectReader::InputObjectType> object = reader.to_object(var);
-        if (!object) {
-            return error("wrong_type: the parameter must be an object: require");
-        }
-        Result<::json::ReflectInput> mode = reader.get_field_from_object("mode", object.value());
-        if (!mode) {
-            return error("missing_parameter: a necessary parameter is missing: mode");
-        }
-        Result<std::string> word = reader.to_basic_type<std::string>(mode.value());
-        if (!word) {
-            return error("wrong_type: the parameter must be text: mode");
-        }
-        if (word.value().empty() || word.value().size() > 16) {
-            return error("out_of_range: the length of the parameter is not permitted: mode");
-        }
-        if (word.value() == "solicited") {
-            return ::json::StructPart<::json::SolicitedJson>::read(reader, var)
-                .transform([](::json::SolicitedJson &&form) {
-                    return ::json::RequirementJson{.form = std::move(form)};
-                });
-        }
-        if (word.value() == "unsolicited") {
-            return ::json::StructPart<::json::UnsolicitedJson>::read(reader, var)
-                .transform([](::json::UnsolicitedJson &&form) {
-                    return ::json::RequirementJson{.form = std::move(form)};
-                });
-        }
-        return error("mode: the mode of require must be solicited or unsolicited");
+    yyjson_val *mode = member_of(value, "mode");
+    if (mode == nullptr) {
+        throw missing_parameter("mode");
     }
-};
-
-} // namespace rfl::parsing
-
-namespace json {
-
-static AuthnContextRequirement to_params(const AuthnContextRequirementJson &value) {
-    AuthnContextRequirement result;
-    if (value.comparison.has_value()) {
-        result.comparison = value.comparison.value().value;
+    std::string word = expect_word(mode, "mode");
+    if (word == "solicited") {
+        return read_solicited(value);
     }
-    result.class_refs = texts_of(value.class_refs);
-    if (result.class_refs.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::AUTHN_CONTEXT,
-            .message = "class_refs is necessary",
-        };
+    if (word == "unsolicited") {
+        return read_unsolicited(value);
     }
-    return result;
+    throw invalid_params(ErrorDetail::MODE, "the mode of require must be solicited or unsolicited");
 }
 
-static std::optional<AuthnContextRequirement>
-to_params(const std::optional<AuthnContextRequirementJson> &value) {
-    if (!value.has_value()) {
-        return std::nullopt;
+// The checks below need more than one value: they are made after the read of all the
+// parameters.
+
+// `authn_context`, if it is there, has a class.
+static void check_authn_context(const std::optional<AuthnContextRequirement> &value) {
+    if (value.has_value() && value.value().class_refs.empty()) {
+        throw invalid_params(ErrorDetail::AUTHN_CONTEXT, "class_refs is necessary");
     }
-    return to_params(value.value());
 }
 
 // `required_attributes`: nothing, or a list that is not empty.
-static std::optional<std::vector<std::string>>
-required_attributes_of(const std::optional<std::vector<Text>> &value) {
-    if (!value.has_value()) {
-        return std::nullopt;
+static void check_required_attributes(const std::optional<std::vector<std::string>> &value) {
+    if (value.has_value() && value.value().empty()) {
+        throw invalid_params(ErrorDetail::REQUIRED_ATTRIBUTES, "required_attributes is not empty");
     }
-    std::vector<std::string> names = texts_of(value);
-    if (names.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::REQUIRED_ATTRIBUTES,
-            .message = "required_attributes is not empty",
-        };
-    }
-    return names;
 }
 
-static Requirement to_params(const RequirementJson &value) {
-    if (const SolicitedJson *solicited = std::get_if<SolicitedJson>(&value.form)) {
-        std::optional<std::string> force_authn_since = text_of(solicited->force_authn_since);
-        if (force_authn_since.has_value() &&
-            !parse_utc_time(force_authn_since.value()).has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::FORCE_AUTHN_SINCE,
-                .message = "force_authn_since is not a time in UTC",
-            };
+static void check_requirement(const Requirement &requirement) {
+    if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
+        if (solicited->force_authn_since.has_value() &&
+            !parse_utc_time(solicited->force_authn_since.value()).has_value()) {
+            throw invalid_params(ErrorDetail::FORCE_AUTHN_SINCE,
+                                 "force_authn_since is not a time in UTC");
         }
-        return Solicited{
-            .request_id = solicited->request_id.text,
-            .issuer = solicited->issuer.text,
-            .recipient = solicited->recipient.text,
-            .force_authn_since = force_authn_since,
-            .authn_context = to_params(solicited->authn_context),
-            .required_attributes = required_attributes_of(solicited->required_attributes),
-        };
+        check_authn_context(solicited->authn_context);
+        check_required_attributes(solicited->required_attributes);
+        return;
     }
-    const UnsolicitedJson &unsolicited = std::get<UnsolicitedJson>(value.form);
-    return Unsolicited{
-        .issuer = text_of(unsolicited.issuer).value_or(""),
-        .recipient = unsolicited.recipient.text,
-        .authn_context = to_params(unsolicited.authn_context),
-        .required_attributes = required_attributes_of(unsolicited.required_attributes),
-    };
+    const Unsolicited &unsolicited = std::get<Unsolicited>(requirement);
+    check_authn_context(unsolicited.authn_context);
+    check_required_attributes(unsolicited.required_attributes);
 }
 
 // ---- The verify methods ----
 
-struct ResponseVerifyParamsJson {
-    PostInput message;
-    RequirementJson require;
-};
-
-struct AuthnRequestDecodeParamsJson {
-    MessageInput message;
-};
-
-struct LogoutRequestVerifyParamsJson {
-    MessageInput message;
-    EntityText issuer;
-};
-
-struct LogoutResponseVerifyParamsJson {
-    MessageInput message;
-    MessageIdText request_id;
-    EntityText issuer;
-};
-
 ResponseVerifyParams decode_response_verify_params(const std::string &line) {
-    ResponseVerifyParamsJson params = read_params<ResponseVerifyParamsJson>(line);
-    return ResponseVerifyParams{
-        .message = params.message,
-        .requirement = to_params(params.require),
-    };
+    Params params = read_params(line);
+    ResponseVerifyParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("message")) {
+            result.message = read_post_message(members.value);
+        } else if (members.take("require")) {
+            result.requirement = read_requirement(members.value);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("message");
+    members.expect("require");
+    check_requirement(result.requirement);
+    return result;
 }
 
 AuthnRequestDecodeParams decode_authn_request_decode_params(const std::string &line) {
-    AuthnRequestDecodeParamsJson params = read_params<AuthnRequestDecodeParamsJson>(line);
-    return AuthnRequestDecodeParams{.message = params.message};
+    Params params = read_params(line);
+    AuthnRequestDecodeParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("message")) {
+            result.message = read_message(members.value);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("message");
+    return result;
 }
 
 LogoutRequestVerifyParams decode_logout_request_verify_params(const std::string &line) {
-    LogoutRequestVerifyParamsJson params = read_params<LogoutRequestVerifyParamsJson>(line);
-    return LogoutRequestVerifyParams{.message = params.message, .issuer = params.issuer.text};
+    Params params = read_params(line);
+    LogoutRequestVerifyParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("message")) {
+            result.message = read_message(members.value);
+        } else if (members.take("issuer")) {
+            result.issuer = expect_text(members.value, members.name, MAX_ENTITY_ID_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("message");
+    members.expect("issuer");
+    return result;
 }
 
 LogoutResponseVerifyParams decode_logout_response_verify_params(const std::string &line) {
-    LogoutResponseVerifyParamsJson params = read_params<LogoutResponseVerifyParamsJson>(line);
-    return LogoutResponseVerifyParams{
-        .message = params.message,
-        .request_id = params.request_id.text,
-        .issuer = params.issuer.text,
-    };
+    Params params = read_params(line);
+    LogoutResponseVerifyParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("message")) {
+            result.message = read_message(members.value);
+        } else if (members.take("request_id")) {
+            result.request_id = expect_text(members.value, members.name, MAX_SIGNED_ID_BYTES);
+        } else if (members.take("issuer")) {
+            result.issuer = expect_text(members.value, members.name, MAX_ENTITY_ID_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("message");
+    members.expect("request_id");
+    members.expect("issuer");
+    return result;
 }
 
 // ---- metadata.describe ----
 
-struct ExtensionNameJson {
-    // "" is the name of an element with no namespace.
-    rfl::Rename<"namespace", ParamText<0, MAX_PARAM_TEXT_BYTES>> namespace_uri;
-    Text name;
-};
-
-struct MetadataDescribeParamsJson {
-    EntityText entity;
-    std::optional<ParamWord<Role, role_from_text, "role", "the role must be sp or idp">> role;
-    std::optional<ParamList<ExtensionNameJson, MAX_EXTENSION_NAMES>> extension_names;
-};
-
-MetadataDescribeParams decode_metadata_describe_params(const std::string &line) {
-    MetadataDescribeParamsJson params = read_params<MetadataDescribeParamsJson>(line);
-    MetadataDescribeParams result = {.entity = params.entity.text};
-    if (params.role.has_value()) {
-        result.role = params.role.value().value;
-    }
-    if (params.extension_names.has_value()) {
-        for (const ExtensionNameJson &name : params.extension_names.value().items) {
-            result.extension_names.push_back(ExtensionName{
-                .namespace_uri = name.namespace_uri.get().text,
-                .name = name.name.text,
-            });
+// An item of `extension_names`. "" is the namespace of an element with no namespace.
+static ExtensionName read_extension_name(yyjson_val *value) {
+    ExtensionName name;
+    Members members = expect_members(value, "extension_names");
+    while (members.next()) {
+        if (members.take("namespace")) {
+            name.namespace_uri = expect_any_text(members.value, members.name);
+            if (name.namespace_uri.size() > MAX_PARAM_TEXT_BYTES) {
+                throw wrong_length("namespace");
+            }
+        } else if (members.take("name")) {
+            name.name = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else {
+            throw unknown_parameter();
         }
     }
+    members.expect("namespace");
+    members.expect("name");
+    return name;
+}
+
+MetadataDescribeParams decode_metadata_describe_params(const std::string &line) {
+    Params params = read_params(line);
+    MetadataDescribeParams result;
+    Members members = members_of_params(params);
+    while (members.next()) {
+        if (members.take("entity")) {
+            result.entity = expect_text(members.value, members.name, MAX_ENTITY_ID_BYTES);
+        } else if (members.take("role")) {
+            result.role = role_from_text(expect_word(members.value, members.name));
+            if (!result.role.has_value()) {
+                throw invalid_params(ErrorDetail::ROLE, "the role must be sp or idp");
+            }
+        } else if (members.take("extension_names")) {
+            for (yyjson_val *item : expect_items(members.value, members.name)) {
+                result.extension_names.push_back(read_extension_name(item));
+            }
+            if (result.extension_names.size() > MAX_EXTENSION_NAMES) {
+                throw too_many_items("extension_names");
+            }
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("entity");
     return result;
 }
 
 // ---- The methods with no parameters ----
 
-struct NoParamsJson {};
-
 void decode_no_params(const std::string &line) {
-    read_params<NoParamsJson>(line);
+    Params params = read_params(line);
+    Members members = members_of_params(params);
+    if (members.next()) {
+        throw unknown_parameter();
+    }
 }
 
 } // namespace json

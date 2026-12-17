@@ -1,36 +1,35 @@
 // The JSON text of a descriptor to its structs, and the structs to JSON text.
 // SPECIFICATION.md, section 13.1.1, and descriptor.schema.json.
 //
-// reflect-cpp reads and writes the structs of descriptor_model.hpp: the members and their
-// names, the required members, the closed objects, the words of the enums, the tag of each
-// union, and the form of each value: a pattern, a length, a range and the number of items of
-// a list (descriptor_reflect.hpp). The rules with a code and the rules on more than one
-// value are checks on the decoded structs (descriptor_checks.cpp). This file includes only
-// the root objects (descriptor_roots.hpp): descriptor_sp.cpp and descriptor_idp.cpp read
-// and write them.
+// The read and write functions of descriptor_parts.hpp make the structs of
+// descriptor_model.hpp: the members and their names, the required members, the closed
+// objects, the words of the enums, the tag of each union, and the form of each value: a
+// pattern, a length, a range and the number of items of a list. The rules with a code and
+// the rules on more than one value are checks on the decoded structs
+// (descriptor_checks.cpp). descriptor_sp.cpp and descriptor_idp.cpp read and write the
+// members of a role.
 //
-// The four rules that a JSON library cannot state are here, in front of reflect-cpp:
+// The rules on the whole document are here, in front of the read of the members:
 // - strict JSON: UTF-8, no comment, no member two times in an object, no data after the
 //   value, 64 levels and 1 MiB at most (descriptor-JSON-01);
 // - `document`, `version` and `protocol`: their words have their own codes
 //   (descriptor-VERSION-01 and descriptor-PROTOCOL-01);
-// - no value is null: reflect-cpp reads null as an absent member (descriptor-JSON-02).
+// - no value is null: an absent member is the only way to leave a value out
+//   (descriptor-JSON-02).
 #include "descriptor.hpp"
 
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include "descriptor_checks.hpp"
 #include "descriptor_parts.hpp"
-#include "descriptor_roots.hpp"
 #include "levels.hpp"
 
-#include "../descriptor_forms.hpp"
 #include "../limits.hpp"
 
 namespace json {
@@ -76,79 +75,47 @@ static std::string item_pointer(const std::string &pointer, size_t index) {
 
 // ---- Strict JSON ----
 
-// The text of `value` if it is a JSON string.
-static std::optional<std::string> text_of(const ReflectReader &reader, const ReflectInput &value) {
-    rfl::Result<std::string> text = reader.to_basic_type<std::string>(value);
-    if (!text) {
-        return std::nullopt;
-    }
-    return text.value();
-}
-
-// The member `name` of the object `value`, if `value` is an object with that member.
-static std::optional<ReflectInput> member_of(const ReflectReader &reader, const ReflectInput &value,
-                                             const std::string &name) {
-    rfl::Result<ReflectInput> member = reader.to_object(value).and_then(
-        [&reader, &name](const ReflectReader::InputObjectType &object) {
-            return reader.get_field_from_object(name, object);
-        });
-    if (!member) {
-        return std::nullopt;
-    }
-    return member.value();
-}
-
 // Throws descriptor-JSON-01 if an object of the value, at each level, has a member two
 // times. A JSON library keeps one of two equal members and says nothing. The function
 // calls itself for each level; json_depth limits the levels.
-static void expect_no_duplicate_members(const ReflectReader &reader, const ReflectInput &value,
-                                        const std::string &pointer) {
-    std::optional<std::vector<ReflectInput>> items = items_of(reader, value);
-    if (items.has_value()) {
-        for (size_t index = 0; index < items.value().size(); index++) {
-            expect_no_duplicate_members(reader, items.value()[index], item_pointer(pointer, index));
+static void expect_no_duplicate_members(yyjson_val *value, const std::string &pointer) {
+    if (yyjson_is_arr(value)) {
+        size_t index = 0;
+        for (yyjson_val *item : items_of(value)) {
+            expect_no_duplicate_members(item, item_pointer(pointer, index));
+            index = index + 1;
         }
         return;
     }
-    std::optional<std::vector<std::pair<std::string, ReflectInput>>> members =
-        members_of(reader, value);
-    if (!members.has_value()) {
-        return;
-    }
     std::set<std::string> names;
-    for (const std::pair<std::string, ReflectInput> &member : members.value()) {
-        std::string place = member_pointer(pointer, member.first);
-        if (!names.insert(member.first).second) {
+    for (const auto &[name, member] : members_of(value)) {
+        std::string place = member_pointer(pointer, name);
+        if (!names.insert(name).second) {
             throw DescriptorError{{.code = CODE_JSON_STRICT,
                                    .pointer = place,
                                    .message = "the member is there two times in one object"}};
         }
-        expect_no_duplicate_members(reader, member.second, place);
+        expect_no_duplicate_members(member, place);
     }
 }
 
 // Throws descriptor-JSON-02 if a value of the document, at each level, is null. The
 // descriptor has no null: an absent member is the only way to say that the XML has no such
-// element, and reflect-cpp reads a null as an absent member.
-static void expect_no_null(const ReflectReader &reader, const ReflectInput &value,
-                           const std::string &pointer) {
-    if (reader.is_empty(value)) {
+// element.
+static void expect_no_null(yyjson_val *value, const std::string &pointer) {
+    if (yyjson_is_null(value)) {
         throw form_error(pointer, "the value is null");
     }
-    std::optional<std::vector<ReflectInput>> items = items_of(reader, value);
-    if (items.has_value()) {
-        for (size_t index = 0; index < items.value().size(); index++) {
-            expect_no_null(reader, items.value()[index], item_pointer(pointer, index));
+    if (yyjson_is_arr(value)) {
+        size_t index = 0;
+        for (yyjson_val *item : items_of(value)) {
+            expect_no_null(item, item_pointer(pointer, index));
+            index = index + 1;
         }
         return;
     }
-    std::optional<std::vector<std::pair<std::string, ReflectInput>>> members =
-        members_of(reader, value);
-    if (!members.has_value()) {
-        return;
-    }
-    for (const std::pair<std::string, ReflectInput> &member : members.value()) {
-        expect_no_null(reader, member.second, member_pointer(pointer, member.first));
+    for (const auto &[name, member] : members_of(value)) {
+        expect_no_null(member, member_pointer(pointer, name));
     }
 }
 
@@ -161,12 +128,12 @@ static bool is_text_of(const std::string &text, size_t minimum, size_t maximum) 
 }
 
 // The member `document`, `version` or `protocol` of the root object, with its own code.
-static void expect_root_words(const ReflectReader &reader, const ReflectInput &root) {
-    std::optional<ReflectInput> document_word = member_of(reader, root, "document");
-    if (!document_word.has_value()) {
+static void expect_root_words(yyjson_val *root) {
+    yyjson_val *document_word = member_of(root, "document");
+    if (document_word == nullptr) {
         throw form_error("", "the member document is necessary");
     }
-    std::optional<std::string> document_text = text_of(reader, document_word.value());
+    std::optional<std::string> document_text = text_of(document_word);
     if (!document_text.has_value() || !is_text_of(document_text.value(), 1, 2048)) {
         throw form_error("/document", "the value is not a text");
     }
@@ -175,25 +142,25 @@ static void expect_root_words(const ReflectReader &reader, const ReflectInput &r
                                .pointer = "/document",
                                .message = "the document is not a saml-glovebox-descriptor"}};
     }
-    std::optional<ReflectInput> version = member_of(reader, root, "version");
-    if (!version.has_value()) {
+    yyjson_val *version = member_of(root, "version");
+    if (version == nullptr) {
         throw form_error("", "the member version is necessary");
     }
     // A whole number that is not negative, or a negative one: the two are integers.
-    rfl::Result<uint64_t> whole = reader.to_basic_type<uint64_t>(version.value());
-    if (!whole && !reader.to_basic_type<int64_t>(version.value())) {
+    if (!yyjson_is_int(version)) {
         throw form_error("/version", "the value is not an integer");
     }
-    if (!whole || whole.value() != static_cast<uint64_t>(DESCRIPTOR_VERSION)) {
+    if (!yyjson_is_uint(version) ||
+        yyjson_get_uint(version) != static_cast<uint64_t>(DESCRIPTOR_VERSION)) {
         throw DescriptorError{{.code = CODE_VERSION,
                                .pointer = "/version",
                                .message = "this executable reads the version 1 of the descriptor"}};
     }
-    std::optional<ReflectInput> protocol = member_of(reader, root, "protocol");
-    if (!protocol.has_value()) {
+    yyjson_val *protocol = member_of(root, "protocol");
+    if (protocol == nullptr) {
         throw form_error("", "the member protocol is necessary");
     }
-    std::optional<std::string> protocol_text = text_of(reader, protocol.value());
+    std::optional<std::string> protocol_text = text_of(protocol);
     if (!protocol_text.has_value() || !is_text_of(protocol_text.value(), 1, 2048)) {
         throw form_error("/protocol", "the value is not a text");
     }
@@ -204,7 +171,7 @@ static void expect_root_words(const ReflectReader &reader, const ReflectInput &r
     }
 }
 
-// ---- The problem that reflect-cpp reports ----
+// ---- The place of a problem of the form ----
 
 // True if the text at `position` is `prefix`.
 static bool starts_with_at(const std::string &text, size_t position, const std::string &prefix) {
@@ -221,18 +188,14 @@ static std::optional<std::pair<size_t, size_t>> item_number_at(const std::string
         number = number * 10 + static_cast<size_t>(text[end] - '0');
         end = end + 1;
     }
-    if (end == position || end + 2 > text.size() || text[end] != ':' ||
-        text[end + 1] != ' ') {
+    if (end == position || end + 2 > text.size() || text[end] != ':' || text[end + 1] != ' ') {
         return std::nullopt;
     }
     return std::make_pair(number, end + 2);
 }
 
-// The JSON pointer of a problem from the text of the error of reflect-cpp. reflect-cpp names
-// the member of each level and no place: "Failed to parse field 'ui_info': Value named
-// 'logos' not used." gives /ui_info/logos. A list parser of this process adds the index of
-// an item ("Array item 3: "), and reflect-cpp names the index of a fixed array in the same
-// way. Both become the number of the array item.
+// The JSON pointer of a problem from the text of its message. The message names the member
+// of each level and the index of each list item.
 static std::string pointer_of(const std::string &message) {
     std::string pointer;
     for (size_t i = 0; i < message.size(); i++) {
@@ -259,8 +222,7 @@ static std::string pointer_of(const std::string &message) {
         if (marker == nullptr) {
             continue;
         }
-        std::optional<std::pair<size_t, size_t>> item =
-            item_number_at(message, i + marker->size());
+        std::optional<std::pair<size_t, size_t>> item = item_number_at(message, i + marker->size());
         if (item.has_value()) {
             pointer = item_pointer(pointer, item.value().first);
             i = item.value().second;
@@ -287,15 +249,13 @@ static std::optional<std::string> decode_pointer_segment(const std::string &segm
 }
 
 // The value at the JSON pointer `pointer` in `root`, if there is one.
-static std::optional<ReflectInput> input_at_pointer(const ReflectReader &reader,
-                                                    const ReflectInput &root,
-                                                    const std::string &pointer) {
-    ReflectInput current = root;
+static yyjson_val *input_at_pointer(yyjson_val *root, const std::string &pointer) {
+    yyjson_val *current = root;
     if (pointer.empty()) {
         return current;
     }
     if (pointer[0] != '/') {
-        return std::nullopt;
+        return nullptr;
     }
     size_t start = 1;
     for (;;) {
@@ -304,28 +264,28 @@ static std::optional<ReflectInput> input_at_pointer(const ReflectReader &reader,
             pointer.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
         std::optional<std::string> name = decode_pointer_segment(segment);
         if (!name.has_value()) {
-            return std::nullopt;
+            return nullptr;
         }
-        std::optional<std::vector<ReflectInput>> items = items_of(reader, current);
-        if (items.has_value()) {
+        if (yyjson_is_arr(current)) {
             if (name.value().empty() ||
                 name.value().find_first_not_of("0123456789") != std::string::npos) {
-                return std::nullopt;
+                return nullptr;
             }
             size_t index = 0;
             for (char character : name.value()) {
                 index = index * 10 + static_cast<size_t>(character - '0');
             }
-            if (index >= items.value().size()) {
-                return std::nullopt;
+            const std::vector<yyjson_val *> items = items_of(current);
+            if (index >= items.size()) {
+                return nullptr;
             }
-            current = items.value()[index];
+            current = items[index];
         } else {
-            std::optional<ReflectInput> member = member_of(reader, current, name.value());
-            if (!member.has_value()) {
-                return std::nullopt;
+            yyjson_val *member = member_of(current, name.value());
+            if (member == nullptr) {
+                return nullptr;
             }
-            current = member.value();
+            current = member;
         }
         if (slash == std::string::npos) {
             break;
@@ -337,32 +297,27 @@ static std::optional<ReflectInput> input_at_pointer(const ReflectReader &reader,
 
 // The pointer of the first object of `value` that has the member `name` with the text
 // `word`. A tagged union reports the tag and its word but not the object that has them.
-static std::optional<std::string>
-find_member_word(const ReflectReader &reader, const ReflectInput &value, const std::string &pointer,
-                 const std::string &name, const std::string &word) {
-    std::optional<std::vector<std::pair<std::string, ReflectInput>>> members =
-        members_of(reader, value);
-    if (members.has_value()) {
-        std::optional<ReflectInput> member = member_of(reader, value, name);
-        if (member.has_value() && text_of(reader, member.value()) == word) {
+static std::optional<std::string> find_member_word(yyjson_val *value, const std::string &pointer,
+                                                   const std::string &name,
+                                                   const std::string &word) {
+    if (yyjson_is_obj(value)) {
+        std::optional<std::string> text = text_of(member_of(value, name));
+        if (text.has_value() && text.value() == word) {
             return pointer;
         }
-        for (const std::pair<std::string, ReflectInput> &item : members.value()) {
-            std::optional<std::string> found = find_member_word(
-                reader, item.second, member_pointer(pointer, item.first), name, word);
+        for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
+            std::optional<std::string> found =
+                find_member_word(member.second, member_pointer(pointer, member.first), name, word);
             if (found.has_value()) {
                 return found;
             }
         }
         return std::nullopt;
     }
-    std::optional<std::vector<ReflectInput>> items = items_of(reader, value);
-    if (!items.has_value()) {
-        return std::nullopt;
-    }
-    for (size_t index = 0; index < items.value().size(); index++) {
-        std::optional<std::string> found = find_member_word(
-            reader, items.value()[index], item_pointer(pointer, index), name, word);
+    const std::vector<yyjson_val *> items = items_of(value);
+    for (size_t index = 0; index < items.size(); index++) {
+        std::optional<std::string> found =
+            find_member_word(items[index], item_pointer(pointer, index), name, word);
         if (found.has_value()) {
             return found;
         }
@@ -370,10 +325,9 @@ find_member_word(const ReflectReader &reader, const ReflectInput &value, const s
     return std::nullopt;
 }
 
-// The place of the union that the text of an error names: "could not match use 'other'". A
-// union in a list reports no index, so the document gives the place.
-static std::string placed_pointer_of(const ReflectReader &reader, const ReflectInput &root,
-                                     const std::string &message) {
+// The place of the union that the text of a message names: "could not match use 'other'". A
+// union in a list has no index in the message, so the document gives the place.
+static std::string placed_pointer_of(yyjson_val *root, const std::string &message) {
     std::string pointer = pointer_of(message);
     static const std::string MARKER = "could not match ";
     size_t at = message.find(MARKER);
@@ -393,101 +347,61 @@ static std::string placed_pointer_of(const ReflectReader &reader, const ReflectI
     std::string word = message.substr(quote + 2, end - quote - 2);
     // The object of the union is at the place that the message names. Search there, not in
     // the whole document: the same tag word can be at another place.
-    std::optional<ReflectInput> object = input_at_pointer(reader, root, pointer);
-    if (!object.has_value()) {
+    yyjson_val *object = input_at_pointer(root, pointer);
+    if (object == nullptr) {
         return pointer;
     }
-    return find_member_word(reader, object.value(), pointer, name, word).value_or(pointer);
-}
-
-// The error of the descriptor for the error of reflect-cpp.
-static DescriptorError reflect_error(const ReflectReader &reader, const ReflectInput &root,
-                                     const std::string &message) {
-    return form_error(placed_pointer_of(reader, root, message), message);
+    return find_member_word(object, pointer, name, word).value_or(pointer);
 }
 
 // ---- The descriptor ----
 
-// The SAML form of the descriptor: the form of the role that `root` has.
-static SamlForm form_of(const ReflectReader &reader, const ReflectInput &root) {
-    std::optional<ReflectInput> role = member_of(reader, root, "role");
-    if (role.has_value() && text_of(reader, role.value()) == "sp") {
-        rfl::Result<SpRootJson> read = read_sp_root(root);
-        if (!read) {
-            throw reflect_error(reader, root, read.error().what());
+// The SAML form of the descriptor: the form of the role that `root` has. A root object
+// whose role is not "sp" is read as an identity provider, and that read refuses a role that
+// is not "idp". Throws descriptor-JSON-02 for the first value that does not have its form.
+static SamlForm form_of(yyjson_val *root) {
+    try {
+        if (text_of(member_of(root, "role")) == "sp") {
+            return SamlForm(read_sp_descriptor(root));
         }
-        return SamlForm(read.value().form());
+        return SamlForm(read_idp_descriptor(root));
+    } catch (const FormProblem &problem) {
+        throw form_error(placed_pointer_of(root, problem.message), problem.message);
     }
-    rfl::Result<IdpRootJson> read = read_idp_root(root);
-    if (!read) {
-        throw reflect_error(reader, root, read.error().what());
-    }
-    return SamlForm(read.value().form());
 }
-
-// The checks of the strict JSON of a descriptor and its SAML form, or the first problem.
-// reflect-cpp reads the document; the checks read its values with the reader of
-// reflect-cpp.
-struct DescriptorDocumentJson {
-    std::optional<SamlForm> form;
-    std::optional<DescriptorError> error;
-};
-
-} // namespace json
-
-namespace rfl::parsing {
-
-template <>
-struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::DescriptorDocumentJson,
-              ::json::ReflectProcessors> {
-    // Always a DescriptorDocumentJson: a problem is its `error`, so that no exception leaves
-    // the read of reflect-cpp.
-    static Result<::json::DescriptorDocumentJson> read(const ::json::ReflectReader &reader,
-                                                       const ::json::ReflectInput &root) {
-        try {
-            ::json::expect_no_duplicate_members(reader, root, "");
-            if (!reader.to_object(root)) {
-                throw ::json::form_error("", "the document is not an object");
-            }
-            ::json::expect_root_words(reader, root);
-            ::json::expect_no_null(reader, root, "");
-            return ::json::DescriptorDocumentJson{.form = ::json::form_of(reader, root)};
-        } catch (const DescriptorError &error) {
-            return ::json::DescriptorDocumentJson{.error = error};
-        }
-    }
-};
-
-} // namespace rfl::parsing
-
-namespace json {
 
 // The JSON text of `descriptor`, with two spaces for each level.
 static std::string write_saml_descriptor(const SamlDescriptor &descriptor) {
-    std::string members;
+    MutDoc doc = new_document();
+    yyjson_mut_val *root = yyjson_mut_obj(doc.get());
+    put_text(doc.get(), root, "document", DOCUMENT_WORD);
+    put_integer(doc.get(), root, "version", DESCRIPTOR_VERSION);
+    put_text(doc.get(), root, "protocol", PROTOCOL_SAML);
     switch (role_of(descriptor.form)) {
-    case SpDescriptor::role: {
-        const SpRootJson root = {
-            .document = DOCUMENT_WORD,
-            .version = DESCRIPTOR_VERSION,
-            .protocol = PROTOCOL_SAML,
-            .role = rfl::Literal<"sp">::make<"sp">(),
-            .form = rfl::Flatten<SpDescriptor>(std::get<SpDescriptor>(descriptor.form))};
-        members = write_sp_root(root);
+    case SpDescriptor::role:
+        put_text(doc.get(), root, "role", "sp");
+        put_sp_descriptor(doc.get(), root, std::get<SpDescriptor>(descriptor.form));
+        break;
+    case IdpDescriptor::role:
+        put_text(doc.get(), root, "role", "idp");
+        put_idp_descriptor(doc.get(), root, std::get<IdpDescriptor>(descriptor.form));
         break;
     }
-    case IdpDescriptor::role: {
-        const IdpRootJson root = {
-            .document = DOCUMENT_WORD,
-            .version = DESCRIPTOR_VERSION,
-            .protocol = PROTOCOL_SAML,
-            .role = rfl::Literal<"idp">::make<"idp">(),
-            .form = rfl::Flatten<IdpDescriptor>(std::get<IdpDescriptor>(descriptor.form))};
-        members = write_idp_root(root);
-        break;
+    yyjson_mut_doc_set_root(doc.get(), root);
+    yyjson_write_err error;
+    size_t size = 0;
+    char *bytes =
+        yyjson_mut_write_opts(doc.get(), YYJSON_WRITE_PRETTY_TWO_SPACES, nullptr, &size, &error);
+    if (bytes == nullptr) {
+        // A text that is not UTF-8. A descriptor that the decoder or the XML reader made has
+        // none.
+        throw std::runtime_error(std::string("An error occured while writing to JSON: ") +
+                                 error.msg);
     }
-    }
-    return members + "\n";
+    std::string text(bytes, size);
+    // yyjson made the text with malloc.
+    std::free(bytes);
+    return text + "\n";
 }
 
 Descriptor decode_descriptor(std::string_view text) {
@@ -498,20 +412,19 @@ Descriptor decode_descriptor(std::string_view text) {
         throw strict_error("the descriptor has more than 64 levels");
     }
     // Strict JSON: no comment, no data after the value, UTF-8 only.
-    rfl::Result<DescriptorDocumentJson> document = read_json<DescriptorDocumentJson>(text);
-    if (!document) {
+    Doc document = read_document(text);
+    if (document == nullptr) {
         throw strict_error("the descriptor is not strict JSON in UTF-8");
     }
-    const std::optional<DescriptorError> &error = document.value().error;
-    if (error.has_value()) {
-        throw DescriptorError{error.value().problem};
+    yyjson_val *root = yyjson_doc_get_root(document.get());
+    expect_no_duplicate_members(root, "");
+    if (!yyjson_is_obj(root)) {
+        throw form_error("", "the document is not an object");
     }
-    const std::optional<SamlForm> &form = document.value().form;
-    if (!form.has_value()) {
-        throw strict_error("the descriptor is not strict JSON in UTF-8");
-    }
+    expect_root_words(root);
+    expect_no_null(root, "");
 
-    SamlDescriptor descriptor = {.form = form.value()};
+    SamlDescriptor descriptor = {.form = form_of(root)};
     check_descriptor(descriptor);
     return Descriptor{descriptor};
 }

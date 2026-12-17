@@ -1,478 +1,345 @@
-// The shapes of the parameters that more than one method has, the parsers of the shapes
-// that a struct cannot state, and the refusal for an error of reflect-cpp
-// (params_reflect.hpp).
+// The shapes of the parameters that more than one method has (params.hpp): a name ID, an
+// attribute, a status, an element, a value of an attribute and a message.
 //
-// An element, a value of an attribute and a message have a parser of their own: their
-// checks are in a fixed order, each with its own detail, as SPECIFICATION.md, section 7,
-// tells. The parsers read the JSON values with the reader of reflect-cpp.
-#include <cstddef>
+// An element, a value of an attribute and a message have checks in a fixed order, each
+// with its own detail, as SPECIFICATION.md, section 7, tells.
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-#include "params_reflect.hpp"
+#include "../limits.hpp"
+#include "params.hpp"
 
 namespace json {
 
-template struct ReadPart<NameIdJson>;
-template struct ReadPart<AttributeJson>;
-template struct ReadPart<StatusJson>;
-template struct ReadPart<TypeNameJson>;
+// ---- The shapes that are plain objects ----
 
-// ---- The refusal for an error of reflect-cpp ----
-
-// The kind of value that a "Could not cast" error of reflect-cpp names, as the message of a
-// refusal says it.
-static std::string kind_of_cast(const std::string &error) {
-    if (error.starts_with("Could not cast to string")) {
-        return "text";
+NameId read_name_id(yyjson_val *value, std::string_view name) {
+    NameId name_id;
+    Members members = expect_members(value, name);
+    while (members.next()) {
+        if (members.take("value")) {
+            name_id.value = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("format")) {
+            name_id.format = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("name_qualifier")) {
+            name_id.name_qualifier = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("sp_name_qualifier")) {
+            name_id.sp_name_qualifier =
+                expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("sp_provided_id")) {
+            name_id.sp_provided_id = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
     }
-    if (error.starts_with("Could not cast to boolean")) {
-        return "true or false";
-    }
-    if (error.starts_with("Could not cast to object")) {
-        return "an object";
-    }
-    if (error.starts_with("Could not cast to array")) {
-        return "a list";
-    }
-    if (error.starts_with("Could not cast to int") || error.starts_with("Could not cast to uint")) {
-        return "an integer";
-    }
-    return "of a different type";
+    members.expect("value");
+    return name_id;
 }
 
-Refusal params_refusal(const std::string &message) {
-    // reflect-cpp puts "Failed to parse field 'name': " in front of the error of a member,
-    // one time for each level. The last name is the member with the problem.
-    static const std::string FIELD = "Failed to parse field '";
-    std::string name = "params";
-    size_t at = 0;
-    while (message.compare(at, FIELD.size(), FIELD) == 0) {
-        size_t end = message.find("': ", at + FIELD.size());
-        if (end == std::string::npos) {
-            break;
-        }
-        name = message.substr(at + FIELD.size(), end - at - FIELD.size());
-        at = end + 3;
-    }
-    std::string error = message.substr(at);
-
-    // The text of the request is not in the message: a name that the object has and the
-    // method does not have is not repeated.
-    if (error.starts_with("Value named '")) {
-        return Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::UNKNOWN_PARAMETER,
-            .message = "the method does not have this parameter",
-        };
-    }
-    static const std::string MISSING = "Field named '";
-    if (error.starts_with(MISSING)) {
-        size_t end = error.find('\'', MISSING.size());
-        return Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::MISSING_PARAMETER,
-            .message = "a necessary parameter is missing: " +
-                       error.substr(MISSING.size(), end - MISSING.size()),
-        };
-    }
-    size_t colon = error.find(": ");
-    if (colon != std::string::npos) {
-        const std::optional<ErrorDetail> detail =
-            error_detail_from_text(std::string_view(error).substr(0, colon));
-        if (detail.has_value()) {
-            std::string text = error.substr(colon + 2);
-            if (text.ends_with(":")) {
-                text = text + " " + name;
+Attribute read_attribute(yyjson_val *value) {
+    Attribute attribute;
+    Members members = expect_members(value, "attributes");
+    while (members.next()) {
+        if (members.take("name")) {
+            attribute.name = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("name_format")) {
+            attribute.name_format = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("friendly_name")) {
+            attribute.friendly_name =
+                expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("values")) {
+            for (yyjson_val *item : expect_items(members.value, members.name)) {
+                attribute.values.push_back(read_attribute_value(item));
             }
-            return Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = detail.value(),
-                .message = text,
-            };
+        } else {
+            throw unknown_parameter();
         }
     }
-    return Refusal{
-        .reason = ErrorReason::INVALID_PARAMS,
-        .detail = ErrorDetail::WRONG_TYPE,
-        .message = "the parameter must be " + kind_of_cast(error) + ": " + name,
-    };
+    members.expect("name");
+    members.expect("values");
+    return attribute;
 }
 
-// ---- The conversions ----
-
-NameId to_params(const NameIdJson &value) {
-    return NameId{
-        .value = value.value.text,
-        .format = text_of(value.format),
-        .name_qualifier = text_of(value.name_qualifier),
-        .sp_name_qualifier = text_of(value.sp_name_qualifier),
-        .sp_provided_id = text_of(value.sp_provided_id),
-    };
-}
-
-Attribute to_params(const AttributeJson &value) {
-    return Attribute{
-        .name = value.name.text,
-        .name_format = text_of(value.name_format),
-        .friendly_name = text_of(value.friendly_name),
-        .values = value.values,
-    };
-}
-
-Status to_params(const StatusJson &value) {
-    Status status = {
-        .code = value.code.text,
-        .sub_codes = texts_of(value.sub_codes),
-        .message = text_of(value.message),
-    };
-    // An empty list is no StatusDetail.
-    if (value.detail.has_value() && !value.detail.value().empty()) {
-        status.detail = value.detail.value();
+Status read_status(yyjson_val *value) {
+    Status status;
+    Members members = expect_members(value, "status");
+    while (members.next()) {
+        if (members.take("code")) {
+            status.code = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("sub_codes")) {
+            status.sub_codes = expect_texts(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("message")) {
+            status.message = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("detail")) {
+            std::vector<CallerElement> detail = read_elements(members.value, members.name);
+            // An empty list is no StatusDetail.
+            if (!detail.empty()) {
+                status.detail = detail;
+            }
+        } else {
+            throw unknown_parameter();
+        }
     }
+    members.expect("code");
     return status;
 }
 
-Status status_of(const std::optional<StatusJson> &status) {
-    if (!status.has_value()) {
-        return Status{.code = STATUS_SUCCESS};
-    }
-    return to_params(status.value());
-}
-
-// ---- The members of an object ----
-
-static const char UNKNOWN_PARAMETER[] =
-    "unknown_parameter: the method does not have this parameter";
+// ---- The shape `Element` ----
 
 // True if each member of the object has a name of `allowed`, and no name is there two
-// times. A duplicate is refused as reflect-cpp refuses the duplicate of a struct member.
-static bool has_only(const ReflectReader &reader, const ReflectInput &object,
-                     const std::vector<std::string> &allowed) {
+// times.
+static bool has_only(yyjson_val *object, const std::vector<std::string_view> &allowed) {
     std::set<std::string> names;
-    for (const std::pair<std::string, ReflectInput> &member :
-         members_of(reader, object).value_or(std::vector<std::pair<std::string, ReflectInput>>{})) {
-        const std::string &name = member.first;
-        if (!names.insert(name).second) {
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(object)) {
+        if (!names.insert(member.first).second) {
             return false;
         }
-        bool known = false;
-        for (const std::string &other : allowed) {
-            if (name == other) {
-                known = true;
-            }
-        }
-        if (!known) {
+        if (std::ranges::find(allowed, member.first) == allowed.end()) {
             return false;
         }
     }
     return true;
 }
 
-// The member `name` of the object if it is there.
-static std::optional<ReflectInput> member_of(const ReflectReader &reader,
-                                             const ReflectReader::InputObjectType &object,
-                                             const std::string &name) {
-    rfl::Result<ReflectInput> value = reader.get_field_from_object(name, object);
-    if (!value) {
-        return std::nullopt;
-    }
-    return value.value();
-}
-
-// ---- The shape `Element` ----
-
 // The text of a necessary member of an element object.
-static rfl::Result<std::string> element_member(const ReflectReader &reader,
-                                               const ReflectReader::InputObjectType &object,
-                                               const std::string &name) {
-    std::optional<ReflectInput> value = member_of(reader, object, name);
-    if (!value.has_value()) {
-        return rfl::error("missing_parameter: a necessary parameter is missing: " + name);
+static std::string element_member(yyjson_val *object, std::string_view name) {
+    yyjson_val *value = member_of(object, name);
+    if (value == nullptr) {
+        throw missing_parameter(name);
     }
-    rfl::Result<std::string> text = reader.to_basic_type<std::string>(value.value());
-    if (!text) {
-        return rfl::error("wrong_type: the parameter must be text: " + name);
+    std::optional<std::string> text = text_of(value);
+    if (!text.has_value()) {
+        throw wrong_type("text", name);
     }
-    return text;
+    return text.value();
 }
 
 // An attribute of an element.
-static rfl::Result<ElementAttribute> read_element_attribute(const ReflectReader &reader,
-                                                            const ReflectInput &var) {
-    rfl::Result<ReflectReader::InputObjectType> object = reader.to_object(var);
-    if (!object) {
-        return rfl::error("element: an attribute must be a JSON object");
+static ElementAttribute read_element_attribute(yyjson_val *value) {
+    if (!yyjson_is_obj(value)) {
+        throw invalid_params(ErrorDetail::ELEMENT, "an attribute must be a JSON object");
     }
-    if (!has_only(reader, var, {"namespace", "name", "value"})) {
-        return rfl::error(UNKNOWN_PARAMETER);
+    if (!has_only(value, {"namespace", "name", "value"})) {
+        throw unknown_parameter();
     }
-    rfl::Result<std::string> name = element_member(reader, object.value(), "name");
-    if (!name) {
-        return rfl::error(name.error().what());
+    std::string name = element_member(value, "name");
+    if (name.empty()) {
+        throw wrong_length("name");
     }
-    if (name.value().empty()) {
-        return rfl::error("out_of_range: the length of the parameter is not permitted: name");
-    }
-    rfl::Result<std::string> value = element_member(reader, object.value(), "value");
-    if (!value) {
-        return rfl::error(value.error().what());
-    }
-    rfl::Result<std::string> namespace_uri = element_member(reader, object.value(), "namespace");
-    if (!namespace_uri) {
-        return rfl::error(namespace_uri.error().what());
-    }
-    ElementAttribute attribute = {.name = name.value(), .value = value.value()};
-    if (!namespace_uri.value().empty()) {
-        attribute.namespace_uri = namespace_uri.value();
+    std::string attribute_value = element_member(value, "value");
+    std::string namespace_uri = element_member(value, "namespace");
+    ElementAttribute attribute = {.name = name, .value = attribute_value};
+    if (!namespace_uri.empty()) {
+        attribute.namespace_uri = namespace_uri;
     }
     return attribute;
 }
 
-// The shape `Element` of the API. The function calls itself for each level: the depth of
-// the JSON of a request has a limit.
-static rfl::Result<CallerElement> read_element(const ReflectReader &reader,
-                                               const ReflectInput &var) {
-    rfl::Result<ReflectReader::InputObjectType> object = reader.to_object(var);
-    if (!object) {
-        return rfl::error("element: an element must be a JSON object");
+// The function calls itself for each level: the depth of the JSON of a request has a
+// limit.
+CallerElement read_element(yyjson_val *value) {
+    if (!yyjson_is_obj(value)) {
+        throw invalid_params(ErrorDetail::ELEMENT, "an element must be a JSON object");
     }
-    if (!has_only(reader, var, {"namespace", "name", "attributes", "children"})) {
-        return rfl::error(UNKNOWN_PARAMETER);
+    if (!has_only(value, {"namespace", "name", "attributes", "children"})) {
+        throw unknown_parameter();
     }
-    rfl::Result<std::string> namespace_uri = element_member(reader, object.value(), "namespace");
-    if (!namespace_uri) {
-        return rfl::error(namespace_uri.error().what());
+    CallerElement element = {
+        .namespace_uri = element_member(value, "namespace"),
+        .name = element_member(value, "name"),
+    };
+    if (element.name.empty()) {
+        throw wrong_length("name");
     }
-    rfl::Result<std::string> name = element_member(reader, object.value(), "name");
-    if (!name) {
-        return rfl::error(name.error().what());
-    }
-    if (name.value().empty()) {
-        return rfl::error("out_of_range: the length of the parameter is not permitted: name");
-    }
-    CallerElement element = {.namespace_uri = namespace_uri.value(), .name = name.value()};
 
-    std::optional<ReflectInput> attributes = member_of(reader, object.value(), "attributes");
-    if (attributes.has_value()) {
-        std::optional<std::vector<ReflectInput>> items = items_of(reader, attributes.value());
-        if (!items.has_value()) {
-            return rfl::error("element: the attributes of an element must be a list");
+    yyjson_val *attributes = member_of(value, "attributes");
+    if (attributes != nullptr) {
+        if (!yyjson_is_arr(attributes)) {
+            throw invalid_params(ErrorDetail::ELEMENT,
+                                 "the attributes of an element must be a list");
         }
-        for (const ReflectInput &item : items.value()) {
-            rfl::Result<ElementAttribute> attribute = read_element_attribute(reader, item);
-            if (!attribute) {
-                return rfl::error(attribute.error().what());
-            }
-            element.attributes.push_back(attribute.value());
+        for (yyjson_val *item : items_of(attributes)) {
+            element.attributes.push_back(read_element_attribute(item));
         }
     }
 
-    std::optional<ReflectInput> children = member_of(reader, object.value(), "children");
-    if (children.has_value()) {
-        std::optional<std::vector<ReflectInput>> items = items_of(reader, children.value());
-        if (!items.has_value()) {
-            return rfl::error("element: the children of an element must be a list");
+    yyjson_val *children = member_of(value, "children");
+    if (children != nullptr) {
+        if (!yyjson_is_arr(children)) {
+            throw invalid_params(ErrorDetail::ELEMENT, "the children of an element must be a list");
         }
-        for (const ReflectInput &item : items.value()) {
-            rfl::Result<std::string> text = reader.to_basic_type<std::string>(item);
-            if (text) {
+        for (yyjson_val *item : items_of(children)) {
+            std::optional<std::string> text = text_of(item);
+            if (text.has_value()) {
                 element.children.push_back(CallerText{.text = text.value()});
-                continue;
+            } else {
+                element.children.push_back(std::make_shared<CallerElement>(read_element(item)));
             }
-            rfl::Result<CallerElement> child = read_element(reader, item);
-            if (!child) {
-                return rfl::error(child.error().what());
-            }
-            element.children.push_back(std::make_shared<CallerElement>(child.value()));
         }
     }
     return element;
 }
 
+std::vector<CallerElement> read_elements(yyjson_val *value, std::string_view name) {
+    std::vector<CallerElement> elements;
+    for (yyjson_val *item : expect_items(value, name)) {
+        elements.push_back(read_element(item));
+    }
+    return elements;
+}
+
 // ---- The shape `AttributeValue`: text, null, or an object with one of three forms ----
 
-static const char UNKNOWN_VALUE[] =
-    "attribute_value: a value of an attribute has a form that is not known";
+static Refusal unknown_value() {
+    return invalid_params(ErrorDetail::ATTRIBUTE_VALUE,
+                          "a value of an attribute has a form that is not known");
+}
 
-// The member `name` of a value object, if it is there and is an object.
-static rfl::Result<std::optional<ReflectInput>>
-value_object_member(const ReflectReader &reader, const ReflectReader::InputObjectType &object,
-                    const std::string &name) {
-    std::optional<ReflectInput> value = member_of(reader, object, name);
-    if (value.has_value() && !reader.to_object(value.value())) {
-        return rfl::error("wrong_type: the parameter must be an object: " + name);
+// The member `name` of a value object, or nullptr. Throws if it is there and is not an
+// object.
+static yyjson_val *value_object_member(yyjson_val *object, std::string_view name) {
+    yyjson_val *value = member_of(object, name);
+    if (value != nullptr && !yyjson_is_obj(value)) {
+        throw wrong_type("an object", name);
     }
     return value;
 }
 
-static rfl::Result<AttributeValue> read_attribute_value(const ReflectReader &reader,
-                                                        const ReflectInput &var) {
-    rfl::Result<std::string> text = reader.to_basic_type<std::string>(var);
-    if (text) {
-        return AttributeValue(AttributeText{.text = text.value()});
-    }
-    if (reader.is_empty(var)) {
-        return AttributeValue(AttributeNil{});
-    }
-    rfl::Result<ReflectReader::InputObjectType> object = reader.to_object(var);
-    if (!object) {
-        return rfl::error(UNKNOWN_VALUE);
-    }
-    rfl::Result<std::optional<ReflectInput>> name_id =
-        value_object_member(reader, object.value(), "name_id");
-    if (!name_id) {
-        return rfl::error(name_id.error().what());
-    }
-    rfl::Result<std::optional<ReflectInput>> element =
-        value_object_member(reader, object.value(), "element");
-    if (!element) {
-        return rfl::error(element.error().what());
-    }
-    rfl::Result<std::optional<ReflectInput>> type =
-        value_object_member(reader, object.value(), "type");
-    if (!type) {
-        return rfl::error(type.error().what());
-    }
-    const std::optional<ReflectInput> name_id_value = name_id.value();
-    const std::optional<ReflectInput> element_value = element.value();
-    const std::optional<ReflectInput> type_value = type.value();
-    if (name_id_value.has_value()) {
-        if (!has_only(reader, var, {"name_id"})) {
-            return rfl::error(UNKNOWN_PARAMETER);
+// The member `type` of a typed value.
+static TypeName read_type_name(yyjson_val *value) {
+    TypeName type;
+    Members members = expect_members(value, "type");
+    while (members.next()) {
+        if (members.take("namespace")) {
+            type.namespace_uri = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else if (members.take("name")) {
+            type.name = expect_text(members.value, members.name, MAX_PARAM_TEXT_BYTES);
+        } else {
+            throw unknown_parameter();
         }
-        return ReflectParser<NameIdJson>::read(reader, name_id_value.value())
-            .transform([](const NameIdJson &value) {
-                return AttributeValue(AttributeNameId{.name_id = to_params(value)});
-            });
     }
-    if (element_value.has_value()) {
-        if (!has_only(reader, var, {"element"})) {
-            return rfl::error(UNKNOWN_PARAMETER);
-        }
-        return read_element(reader, element_value.value())
-            .transform([](const CallerElement &value) {
-                return AttributeValue(AttributeElement{.element = value});
-            });
+    members.expect("namespace");
+    members.expect("name");
+    return type;
+}
+
+AttributeValue read_attribute_value(yyjson_val *value) {
+    std::optional<std::string> text = text_of(value);
+    if (text.has_value()) {
+        return AttributeText{.text = text.value()};
     }
-    if (type_value.has_value()) {
-        if (!has_only(reader, var, {"type", "text"})) {
-            return rfl::error(UNKNOWN_PARAMETER);
-        }
-        rfl::Result<TypeNameJson> type_name =
-            ReflectParser<TypeNameJson>::read(reader, type_value.value());
-        if (!type_name) {
-            return rfl::error(type_name.error().what());
-        }
-        std::optional<ReflectInput> typed_text = member_of(reader, object.value(), "text");
-        if (!typed_text.has_value()) {
-            return rfl::error("missing_parameter: a necessary parameter is missing: text");
-        }
-        rfl::Result<std::string> text_value = reader.to_basic_type<std::string>(typed_text.value());
-        if (!text_value) {
-            return rfl::error("wrong_type: the parameter must be text: text");
-        }
-        return AttributeValue(AttributeTyped{
-            .type = {.namespace_uri = type_name.value().namespace_uri.get().text,
-                     .name = type_name.value().name.text},
-            .text = text_value.value(),
-        });
+    if (yyjson_is_null(value)) {
+        return AttributeNil{};
     }
-    return rfl::error(UNKNOWN_VALUE);
+    if (!yyjson_is_obj(value)) {
+        throw unknown_value();
+    }
+    yyjson_val *name_id = value_object_member(value, "name_id");
+    yyjson_val *element = value_object_member(value, "element");
+    yyjson_val *type = value_object_member(value, "type");
+    if (name_id != nullptr) {
+        if (!has_only(value, {"name_id"})) {
+            throw unknown_parameter();
+        }
+        return AttributeNameId{.name_id = read_name_id(name_id, "name_id")};
+    }
+    if (element != nullptr) {
+        if (!has_only(value, {"element"})) {
+            throw unknown_parameter();
+        }
+        return AttributeElement{.element = read_element(element)};
+    }
+    if (type != nullptr) {
+        if (!has_only(value, {"type", "text"})) {
+            throw unknown_parameter();
+        }
+        TypeName type_name = read_type_name(type);
+        yyjson_val *typed_text = member_of(value, "text");
+        if (typed_text == nullptr) {
+            throw missing_parameter("text");
+        }
+        return AttributeTyped{.type = type_name, .text = expect_any_text(typed_text, "text")};
+    }
+    throw unknown_value();
 }
 
 // ---- The member `message` of a verify method ----
 
 // The word of the member `binding` of a message object.
-static rfl::Result<std::string> message_binding(const ReflectReader &reader,
-                                                const ReflectInput &var) {
-    rfl::Result<ReflectReader::InputObjectType> object = reader.to_object(var);
-    if (!object) {
-        return rfl::error("wrong_type: the parameter must be an object: message");
+static std::string message_binding(yyjson_val *value) {
+    if (!yyjson_is_obj(value)) {
+        throw wrong_type("an object", "message");
     }
-    std::optional<ReflectInput> binding = member_of(reader, object.value(), "binding");
-    if (!binding.has_value()) {
-        return rfl::error("missing_parameter: a necessary parameter is missing: binding");
+    yyjson_val *binding = member_of(value, "binding");
+    if (binding == nullptr) {
+        throw missing_parameter("binding");
     }
-    rfl::Result<std::string> word = reader.to_basic_type<std::string>(binding.value());
-    if (!word) {
-        return rfl::error("wrong_type: the parameter must be text: binding");
-    }
-    if (word.value().empty() || word.value().size() > 16) {
-        return rfl::error("out_of_range: the length of the parameter is not permitted: binding");
-    }
-    return word;
+    return expect_word(binding, "binding");
 }
 
-static const char OTHER_BINDING[] =
-    "binding: the method does not accept a message with this binding";
-
-static rfl::Result<PostInput> read_post_message(const ReflectReader &reader,
-                                                const ReflectInput &var) {
-    return ReflectParser<PostMessageJson>::read(reader, var)
-        .transform(
-            [](const PostMessageJson &value) { return PostInput{.encoded = value.encoded.text}; });
+static Refusal other_binding() {
+    return invalid_params(ErrorDetail::BINDING,
+                          "the method does not accept a message with this binding");
 }
 
-static rfl::Result<RedirectInput> read_redirect_message(const ReflectReader &reader,
-                                                        const ReflectInput &var) {
-    return ReflectParser<RedirectMessageJson>::read(reader, var)
-        .transform([](const RedirectMessageJson &value) {
-            return RedirectInput{.query = value.query.text};
-        });
+// A message with the binding "post". message_binding checked the member `binding`.
+static PostInput read_post_form(yyjson_val *value) {
+    PostInput input;
+    Members members = expect_members(value, "message");
+    while (members.next()) {
+        if (members.take("binding")) {
+            continue;
+        }
+        if (members.take("encoded")) {
+            input.encoded = expect_text(members.value, members.name, MAX_REQUEST_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("encoded");
+    return input;
+}
+
+// A message with the binding "redirect". message_binding checked the member `binding`.
+static RedirectInput read_redirect_form(yyjson_val *value) {
+    RedirectInput input;
+    Members members = expect_members(value, "message");
+    while (members.next()) {
+        if (members.take("binding")) {
+            continue;
+        }
+        if (members.take("query")) {
+            input.query = expect_text(members.value, members.name, MAX_REQUEST_BYTES);
+        } else {
+            throw unknown_parameter();
+        }
+    }
+    members.expect("query");
+    return input;
+}
+
+PostInput read_post_message(yyjson_val *value) {
+    if (message_binding(value) != "post") {
+        throw other_binding();
+    }
+    return read_post_form(value);
+}
+
+MessageInput read_message(yyjson_val *value) {
+    std::string binding = message_binding(value);
+    if (binding == "post") {
+        return read_post_form(value);
+    }
+    if (binding == "redirect") {
+        return read_redirect_form(value);
+    }
+    throw other_binding();
 }
 
 } // namespace json
-
-namespace rfl::parsing {
-
-Result<CallerElement> Parser<::json::ReflectReader, ::json::ReflectWriter, CallerElement,
-                             ::json::ReflectProcessors>::read(const ::json::ReflectReader &reader,
-                                                              const ::json::ReflectInput &var) {
-    return ::json::read_element(reader, var);
-}
-
-Result<AttributeValue> Parser<::json::ReflectReader, ::json::ReflectWriter, AttributeValue,
-                              ::json::ReflectProcessors>::read(const ::json::ReflectReader &reader,
-                                                               const ::json::ReflectInput &var) {
-    return ::json::read_attribute_value(reader, var);
-}
-
-Result<PostInput>
-Parser<::json::ReflectReader, ::json::ReflectWriter, PostInput, ::json::ReflectProcessors>::read(
-    const ::json::ReflectReader &reader, const ::json::ReflectInput &var) {
-    Result<std::string> binding = ::json::message_binding(reader, var);
-    if (!binding) {
-        return error(binding.error().what());
-    }
-    if (binding.value() != "post") {
-        return error(::json::OTHER_BINDING);
-    }
-    return ::json::read_post_message(reader, var);
-}
-
-Result<MessageInput>
-Parser<::json::ReflectReader, ::json::ReflectWriter, MessageInput, ::json::ReflectProcessors>::read(
-    const ::json::ReflectReader &reader, const ::json::ReflectInput &var) {
-    Result<std::string> binding = ::json::message_binding(reader, var);
-    if (!binding) {
-        return error(binding.error().what());
-    }
-    if (binding.value() == "post") {
-        return ::json::read_post_message(reader, var).transform([](const PostInput &value) {
-            return MessageInput(value);
-        });
-    }
-    if (binding.value() == "redirect") {
-        return ::json::read_redirect_message(reader, var).transform([](const RedirectInput &value) {
-            return MessageInput(value);
-        });
-    }
-    return error(::json::OTHER_BINDING);
-}
-
-} // namespace rfl::parsing

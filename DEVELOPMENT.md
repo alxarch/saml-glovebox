@@ -298,4 +298,4 @@ The workflow needs the setting "Allow GitHub Actions to create and approve pull 
 (Settings, Actions, General). The first release of a repository is made by hand; after
 that the workflow `release` makes the tags. The script stops if a project changes its
 signing key: compare the new fingerprint with the one that the project publishes, and then
-write it to `LIBRARIES` in the script. reflect-cpp has no automatic update.
+write it to `LIBRARIES` in the script.

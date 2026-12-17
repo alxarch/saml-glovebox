@@ -16,7 +16,6 @@ Checks: >
   -performance-inefficient-vector-operation
 WarningsAsErrors: "*"
 HeaderFilterRegex: "/src/"
-ExcludeHeaderFilterRegex: "/reflect-cpp/"
 CheckOptions:
   # `(void)` before a call tells that its result is not used.
   bugprone-unused-return-value.AllowCastToVoid: true
