@@ -9,7 +9,6 @@
 #pragma once
 
 #include <cstdint>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,7 +31,7 @@ struct StreamLimits {
 // function of libxml2 gets a pointer to it, so it has a fixed place in memory (a
 // std::unique_ptr).
 struct StreamRead {
-    std::ifstream file;
+    FileDescriptor file;
     StreamLimits limits;
     int64_t bytes = 0;
     int64_t tags = 0;
