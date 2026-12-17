@@ -12,6 +12,11 @@
 #include "../xml/doc.hpp"
 #include "../xml/writer.hpp"
 
+// An XPath expression for an XML test helper. It is a view of the expression text.
+struct XPath {
+    std::string_view text;
+};
+
 // One change of an XML test document. The fields that an action does not use are empty.
 // Write each mutation literal with one field per line and a trailing comma: clang-format
 // expands a braced initializer that has a trailing comma.
@@ -65,4 +70,4 @@ std::string xml_fragment_with_namespaces(const xml::Element &element,
 // exact bytes.
 std::string mutate_test_xml(std::string_view xml, const std::vector<XmlMutation> &mutations);
 // True if the XPath selects at least one element of the document.
-bool xml_has_element(std::string_view xml, std::string_view xpath);
+bool xml_has_element(std::string_view xml, const XPath &xpath);

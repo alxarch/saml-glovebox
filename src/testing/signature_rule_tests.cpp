@@ -82,7 +82,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     SUBCASE("other signer") {
         expect_verify_refused(encode_base64(signed_response_other_signer), CODE_SIGNATURE,
                               "not_verified");
-        CHECK(xml_has_element(signed_response_other_signer_cert, "//ds:X509Certificate"));
+        CHECK(xml_has_element(signed_response_other_signer_cert, XPath{"//ds:X509Certificate"}));
         expect_verify_refused(encode_base64(signed_response_other_signer_cert), CODE_SIGNATURE,
                               "not_verified");
     }
