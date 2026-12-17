@@ -12,7 +12,8 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 | `saml_glovebox.models` | The parameters and the results of the methods as pydantic models. A test compares them with `openrpc.json` |
 | `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in a PostgreSQL transaction |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
-| `saml_glovebox.publish_host` | Proof of concept for a host publisher that calls `feed.verify` and `descriptor.sign` in the metadata and publish modes |
+| `saml_glovebox.publication` | The artifact contract, content-addressed paths, atomic JSON/JSONL writes, channel config and publication process pool |
+| `scripts/prepare.py`, `scripts/publish.py`, `scripts/images.py` | Three separate `uv` host scripts with separate capabilities |
 
 ## Methods
 
@@ -32,6 +33,8 @@ The Python names are verb-first. The RPC method names do not change.
 | `logout_response.create` | `GloveboxClient.create_logout_response` |
 | `metadata.self` | `GloveboxClient.get_self_metadata` |
 | `metadata.describe` | `GloveboxClient.describe_metadata` |
+| `feed.verify` | `GloveboxClient.verify_feed` |
+| `descriptor.sign` | `GloveboxClient.sign_descriptor` |
 
 `GloveboxClient.verify_response` does not reserve replay entries. Use
 `ReplayProtectedClient.verify_login_response` before accepting a login.
@@ -118,28 +121,34 @@ a value that cannot be serialized as JSON, an invalid client timeout, or a local
 transport/operating-system failure. A parameter error is detected before the request is
 sent. A `GloveboxRefusal` is different: it is an error reply from saml-glovebox.
 
-## Host publish proof of concept
+## Host publish scripts
 
-`saml_glovebox.publish_host` shows the work that a host program does with the `metadata`
-and `publish` modes. The host reads its TOML files, downloads feeds, keeps the download
-cache, selects entities, writes release files and keeps OCI state. saml-glovebox verifies
-feeds, changes XML and signs descriptors. The host script does not parse or build XML.
+`python/scripts/` has three separate `uv` scripts with three capability profiles. They
+share the artifact contract in `saml_glovebox.publication`.
 
-The host starts one long-running `metadata jsonrpc` process for `feed.verify` and a pool
-of `publish jsonrpc` processes for `descriptor.sign`. Each request is one JSON-RPC 2.0
-line on stdin and each reply is one line on stdout. The `feed.verify` mode has no key
-options. The `descriptor.sign` mode takes `--key FILE` and `--certificate FILE` as process
-arguments. The host config has a `cas` directory for the content-addressed feed and
-signature outputs and a `workers` number. It sets `signature_method` to `rsa-sha256`,
-`rsa-pss-sha256` or `ecdsa-sha256`.
+| Script | Network | Publisher key | Writes |
+| --- | --- | --- | --- |
+| `prepare.py` | `httpx` with timeouts and conditional requests | No | downloads cache and CAS feed bundles |
+| `publish.py` | No | Yes | immutable channel releases, `channels.json`, CAS pruning |
+| `images.py` | `httpx` for sources and imgproxy | No | `logos/` and `logos.json` |
 
-A channel is a host publication group. The PoC verifies each unique source one time and
-uses the result in each channel that names the source. This gives verify-once reuse in
-multiple publications.
+The scripts use Python 3.13 and declare their dependencies with inline `uv` script
+metadata. Run:
 
-The host writes all artifact files under the configured `out` directory. A separate
-process can package each current channel release and the normalized logos into OCI
-artifacts. The PoC does not push to a registry, and it keeps no registry state.
+```sh
+uv run python/scripts/prepare.py prepare --config publish.toml
+uv run python/scripts/publish.py publish --config publish.toml
+uv run python/scripts/images.py images --config publish.toml
+```
+
+`prepare.py` runs `fetch` and `verify`, or either subcommand. It starts keyless
+`metadata jsonrpc` processes for `feed.verify` and has no publisher key settings.
+`publish.py` starts only `publish jsonrpc` processes. It reads verified bundles from the
+CAS and does not fetch or verify feeds. `images.py` is a separate phase after publish. It
+reads `channels.json` and the immutable manifest `logos.jsonl` files, not the mutable
+`current` symlink.
+
+The host writes all artifact files under `out`:
 
 ```text
 <out>/
@@ -150,38 +159,18 @@ artifacts. The PoC does not push to a registry, and it keeps no registry state.
   logos.json
 ```
 
-`channels.json` is the packaging index of the current channel releases. It gives the
-manifest path, ID, digest, validity and entity count of each channel. `logos.json` gives
-each normalized logo path with its source and PNG hashes.
+The `images.py` script downloads or decodes each logo source to
+`images.work/sources/<logo_path>`. It then normalizes that local file with one backend:
 
-The host keeps only the last `keep_manifests` manifests of each channel. The `prune`
-command removes unreferenced feed bundles, signature bundles and logo sources from the
-CAS. The `publish` and `run` commands do the pruning after they write the channels index.
+- `command`: runs `images.command.normalize` with `{input}` and `{output}`.
+- `imgproxy`: sends an imgproxy request for a `local://` source under
+  `images.imgproxy.local_root`. The directory `images.work/sources` is mounted read-only
+  at that root in imgproxy. Imgproxy does not fetch remote URLs and needs no outbound
+  network.
 
-The PoC also has a separate `images` command for logo work. It reads `logos.jsonl` from
-each current channel release, merges the paths, decodes a data URL or downloads a public
-URL, and calls a configured normalizer command with `{input}` and `{output}` paths. It
-checks the PNG signature and size and writes the PNGs to the logos directory. It keeps
-the image state in `images.work/state.json`, not in the logos directory. A failed image
-never changes a signed descriptor and never blocks a release. The image phase runs
-outside feed verification and descriptor signing.
-
-```sh
-cd python
-uv run python -m saml_glovebox.publish_host run --config publish.toml
-uv run python -m saml_glovebox.publish_host images --config publish.toml
-```
-
-The optional `[images]` table has `work`, `logos`, `normalize`, `max_source_bytes` and
-`max_png_bytes`. `work` defaults to `images-work` beside the publish file. `logos`
-defaults to `out/logos`. The `normalize` command must contain the `{input}` and
-`{output}` paths.
-
-The PoC does conditional HTTP downloads, parallel feed verification and parallel
-descriptor signing with the `workers` number of processes. It skips a channel when its
-current manifest still has the same selection, signing inputs, source bodies and validity.
-It shows the command shapes and the boundary in
-[docs/agnostic-publish-plan.md](../docs/agnostic-publish-plan.md).
+Image state is in `images.work/state.json`, outside the artifact. The script uses source
+hashes and conditional HTTP requests to skip re-normalization when the source and PNG are
+unchanged. It writes input and state for the packaging process, not the publisher key.
 
 ## Tests
 
