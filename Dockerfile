@@ -316,7 +316,7 @@ RUN apt-get update \
       python3-pip strace xmlsec1 \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m pip install --no-cache-dir --break-system-packages \
-      "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4"
+      "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4" "httpx>=0.28,<1"
 ENV CLANG_TIDY=clang-tidy-22 CCACHE_COMPILERTYPE=clang
 RUN useradd --create-home --shell /bin/bash --uid 1000 vscode \
     && install -d -o vscode -g vscode /project \
@@ -512,7 +512,7 @@ RUN apt-get update \
     && apt-get install --assume-yes --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir \
-      "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4"
+      "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4" "httpx>=0.28,<1"
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY python /project/python
 COPY sql /project/sql
