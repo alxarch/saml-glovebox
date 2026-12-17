@@ -72,8 +72,13 @@ all: build/saml-glovebox
 # build is the other name for the executable.
 build: all
 
-build/saml-glovebox: $(OBJECTS) build/testing/no_test_methods.o
+# The executable is linked without strip first, so that profiling tools and crash
+# reports can use its symbols. build/saml-glovebox is the stripped copy.
+build/saml-glovebox.unstripped: $(OBJECTS) build/testing/no_test_methods.o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+build/saml-glovebox: build/saml-glovebox.unstripped
+	cp $< $@
 	strip $@
 
 # The C++ tests call the functions of the executable directly, not through JSON-RPC. The
