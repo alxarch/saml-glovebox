@@ -121,6 +121,8 @@ RUN printf '%s\n' '#!/bin/sh' 'set -eu' \
 # Triple DES, the SHA-1 and SHA-2 digests, X.509, PEM and the SSKDF key derivation. The
 # legacy provider is kept for Triple DES. OpenSSL keeps MD5 because its PEM code uses
 # EVP_md5. xmlsec disables MD5.
+# The build also removes RFC 3779 address extensions, socket BIOs, async jobs, secure memory,
+# threads, tracing, console UI, automatic openssl.cnf loading and automatic error strings.
 FROM library-base AS openssl
 ARG OPENSSL_VERSION=4.1.1
 ARG OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
@@ -130,6 +132,8 @@ RUN fetch openssl \
     && cd /src/openssl \
     && ./Configure linux-generic64 \
       no-asm no-shared no-module no-dso no-tests no-docs no-apps \
+      no-autoload-config no-autoerrinit no-async no-rfc3779 no-sock \
+      no-secure-memory no-threads no-trace no-ui-console \
       no-zlib no-brotli no-zstd \
       no-tls no-dtls no-quic no-cmp no-http no-ocsp no-ktls no-sctp no-srp no-srtp \
       no-argon2 no-aria no-bf no-blake2 no-camellia no-cast no-chacha no-cmac \
