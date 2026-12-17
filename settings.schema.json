@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "saml-glovebox settings",
-  "description": "The file of `saml-glovebox jsonrpc serve --settings FILE`. Most fields are also a command line option: `limits.request_ms` is `--limits-request-ms`. The `profile` field has no command line option. An option overrides the file. A relative path is relative to the directory of the file.",
+  "description": "The file of `--settings FILE` for a command that uses settings, for example `saml-glovebox sp jsonrpc --settings FILE`. Most fields are also a command line option: `limits.request_ms` is `--limits-request-ms`. The `profile` field has no command line option. An option overrides the file. A relative path is relative to the directory of the file.",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -95,7 +95,7 @@ Settings read_settings(const std::vector<std::string> &options);
 // The settings of the metadata mode: the same parser, without the descriptor and key.
 Settings read_metadata_settings(const std::vector<std::string> &options);
 
-// The options of the help of the jsonrpc commands: --settings, and one entry for each
+// The options of the help of the commands with settings: --settings, and one entry for each
 // setting.
 std::string settings_help_text();
 

@@ -23,7 +23,7 @@ struct SigningContext;
 struct CreationContext;
 
 struct ProcessState {
-    // The mode of this process. LEGACY is the temporary jsonrpc serve wrapper.
+    // The mode of this process. LEGACY is the internal context of the C++ tests.
     Mode mode = Mode::LEGACY;
     Settings settings;
     // The local entity, as the XML of the descriptor has it, with has_key on each

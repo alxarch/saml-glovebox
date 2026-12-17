@@ -30,6 +30,8 @@ against the message. It does not defend against a hostile caller.
 
 ## Process lifecycle
 
+These rules apply to the `jsonrpc` subcommand of every mode.
+
 - The recommended mode is one process for one request. The process starts in
   about 10 ms, uses about 25 MB, and keeps no state between messages.
 - A process that stays is also supported. It handles one request at a time;
@@ -53,8 +55,10 @@ the message string as XML and must not parse it.
 - Tree, time, size, algorithm, and depth limits.
 - Uniform refusal of message faults and uniform decryption failure.
 - Fail-stop on an exception that is not a `Refusal`.
-- No network and no file writes (except creating the default metadata
-  directory).
+- No network access in any mode.
+- No file writes in `sp` and `idp` JSON-RPC modes, except creating the default metadata
+  directory. The `metadata` and `publish` JSON-RPC modes write only their fixed
+  content-addressed paths under `out_dir`. `sign-metadata` writes only stdout.
 
 The caller owns the system around it: transport, source, secrets, replay,
 rate, memory, UI, the time limit of each request (section 4.3), and the

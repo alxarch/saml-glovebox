@@ -16,7 +16,7 @@ enum class Mode : uint8_t {
     METADATA,
     // Descriptor signing. The mode has a publisher key and certificate.
     PUBLISH,
-    // The temporary compatibility form of `saml-glovebox jsonrpc serve`.
+    // The internal context of the C++ tests: all methods, with no mode allowlist.
     LEGACY,
 };
 

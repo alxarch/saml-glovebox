@@ -17,14 +17,16 @@ and stdout, and needs no XML or SAML library.
   OpenSSL in it.
 - **Memory-safe.** All the C and C++ code, also the libraries, is compiled with
   [Fil-C](https://fil-c.org/). A memory error stops the process.
-- **No network.** The process opens no socket. It reads the metadata of other entities from a
-  directory that the application fills.
+- **No network.** No mode opens a socket. The `sp` and `idp` modes read peer metadata from
+  a directory that the application fills. The `metadata` and `publish` modes write only
+  fixed content-addressed paths under `out_dir`.
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 
-It supports login and logout, for service providers and identity providers.
-[openrpc.json](openrpc.json) describes each method, and [python/](python/README.md) has a
-typed Python client.
+It has four fixed role modes: `sp` and `idp` for local entities, `metadata` for keyless
+peer metadata and feed verification, and `publish` for descriptor signing. The required
+subcommand selects `jsonrpc` or an offline operation. [openrpc.json](openrpc.json)
+describes each method, and [python/](python/README.md) has a typed Python client.
 
 ```sh
 saml-glovebox help
@@ -99,7 +101,8 @@ namespace for each directory with its prefix at each use.
 ## Python SDK
 
 [python/](python/README.md) has the Python package `saml_glovebox`: a typed client of the JSON-RPC
-interface, and the transport that starts the processes. It needs only pydantic.
+interface, the publication artifact module, and three host scripts. The client needs only
+pydantic; the publication scripts also use `httpx`.
 
 ## Development
 

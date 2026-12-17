@@ -134,9 +134,9 @@ one line. The reviewer reads the name of the action and not the C++ syntax.
   `use_of` in `src/descriptor_model.hpp`).
 - A local lambda in the SAML code has one action, at most five lines, and no other lambda
   inside it. It does not outlive the call that uses it.
-- The reader of a member of a file in `src/json/publish.cpp` and
-  `src/json/publish_request.cpp` is a lambda in the list of the members of its read function
-  (`FileMember` in `src/json/file_values.hpp`). It reads the value of one member.
+- The reader of an object or of a parameter member in `src/json/publication.cpp` is a named
+  helper or a local loop over `Members`. It reads the value of one member in the order of
+  the JSON text.
 - `std::visit` with a generic lambda is permitted when each form has the same member:
   `std::visit([](const auto &form) { return &form.authn_context; }, requirement)`.
 - When the forms have different shapes, use a named visitor struct with one `operator()`
@@ -150,8 +150,6 @@ one line. The reviewer reads the name of the action and not the C++ syntax.
   the place of a loop. Do not use range pipelines or lazy views.
 - `std::function` is permitted for a callback parameter at an API boundary when a
   template or an interface is a worse choice. `xml::replace_logos` is the example.
-  `FileValueReader` in `src/json/file_values.hpp` is the type of the reader of a member of
-  a file.
 
 ### `auto`
 
@@ -530,7 +528,7 @@ yyjson. The other files give and get plain structs and JSON text.
 | `json/settings_file.cpp` | The settings file as JSON values, with the fields of the table of the settings | Yes |
 | `json/log_lines.cpp` | The JSON text of a log line | Yes |
 | `json/migrations.cpp` | The JSON text of `saml-glovebox sql migrations --format json` | Yes |
-| `json/file_values.hpp`, `json/file_values.cpp`, `json/publish.cpp`, `json/publish_request.cpp` | The JSON files of `saml-glovebox feed verify` and `saml-glovebox publish`: the values of a file and their problems, and one read function and one write function for each object | Yes |
+| `json/publication.hpp`, `json/publication.cpp` | The parameters and results of `feed.verify` and `descriptor.sign`, the CAS JSON files, the descriptor and logo lines, and the canonical JSON of the content addresses | Yes |
 | `json/levels.cpp` | The levels of a JSON text, counted on its bytes | No |
 | `descriptor_rules.cpp` | The rules of the descriptor with a code, and the rules of the profiles of `conforms_to`, on the structs | No |
 | `descriptor_xml.cpp`, `descriptor_xml_role.cpp`, `descriptor_xml_extensions.cpp` | The XML of the descriptor: write and resolve | No |
@@ -548,10 +546,10 @@ their JSON is in `src/json/`. The descriptor of the local entity has its structs
 **Public headers and internal headers.** A file of a different directory includes only the
 public headers of `src/json/`: `decode.hpp`, `encode.hpp`, `descriptor.hpp`,
 `descriptor_checks.hpp`, `entity_file.hpp`, `levels.hpp`, `log_lines.hpp`,
-`migrations.hpp`, `publish.hpp`, `request.hpp` and `settings_file.hpp`. Their functions
-take and give structs and text, and no public header names yyjson. Five headers are
-internal: `yy.hpp`, `params.hpp`, `results.hpp`, `descriptor_parts.hpp` and
-`file_values.hpp`. They name yyjson, and only the files of `src/json/` include them.
+`migrations.hpp`, `publication.hpp`, `request.hpp` and `settings_file.hpp`. Their functions
+take and give structs and text, and no public header names yyjson. Four headers are
+internal: `yy.hpp`, `params.hpp`, `results.hpp` and `descriptor_parts.hpp`. They name
+yyjson, and only the files of `src/json/` include them.
 
 **One wrapper.** `yy.hpp` is the one header of the JSON layer that includes `<yyjson.h>`,
 and the other internal headers include `yy.hpp`. A file of `src/json/` can call a function
@@ -567,18 +565,18 @@ it writes. Give a text constant (`put_text(doc, object, "id", message.id)`), and
 
 **Null is not "no value".** A `put_optional_` function adds nothing for no value. A
 parameter that is null is `wrong_type`, but where the shape permits null (a value of an
-attribute), and a descriptor has no null. The files of `saml-glovebox feed verify` and
-`saml-glovebox publish` are the exception: they have null for "no value", so such a member
-is always there (`json/publish.cpp`).
+attribute, or a nullable policy object of a publication method), and a descriptor has no
+null. The CAS files `verified.json` and `result.json` are the exception: they have null
+for "no value", so such a member is always there (`json/publication.cpp`).
 
 **One internal header for each document.** The parameters (`params.hpp`), the results
-(`results.hpp`), the descriptor (`descriptor_parts.hpp`) and the files of
-`saml-glovebox publish` (`file_values.hpp`) each have their own internal header. No file of
-the parameters, of the results, of the settings, of the log or of `saml-glovebox publish`
-includes `descriptor_parts.hpp` or `descriptor_model.hpp`, but `json/encode_metadata.cpp`
-and `json/encode_entity.cpp`, whose JSON holds a descriptor: a change of a struct of the
-descriptor compiles none of them again, and a change of a type of the interface compiles no
-file of the descriptor again.
+(`results.hpp`) and the descriptor (`descriptor_parts.hpp`) each have their own internal
+header. The publication JSON includes `params.hpp` and `yy.hpp`. No file of the parameters,
+of the results, of the settings or of the log includes `descriptor_parts.hpp` or
+`descriptor_model.hpp`, but `json/encode_metadata.cpp`, `json/encode_entity.cpp` and
+`json/publication.cpp` for the facts of the sidecar: a change of a struct of the descriptor
+compiles none of the others again, and a change of a type of the interface compiles no file
+of the descriptor again.
 
 **The refusal of a parameter.** The refusal of each problem of a parameter is
 `invalid_params` with a detail word. A member that the object does not have, or has two

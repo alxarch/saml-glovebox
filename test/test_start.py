@@ -71,7 +71,7 @@ def mode_word(*options):
 
 
 def check(*options):
-    """Runs --check with these options and a metadata directory."""
+    """Runs the check subcommand with these options and a metadata directory."""
     return start(
         mode_word(*options),
         "check",

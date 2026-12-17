@@ -36,8 +36,8 @@ void check_start(const Settings &settings, const RoleDescriptor &entity);
 
 // The start rules of `profile` that need the local entity and no setting: the rules of its
 // keys, its certificates and its role descriptor. has_key of each certificate tells which
-// certificates have a private key. check_start applies them too; `saml-glovebox metadata sign`
-// applies them for each profile of conforms_to. Throws StartError.
+// certificates have a private key. check_start applies them too; `saml-glovebox sp|idp
+// sign-metadata` applies them for each profile of conforms_to. Throws StartError.
 void check_local_entity(Profile profile, const RoleDescriptor &entity);
 
 // The metadata file of one peer: its profile, root, role descriptor, entity ID and path.

@@ -1,4 +1,4 @@
-// The reading of a large metadata feed from a file, for `saml-glovebox publish`. SPECIFICATION.md,
+// The reading of a large metadata feed from a file, for `feed.verify`. SPECIFICATION.md,
 // section 13.5.5.
 //
 // A feed is read two times, and no pass keeps the file in memory: libxml2 gets the bytes in

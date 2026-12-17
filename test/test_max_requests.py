@@ -23,7 +23,7 @@ def request_line(request_id):
 
 
 def start(*options, command=SERVE):
-    """Runs the jsonrpc command `command` with the default options and these. Returns
+    """Runs the sp mode command `command` with the default options and these. Returns
     (status, stderr)."""
     result = subprocess.run(
         [

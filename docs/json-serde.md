@@ -11,7 +11,7 @@ Four approaches were compared.
 
 1. **Typed yyjson readers and writers.**
    Each JSON document has one read function and one write function for each shape. Shared
-   helpers in `src/json/yy.hpp`, `params.hpp`, `results.hpp`, `file_values.hpp` and
+   helpers in `src/json/yy.hpp`, `params.hpp`, `results.hpp` and
    `descriptor_parts.hpp` hold the common work. The functions are plain C++ with no
    project templates.
 2. **Small serde helpers over yyjson.**
@@ -55,8 +55,8 @@ the wrapper adds no value. `src/libraries.cpp` includes `<yyjson.h>` only for th
 word.
 
 The public headers of `src/json/` take and return structs and text. They do not name
-yyjson. The internal headers `yy.hpp`, `params.hpp`, `results.hpp`, `descriptor_parts.hpp`
-and `file_values.hpp` name yyjson. Only files of `src/json/` include these headers.
+yyjson. The internal headers `yy.hpp`, `params.hpp`, `results.hpp` and
+`descriptor_parts.hpp` name yyjson. Only files of `src/json/` include these headers.
 
 ## Read order and errors
 
@@ -71,10 +71,11 @@ The order of the checks is part of the interface.
 - A descriptor reads strict JSON, then the root words, then rejects null values, then reads
   the form. Each form error keeps its JSON pointer. The pointer includes the index of a
   list item.
-- A file of `feed verify` or `publish` keeps the refusal text
-  `the file PATH ... at PLACE: DETAIL`. The detail word and message suffix stay the same.
-- A descriptor has no null value. A parameter has no null value for an optional member.
-  The files of `publish` keep null for "no value".
+- A publication parameter with a nullable policy member (`mdrpi`, `feed_publication`,
+  `assets_base_url`) accepts an explicit null. A missing member is `missing_parameter`.
+- A descriptor has no null value. A parameter has no null value for an optional member,
+  except the documented nullable policy objects of the publication methods. The CAS files
+  `verified.json` and `result.json` keep null for "no value".
 
 ## Limits
 

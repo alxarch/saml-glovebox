@@ -19,8 +19,11 @@ process:
 - The executable uses xmlsec, libxml2 and OpenSSL as libraries. It does not use the
   `xmlsec1` command and it does not change those libraries.
 - The executable gives a library only the work that the rules of this document permit.
-- Each message has one time limit. The caller stops a process that goes over the limit.
-- The process uses no network. It writes no file.
+- Each JSON-RPC request has one time limit. The caller stops a process that goes over the
+  limit.
+- No mode uses the network.
+- The `sp` and `idp` JSON-RPC modes write no file. The `metadata` and `publish` JSON-RPC
+  modes write only fixed content-addressed paths under `out_dir`.
 - The result is data that a signature covers, as JSON. The caller cannot read a value that
   no signature covers and think that it is verified. The result of `response.verify` has
   only signed data. The result of `authn_request.decode` has a signed or an unsigned shape,
@@ -33,7 +36,8 @@ process:
 | Caller | The program that starts `saml-glovebox` and writes requests to its stdin. It is trusted |
 | Message | One SAML protocol message: `Response`, `AuthnRequest`, `LogoutRequest` or `LogoutResponse` |
 | Peer | The entity that sent a message, or that gets a message |
-| Local entity | The one entity that a process serves, in one role (`sp` or `idp`). Its metadata document, the descriptor, tells the process its entity ID, endpoints and certificates |
+| Local entity | The one entity that an `sp` or `idp` process serves, in one role. Its metadata document, the descriptor, tells the process its entity ID, endpoints and certificates |
+| Role mode | One of `sp`, `idp`, `metadata` or `publish`. The mode fixes the process context and the method allowlist |
 | Descriptor | The JSON description of the local entity in its role (section 13.1): the configuration of the process. Its XML is the metadata that the operator publishes to peers and federations |
 | Settings | The limits and policies that the descriptor does not have. Each one is a command line option, and an optional JSON file can give them |
 | Root | The root element of a message |
@@ -108,15 +112,23 @@ The command line is a list of commands, and each command has its own words and o
   the process cannot get two actions in one invocation. Each mode has required subcommands:
   `jsonrpc` for the request loop, and offline operations such as `check`, `self-test` and
   `sign-metadata`.
-- **Role modes.** `sp` and `idp` select one fixed role. `jsonrpc` selects the service
-  method allowlist. `check` does the start checks and stops; `self-test` also runs the
-  known-answer signature test; `sign-metadata` signs the local descriptor and writes XML
-  to stdout. The descriptor role must agree with the mode. The old `jsonrpc`, `feed verify`,
-  `publish` and `metadata sign` commands are removed.
+- **Role modes and subcommands.** The mode word selects the capability context. The
+  required subcommand selects the operation. `jsonrpc` starts the request loop. The other
+  subcommands are offline operations and read no stdin. The mode method allowlist is fixed.
+  A method outside the mode allowlist is `method_not_found` before parameter decoding.
+- **Key-bearing modes.** `sp` and `idp` select one fixed role and load the local descriptor
+  and keys. The descriptor role must agree with the mode. `check` validates the context and
+  stops. `self-test` also runs the known-answer signature check. `sign-metadata` signs the
+  local descriptor and writes XML to stdout.
+- **Keyless and publisher modes.** `metadata` has no descriptor and no private key option.
+  `metadata check` validates its settings and stops. `publish` takes only the publisher key
+  and certificate. `publish check` validates them and `publish self-test` also signs and
+  verifies a fixed document.
+- The old `jsonrpc`, `feed verify`, `publish` and `metadata sign` commands are removed.
 - **One table.** One table in the code has the words, the argument and the options of each
   command. The parser and the help use that table, so the help cannot be different from what
-  the parser accepts. The options of the `jsonrpc` commands come from the table of the
-  settings (section 13.3).
+  the parser accepts. The options of the commands that use settings come from the table of
+  the settings (section 13.3).
 - **The values are typed at the edge.** The parser converts each value to its type (a word
   of a list of choices becomes an enum) before a command runs. A command does not read
   `argv`.
@@ -127,16 +139,30 @@ The command line is a list of commands, and each command has its own words and o
   one option.
 - Each command starts only what it uses: `schema` and `help` start no library.
 
-One process serves one local entity in one role. The descriptor of that entity is the
-configuration of the process. The metadata that the operator publishes is the XML of the
+Each `jsonrpc` process has one fixed context:
+
+| Mode | Context | Allowed methods |
+| --- | --- | --- |
+| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
+| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
+| `metadata` | Metadata directory, trust settings and limits. No local entity key | `rpc.discover`, `process.info`, `metadata.describe`, `feed.verify` |
+| `publish` | Publisher key and certificate | `rpc.discover`, `process.info`, `descriptor.sign` |
+
+In `metadata` mode, `metadata.describe` requires the explicit `role` argument because the
+mode has no local entity role. The other role modes report `mode` in `process.info`; the
+`entity` member is present only for `sp` and `idp`.
+
+An `sp` or `idp` process serves one local entity in one role. The descriptor of that entity
+is the configuration of the process. The metadata that the operator publishes is the XML of the
 same descriptor: `metadata.self` (section 13.1.6) or `saml-glovebox sp|idp sign-metadata` (section 13.4)
 writes it. The process reads from the descriptor the entity ID, the role, the endpoints, the
 certificates and the signature flags. Thus the process and the published metadata cannot
 be different. Section 13 has the rules.
 
-All that does not change between requests comes from the descriptor, the key files and the
-settings (command line options, which a JSON file can also give). A request has only the data of one login. Thus a method has few parameters,
-and a caller cannot give a wrong audience or a wrong endpoint.
+For `sp` and `idp`, all that does not change between requests comes from the descriptor,
+the key files and the settings (command line options, which a JSON file can also give).
+A request has only the data of one operation. The `metadata` and `publish` modes get their
+fixed context from their own options. A request cannot change a mode context.
 
 `saml-glovebox schema openrpc` writes the OpenRPC document of the interface, the bytes of
 [openrpc.json](openrpc.json), and stops. The build puts the file in the executable, so an
@@ -144,15 +170,20 @@ executable always has the schema of its own interface. The method `rpc.discover`
 service discovery method of OpenRPC, gives the document with only the methods of the current
 role mode.
 
-The process reads the files at start. An error stops the process with status 2 and one
-line on stderr that names the file and the cause. The `check` subcommand does the same
+A `jsonrpc` process reads its files at start. An error stops the process with status 2 and
+one line on stderr that names the file and the cause. The `check` subcommand does the same
 checks and stops with status 0 or 2. The `self-test` subcommand also verifies a fixed
-known-answer XML signature with the libraries of the build, and signs and verifies a small
-message with the local key; it stops with status 2 on a failure. After the start the process reads none of these files again. To change
-the descriptor, a key or a setting, the caller starts new processes and stops the old
-ones.
+known-answer XML signature with the libraries of the build. For `sp` and `idp`, it signs
+and verifies a small message with the local key. For `publish`, it signs and verifies a
+fixed document with the publisher key and certificate. It stops with status 2 on a failure.
+After the start the process reads none of these files again. To change the descriptor, a
+key or a setting, the caller starts new processes and stops the old ones. `sign-metadata`
+reads no settings and starts no request loop.
 
 ### 4.2 Transport
+
+This section applies to the `jsonrpc` subcommand of every mode. Offline subcommands read no
+stdin.
 
 - JSON-RPC 2.0 on stdin and stdout. UTF-8.
 - One request is one line: one JSON object and a line feed. One response is one line. The
@@ -204,8 +235,9 @@ starts the timer of a request when it sends the request line.
 The process does not continue after a time limit, because its state after a hostile message
 is not known. The caller starts a new process.
 
-The process uses no network, so no request waits for a different service. The longest time
-of a request is the time limit.
+No mode uses the network, so no request waits for a different service. The longest time
+of an `sp` or `idp` request is the time limit. `feed.verify` and `descriptor.sign` take
+their time values in the request and keep no hidden clock.
 
 ### 4.4 How the caller detects a dead or stuck process
 
@@ -282,23 +314,25 @@ The process does not read `/proc`.
 ## 5. Methods
 
 [openrpc.json](openrpc.json) has each method with its parameters, result, errors and
-examples. This section is the summary. "Role" is the role of the local entity that has the
-method. A method for the other role is refused with `unsupported`.
+examples. This section is the summary. Each mode has one fixed method allowlist. A method
+outside the allowlist is refused with `method_not_found` before parameter decoding.
 
-| Method | Role | Parameters (`*` is necessary) | Purpose |
+| Method | Modes | Parameters (`*` is necessary) | Purpose |
 | --- | --- | --- | --- |
-| `rpc.discover` | each | | The OpenRPC document of this interface, as `saml-glovebox schema openrpc` writes it |
-| `process.info` | each | | Version, the effective limits, the local entity with its certificates and endpoints, and the `replay` mode and contract (section 6.6) |
+| `rpc.discover` | all | | The OpenRPC document of this interface, with only the methods of the current mode |
+| `process.info` | all | | Version, the mode, the effective limits, the local entity for `sp` and `idp`, and the `replay` mode and contract (section 6.6) |
 | `response.verify` | `sp` | `message`* (only HTTP-POST), `require`* | Verify and decrypt a `Response`. Do the SAML checks. Give the verified content as JSON |
 | `authn_request.decode` | `idp` | `message`* | Decode an `AuthnRequest` |
-| `logout_request.verify` | each | `message`*, `issuer`* | Verify the `LogoutRequest` of a peer |
-| `logout_response.verify` | each | `message`*, `request_id`*, `issuer`* | Verify the `LogoutResponse` of a peer to a logout request of the caller |
+| `logout_request.verify` | `sp`, `idp` | `message`*, `issuer`* | Verify the `LogoutRequest` of a peer |
+| `logout_response.verify` | `sp`, `idp` | `message`*, `request_id`*, `issuer`* | Verify the `LogoutResponse` of a peer to a logout request of the caller |
 | `authn_request.create` | `sp` | `idp`*, `binding`, `relay_state`, `options` | Build an `AuthnRequest`, sign it if necessary, encode it |
 | `response.create` | `idp` | `sp`*, `destination`, `in_response_to`, `status`, `assertions`, `extensions` | Build a `Response` with zero or more assertions, sign, encrypt if the configuration says so, encode |
-| `logout_request.create` | each | `peer`*, `name_id`*, `session_indexes`, `reason`, `binding`, `relay_state` | Build, sign and encode a `LogoutRequest` |
-| `logout_response.create` | each | `peer`*, `in_response_to`*, `status`, `binding`, `relay_state` | Build, sign and encode a `LogoutResponse` |
-| `metadata.describe` | each | `entity`*, `role`, `extension_names` | The facts of the metadata file of a peer that the verification does not return, as JSON (section 9.8) |
-| `metadata.self` | each | | The signed `md:EntityDescriptor` of the local entity, made from its descriptor. Only with the setting `self_metadata.valid_for_seconds` (section 13.1.6) |
+| `logout_request.create` | `sp`, `idp` | `peer`*, `name_id`*, `session_indexes`, `reason`, `binding`, `relay_state` | Build, sign and encode a `LogoutRequest` |
+| `logout_response.create` | `sp`, `idp` | `peer`*, `in_response_to`*, `status`, `binding`, `relay_state` | Build, sign and encode a `LogoutResponse` |
+| `metadata.describe` | `sp`, `idp`, `metadata` | `entity`*, `role`, `extension_names` | The facts of the metadata file of a peer that the verification does not return, as JSON (section 9.8). `role` is necessary in `metadata` mode |
+| `metadata.self` | `sp`, `idp` | | The signed `md:EntityDescriptor` of the local entity, made from its descriptor. Only with the setting `self_metadata.valid_for_seconds` (section 13.1.6) |
+| `feed.verify` | `metadata` | `version`*, `input`*, `out_dir`*, `source`* | Verify one feed body and write its content-addressed bundle (section 13.5.1) |
+| `descriptor.sign` | `publish` | `version`*, `input`*, `out_dir`*, `now`*, `max_valid_until`*, `signature_method`*, `mdrpi`*, `feed_publication`*, `assets_base_url`* | Change and sign one descriptor and write its content-addressed bundle (section 13.5.2) |
 
 There is one method for each kind of message, and the binding is in the parameter
 `message`, a tagged union:
@@ -1202,9 +1236,9 @@ source.
   wrong in form (the XML rules, the entity ID check), and not against metadata that a false
   source gives. No signature coverage check applies to an `xsi:type` in this mode. Thus the
   metadata source is in the trusted computing base in this mode.
-- `saml-glovebox publish` (section 13.5) makes a directory of descriptors that it verified and
-  signed. With it, `metadata.trust: signed` and the publisher certificate replace
-  `source` mode.
+- A publication host uses `feed.verify` in the `metadata` mode and `descriptor.sign` in the
+  `publish` mode (section 13.5). With its signed descriptors, `metadata.trust: signed` and
+  the publisher certificate replace `source` mode.
 
 A process with neither setting is refused at start, and `metadata.trust: source` with a
 trust certificate is refused as contradictory. `process.info` gives the effective
@@ -1264,8 +1298,9 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 `no_role`.
 
 - Parameters: `entity`, the entity ID of the peer. `role`, the role descriptor to read
-  (`sp` or `idp`). The default is the role that the local entity does not have.
-  `extension_names`, a list of element names (`{namespace, name}`), 64 at most.
+  (`sp` or `idp`). In `sp` and `idp` modes the default is the role that the local entity
+  does not have. In `metadata` mode the parameter is necessary. `extension_names`, a list of
+  element names (`{namespace, name}`), 64 at most.
 - The result is a projection of the descriptor (section 13.1): the content of the file for
   one role, with the names and the forms of `descriptor.schema.json`. It has `role` and
   `entity_id`, the flags of the role, the endpoint lists (`assertion_consumer_services`,
@@ -1337,10 +1372,11 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   Reason: a path in a request would let a caller with a defect read any file, and a key in
   a request would put key bytes in the request line, in buffers and maybe in logs.
 - Each command that reads a private key (`sp` and `idp` in the `jsonrpc`, `check`,
-  `self-test` and `sign-metadata` subcommands, and the `publish` subcommands) has the same
-  rules for the key file. It is a regular file of
+  `self-test` and `sign-metadata` subcommands, and `publish` in the `jsonrpc`, `check` and
+  `self-test` subcommands) has the same rules for the key file. It is a regular file of
   64 KiB at most, with one PEM private key with no password. A symbolic link to such a file
-  is permitted: each file of a Kubernetes secret is a symbolic link.
+  is permitted: each file of a Kubernetes secret is a symbolic link. The `metadata` mode
+  opens no private key.
 - If the group or other users have a permission for the key file, the log has the warning
   `key_permissions`, and the command continues. It is not an error, because a Kubernetes
   secret has the mode 0644 by default, and a process that is not root reads a secret with
@@ -1456,7 +1492,7 @@ the ID attribute of SAML is `ID`, and no deployment needs a parser without limit
 | --- | --- | --- |
 | -32700 | `parse_error` | The line is not JSON |
 | -32600 | `invalid_request` | Not a JSON-RPC 2.0 request object |
-| -32601 | `method_not_found` | The method does not exist, or (detail `role`) it is not for the role of the local entity: a fault of the deployment, which `process.info` shows |
+| -32601 | `method_not_found` | The method does not exist, or the current mode allowlist does not have it. The check runs before parameter decoding |
 | -32602 | `invalid_params` | A parameter is missing, has a wrong type, or is not in the schema. For a create method also: the message that the parameters make breaks a rule for incoming messages; `detail` names the rule |
 | -32603 | `internal_error` | A library failed for a cause that is not the message |
 | -32001 | `limit` | The request or the message is more than a limit. With `response_too_large` the result is: for a create method the parameters are the cause |
@@ -1502,6 +1538,7 @@ line is strict UTF-8 JSON.
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
 | `stop` | `info` | The end of stdin, a stdin read error, or stdout is closed | `cause`: `end of stdin`, `stdin error` or `stdout is closed` |
 | `max_requests` | `info` | The process wrote the response of its last request (section 4.5) and stops with status 0 | `requests` |
+| `metadata_sign` | `info` | `sp|idp sign-metadata` wrote signed XML to stdout | `sha256`, `conforms_to`, `valid_until`; no output path and no key material |
 
 ## 13. Configuration: the descriptor, the keys and the settings
 
@@ -1825,6 +1862,10 @@ and `_`:
   `retired_key` (a list) in the file are the same as `--descriptor`, `--key` and
   `--retired-key`. Thus one file can have the full configuration, and a
   process can start with no file.
+- `sp` and `idp` read the full settings. `metadata jsonrpc` and `metadata check` read the
+  same table without `descriptor`, `key` and `retired_key`; those options and fields are
+  refused. `publish` reads only `--key` and `--certificate`; it reads no settings file.
+  `sign-metadata` reads no settings.
 - The trust decision is not implicit: `metadata.trust` is `signed` or `source`. A trust
   certificate without the setting means `signed`; no certificate and no setting is a start
   error. `source` with a trust certificate is a start error. The process refuses an option
@@ -2023,7 +2064,6 @@ request loop. It starts the crypto libraries, checks, signs and stops.
 - a wrong `--valid-until`, a wrong `--now`, a descriptor of the other role, and an option
   that the subcommand does not know (`--descriptor-json`, `--profile`, `--out`) give
   status 2;
-- a failure of the write leaves the old output and no temporary file;
 - `saml-glovebox schema descriptor` writes `descriptor.schema.json`;
 - the log line has no key material.
 
@@ -2039,10 +2079,11 @@ request loop. It starts the crypto libraries, checks, signs and stops.
 Publication has two JSON-RPC methods in two separate role modes. `feed.verify` runs in the
 keyless `metadata` mode and verifies one feed body. `descriptor.sign` runs in the `publish`
 mode with the publisher key and certificate and signs one descriptor. The host does the
-network, download cache, selection, channel, manifest, release, logo and registry work.
+network, download cache, selection, channel, manifest, release, logo and image work.
 saml-glovebox does all XML parsing, signature checks, XML changes, signed output checks and
-descriptor fact extraction. The detailed contract is in
-[docs/agnostic-publish-plan.md](docs/agnostic-publish-plan.md).
+descriptor fact extraction. A separate packager can package the artifact directories under
+`out` into OCI artifacts; registry state and push stay outside saml-glovebox. The detailed
+contract is in [docs/agnostic-publish-plan.md](docs/agnostic-publish-plan.md).
 
 ```sh
 saml-glovebox metadata jsonrpc --metadata-trust-certificate feed.crt
@@ -2104,8 +2145,13 @@ Private key bytes are never in a request, response or log.
 
 `test/test_publication_methods.py` covers the two modes, the method allowlists and discovery,
 the CAS layout, the refusal rules, the signature and result checks, the certificate cap,
-the MDRPI and logo changes, the signing input address and the reuse of a bundle. The host
-reference implementation is `python/saml_glovebox/publish_host.py`.
+the MDRPI and logo changes, the signing input address and the reuse of a bundle. The common
+artifact contract is `python/saml_glovebox/publication.py`. The reference host is split
+into `python/scripts/prepare.py`, `publish.py` and `images.py`. `prepare.py` runs fetch and
+`feed.verify` without a publisher key. `publish.py` runs `descriptor.sign` without network
+access. `images.py` downloads or decodes logo sources and normalizes them with a command or
+a local-filesystem imgproxy without a publisher key. The scripts write releases,
+`channels.json`, `logos/` and `logos.json` under `out`.
 
 ## 14. Threat model
 
@@ -2118,6 +2164,8 @@ reference implementation is `python/saml_glovebox/publish_host.py`.
 | The metadata directory, in `metadata.trust: source` mode | The caller writes it, with the bytes of a source that the caller selected. The process trusts that the content is true, and does not trust its form (section 9.5) |
 | The clock | |
 | `metadata.trust_certificate`, in `signed` mode | |
+| The publisher key and certificate, in `publish` mode | The operator gives them as process arguments |
+| The feed body and its signature, in `metadata` mode | The trust decision selects the pinned certificates or configured trust (section 13.5.1) |
 
 The obligations that this trust puts on the caller are in
 [docs/assumptions-of-use.md](docs/assumptions-of-use.md): stderr, memory, rate, replay
@@ -2133,7 +2181,7 @@ source.
 | The form of a metadata file | The administrator of that entity, and the source of the caller | The same XML rules. 8 certificates for a role and use | 1 MiB |
 | Certificates in metadata | The peer | Parsed by OpenSSL only. No chain is built, and no CRL, OCSP or AIA request is made | |
 
-The process opens no socket. No input can make it use the network.
+No mode opens a socket. No input can make the executable use the network.
 
 ### 14.3 What an attacker can still do
 
@@ -2194,6 +2242,7 @@ the release build the `test` target, and take the executable only after it passe
 | Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for the setting and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
+| Publication | `test/test_publication_methods.py` covers the mode allowlists, discovery, `feed.verify`, `descriptor.sign`, CAS layout, refusals, signing inputs and reuse. `python/tests/test_saml_glovebox_publication.py` covers the artifact module and the three host scripts: fetch, keyless verification, release reuse, pruning and image normalization |
 | PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; CI runs it in the job `postgres` |
 
 ### 15.3 Traceability, mutation and the self-test
@@ -2261,9 +2310,12 @@ the arm64 executable has the same tests as the amd64 executable.
   integration replaces the parts of pysaml2 that read and write messages (`response.py`,
   `request.py`, `entity.py`, `sigver.py`, `mdstore.py`) with calls to this interface, or
   SATOSA front ends and back ends call the interface directly.
-- A sandbox for the process (seccomp, Landlock, no network, a read-only file system). The
-  process needs no network and writes no file, so a strict sandbox is possible. It is a
-  good addition, in the deployment.
+- A sandbox for the process (seccomp, Landlock, no network, a read-only file system). No
+  mode needs network access. `sp` and `idp` write no file, `metadata` and `publish` write
+  only their fixed CAS paths under `out_dir`, and `sign-metadata` writes only stdout, so a
+  strict mode-specific sandbox is possible. It is a good addition, in the deployment.
+- OCI packaging, registry state, tags and push. The host writes artifact directories under
+  `out`; a separate packager owns them.
 - The code of the caller that gets metadata files and limits its requests (section 9.3).
 - The replay reservation itself (section 6.6). The process reports the entries and the
   contract; the gate owns the PostgreSQL connection, the transaction that accepts the login
@@ -2292,9 +2344,10 @@ request has all the steps.
 | 10 | `authn_request.create` and the signature of outgoing messages |
 | 11 | `response.create` with encryption, the logout methods |
 | 12 | The CI job `lint`, the traceability and self-test, the arm64 tests, the fuzz job, the release job |
-| 13 | The offline `sign-metadata` subcommand of section 13.4: the descriptor of section 13.1, the signature method of the key, `conforms_to`, stdout output and the tests |
+| 13 (done) | The offline `sign-metadata` subcommand of section 13.4: the descriptor of section 13.1, the signature method of the key, `conforms_to`, stdout output and the tests |
 | 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.info`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
-| 15 (done) | The `metadata` and `publish` modes of section 13.5: `feed.verify`, `descriptor.sign`, their closed parameters and results in `openrpc.json`, the CAS bundles, the signature check and reuse, the logs and the tests |
+| 15 (done) | The role modes and subcommands of sections 4 and 5: `sp`, `idp`, `metadata` and `publish` with fixed contexts and allowlists; `feed.verify` and `descriptor.sign` with closed schemas and CAS bundles; the Python artifact SDK and three host scripts |
+| 16 (done) | The modal JSON-RPC cleanup: removed `jsonrpc`, `feed verify`, `publish` and `metadata sign` commands; `metadata-methods` and `publish-methods` schemas; mode-filtered `rpc.discover`; `publish-request.schema.json` removed |
 | Later | Redis replay (section 6.6), a Lua script and CLI with the same entries and a different contract |
 | Later | Integration in pysaml2 and SATOSA (section 16) |
 
@@ -2308,7 +2361,7 @@ Each rule of the hand-over notes is in this document. These are different, with 
 | The result has the XML document and a document for each removed element | JSON data only. `removed` has names and reasons | The caller must not parse XML |
 | `--metadata-role any` is the default | The role of the peer is always the role that the local entity does not have | Closes a known gap |
 | Certificates are command options (`--cert`) | Certificates come only from the metadata directory | One source of trust. A request cannot give a certificate |
-| One process can serve each entity | One process serves one local entity in one role | The methods need no entity, endpoint, audience or policy parameter |
+| One process can serve each entity | An `sp` or `idp` process serves one local entity in one role; `metadata` and `publish` modes have their own fixed contexts | The methods need no entity, endpoint, audience or policy parameter |
 | `--id-attr`, `--huge`, `--decrypt NAME` | Not present | Not necessary for SAML 2.0. Fewer options, fewer wrong settings |
 | Limits are command options | Limits are settings, with ranges: command line options that a JSON file can also give | A request must not change a limit |
 | The caller writes the metadata file for `missing`, `stale` and `expired` | The same, and the error has the absolute path of the file | The caller handles the file as bytes and does not parse it. The process uses no network |

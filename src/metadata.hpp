@@ -81,8 +81,8 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
 // a root md:EntityDescriptor with the entity ID `entity_id`, a SAML 2.0 role descriptor
 // that read_role_descriptor accepts (each one that the document has), a validUntil that is
 // a time in UTC, and a valid signature of the root with one of `trust`. Throws a Refusal for
-// the first rule that the document breaks. `saml-glovebox publish` calls it for each file that it
-// signed (SPECIFICATION.md, section 13.5.8), so that it never publishes a file that the
+// the first rule that the document breaks. `descriptor.sign` calls it for each file that it
+// signs (SPECIFICATION.md, section 13.5.2), so that it never publishes a file that the
 // process refuses.
 void check_metadata_document(const std::string &bytes, const std::string &entity_id,
                              const std::vector<Certificate> &trust, const Limits &limits);

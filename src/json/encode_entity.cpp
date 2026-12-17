@@ -1,6 +1,6 @@
 // entities/<sha1>.json of a manifest (entity_file.hpp). The file has the structs of
 // descriptor_model.hpp, so this function is in a file of its own: the other files of
-// `saml-glovebox publish` do not compile again when a struct of the descriptor changes.
+// `descriptor.sign` and `feed.verify` do not compile again when a struct of the descriptor changes.
 //
 // The members of the descriptor have the names and the forms of the descriptor, and the
 // write functions of descriptor_parts.hpp write them. A list with no item is not in the

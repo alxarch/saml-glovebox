@@ -1,5 +1,6 @@
 // The descriptor file of the local entity: the checks that the start (process.cpp) and
-// `saml-glovebox metadata sign` (metadata_command.cpp) both do. SPECIFICATION.md, section 13.1.
+// `saml-glovebox sp|idp sign-metadata` (metadata_command.cpp) both do. SPECIFICATION.md,
+// section 13.1.
 #pragma once
 
 #include <string>

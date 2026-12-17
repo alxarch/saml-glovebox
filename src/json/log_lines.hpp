@@ -49,7 +49,7 @@ struct MetadataSignLog {
     std::string valid_until;
 };
 
-// One member of a line of `saml-glovebox publish` (event_log_line): text, or a number if `number`
+// One member of a line of a publication host (event_log_line): text, or a number if `number`
 // has a value.
 struct EventField {
     std::string name;
@@ -65,7 +65,7 @@ std::string stop_log_line(const LogHead &head, const StopLog &event);
 std::string max_requests_log_line(const LogHead &head, const MaxRequestsLog &event);
 std::string metadata_sign_log_line(const LogHead &head, const MetadataSignLog &event);
 
-// The JSON text of a line of `saml-glovebox publish` with the event `event` and the members
+// The JSON text of a line of a publication host with the event `event` and the members
 // `fields`, in this order, with no line feed. "" if the line cannot be written.
 std::string event_log_line(const LogHead &head, const std::string &event,
                            const std::vector<EventField> &fields);

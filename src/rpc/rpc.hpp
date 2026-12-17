@@ -21,7 +21,7 @@ struct Handled {
 };
 
 // Does the request of one line. It always returns a response: each error is a JSON-RPC
-// error in the response. The LEGACY mode serves the temporary jsonrpc wrapper.
+// error in the response. The LEGACY mode is the internal context of the C++ tests.
 Handled handle_line(const std::string &line, Mode mode = Mode::LEGACY);
 
 // The response for a line that was more than MAX_REQUEST_BYTES and was not read.

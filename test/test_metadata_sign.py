@@ -1,8 +1,8 @@
-"""Tests of the offline command `saml-glovebox sp|idp sign-metadata`: SPECIFICATION.md, section 13.4.
+"""Tests of the offline subcommand `saml-glovebox sp|idp sign-metadata`: SPECIFICATION.md, section 13.4.
 
 The command reads the descriptor of section 13.1, the file that the process reads. The
 tests take the valid examples of test/descriptor/valid, give each one new keys, and sign
-it. The process then starts with the same descriptor and key (`saml-glovebox jsonrpc check`), the
+it. The process then starts with the same descriptor and key (`saml-glovebox sp|idp check`), the
 signature verifies, and the command itself has already checked the XML with the strict
 reader (the internal reader tests are in src/testing/descriptor_xml_tests.cpp).
 """
@@ -174,7 +174,7 @@ def check_settings(conforms_to, key_item):
 
 
 def check(signed):
-    """`saml-glovebox jsonrpc check` with the descriptor and the signing key of `signed`. The key of
+    """`saml-glovebox sp|idp check` with the descriptor and the signing key of `signed`. The key of
     each certificate that encrypts is a key of the process too (descriptor-PAIR-02)."""
     options = [
         signed.value["role"],

@@ -3,13 +3,13 @@
   "info": {
     "title": "saml-glovebox",
     "version": "1-draft",
-    "description": "All the XML work of SAML behind JSON-RPC 2.0 on stdin and stdout. One request is one line of JSON, and one response is one line. The process handles one request at a time. Parameters are by name. A parameter that this document does not have is refused.\n\nThe process uses no network. It reads the metadata of a peer from a directory that the caller fills (see the `metadata` error).\n\nOne process serves one local entity in one role (`sp` or `idp`). At start the process reads the metadata document of that entity (the descriptor), its private keys and the settings. They have what does not change between requests: the entity ID, the endpoints, the certificates, the signature policy and the limits. A request has only the data of one login. A deployment with more entities runs one pool of processes for each entity.\n\nSPECIFICATION.md has the rules and limits behind each method.\n\nErrors -32700 to -32603 are those of JSON-RPC 2.0 and each method can give them. Use `code` and `data` in a program: `message` is text for a person and can change.\n\nIf a request takes more than the time limit, the caller stops the process and starts a new process: the process does not stop itself."
+    "description": "All the XML work of SAML behind JSON-RPC 2.0 on stdin and stdout. One request is one line of JSON, and one response is one line. The process handles one request at a time. Parameters are by name. A parameter that this document does not have is refused.\n\nThe executable has four modes: `sp` and `idp` for a local entity, `metadata` for keyless peer metadata and feed verification, and `publish` for descriptor signing. The mode word selects the context. The required subcommand selects `jsonrpc` for the request loop or an offline operation such as `check`, `self-test` or `sign-metadata`. The `jsonrpc` method selects the operation inside the mode allowlist.\n\nNo mode uses the network. The `sp` and `idp` modes read peer metadata from a directory that the caller fills (see the `metadata` error) and write no file. The `metadata` and `publish` modes write only their fixed content-addressed paths under `out_dir`.\n\nIn `sp` and `idp`, the process reads the descriptor, the local keys and the settings at start. They have what does not change between requests: the entity ID, the endpoints, the certificates, the signature policy and the limits. A request has only the data of one operation. A deployment with more entities runs one pool of processes for each entity. The `metadata` and `publish` modes get their context from their own process arguments.\n\nSPECIFICATION.md has the rules and limits behind each method.\n\nErrors -32700 to -32603 are those of JSON-RPC 2.0 and each method can give them. Use `code` and `data` in a program: `message` is text for a person and can change.\n\nIf a request takes more than the time limit, the caller stops the process and starts a new process: the process does not stop itself."
   },
   "methods": [
     {
       "name": "process.info",
-      "summary": "Version, limits and the local entity",
-      "description": "Gives the version of the executable and of this interface, the effective limits, and the local entity with its certificates and endpoints. The caller uses `limits.request_ms` for its own timer, `metadata_dir` to know where the metadata files go, `metadata_trust` with `metadata_trust_certificates` to see the explicit trust decision, and `policy` to see the effective verification, response, decryption and check policy. The result has no private key and no path. `replay` is the startup interlock: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept before it sends a login.",
+      "summary": "Version, limits, mode and the local entity",
+      "description": "Gives the version of the executable and of this interface, the mode, the effective limits, and for `sp` and `idp` the local entity with its certificates and endpoints. The `entity` member is absent in `metadata` and `publish` modes. The caller uses `limits.request_ms` for its own timer, `metadata_dir` to know where the metadata files go, `metadata_trust` with `metadata_trust_certificates` to see the explicit trust decision, and `policy` to see the effective verification, response, decryption and check policy. The result has no private key and no path. `replay` is the startup interlock: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept before it sends a login.",
       "tags": [
         {
           "name": "process"
@@ -162,7 +162,7 @@
             },
             "methods": {
               "type": "array",
-              "description": "The methods for the role of the local entity.",
+              "description": "The methods of the current mode.",
               "items": {
                 "type": "string"
               }
@@ -1542,7 +1542,7 @@
     {
       "name": "metadata.describe",
       "summary": "The facts of the metadata of a peer",
-      "description": "Reads the metadata file of a peer with the rules of the other methods (SPECIFICATION.md, section 9), and gives the facts of one role that the verification does not return: the endpoints, the name ID formats, the flags, the requested attributes, the organization, the contacts and the extensions. The caller does not parse the XML of the metadata.\n\nThe content of `md:Extensions` is not fixed, so the process does not interpret it. The caller names the elements that it wants in `extension_names`. An element is in the result only if its name is in the list, and the same rule applies at each level in it: a child whose name is not in the list is not in the result, with all its content. Text in a kept element is kept. With no names, `entity_extensions` and `role_extensions` are empty.\n\nIf the metadata directory has no usable file, the error is `metadata` with `data.path`, as for the other methods. A file that does not have the role is `metadata` with the cause `invalid`. The method refuses no other file that the other methods accept: a value of the description that does not have its form is not in the result. Each role of the local entity has this method.",
+      "description": "Reads the metadata file of a peer with the rules of the other methods (SPECIFICATION.md, section 9), and gives the facts of one role that the verification does not return: the endpoints, the name ID formats, the flags, the requested attributes, the organization, the contacts and the extensions. The caller does not parse the XML of the metadata.\n\nThe content of `md:Extensions` is not fixed, so the process does not interpret it. The caller names the elements that it wants in `extension_names`. An element is in the result only if its name is in the list, and the same rule applies at each level in it: a child whose name is not in the list is not in the result, with all its content. Text in a kept element is kept. With no names, `entity_extensions` and `role_extensions` are empty.\n\nIf the metadata directory has no usable file, the error is `metadata` with `data.path`, as for the other methods. A file that does not have the role is `metadata` with the cause `invalid`. The method refuses no other file that the other methods accept: a value of the description that does not have its form is not in the result. The `sp` and `idp` modes have this method. The `metadata` mode also has it, and there the `role` parameter is necessary because the mode has no local entity role.",
       "tags": [
         {
           "name": "metadata"
@@ -6293,7 +6293,7 @@
       },
       "Unsupported": {
         "code": -32007,
-        "message": "A message type, a binding encoding or a version that this version does not have. It is a fault of the message. A method that is not for the role of the local entity is method_not_found with the detail `role`.",
+        "message": "A message type, a binding encoding or a version that this version does not have. It is a fault of the message. A method outside the current mode allowlist is method_not_found before parameter decoding.",
         "data": {
           "$ref": "#/components/schemas/ErrorData"
         }
