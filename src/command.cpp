@@ -353,7 +353,7 @@ const std::vector<CommandDefinition> &command_definitions() {
 // The values of the listed options of one command, by the name of the option.
 using ListedOptions = std::map<std::string, std::vector<std::string>>;
 
-// The command words of a definition as one text: "jsonrpc serve".
+// The command words of a definition as one text: "sp jsonrpc".
 static std::string words_text(const CommandDefinition &definition) {
     std::string text;
     for (const std::string &word : definition.words) {
@@ -750,7 +750,7 @@ std::string help_text(std::optional<CommandName> command) {
         }
     }
     if (has_settings) {
-        text += "\nThe options of the jsonrpc commands:\n" + settings_help_text();
+        text += "\nThe options of the commands with settings:\n" + settings_help_text();
     }
     return text;
 }

@@ -1,4 +1,4 @@
-// Two functions of the Fil-C runtime (stdfil.h), for `saml-glovebox publish`. The collector of
+// Two functions of the Fil-C runtime (stdfil.h), for `feed.verify`. The collector of
 // Fil-C frees memory some time after it is free; after the DOM of a large feed is freed,
 // the process asks for a collection, so that the next feed does not add to the peak.
 // SPECIFICATION.md, section 13.5.5.

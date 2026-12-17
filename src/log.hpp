@@ -30,13 +30,13 @@ void log_max_requests(int64_t requests);
 void log_metadata_sign(const std::string &sha256, const std::vector<std::string> &conforms_to,
                        const std::string &valid_until);
 
-// One field of a log line of `saml-glovebox publish`: text, or a number if `number` has a value.
+// One field of a log line of a publication host: text, or a number if `number` has a value.
 struct LogField {
     std::string name;
     std::string text;
     std::optional<int64_t> number;
 };
 
-// A log line of `saml-glovebox publish`. `level` is "info", "warning" or "error". A field is never
+// A log line of a publication host. `level` is "info", "warning" or "error". A field is never
 // a key or the content of a feed.
 void log_event(const char *level, const char *event, const std::vector<LogField> &fields);

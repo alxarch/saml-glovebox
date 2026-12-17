@@ -50,7 +50,7 @@ struct EntityFacts {
 };
 
 // The facts of the md:EntityDescriptor `root`, the root of a signed descriptor that
-// `saml-glovebox publish` wrote for `entity_id` (content_metadata.cpp). Each SAML 2.0 role is read
+// `descriptor.sign` wrote for `entity_id` (content_metadata.cpp). Each SAML 2.0 role is read
 // with the reader of metadata_description, with no extension name, so a value that does
 // not have the form of the descriptor is not in the result. Throws a Refusal ("malformed")
 // if the root is not the md:EntityDescriptor of `entity_id`, or has no SAML 2.0 role

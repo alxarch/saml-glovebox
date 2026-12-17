@@ -1,4 +1,4 @@
-// The changes that `saml-glovebox publish` makes to a descriptor of a feed before it signs it.
+// The changes that `descriptor.sign` makes to a descriptor of a feed before it signs it.
 // SPECIFICATION.md, section 13.5.7. Each function changes a document of its own (a copy of
 // the descriptor), never the document of the feed.
 #pragma once

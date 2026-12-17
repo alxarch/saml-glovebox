@@ -84,7 +84,7 @@ struct MetadataRun {
     Settings settings;
 };
 
-// saml-glovebox publish jsonrpc|check: the publisher mode with its key and certificate.
+// saml-glovebox publish jsonrpc|check|self-test: the publisher mode with its key and certificate.
 struct PublishRun {
     CommandName name = CommandName::PUBLISH_JSONRPC;
     ModeAction action = ModeAction::SERVE;
@@ -173,7 +173,7 @@ struct OptionDefinition {
 
 struct CommandDefinition {
     CommandName name;
-    // The words after "saml-glovebox": {"jsonrpc", "serve"}.
+    // The words after "saml-glovebox": {"sp", "jsonrpc"}.
     std::vector<std::string> words;
     // The one argument after the words, as the help names it, for example "NAME". "": the
     // command has no argument.
@@ -191,7 +191,7 @@ const std::vector<CommandDefinition> &command_definitions();
 // The command of the command line, without the name of the program. Throws StartError for
 // a command or an option that is not known, an option with no value, an option that is
 // given too many times or is missing, and a value that is not one of the choices. For the
-// jsonrpc commands it also reads the settings file (read_settings).
+// commands that use settings it also reads the settings file (read_settings).
 Command parse_command(const std::vector<std::string> &arguments);
 
 // The text of `saml-glovebox help`, or of `saml-glovebox COMMAND --help`. Nothing: all commands.

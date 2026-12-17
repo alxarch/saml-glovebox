@@ -1,7 +1,7 @@
 // saml-glovebox: all the XML work of SAML behind JSON-RPC on stdin and
 // stdout.
 // SPECIFICATION.md describes the program. This file runs the command of the command line
-// (command.hpp), and has the request loop of jsonrpc serve.
+// (command.hpp), and has the request loop of the jsonrpc subcommand.
 #include <chrono>
 #include <csignal>
 #include <cstdint>

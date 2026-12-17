@@ -136,6 +136,9 @@ after the others; an argument names a group or a module. The tests are for:
 - 4000 changed requests and 1500 changed messages with a fixed seed;
 - each signature rule, each decryption rule and each SAML check;
 - the JSON of the content against the schema;
+- the role modes, fixed method allowlists, mode-filtered discovery and removed commands;
+- `feed.verify`, `descriptor.sign` and the content-addressed publication bundles;
+- the Python publication artifact module and the three host scripts;
 - the facts of a metadata file that `metadata.describe` gives, and its selection of
   extensions;
 - signature wrapping, and the hostile messages of the published security advisories for

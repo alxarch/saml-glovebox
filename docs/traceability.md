@@ -18,6 +18,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | `process.max_requests` and the stop after the last response | `test_max_requests.py` |
 | An exception that is not a `Refusal` stops with status 133 | `test_protocol.py`, `UnexpectedExceptionTest` |
 | Descriptor, role, endpoints, settings file, `process.info` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
+| Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |
 | The rules of a key file in each command, the warning `key_permissions`, no bytes of a key in the output | `test_key_files.py`, `KeyFileTest` |
 | The key of the first signing certificate with a key signs, for each order of the options | `test_key_files.py`, `SigningKeyTest` |
@@ -119,21 +120,21 @@ has no named test is a gap; when a rule is added, its row is added here.
 
 ## Publication (§13.5)
 
-`test_publish.py` covers the two publication stages and their shared rules. The tests use
-the real executable, its file interfaces and the request schema.
+`test/test_publication_methods.py` covers the `metadata` and `publish` modes, their
+allowlists, discovery, `feed.verify`, `descriptor.sign`, the CAS bundles and refusals.
+`python/tests/test_saml_glovebox_publication.py` covers the artifact module, the three host
+scripts, incremental image state, local-filesystem imgproxy, release reuse and pruning.
+`test/test_modes.py` covers the role modes, subcommands and allowlists.
 
 | Rule | Test |
 | --- | --- |
-| 13.5.2 commands and exit statuses | `test_publish.py`, `CommandLineTest`, `PublishTest` |
-| 13.5.3 request members, duplicate names, trust shapes, and the rules on sources and channels | `test_publish.py`, `RequestTest`, `SchemaTest` |
-| 13.5.4 downloads, verified directories, refused bodies, and the hash chain between the stages | `test_publish.py`, `VerifyTest`, `PublishTest.test_a_body_that_stage_a_did_not_verify_is_not_published`, `RunTest.test_an_entities_file_that_changed_after_stage_a_is_not_used` |
-| 13.5.5 stage A body limits, XML refusal, signature and `validUntil` trust | `test_publish.py`, `RefusalTest`, `VerifyTest` |
-| 13.5.6 body and descriptor selection, priority, and omitted sources | `test_publish.py`, `BodiesTest`, `PublishTest.test_selection_by_priority_and_omit` |
-| 13.5.7 changes of a descriptor, publication info, and asset/logos paths | `test_publish.py`, `PublishTest.test_the_published_file_has_the_changes`, `PublishTest.test_mdrpi_adds_publication_info_and_path` |
-| 13.5.8 `validUntil`, the signature, and reuse of a signature | `test_publish.py`, `RunTest.test_a_new_signature_replaces_a_signed_file_that_is_not_reusable`, `PublishTest.test_publisher_certificate_must_be_valid_at_the_run_time` |
-| 13.5.9 output directory, locks, manifests, and protected reuse of files | `test_publish.py`, `RunTest`, `BodiesTest`, `EntityFileTest` |
-| 13.5.10 failed sources, partial publication, and the generated entity file | `test_publish.py`, `BodiesTest.test_one_failed_source_keeps_its_channel_and_not_the_others`, `EntityFileTest` |
-| 13.5.14 logos and the entity file | `test_publish.py`, `LogoTest`, `EntityFileTest` |
+| 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py` |
+| 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover` |
+| 13.5.1 `feed.verify` parameters, trust, CAS bundle, logos and refusal | `test_publication_methods.py`, `MetadataModeTest` |
+| 13.5.2 `descriptor.sign` parameters, effective `validUntil`, MDRPI, logos and sidecar | `test_publication_methods.py`, `PublishModeTest` |
+| 13.5.3 schemas, closed parameters, absolute paths, null policy objects and create-once reuse | `test_publication_methods.py`, `test_same_inputs_reuse_the_bundle`, `test_descriptor_sign_refusals_write_no_bundle`; `test_modes.py`; `python/tests/test_saml_glovebox_models.py` |
+| Host artifact module, fetch, keyless verify, release writes, channel locks, indexes and pruning | `python/tests/test_saml_glovebox_publication.py` |
+| Image normalization, command and local-filesystem imgproxy, incremental state and logos index | `python/tests/test_saml_glovebox_publication.py` |
 
 ## Create methods and round trip
 

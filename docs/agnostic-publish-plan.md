@@ -2,12 +2,12 @@
 
 ## 1. Purpose
 
-The current `jsonrpc serve` mode serves the union of SP, IdP and metadata methods. It
-checks the local role inside each handler. The publication commands add separate CLI
-shapes for feed verification and descriptor signing. The result is a wide dispatch surface
-and several inconsistent process contracts.
+Before the role modes, the `jsonrpc serve` command served the union of SP, IdP and metadata
+methods and checked the local role inside each handler. The publication commands added
+separate CLI shapes for feed verification and descriptor signing. The result was a wide
+dispatch surface and several inconsistent process contracts.
 
-This plan replaces `jsonrpc serve` with four role modes:
+The design has four role modes:
 
 - `sp`: the local service provider.
 - `idp`: the local identity provider.
@@ -128,7 +128,7 @@ method-specific CLI flags.
 
 ## 6. Startup checks
 
-The current `jsonrpc check` and `jsonrpc self-test` commands become mode subcommands:
+The old `jsonrpc check` and `jsonrpc self-test` commands became mode subcommands:
 
 ```sh
 saml-glovebox sp check --descriptor sp.json --key sp.key
@@ -281,7 +281,7 @@ The result contains only the small summary:
 certificate come from the mode CLI flags. They are not in the request.
 
 ```sh
-saml-glovebox publish --key publisher.key --certificate publisher.crt
+saml-glovebox publish jsonrpc --key publisher.key --certificate publisher.crt
 ```
 
 ```json
@@ -395,8 +395,10 @@ The host can run several `metadata` processes in parallel for large feeds. It ca
 several `publish` processes in parallel for signing. The CAS paths make concurrent writes
 safe. The host controls the memory budget and the process count.
 
-The PoC script `python/saml_glovebox/publish_host.py` uses the `metadata` and `publish`
-modes. It keeps long-running processes for each mode and sends one request for each line.
+The reference host uses the `metadata` and `publish` modes. It keeps long-running
+processes for each mode and sends one request for each line. The common artifact module is
+`saml_glovebox.publication`, and the capability split is `python/scripts/prepare.py`,
+`publish.py` and `images.py`.
 
 ## 10. Security and safety properties
 
@@ -405,7 +407,7 @@ modes. It keeps long-running processes for each mode and sends one request for e
 - The JSON-RPC `sp` and `idp` modes have no file-write path. `sign-metadata` writes only
   signed XML to stdout.
 - The method allowlist is part of the mode.
-- A wrong-role method fails before parameter decoding.
+- A method outside the mode allowlist fails before parameter decoding.
 - The `metadata` mode has no private key option and no signing code path in its method
   allowlist.
 - The `publish` mode does not accept feed bodies, peer metadata or local entity
@@ -506,9 +508,10 @@ modes. It keeps long-running processes for each mode and sends one request for e
 
 ## 12. Open decisions
 
-- The exact mode option names for metadata trust and limits.
 - Whether `metadata.self` stays in `sp` and `idp` only, or also has a metadata context
   with a local entity key.
 - Whether `publish` later gets a local metadata signing subcommand for publisher-signed
   metadata.
-- The split of the OpenRPC document by mode.
+
+The mode option names, the `check`/`self-test` subcommands, the single OpenRPC document
+with mode tags, and the publication host boundary are decided in sections 3, 6 and 11.
