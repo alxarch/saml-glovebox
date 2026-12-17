@@ -276,7 +276,7 @@ static std::string method_name_of(yyjson_val *method) {
 
 // The OpenRPC value with only the methods of `mode`.
 static yyjson_mut_val *filtered_openrpc(yyjson_mut_doc *doc, const std::string &id, Mode mode,
-                                       bool self_metadata) {
+                                        bool self_metadata) {
     yyjson_val *root = yyjson_doc_get_root(openrpc_document.get());
     if (mode == Mode::LEGACY) {
         return yyjson_val_mut_copy(doc, root);
@@ -309,7 +309,6 @@ std::string write_openrpc_response(const std::string &id, Mode mode, bool self_m
     MutDoc document = new_document();
     yyjson_mut_val *root = filtered_openrpc(document.get(), id, mode, self_metadata);
     return result_response(document.get(), id, root);
-}
 }
 
 } // namespace json

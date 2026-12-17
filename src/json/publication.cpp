@@ -20,14 +20,6 @@
 
 namespace json {
 
-static Refusal invalid_params(ErrorDetail detail, const std::string &message) {
-    return Refusal{
-        .reason = ErrorReason::INVALID_PARAMS,
-        .detail = detail,
-        .message = message,
-    };
-}
-
 static bool is_absolute_path(const std::string &text) {
     return !text.empty() && text.size() <= 4096 && text[0] == '/' &&
            text.find('\0') == std::string::npos && text.find("/../") == std::string::npos &&
@@ -388,7 +380,7 @@ static std::string write_compact(yyjson_mut_doc *doc, yyjson_mut_val *root,
 }
 
 static yyjson_mut_val *publication_json(yyjson_mut_doc *doc,
-                                       const PublicationInfoParams &publication) {
+                                        const PublicationInfoParams &publication) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "publisher", publication.publisher);
     put_value(doc, object, "creation_instant",
@@ -414,9 +406,8 @@ std::string encode_feed_verify_result(const std::string &id, const FeedVerifyRes
     put_text(doc, value, "descriptors_sha256", result.descriptors_sha256);
     put_text(doc, value, "verified_sha256", result.verified_sha256);
     put_value(doc, value, "feed_valid_until",
-              result.feed_valid_until.has_value()
-                  ? text_value(doc, result.feed_valid_until.value())
-                  : yyjson_mut_null(doc));
+              result.feed_valid_until.has_value() ? text_value(doc, result.feed_valid_until.value())
+                                                  : yyjson_mut_null(doc));
     return result_response(doc, id, value);
 }
 
@@ -462,8 +453,7 @@ std::string encode_publication_verified(const std::string &url, const std::strin
                                       : yyjson_mut_null(doc));
     yyjson_mut_val *skipped_value = yyjson_mut_obj(doc);
     for (const auto &[reason, count] : skipped) {
-        yyjson_mut_obj_add(skipped_value, text_value(doc, reason),
-                           yyjson_mut_int(doc, count));
+        yyjson_mut_obj_add(skipped_value, text_value(doc, reason), yyjson_mut_int(doc, count));
     }
     put_value(doc, value, "skipped", skipped_value);
     put_integer(doc, value, "descriptors", descriptor_count);
@@ -523,19 +513,6 @@ std::string canonical_verify_key(const std::string &url, const PublicationTrust 
     return write_compact(doc, root);
 }
 
-static std::string canonical_publication(const std::optional<PublicationInfoParams> &publication) {
-    MutDoc holder = new_document();
-    yyjson_mut_doc *doc = holder.get();
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_text(doc, object, "creation_instant",
-             publication.has_value() ? publication->creation_instant.value_or("") : "");
-    put_text(doc, object, "publication_id",
-             publication.has_value() ? publication->publication_id.value_or("") : "");
-    put_text(doc, object, "publisher",
-             publication.has_value() ? publication->publisher : "");
-    return write_compact(doc, object);
-}
-
 std::string canonical_sign_inputs(const DescriptorSignParams &params,
                                   const std::string &descriptor_sha256,
                                   const std::string &certificate_sha256,
@@ -544,9 +521,8 @@ std::string canonical_sign_inputs(const DescriptorSignParams &params,
     yyjson_mut_doc *doc = holder.get();
     yyjson_mut_val *root = yyjson_mut_obj(doc);
     put_value(doc, root, "assets_base_url",
-              params.assets_base_url.has_value()
-                  ? text_value(doc, params.assets_base_url.value())
-                  : yyjson_mut_null(doc));
+              params.assets_base_url.has_value() ? text_value(doc, params.assets_base_url.value())
+                                                 : yyjson_mut_null(doc));
     put_text(doc, root, "certificate_sha256", certificate_sha256);
     put_text(doc, root, "descriptor_sha256", descriptor_sha256);
     if (params.feed_publication.has_value()) {

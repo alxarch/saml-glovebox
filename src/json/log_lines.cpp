@@ -62,7 +62,6 @@ std::string max_requests_log_line(const LogHead &head, const MaxRequestsLog &eve
 std::string metadata_sign_log_line(const LogHead &head, const MetadataSignLog &event) {
     const MutDoc doc = new_document();
     yyjson_mut_val *line = line_start(doc.get(), head, "metadata_sign");
-    put_text(doc.get(), line, "output", event.output);
     put_text(doc.get(), line, "sha256", event.sha256);
     put_texts(doc.get(), line, "conforms_to", event.conforms_to);
     put_text(doc.get(), line, "valid_until", event.valid_until);
