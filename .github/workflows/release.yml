@@ -96,7 +96,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Test PostgreSQL 16, 17 and 18
         env:
-          DOCKER_PLATFORM: linux/amd64
+          # The Docker daemon runs on the arm64 host.
+          DOCKER_PLATFORM: linux/arm64
         run: tools/test-postgres.sh
 
   release:
