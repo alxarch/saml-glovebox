@@ -148,6 +148,24 @@ static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
     }
 }
 
+// The settings that only an identity provider uses. An sp process refuses them at start.
+static bool is_idp_only_setting(const std::string &path) {
+    return path == "response.signing" || path == "response.encryption" ||
+           path == "response.encryption_algorithm" || path == "response.key_transport";
+}
+
+// Refuses a setting that the mode does not use.
+static void check_settings_for_mode(const Settings &settings, Mode mode) {
+    if (mode != Mode::SP) {
+        return;
+    }
+    for (const std::string &path : settings.given_settings) {
+        if (is_idp_only_setting(path)) {
+            throw StartError{"the setting " + path + " is only for the idp mode"};
+        }
+    }
+}
+
 // Reads the descriptor file: the JSON of descriptor.schema.json. Sets
 // local_entity_descriptor (with each certificate inline), state.descriptor_sha256 and
 // state.entity. Throws StartError with the code of the rule at the start of the message, and
@@ -202,6 +220,7 @@ void start_process(const Settings &settings, Mode mode) {
     if (mode == Mode::IDP && state.entity.role != Role::IDP) {
         throw StartError{"the idp mode needs a descriptor with the role idp"};
     }
+    check_settings_for_mode(state.settings, mode);
     if (state.entity.endpoints.empty()) {
         throw StartError{
             "the descriptor has no endpoint with the HTTP-POST or the HTTP-Redirect binding"};

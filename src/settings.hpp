@@ -85,6 +85,9 @@ struct Settings {
     // Nothing: the descriptor decides. RESPONSE or ASSERTIONS: a stricter policy than that
     // of the descriptor.
     std::optional<SignaturePolicy> verification_signature_policy;
+    // The paths of the settings that the options or the file gave. The start uses this list
+    // to refuse a setting for the other role.
+    std::vector<std::string> given_settings;
 };
 
 // Reads the settings from the command line options (without the name of the program) and
