@@ -96,8 +96,12 @@ RUN --mount=type=cache,target=/var/cache/filc,sharing=locked \
 # stages at the same time, and a new version of one library builds only its stage and the
 # stages that copy from it: xmlsec copies OpenSSL and libxml2. The stage `libraries` copies
 # the results together. The sources and the objects of a library stay in its stage.
+# -ffunction-sections and -fdata-sections put each function and datum in its own section,
+# so the executable's --gc-sections pass removes the library code and data that it does not
+# use.
 FROM toolchain AS library-base
-ENV CC=/usr/local/bin/filcc CXX=/usr/local/bin/fil++ CFLAGS="-O2 -g0" \
+ENV CC=/usr/local/bin/filcc CXX=/usr/local/bin/fil++ \
+    CFLAGS="-O2 -g0 -ffunction-sections -fdata-sections" \
     PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
 RUN for tool in ar nm objcopy ranlib strip ld; do \
       ln -s "/usr/bin/$(cat /etc/filc-triple)-${tool}" "/usr/local/bin/${tool}"; \
