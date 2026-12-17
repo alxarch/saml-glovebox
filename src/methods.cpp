@@ -19,7 +19,7 @@ std::vector<std::string> method_names() {
         return mode_method_names(state.mode,
                                  state.settings.self_metadata_valid_for_seconds.has_value());
     }
-    std::vector<std::string> names = {"rpc.discover", "process.info"};
+    std::vector<std::string> names = {"rpc.discover", "process.describe"};
     if (state.entity.role == Role::SP) {
         names.push_back("response.verify");
         names.push_back("authn_request.create");
@@ -33,7 +33,7 @@ std::vector<std::string> method_names() {
     names.push_back("logout_response.create");
     names.push_back("metadata.describe");
     if (state.settings.self_metadata_valid_for_seconds.has_value()) {
-        names.push_back("metadata.self");
+        names.push_back("metadata.sign");
     }
     return names;
 }

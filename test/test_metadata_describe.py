@@ -521,12 +521,12 @@ class FieldsTest(DescribeTestCase):
         self.write_peer_sp()
         self.write_peer_idp()
         with Process() as process:
-            methods = process.request("process.info")["result"]["methods"]
+            methods = process.request("process.describe")["result"]["methods"]
             self.assertIn("metadata.describe", methods)
             response = process.request("metadata.describe", {"entity": IDP})
             self.assertEqual(self.result(response)["role"], "idp")
         with Process(*self.idp_options, entity=False) as process:
-            methods = process.request("process.info")["result"]["methods"]
+            methods = process.request("process.describe")["result"]["methods"]
             self.assertIn("metadata.describe", methods)
             response = process.request("metadata.describe", {"entity": PEER_SP})
             self.assertEqual(self.result(response)["role"], "sp")

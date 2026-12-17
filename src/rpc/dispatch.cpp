@@ -48,7 +48,7 @@ std::string call_method(const json::Request &request, const std::string &line, M
         json::decode_no_params(line);
         return json::write_openrpc_response(id, mode, self_metadata_enabled());
     }
-    if (name == "process.info") {
+    if (name == "process.describe") {
         json::decode_no_params(line);
         return json::encode_process_info(id, process_info());
     }
@@ -89,7 +89,7 @@ std::string call_method(const json::Request &request, const std::string &line, M
         MetadataDescribeParams decoded = json::decode_metadata_describe_params(line);
         return json::encode_metadata_description(id, metadata_describe(decoded));
     }
-    if (name == "metadata.self") {
+    if (name == "metadata.sign") {
         json::decode_no_params(line);
         return json::encode_self_metadata(id, metadata_self());
     }

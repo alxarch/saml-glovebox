@@ -37,7 +37,7 @@ class RequestTest(unittest.TestCase):
         document["methods"] = [
             method
             for method in document["methods"]
-            if method["name"] != "metadata.self"
+            if method["name"] != "metadata.sign"
             and any(tag["name"] == "sp" for tag in method.get("tags", []))
         ]
         self.assertEqual(response["result"], document)

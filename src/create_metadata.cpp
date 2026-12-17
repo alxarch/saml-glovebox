@@ -1,4 +1,4 @@
-// metadata.self of create.hpp: the signed md:EntityDescriptor of the local entity, and its
+// metadata.sign of create.hpp: the signed md:EntityDescriptor of the local entity, and its
 // check (create_metadata.hpp). It is the one method of create.hpp that uses the structs of
 // descriptor_model.hpp, so it is in a file of its own: create.cpp does not compile again
 // when a struct of the descriptor changes.
@@ -23,7 +23,7 @@
 #include "times.hpp"
 #include "xml/xml.hpp"
 
-// ---- metadata.self ----
+// ---- metadata.sign ----
 
 // The validUntil of the metadata of the local entity: the present time and the period of the
 // settings, and not after the end of a certificate of the descriptor. Throws an internal

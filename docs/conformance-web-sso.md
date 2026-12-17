@@ -53,7 +53,7 @@ Common implementation entry points used in the tables:
 
 ---
 
-## 1. `process.info`
+## 1. `process.describe`
 
 `src/methods.cpp::process_info` is informational. It does not process a SAML message and
 therefore has no SSO/SLO message-processing rule of its own. It reports the local
@@ -61,13 +61,13 @@ descriptor facts and the effective policy that the profile rules below depend on
 
 | Profile rule (section) | saml-glovebox behaviour (SPEC §) | Enforced at | Test(s) | Status |
 | --- | --- | --- | --- | --- |
-| 4.1.6: `<md:SingleSignOnService>`, `<md:AssertionConsumerService>`, `<md:SingleLogoutService>` describe the endpoints used by the profile | The local descriptor is read at start; `process.info` returns the local entity ID, role, endpoints, signing/decryption certificates and descriptor SHA-256 | `src/descriptor.cpp::read_role_descriptor`, `read_endpoints`; `src/methods.cpp::process_info` | `test_start.StartTest.test_service_provider`, `test_start.StartTest.test_identity_provider`, `test_start.StartTest.test_info_agrees_with_the_schema` | OK |
-| 4.1.6: `WantAuthnRequestsSigned`, `AuthnRequestsSigned`, `WantAssertionsSigned` are metadata facts that drive signing policy | The local flags are read into the process state and turned into the effective signature policy; `process.info` reports the effective `verification.signature_policy` (`"descriptor"` when no setting overrides it) but not the raw flag values | `src/descriptor.cpp::read_role_descriptor`; `src/methods.cpp::response_verify`, `Expectation::for_authn_request`; `src/methods.cpp::process_info` | `test_start.StartTest.test_service_provider`, `test_start.SettingsTest.test_option` | OK |
+| 4.1.6: `<md:SingleSignOnService>`, `<md:AssertionConsumerService>`, `<md:SingleLogoutService>` describe the endpoints used by the profile | The local descriptor is read at start; `process.describe` returns the local entity ID, role, endpoints, signing/decryption certificates and descriptor SHA-256 | `src/descriptor.cpp::read_role_descriptor`, `read_endpoints`; `src/methods.cpp::process_info` | `test_start.StartTest.test_service_provider`, `test_start.StartTest.test_identity_provider`, `test_start.StartTest.test_info_agrees_with_the_schema` | OK |
+| 4.1.6: `WantAuthnRequestsSigned`, `AuthnRequestsSigned`, `WantAssertionsSigned` are metadata facts that drive signing policy | The local flags are read into the process state and turned into the effective signature policy; `process.describe` reports the effective `verification.signature_policy` (`"descriptor"` when no setting overrides it) but not the raw flag values | `src/descriptor.cpp::read_role_descriptor`; `src/methods.cpp::response_verify`, `Expectation::for_authn_request`; `src/methods.cpp::process_info` | `test_start.StartTest.test_service_provider`, `test_start.SettingsTest.test_option` | OK |
 | 4.4.5: `<md:SingleLogoutService>` with `Location`/`ResponseLocation` | The SLO endpoint and its `ResponseLocation` are read and reported | `src/descriptor.cpp::read_endpoints`; `src/methods.cpp::process_info` | `test_start.StartTest.test_identity_provider` | OK |
-| 6.6 named relaxations and other effective policy | `process.info` reports `allow_unsolicited`, `enforce_audience`, `enforce_destination_when_signed`, `enforce_authn_statement`, `clock_skew_seconds`, `max_message_age_seconds`, response signing/encryption policy | `src/methods.cpp::process_info` | `test_start.StartTest.test_service_provider`, `test_start.SettingsTest.test_option` | OK |
+| 6.6 named relaxations and other effective policy | `process.describe` reports `allow_unsolicited`, `enforce_audience`, `enforce_destination_when_signed`, `enforce_authn_statement`, `clock_skew_seconds`, `max_message_age_seconds`, response signing/encryption policy | `src/methods.cpp::process_info` | `test_start.StartTest.test_service_provider`, `test_start.SettingsTest.test_option` | OK |
 | Profile message rules | Not applicable: no message is decoded or built | — | `test_response.PolicyAndRoleTest.test_parameters` (role/method set) | N/A |
 
-**Note.** `process.info` does not expose the raw `WantAssertionsSigned` /
+**Note.** `process.describe` does not expose the raw `WantAssertionsSigned` /
 `AuthnRequestsSigned` / `WantAuthnRequestsSigned` booleans. `metadata.describe` does for a
 peer; for the local entity they are visible only through their effect on policy. This is
 a reporting limitation, not a profile violation.
@@ -432,7 +432,7 @@ above is listed again only if its absence of a test is independent of the gap.
 
 | Method | Base-profile posture |
 | --- | --- |
-| `process.info` | Informational; reports the endpoints, certificates, effective policy and the `replay` mode and contract that the profile rules depend on. No message rules. |
+| `process.describe` | Informational; reports the endpoints, certificates, effective policy and the `replay` mode and contract that the profile rules depend on. No message rules. |
 | `metadata.describe` | Returns the 4.1.6 / 4.4.5 metadata facts and applies the metadata validity rules. No message rules. |
 | `authn_request.create` | Conformant for 4.1.3.3 / 4.1.4.1, stricter on destination; `AllowCreate` policy delegated. |
 | `authn_request.decode` | Conformant and stricter; `AllowCreate` / `ForceAuthn` are delegated. |

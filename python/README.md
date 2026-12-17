@@ -22,7 +22,7 @@ The Python names are verb-first. The RPC method names do not change.
 | RPC method | Python method |
 | --- | --- |
 | `rpc.discover` | `GloveboxClient.discover_rpc` |
-| `process.info` | `GloveboxClient.get_process_info` |
+| `process.describe` | `GloveboxClient.get_process_info` |
 | `response.verify` | `GloveboxClient.verify_response`, `ReplayProtectedClient.verify_login_response` |
 | `authn_request.decode` | `GloveboxClient.decode_authn_request` |
 | `logout_request.verify` | `GloveboxClient.verify_logout_request` |
@@ -31,7 +31,7 @@ The Python names are verb-first. The RPC method names do not change.
 | `response.create` | `GloveboxClient.create_response` |
 | `logout_request.create` | `GloveboxClient.create_logout_request` |
 | `logout_response.create` | `GloveboxClient.create_logout_response` |
-| `metadata.self` | `GloveboxClient.get_self_metadata` |
+| `metadata.sign` | `GloveboxClient.get_self_metadata` |
 | `metadata.describe` | `GloveboxClient.describe_metadata` |
 | `feed.verify` | `GloveboxClient.verify_feed` |
 | `descriptor.sign` | `GloveboxClient.sign_descriptor` |

@@ -46,7 +46,7 @@ struct ReplayContract {
     std::optional<std::string> script_sha256;
 };
 
-// What `process.info` reports: the process only reports entries, it does not reserve them.
+// What `process.describe` reports: the process only reports entries, it does not reserve them.
 struct ReplayReport {
     // "report": the process never reserves a key.
     std::string mode;

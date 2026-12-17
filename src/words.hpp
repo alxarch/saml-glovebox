@@ -30,7 +30,7 @@ enum class MetadataTrust {
     SOURCE, // The caller's source is trusted; a signature is not examined.
 };
 
-// The word of a trust mode in the settings and in process.info: "signed" or "source".
+// The word of a trust mode in the settings and in process.describe: "signed" or "source".
 std::string_view metadata_trust_text(MetadataTrust trust);
 
 // The trust mode of a word, or nothing if the text is not "signed" or "source".
@@ -113,7 +113,7 @@ enum class ResponseSign {
     ASSERTIONS, // Each assertion.
 };
 
-// The word of a value in a result and in process.info.
+// The word of a value in a result and in process.describe.
 std::string_view response_signing_text(ResponseSign sign);
 
 // The value of a word of the setting, or nothing if the text is not one of its words.
@@ -149,7 +149,7 @@ enum class SignaturePolicy {
 // for the method that tests the rules.
 std::optional<SignaturePolicy> verification_signature_policy_from_text(std::string_view text);
 
-// The word of a policy in process.info.
+// The word of a policy in process.describe.
 std::string_view signature_policy_text(SignaturePolicy policy);
 
 // The setting response.encryption: if the process encrypts the assertions of a response.

@@ -429,7 +429,7 @@ xml::Doc write_descriptor(const SamlDescriptor &descriptor, const DescriptorIssu
     return xml::build_document(root, limits);
 }
 
-// ---- the check of the start and of metadata.self ----
+// ---- the check of the start and of metadata.sign ----
 
 std::optional<std::string> descriptor_self_problem(const std::string &xml,
                                                    const SamlDescriptor &resolved,

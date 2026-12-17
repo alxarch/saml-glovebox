@@ -129,7 +129,7 @@ class Signed:
             "sign-metadata",
             "--descriptor",
             self.path,
-            "--key",
+            "--signing-key",
             (key_item or self.keys[0]).path,
             "--valid-until",
             valid_until or until(7),
@@ -494,7 +494,7 @@ class RefusalTest(unittest.TestCase):
                     "sp",
                     "sign-metadata",
                     *options,
-                    "--key",
+                    "--signing-key",
                     signed.keys[0].path,
                     "--valid-until",
                     until(7),
@@ -504,6 +504,8 @@ class RefusalTest(unittest.TestCase):
         result = run("sp", "sign-metadata", "--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--descriptor FILE", result.stdout)
+        self.assertIn("--signing-key FILE", result.stdout)
+        self.assertNotIn("--key FILE", result.stdout)
         self.assertNotIn("--descriptor-json", result.stdout)
         # The mode refuses a descriptor of the other role.
         other = Signed(example("web_sso", "idp"), ["ec:P-256"])
@@ -512,7 +514,7 @@ class RefusalTest(unittest.TestCase):
             "sign-metadata",
             "--descriptor",
             signed.path,
-            "--key",
+            "--signing-key",
             signed.keys[0].path,
             "--valid-until",
             until(7),
@@ -524,7 +526,7 @@ class RefusalTest(unittest.TestCase):
             "sign-metadata",
             "--descriptor",
             other.path,
-            "--key",
+            "--signing-key",
             other.keys[0].path,
             "--valid-until",
             until(7),

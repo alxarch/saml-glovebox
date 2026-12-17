@@ -390,9 +390,9 @@ class GloveboxClient:
         return self._call("rpc.discover", None, deadline, validate)
 
     def get_process_info(self) -> ProcessInfo:
-        """Returns the facts and settings of the process (`process.info`)."""
+        """Returns the facts and settings of the process (`process.describe`)."""
         deadline = Deadline.after(self.timeout)
-        return self._typed("process.info", None, ProcessInfo, deadline)
+        return self._typed("process.describe", None, ProcessInfo, deadline)
 
     def _verify_response(
         self,
@@ -563,12 +563,12 @@ class GloveboxClient:
         return self._typed("metadata.describe", params, MetadataDescription, deadline)
 
     def get_self_metadata(self) -> SelfMetadata:
-        """Returns the signed metadata of the local entity (`metadata.self`).
+        """Returns the signed metadata of the local entity (`metadata.sign`).
 
         saml-glovebox has the method only with the setting `self_metadata.valid_for_seconds`.
         """
         deadline = Deadline.after(self.timeout)
-        return self._typed("metadata.self", None, SelfMetadata, deadline)
+        return self._typed("metadata.sign", None, SelfMetadata, deadline)
 
     def verify_feed(
         self,

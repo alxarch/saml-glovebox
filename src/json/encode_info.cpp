@@ -1,4 +1,4 @@
-// The results of process.info, metadata.self and the create methods (encode.hpp).
+// The results of process.describe, metadata.sign and the create methods (encode.hpp).
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -29,7 +29,7 @@ std::string encode_encoded_message(const std::string &id, const EncodedMessage &
     return result_response(doc, id, result);
 }
 
-// ---- metadata.self ----
+// ---- metadata.sign ----
 
 std::string encode_self_metadata(const std::string &id, const SelfMetadata &metadata) {
     const MutDoc holder = new_document();
@@ -41,7 +41,7 @@ std::string encode_self_metadata(const std::string &id, const SelfMetadata &meta
     return result_response(doc, id, result);
 }
 
-// ---- process.info ----
+// ---- process.describe ----
 
 // Adds the member `name` with the value `value` at the end of `object`. The name is text
 // of the process, not a text constant, so the document gets a copy of it.

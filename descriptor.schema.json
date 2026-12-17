@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://saml-glovebox.invalid/descriptor.schema.json",
   "title": "saml-glovebox descriptor",
-  "description": "The descriptor of the local entity of saml-glovebox. `protocol` is the tag of the document: each protocol has its own form, and the list of the protocols is closed. The one protocol is `saml`: the JSON form of one md:EntityDescriptor with one SAML 2.0 role, where `role` is the tag of the service provider form and the identity provider form. The process reads the descriptor at its start, `metadata.self` and `saml-glovebox sp|idp sign-metadata` write it as signed XML, and the XML gives the same JSON again. Each object is closed. A member that is absent means that the XML has no such element or attribute: no member has a default, no list is empty and no value is null. `conforms_to` names the profiles that the descriptor obeys. The validity (validUntil) and the signature are not in the descriptor. Rules that this schema cannot state have a code (descriptor-...) in design.md.",
+  "description": "The descriptor of the local entity of saml-glovebox. `protocol` is the tag of the document: each protocol has its own form, and the list of the protocols is closed. The one protocol is `saml`: the JSON form of one md:EntityDescriptor with one SAML 2.0 role, where `role` is the tag of the service provider form and the identity provider form. The process reads the descriptor at its start, `metadata.sign` and `saml-glovebox sp|idp sign-metadata` write it as signed XML, and the XML gives the same JSON again. Each object is closed. A member that is absent means that the XML has no such element or attribute: no member has a default, no list is empty and no value is null. `conforms_to` names the profiles that the descriptor obeys. The validity (validUntil) and the signature are not in the descriptor. Rules that this schema cannot state have a code (descriptor-...) in design.md.",
   "type": "object",
   "required": [
     "protocol"
@@ -1737,7 +1737,7 @@
       "description": "The rules of the profile web_sso that this schema can state: none. The base profile adds no rule to the SAML form."
     },
     "saml2int_rules": {
-      "description": "The rules of the profile saml2int that this schema can state. The SAML form applies them to a descriptor that names saml2int in conforms_to. The rule IDs are those of process.info.",
+      "description": "The rules of the profile saml2int that this schema can state. The SAML form applies them to a descriptor that names saml2int in conforms_to. The rule IDs are those of process.describe.",
       "properties": {
         "entity_id": {
           "description": "saml2int-SDP-G04. The process counts bytes.",
@@ -1832,7 +1832,7 @@
       }
     },
     "eidas_rules": {
-      "description": "The rules of the profile eidas that this schema can state. The SAML form applies them to a descriptor that names eidas in conforms_to. The rule IDs are those of process.info.",
+      "description": "The rules of the profile eidas that this schema can state. The SAML form applies them to a descriptor that names eidas in conforms_to. The rule IDs are those of process.describe.",
       "required": [
         "algorithm_support",
         "eidas"

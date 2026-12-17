@@ -1402,7 +1402,7 @@ class PolicyAndRoleTest(ResponseTestCase):
         ]
         with Process(*options, entity=False) as process:
             self.assertNotIn(
-                "response.verify", process.request("process.info")["result"]["methods"]
+                "response.verify", process.request("process.describe")["result"]["methods"]
             )
             check_error(
                 self,
@@ -1419,7 +1419,7 @@ class PolicyAndRoleTest(ResponseTestCase):
             )
         with Process() as process:
             self.assertIn(
-                "response.verify", process.request("process.info")["result"]["methods"]
+                "response.verify", process.request("process.describe")["result"]["methods"]
             )
 
 

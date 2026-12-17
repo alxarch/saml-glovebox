@@ -44,16 +44,16 @@ This removes the earlier conflicts:
 - No mode exposes a method from another role.
 - Key capabilities stay with the mode that needs them.
 - One `jsonrpc` process handles multiple requests with one loaded context.
-- `rpc.discover` and `process.info.methods` report the method set of the current mode.
+- `rpc.discover` and `process.describe.methods` report the method set of the current mode.
 
 ## 3. Mode summary
 
 | Mode | Process context | Subcommands | Allowed methods in `jsonrpc` |
 | --- | --- | --- | --- |
-| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
-| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
-| `metadata` | Metadata directory, trust settings, limits. No local entity key. | `jsonrpc`, `check` | `rpc.discover`, `process.info`, `metadata.describe`, `feed.verify` |
-| `publish` | Publisher key and certificate, output settings | `jsonrpc`, `check`, `self-test` | `rpc.discover`, `process.info`, `descriptor.sign` |
+| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.describe`, `response.verify`, `authn_request.create`, all four logout methods, `metadata.describe`, `metadata.sign` when configured |
+| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.describe`, `authn_request.decode`, `response.create`, all four logout methods, `metadata.describe`, `metadata.sign` when configured |
+| `metadata` | Metadata directory, trust settings, limits. No local entity key. | `jsonrpc`, `check` | `rpc.discover`, `process.describe`, `metadata.describe`, `feed.verify` |
+| `publish` | Publisher key and certificate, output settings | `jsonrpc`, `check`, `self-test` | `rpc.discover`, `process.describe`, `descriptor.sign` |
 
 The `jsonrpc` subcommand has the mode CLI options and the closed method allowlist. The
 other subcommands have fixed options for their offline operation. No offline subcommand is
@@ -101,8 +101,8 @@ contains bounded JSON log lines only.
 saml-glovebox sp jsonrpc --descriptor sp.json --key sp.key --metadata-dir /run/metadata
 saml-glovebox idp jsonrpc --descriptor idp.json --key idp.key --metadata-dir /run/metadata
 saml-glovebox metadata jsonrpc --metadata-dir /run/metadata --metadata-trust-certificate feed.crt
-saml-glovebox publish jsonrpc --key publisher.key --certificate publisher.crt
-saml-glovebox sp sign-metadata --descriptor sp.json --key sp.key --valid-until TIME [--now TIME]
+saml-glovebox publish jsonrpc --publisher-key publisher.key --certificate publisher.crt
+saml-glovebox sp sign-metadata --descriptor sp.json --signing-key sp.key --valid-until TIME [--now TIME]
 ```
 
 Rules:
@@ -135,8 +135,8 @@ saml-glovebox sp check --descriptor sp.json --key sp.key
 saml-glovebox sp self-test --descriptor sp.json --key sp.key
 saml-glovebox idp check --descriptor idp.json --key idp.key
 saml-glovebox metadata check --metadata-dir /run/metadata
-saml-glovebox publish check --key publisher.key --certificate publisher.crt
-saml-glovebox publish self-test --key publisher.key --certificate publisher.crt
+saml-glovebox publish check --publisher-key publisher.key --certificate publisher.crt
+saml-glovebox publish self-test --publisher-key publisher.key --certificate publisher.crt
 ```
 
 - `check` validates the context, keys, certificates and settings and exits.
@@ -148,8 +148,8 @@ saml-glovebox publish self-test --key publisher.key --certificate publisher.crt
 ### 6.1 `sign-metadata`
 
 ```sh
-saml-glovebox sp sign-metadata --descriptor FILE --key FILE --valid-until TIME [--now TIME]
-saml-glovebox idp sign-metadata --descriptor FILE --key FILE --valid-until TIME [--now TIME]
+saml-glovebox sp sign-metadata --descriptor FILE --signing-key FILE --valid-until TIME [--now TIME]
+saml-glovebox idp sign-metadata --descriptor FILE --signing-key FILE --valid-until TIME [--now TIME]
 ```
 
 - The subcommand writes the signed XML to stdout and no file. It has no `--out` option.
@@ -169,7 +169,7 @@ saml-glovebox idp sign-metadata --descriptor FILE --key FILE --valid-until TIME 
 The method name is one namespace. Existing names stay unchanged:
 
 - `rpc.discover`
-- `process.info`
+- `process.describe`
 - `response.verify`
 - `response.create`
 - `authn_request.create`
@@ -179,7 +179,7 @@ The method name is one namespace. Existing names stay unchanged:
 - `logout_response.create`
 - `logout_response.verify`
 - `metadata.describe`
-- `metadata.self`
+- `metadata.sign`
 - `feed.verify`
 - `descriptor.sign`
 
@@ -281,7 +281,7 @@ The result contains only the small summary:
 certificate come from the mode CLI flags. They are not in the request.
 
 ```sh
-saml-glovebox publish jsonrpc --key publisher.key --certificate publisher.crt
+saml-glovebox publish jsonrpc --publisher-key publisher.key --certificate publisher.crt
 ```
 
 ```json
@@ -415,7 +415,7 @@ processes for each mode and sends one request for each line. The common artifact
 - The `sp` and `idp` modes accept only their role methods.
 - No CLI flag depends on the JSON payload.
 - The method is the only operation selector inside a mode.
-- `rpc.discover` and `process.info.methods` report the mode method set.
+- `rpc.discover` and `process.describe.methods` report the mode method set.
 - Strict JSON rules and closed schemas apply to every method.
 - Private key paths are process arguments. Private key bytes are never in a request,
   response or log.
@@ -452,7 +452,7 @@ processes for each mode and sends one request for each line. The common artifact
 
 - Add a keyless metadata process context with the metadata directory, trust settings and
   limits.
-- Allow `metadata.describe`, `feed.verify`, `process.info` and `rpc.discover`.
+- Allow `metadata.describe`, `feed.verify`, `process.describe` and `rpc.discover`.
 - Implement `feed.verify` with absolute `input` and `out_dir`, inline source trust,
   content-addressed output, shared logo source files and a small result.
 - Remove channels, publication settings and time policy from feed verification.
@@ -462,8 +462,8 @@ processes for each mode and sends one request for each line. The common artifact
 
 ### Step 4: Add the publish mode
 
-- Add a publisher process context with `--key` and `--certificate`.
-- Allow only `descriptor.sign`, `process.info` and `rpc.discover`.
+- Add a publisher process context with `--publisher-key` and `--certificate`.
+- Allow only `descriptor.sign`, `process.describe` and `rpc.discover`.
 - Implement `descriptor.sign` with explicit `now`, `max_valid_until`,
   `signature_method`, `mdrpi`, `feed_publication` and `assets_base_url`.
 - Compute `sign_inputs_key` from the canonical signing inputs.
@@ -508,7 +508,7 @@ processes for each mode and sends one request for each line. The common artifact
 
 ## 12. Open decisions
 
-- Whether `metadata.self` stays in `sp` and `idp` only, or also has a metadata context
+- Whether `metadata.sign` stays in `sp` and `idp` only, or also has a metadata context
   with a local entity key.
 - Whether `publish` later gets a local metadata signing subcommand for publisher-signed
   metadata.
