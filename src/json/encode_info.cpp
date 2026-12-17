@@ -186,6 +186,5 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
     put_texts(doc, result, "methods", info.methods);
     return result_response(doc, id, result);
 }
-}
 
 } // namespace json

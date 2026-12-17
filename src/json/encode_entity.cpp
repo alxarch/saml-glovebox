@@ -207,8 +207,7 @@ std::string encode_descriptor_sign_sidecar(const std::string &signed_sha256,
     put_text(doc, sidecar, "certificate_sha256", certificate_sha256);
     put_text(doc, sidecar, "certificate_not_after", certificate_not_after);
     if (removed.has_value()) {
-        put_value(doc, sidecar, "removed_publication",
-                  publication_value(doc, removed.value()));
+        put_value(doc, sidecar, "removed_publication", publication_value(doc, removed.value()));
     } else {
         put_value(doc, sidecar, "removed_publication", yyjson_mut_null(doc));
     }
