@@ -7,12 +7,14 @@
 #include "base64.hpp"
 #include "build.hpp"
 #include "descriptor.hpp"
+#include "keys.hpp"
 #include "limits.hpp"
 #include "process.hpp"
 #include "refusal.hpp"
 #include "selftest_vector.hpp"
 #include "signature.hpp"
 #include "times.hpp"
+#include "xml/changes.hpp"
 #include "xml/xml.hpp"
 
 // The fixed signature was made once with xmlsec1 and OpenSSL. Its key is not in the
@@ -78,6 +80,45 @@ void run_self_test() {
     try {
         verify_fixed_vector();
         verify_own_signature();
+    } catch (const Refusal &refusal) {
+        throw StartError{"the self-test failed: " + refusal.message};
+    }
+}
+
+void run_publisher_self_test() {
+    try {
+        verify_fixed_vector();
+        const PrivateKey &key = publisher_key();
+        const Certificate &certificate = publisher_certificate();
+        SignatureMethod method = EVP_PKEY_get_base_id(key.pkey.get()) == EVP_PKEY_EC
+                                     ? SignatureMethod::ECDSA_SHA256
+                                     : SignatureMethod::RSA_SHA256;
+        xml::Doc document =
+            xml::parse("<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\""
+                       " entityID=\"https://selftest.example.org/\"/>",
+                       MAX_METADATA_BYTES, Limits{});
+        xmlNode *signature = signature_template(document.get(), {.method = method, .uri = ""});
+        xml::put_root_signature(document.get(), signature);
+        sign_template(signature, key, certificate);
+        std::string text = serialize(document.get());
+        xml::Doc check_document = xml::parse(text, MAX_METADATA_BYTES, Limits{});
+        xml::Node root = xml::root_of(check_document.get());
+        xml::register_ids(check_document.get());
+        std::optional<xml::Node> root_signature = root.find_one_child(xml::DSIG.Signature);
+        if (!root_signature.has_value()) {
+            throw StartError{"the self-test document has no signature"};
+        }
+        SigningCertificates certificates = prepare_certificates({certificate});
+        SignatureResult result = verify_signature({
+            .element = root,
+            .signature = root_signature.value(),
+            .position = ElementPosition::ROOT,
+            .certificates = certificates,
+            .limits = Limits{},
+        });
+        if (!is_valid_signature(result)) {
+            throw StartError{"the self-test publisher signature is not valid"};
+        }
     } catch (const Refusal &refusal) {
         throw StartError{"the self-test failed: " + refusal.message};
     }

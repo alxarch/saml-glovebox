@@ -20,11 +20,40 @@ def schema_path(name):
     return os.path.join(REPOSITORY_DIRECTORY, name)
 
 
-# The command words of the jsonrpc commands (SPECIFICATION.md, section 4.1).
-SERVE = ["jsonrpc", "serve"]
-CHECK = ["jsonrpc", "check"]
+# The command words of the role modes (docs/agnostic-publish-plan.md).
 SP_MODE = ["sp", "jsonrpc"]
 IDP_MODE = ["idp", "jsonrpc"]
+SERVE = SP_MODE
+CHECK = ["sp", "check"]
+
+
+def mode_word(*options):
+    """Returns the role word for the descriptor in the options, or sp."""
+    for index, option in enumerate(options):
+        if option == "--descriptor" and index + 1 < len(options):
+            try:
+                with open(options[index + 1]) as file:
+                    value = json.load(file)
+                if value.get("role") == "idp":
+                    return "idp"
+            except (OSError, ValueError):
+                pass
+    return "sp"
+
+
+def _mode_command(options):
+    """Returns the role mode command for the descriptor option, or the sp mode."""
+    for index, option in enumerate(options):
+        if option == "--descriptor" and index + 1 < len(options):
+            try:
+                with open(options[index + 1]) as file:
+                    value = json.load(file)
+                if value.get("role") == "idp":
+                    return IDP_MODE
+            except (OSError, ValueError):
+                pass
+    return SP_MODE
+
 
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -338,7 +367,7 @@ class Process:
         environment=None,
         request_ms=TEST_REQUEST_MS,
         user=None,
-        command=SERVE,
+        command=None,
     ):
         options = list(options)
         if entity:
@@ -357,6 +386,8 @@ class Process:
             options.extend(["--metadata-trust", "source"])
         # stderr goes to a file and not to a pipe. A pipe that no one reads becomes full,
         # and then the process waits in the write of a log line and gives no response.
+        if command is None:
+            command = _mode_command(options)
         self.log_file = tempfile.TemporaryFile()
         self.closed_log = ""
         self.process = subprocess.Popen(

@@ -712,6 +712,9 @@ struct ProcessInfo {
     std::string name;
     std::string version;
     std::string interface;
+    // "sp", "idp", "metadata" or "publish".
+    std::string mode;
+    bool has_entity = true;
     std::vector<LibraryInfo> libraries;
 
     int64_t limit_request_ms = 0;

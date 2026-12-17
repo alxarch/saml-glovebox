@@ -1,9 +1,10 @@
 """A reference host program for the agnostic publication commands.
 
-This proof of concept shows the work that a host program does with the
-one-shot JSON-RPC calls of the `saml-glovebox publish` command. The host does fetch,
+This proof of concept shows the work that a host program does with the `feed.verify`
+and `descriptor.sign` methods of the `metadata` and `publish` modes. The host does fetch,
 cache, selection, manifest, release and image work. saml-glovebox does all XML and
-signature work. This module does not parse or build XML.
+signature work. This module does not parse or build XML. The host keeps one long-running
+process for each mode and sends each request on one line.
 
 Use it with `uv` from the `python` directory:
 
@@ -31,16 +32,19 @@ import hashlib
 import ipaddress
 import json
 import os
+import queue
 import re
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -122,6 +126,7 @@ class Settings:
     valid_for_seconds: int
     republish_before_seconds: int
     keep_manifests: int
+    workers: int
     signature_method: str
     mdrpi_publisher: str | None
     glovebox: list[str]
@@ -452,6 +457,7 @@ def load_config(path: Path) -> ChannelConfig:
         keep_manifests=require_int(
             table.get("keep_manifests", 3), "keep_manifests", 1, 100
         ),
+        workers=require_int(table.get("workers", 4), "workers", 1, 64),
         signature_method=str(signature_method),
         mdrpi_publisher=publisher,
         glovebox=[str(item) for item in command],
@@ -725,68 +731,145 @@ def publication_params(value: Any) -> dict[str, Any] | None:
     }
 
 
-def publish_call(
-    settings: Settings,
-    method: str,
-    params: dict[str, Any],
-    arguments: list[str] | None = None,
-) -> dict[str, Any]:
-    """Send one JSON-RPC request to saml-glovebox and return its result."""
-    if method not in ("feed.verify", "descriptor.sign"):
-        raise HostError(f"the method is not known: {method}")
-    request = {
-        "jsonrpc": "2.0",
-        "id": "1",
-        "method": method,
-        "params": params,
-    }
-    extra = arguments or []
-    command = [*settings.glovebox, "publish", *extra]
-    result = subprocess.run(
-        command,
-        input=json.dumps(request, separators=(",", ":")),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    for line in result.stderr.splitlines():
-        try:
-            value = json.loads(line)
-        except ValueError:
-            print(line, file=sys.stderr)
-            continue
-        if isinstance(value, dict):
-            log(
-                str(value.get("event", "log")),
-                **{k: v for k, v in value.items() if k != "event"},
-            )
-        else:
-            print(line, file=sys.stderr)
-    if result.returncode != 0:
-        raise HostError(f"publish call failed with status {result.returncode}")
-    try:
-        reply = json.loads(result.stdout)
-    except ValueError as error:
-        raise HostError("the publish reply is not JSON") from error
-    if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
-        raise HostError("the publish reply is not JSON-RPC 2.0")
-    if "error" in reply:
-        error = reply["error"]
-        if not isinstance(error, dict):
-            raise HostError("the publish error is not an object")
-        raise PublishError(
-            error.get("code"),
-            str(error.get("message", "")),
-            error.get("data"),
+def metadata_command(settings: Settings) -> list[str]:
+    """Return the command of one metadata mode JSON-RPC process."""
+    return [
+        *settings.glovebox,
+        "metadata",
+        "jsonrpc",
+        "--metadata-trust",
+        "source",
+    ]
+
+
+def publish_command(settings: Settings) -> list[str]:
+    """Return the command of one publish mode JSON-RPC process."""
+    return [
+        *settings.glovebox,
+        "publish",
+        "jsonrpc",
+        "--key",
+        str(settings.key.resolve()),
+        "--certificate",
+        str(settings.certificate.resolve()),
+    ]
+
+
+class RpcClient:
+    """One long-running saml-glovebox JSON-RPC process."""
+
+    def __init__(self, command: list[str]) -> None:
+        self.command = command
+        self.process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=None,
+            text=True,
+            bufsize=1,
         )
-    value = reply.get("result")
-    if not isinstance(value, dict):
-        raise HostError("the publish result is not an object")
-    return value
+        self.lock = threading.Lock()
+        self.next_id = 1
+
+    def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Send one request and return its result."""
+        with self.lock:
+            if self.process.stdin is None or self.process.stdout is None:
+                raise HostError("the glovebox process is closed")
+            request_id = self.next_id
+            self.next_id += 1
+            request = {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": method,
+                "params": params,
+            }
+            try:
+                self.process.stdin.write(
+                    json.dumps(request, separators=(",", ":")) + "\n"
+                )
+                self.process.stdin.flush()
+                line = self.process.stdout.readline()
+            except (BrokenPipeError, OSError) as error:
+                raise HostError(f"the glovebox process failed: {error}") from error
+            if not line:
+                status = self.process.wait(timeout=10)
+                raise HostError(f"the glovebox process stopped with status {status}")
+            try:
+                reply = json.loads(line)
+            except ValueError as error:
+                raise HostError("the publish reply is not JSON") from error
+            if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
+                raise HostError("the publish reply is not JSON-RPC 2.0")
+            if "error" in reply:
+                error = reply["error"]
+                if not isinstance(error, dict):
+                    raise HostError("the publish error is not an object")
+                raise PublishError(
+                    error.get("code"),
+                    str(error.get("message", "")),
+                    error.get("data"),
+                )
+            result = reply.get("result")
+            if not isinstance(result, dict):
+                raise HostError("the publish result is not an object")
+            return result
+
+    def close(self) -> None:
+        if self.process.stdin is not None and not self.process.stdin.closed:
+            try:
+                self.process.stdin.close()
+            except OSError:
+                pass
+        try:
+            self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        if self.process.stdout is not None and not self.process.stdout.closed:
+            self.process.stdout.close()
+
+    def __enter__(self) -> RpcClient:
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        self.close()
+
+
+class RpcPool:
+    """A fixed number of long-running saml-glovebox JSON-RPC processes."""
+
+    def __init__(self, command: list[str], size: int) -> None:
+        self.clients = [RpcClient(command) for _ in range(size)]
+        self.available: queue.Queue[RpcClient] = queue.Queue()
+        for client in self.clients:
+            self.available.put(client)
+
+    def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        client = self.available.get()
+        try:
+            return client.call(method, params)
+        finally:
+            self.available.put(client)
+
+    def close(self) -> None:
+        for client in self.clients:
+            client.close()
+
+    def __enter__(self) -> RpcPool:
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        self.close()
 
 
 def verify_body(
-    settings: Settings, source: Source, body_hash: str, body_path: Path, now: datetime
+    settings: Settings,
+    source: Source,
+    body_hash: str,
+    body_path: Path,
+    now: datetime,
+    client: RpcClient,
 ) -> tuple[bool, Path]:
     """Call feed.verify for one body. Return (verified, directory)."""
     target = settings.cas / "feeds" / body_hash / verify_key_for(source)
@@ -801,7 +884,7 @@ def verify_body(
         "source": source_params(source),
     }
     try:
-        result = publish_call(settings, "feed.verify", params)
+        result = client.call("feed.verify", params)
     except PublishError as error:
         data = error.data if isinstance(error.data, dict) else {}
         log(
@@ -826,7 +909,7 @@ def verify_body(
 def load_verified(
     source: Source, directory: Path, body_hash: str, confirmed: datetime
 ) -> VerifiedBody:
-    """Read the JSON output of `feed verify`."""
+    """Read the JSON output of `feed.verify`."""
     verified = read_json(directory / "verified.json")
     if verified is None:
         raise HostError(f"cannot read verified.json: {directory}")
@@ -871,30 +954,36 @@ def verify_all(config: ChannelConfig, now: datetime) -> dict[str, VerifiedBody]:
     """Verify the newest usable body of each unique source."""
     config.settings.cas.mkdir(parents=True, exist_ok=True)
     results: dict[str, VerifiedBody] = {}
-    for source in config.sources():
-        ok = False
-        for body in usable_bodies(config.settings, source, now):
-            verified, directory = verify_body(
-                config.settings, source, body["sha256"], body["path"], now
-            )
-            if not verified:
-                continue
-            loaded = load_verified(
-                source, directory, body["sha256"], body["confirmed_at"]
-            )
-            if not feed_usable(loaded, source, now):
-                log(
-                    "feed_not_usable",
-                    url=source.url,
-                    body=body["sha256"],
-                    reason="time policy",
+    with RpcClient(metadata_command(config.settings)) as client:
+        for source in config.sources():
+            ok = False
+            for body in usable_bodies(config.settings, source, now):
+                verified, directory = verify_body(
+                    config.settings,
+                    source,
+                    body["sha256"],
+                    body["path"],
+                    now,
+                    client,
                 )
-                continue
-            results[source.url] = loaded
-            ok = True
-            break
-        if not ok:
-            log("feed_not_verified", url=source.url)
+                if not verified:
+                    continue
+                loaded = load_verified(
+                    source, directory, body["sha256"], body["confirmed_at"]
+                )
+                if not feed_usable(loaded, source, now):
+                    log(
+                        "feed_not_usable",
+                        url=source.url,
+                        body=body["sha256"],
+                        reason="time policy",
+                    )
+                    continue
+                results[source.url] = loaded
+                ok = True
+                break
+            if not ok:
+                log("feed_not_verified", url=source.url)
     return results
 
 
@@ -1021,6 +1110,7 @@ def sign_selected(
     selected: Selected,
     manifest_id: str,
     now: datetime,
+    pool: RpcPool,
 ) -> dict[str, Any]:
     """Call descriptor.sign for one selected descriptor."""
     settings = config.settings
@@ -1050,17 +1140,7 @@ def sign_selected(
         ),
         "assets_base_url": channel.assets_base_url,
     }
-    summary = publish_call(
-        settings,
-        "descriptor.sign",
-        params,
-        [
-            "--key",
-            str(settings.key.resolve()),
-            "--certificate",
-            str(settings.certificate.resolve()),
-        ],
-    )
+    summary = pool.call("descriptor.sign", params)
     out = summary.get("out")
     if not isinstance(out, str):
         raise HostError(
@@ -1086,6 +1166,7 @@ def write_release(
     selected: dict[str, Selected],
     verified_bodies: dict[str, VerifiedBody],
     now: datetime,
+    pool: RpcPool,
 ) -> None:
     """Sign selected descriptors and write one host release."""
     settings = config.settings
@@ -1125,9 +1206,17 @@ def write_release(
     logos_key = None
     if channel.assets_base_url is not None:
         logos_key = sha256_hex(channel.assets_base_url.encode())[:16]
-    for entity_id in sorted(selected):
+    entity_ids = sorted(selected)
+
+    def sign_one(entity_id: str) -> dict[str, Any]:
+        return sign_selected(
+            config, channel, selected[entity_id], manifest_id, now, pool
+        )
+
+    with ThreadPoolExecutor(max_workers=config.settings.workers) as executor:
+        results = list(executor.map(sign_one, entity_ids))
+    for entity_id, result in zip(entity_ids, results):
         item = selected[entity_id]
-        result = sign_selected(config, channel, item, manifest_id, now)
         signed = result.pop("_signed_xml")
         name = sha1_hex(entity_id)
         (entities_dir / f"{name}.xml").write_bytes(signed)
@@ -1207,16 +1296,17 @@ def publish_all(config: ChannelConfig, now: datetime) -> int:
     """Select and publish each channel of the config."""
     verified = verify_all(config, now)
     status = EXIT_OK
-    for channel in config.channels:
-        selected = select_descriptors(channel, verified, now)
-        if selected is None:
-            status = 4
-            continue
-        try:
-            write_release(config, channel, selected, verified, now)
-        except HostError as error:
-            log("channel_publish_failed", channel=channel.name, error=str(error))
-            status = 1
+    with RpcPool(publish_command(config.settings), config.settings.workers) as pool:
+        for channel in config.channels:
+            selected = select_descriptors(channel, verified, now)
+            if selected is None:
+                status = 4
+                continue
+            try:
+                write_release(config, channel, selected, verified, now, pool)
+            except HostError as error:
+                log("channel_publish_failed", channel=channel.name, error=str(error))
+                status = 1
     return status
 
 
@@ -1427,9 +1517,14 @@ def main(arguments: list[str] | None = None) -> int:
     )
     parser.add_argument("--config", required=True)
     parser.add_argument("--now", default=None)
+    parser.add_argument("--workers", type=int, default=None)
     args = parser.parse_args(arguments)
     try:
         config = load_config(Path(args.config))
+        if args.workers is not None:
+            if args.workers < 1 or args.workers > 64:
+                raise HostError("workers must be from 1 to 64")
+            config.settings.workers = args.workers
         now = parse_utc(args.now) if args.now else now_utc()
         if args.command in ("fetch", "run"):
             fetch_all(config, now)

@@ -4,3 +4,7 @@
 
 // Runs both checks. Throws StartError if one fails.
 void run_self_test();
+
+// Runs the fixed signature check and signs and verifies a fixed document with the
+// publisher key and certificate. Throws StartError if one fails.
+void run_publisher_self_test();

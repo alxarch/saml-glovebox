@@ -20,7 +20,6 @@
 #include "metadata_command.hpp"
 #include "migrations.hpp"
 #include "process.hpp"
-#include "publish.hpp"
 #include "refusal.hpp"
 #include "rpc/dispatch.hpp"
 #include "rpc/rpc.hpp"
@@ -116,8 +115,6 @@ static std::string schema_text(SchemaName name) {
         return settings_schema_text();
     case SchemaName::DESCRIPTOR:
         return std::string(descriptor_schema_bytes());
-    case SchemaName::PUBLISH_REQUEST:
-        return std::string(publish_request_schema_bytes());
     case SchemaName::METADATA_METHODS:
         return std::string(metadata_methods_schema_bytes());
     case SchemaName::PUBLISH_METHODS:
@@ -176,34 +173,37 @@ static int32_t run(const std::vector<std::string> &arguments) {
         const ModeRun &mode = std::get<ModeRun>(command);
         return run_mode(mode.mode, mode.settings, mode.action);
     }
+    case CommandName::METADATA_JSONRPC:
+    case CommandName::METADATA_CHECK: {
+        const MetadataRun &mode = std::get<MetadataRun>(command);
+        start_libraries();
+        start_metadata_process(mode.settings);
+        if (mode.action == ModeAction::CHECK) {
+            return print("saml-glovebox: the metadata settings are correct\n");
+        }
+        return serve(Mode::METADATA);
+    }
+    case CommandName::PUBLISH_JSONRPC:
+    case CommandName::PUBLISH_CHECK:
+    case CommandName::PUBLISH_SELF_TEST: {
+        const PublishRun &mode = std::get<PublishRun>(command);
+        protect_memory();
+        start_libraries();
+        start_publish_process(mode.key, mode.certificate);
+        if (mode.action == ModeAction::CHECK) {
+            return print("saml-glovebox: the publisher key and certificate are correct\n");
+        }
+        if (mode.action == ModeAction::SELF_TEST) {
+            run_publisher_self_test();
+            return print("saml-glovebox: the self-test passed\n");
+        }
+        return serve(Mode::PUBLISH);
+    }
     case CommandName::SP_SIGN_METADATA:
     case CommandName::IDP_SIGN_METADATA:
         protect_memory();
         start_libraries();
         return run_sign_metadata(std::get<ModeSignMetadata>(command));
-    case JsonrpcServe::name:
-        protect_memory();
-        start_libraries();
-        start_process(std::get<JsonrpcServe>(command).settings);
-        return serve(Mode::LEGACY);
-    case JsonrpcCheck::name:
-        protect_memory();
-        start_libraries();
-        start_process(std::get<JsonrpcCheck>(command).settings);
-        return print("saml-glovebox: the settings, the descriptor and the keys are correct\n");
-    case JsonrpcSelfTest::name:
-        protect_memory();
-        start_libraries();
-        start_process(std::get<JsonrpcSelfTest>(command).settings);
-        run_self_test();
-        return print("saml-glovebox: the self-test passed\n");
-    case FeedVerify::name:
-        start_libraries();
-        return exit_code(run_feed_verify(std::get<FeedVerify>(command)));
-    case Publish::name:
-        protect_memory();
-        start_libraries();
-        return exit_code(run_publish(std::get<Publish>(command)));
     case PrintMigrations::name:
         return print(migrations_output(std::get<PrintMigrations>(command).format));
     case PrintSqlSchemaVersion::name:

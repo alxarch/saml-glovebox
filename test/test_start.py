@@ -56,10 +56,24 @@ def start(*options, environment=None):
     return result.returncode, result.stderr, result.stdout
 
 
+def mode_word(*options):
+    """Returns the mode word for the descriptor in the options, or sp."""
+    for index, option in enumerate(options):
+        if option == "--descriptor" and index + 1 < len(options):
+            try:
+                with open(options[index + 1]) as file:
+                    value = json.load(file)
+                if value.get("role") == "idp":
+                    return "idp"
+            except (OSError, ValueError):
+                pass
+    return "sp"
+
+
 def check(*options):
     """Runs --check with these options and a metadata directory."""
     return start(
-        "jsonrpc",
+        mode_word(*options),
         "check",
         "--metadata-dir",
         metadata_dir(),
@@ -98,7 +112,7 @@ class StartTest(unittest.TestCase):
     def test_self_test(self):
         main = key("main")
         status, error, output = start(
-            "jsonrpc",
+            "sp",
             "self-test",
             "--descriptor",
             main_sp("self-test-sp.json"),
@@ -268,7 +282,7 @@ class StartTest(unittest.TestCase):
     def test_descriptor_and_key_are_necessary(self):
         main = key("main")
         descriptor = main_sp()
-        self.assert_start_error(start("jsonrpc", "serve"), "--descriptor is necessary")
+        self.assert_start_error(start("sp", "jsonrpc"), "--descriptor is necessary")
         self.assert_start_error(check("--key", main.path), "--descriptor is necessary")
         self.assert_start_error(check("--descriptor", descriptor), "--key")
         self.assert_start_error(
@@ -296,9 +310,10 @@ class CommandLineTest(unittest.TestCase):
         status, error, output = start("help")
         self.assertEqual((status, error), (0, ""))
         for usage in [
-            "saml-glovebox jsonrpc serve --descriptor FILE",
-            "saml-glovebox jsonrpc check --descriptor FILE",
-            "saml-glovebox jsonrpc self-test --descriptor FILE",
+            "saml-glovebox sp jsonrpc --descriptor FILE",
+            "saml-glovebox sp check --descriptor FILE",
+            "saml-glovebox sp self-test --descriptor FILE",
+            "saml-glovebox sp sign-metadata",
             "saml-glovebox schema NAME",
             "saml-glovebox version",
             "saml-glovebox help [COMMAND]",
@@ -313,30 +328,23 @@ class CommandLineTest(unittest.TestCase):
             # which commands the help has.
             self.assertIn("usage: saml-glovebox schema NAME\n\n", output)
             self.assertIn("NAME: openrpc, settings, descriptor", output)
-            self.assertNotIn("saml-glovebox jsonrpc serve --descriptor", output)
+            self.assertNotIn("saml-glovebox sp jsonrpc --descriptor", output)
             self.assertNotIn("--limits-request-ms", output)
-        status, error, output = start("jsonrpc", "serve", "--help")
+        status, error, output = start("sp", "jsonrpc", "--help")
         self.assertEqual((status, error), (0, ""))
         self.assertIn(
-            "usage: saml-glovebox jsonrpc serve --descriptor FILE --key FILE", output
+            "usage: saml-glovebox sp jsonrpc --descriptor FILE --key FILE", output
         )
         self.assertIn("--limits-request-ms", output)
         self.assertNotIn("saml-glovebox schema NAME", output)
-        self.assert_start_error(
-            start("help", "jsonrpc"), "jsonrpc needs one of the commands"
-        )
+        self.assert_start_error(start("help", "sp"), "sp needs one of the commands")
         self.assert_start_error(
             start("help", "schema", "settings"), "help takes the words of one command"
         )
 
     def test_a_group_word_names_its_commands(self):
-        self.assert_start_error(
-            start("jsonrpc"),
-            "jsonrpc needs one of the commands: serve, check, self-test",
-        )
-        self.assert_start_error(
-            start("jsonrpc", "run"), "jsonrpc needs one of the commands"
-        )
+        self.assert_start_error(start("sp"), "sp needs one of the commands")
+        self.assert_start_error(start("sp", "run"), "sp needs one of the commands")
 
     def test_each_schema_name(self):
         for name, member in [
@@ -350,7 +358,9 @@ class CommandLineTest(unittest.TestCase):
 
     def test_schema_refuses_a_wrong_argument(self):
         self.assert_start_error(start("schema"), "saml-glovebox schema needs NAME")
-        self.assert_start_error(start("schema", "--x"), "saml-glovebox schema needs NAME")
+        self.assert_start_error(
+            start("schema", "--x"), "saml-glovebox schema needs NAME"
+        )
         self.assert_start_error(
             start("schema", "openrpc2"), "NAME of saml-glovebox schema must be"
         )
@@ -440,7 +450,8 @@ class KeyPairingTest(unittest.TestCase):
             descriptor = self.descriptor("enc.json", keys)
             result = check("--descriptor", descriptor, "--key", self.main.path)
             self.assert_error(
-                result, "saml-glovebox: descriptor-PAIR-02: the descriptor has an encryption"
+                result,
+                "saml-glovebox: descriptor-PAIR-02: the descriptor has an encryption",
             )
 
     def test_signing_certificate_with_no_key_is_permitted(self):
@@ -776,7 +787,7 @@ class DescriptorFileTest(unittest.TestCase):
         )
         # The directory of the process is not the base.
         status, error, _ = start(
-            "jsonrpc",
+            "sp",
             "check",
             "--descriptor",
             descriptor_file("other/sp.json", value),
@@ -1432,7 +1443,7 @@ class SettingsTest(unittest.TestCase):
                        "--response-encryption", "--response-encryption-algorithm",
                        "--response-key-transport", "--signature-rsa-padding",
                        "--decryption-signed-only", "--checks-enforce-audience",
-                       "--settings", "jsonrpc check"]:  # fmt: skip
+                       "--settings", "sp check"]:  # fmt: skip
             self.assertIn(option, output)
 
     def test_settings_schema_is_the_file_of_the_repository(self):
@@ -1529,7 +1540,9 @@ class MetadataDirectoryTest(unittest.TestCase):
         self.tmp = os.path.join(DIRECTORY, "tmp-" + self.id().split(".")[-1])
         os.makedirs(self.tmp)
         self.environment = {"TMPDIR": self.tmp}
-        self.parent = os.path.join(os.path.realpath(self.tmp), f"saml-glovebox-{os.getuid()}")
+        self.parent = os.path.join(
+            os.path.realpath(self.tmp), f"saml-glovebox-{os.getuid()}"
+        )
         self.default = os.path.join(self.parent, "metadata")
 
     def default_info(self):
@@ -1538,14 +1551,18 @@ class MetadataDirectoryTest(unittest.TestCase):
 
     def test_directory_that_does_not_exist(self):
         status, error, _ = start(
-            "jsonrpc", "check", *self.base, "--metadata-dir", "/no/such/directory"
+            mode_word(*self.base),
+            "check",
+            *self.base,
+            "--metadata-dir",
+            "/no/such/directory",
         )
         self.assertEqual(status, 2)
         self.assertIn("the metadata directory does not exist", error)
 
     def test_directory_that_is_a_file(self):
         status, error, _ = start(
-            "jsonrpc", "check", *self.base, "--metadata-dir", self.main.path
+            mode_word(*self.base), "check", *self.base, "--metadata-dir", self.main.path
         )
         self.assertEqual(status, 2)
         self.assertIn("is not a directory", error)
@@ -1554,7 +1571,9 @@ class MetadataDirectoryTest(unittest.TestCase):
         path = os.path.join(self.tmp, "shared")
         os.makedirs(path)
         os.chmod(path, 0o777)
-        status, error, _ = start("jsonrpc", "check", *self.base, "--metadata-dir", path)
+        status, error, _ = start(
+            mode_word(*self.base), "check", *self.base, "--metadata-dir", path
+        )
         self.assertEqual(status, 2)
         self.assertIn("other users can write", error)
 
@@ -1562,7 +1581,9 @@ class MetadataDirectoryTest(unittest.TestCase):
         path = os.path.join(self.tmp, "private")
         os.makedirs(path)
         os.chmod(path, 0o700)
-        status, error, _ = start("jsonrpc", "check", *self.base, "--metadata-dir", path)
+        status, error, _ = start(
+            mode_word(*self.base), "check", *self.base, "--metadata-dir", path
+        )
         self.assertEqual(status, 0, error)
 
     def test_default_directory_is_made_and_is_the_same_for_each_process(self):
@@ -1580,7 +1601,7 @@ class MetadataDirectoryTest(unittest.TestCase):
         os.makedirs(target)
         os.symlink(target, self.parent)
         status, error, _ = start(
-            "jsonrpc", "check", *self.base, environment=self.environment
+            mode_word(*self.base), "check", *self.base, environment=self.environment
         )
         self.assertEqual(status, 2)
         self.assertIn("is not a directory", error)
@@ -1592,7 +1613,7 @@ class MetadataDirectoryTest(unittest.TestCase):
             os.chmod(self.default, 0o700)
             os.chmod(path, 0o777)
             status, error, _ = start(
-                "jsonrpc", "check", *self.base, environment=self.environment
+                mode_word(*self.base), "check", *self.base, environment=self.environment
             )
             self.assertEqual(status, 2, path)
             self.assertIn("other users can write", error)
@@ -1604,7 +1625,7 @@ class MetadataDirectoryTest(unittest.TestCase):
         os.makedirs(self.default)
         os.chown(self.parent, 12345, 12345)
         status, error, _ = start(
-            "jsonrpc", "check", *self.base, environment=self.environment
+            mode_word(*self.base), "check", *self.base, environment=self.environment
         )
         self.assertEqual(status, 2)
         self.assertIn("a different user owns", error)
@@ -1628,7 +1649,7 @@ class MetadataTrustTest(unittest.TestCase):
         self.certificate = self.federation.path.replace(".key", ".crt")
 
     def start_error(self, *options):
-        status, error, _ = start("jsonrpc", "serve", *self.base, *options)
+        status, error, _ = start(mode_word(*self.base), "jsonrpc", *self.base, *options)
         self.assertEqual(status, 2, error)
         return error
 

@@ -10,8 +10,8 @@
 
 const std::vector<SchemaName> &schema_names() {
     static const std::vector<SchemaName> names = {
-        SchemaName::OPENRPC,         SchemaName::SETTINGS,         SchemaName::DESCRIPTOR,
-        SchemaName::PUBLISH_REQUEST, SchemaName::METADATA_METHODS, SchemaName::PUBLISH_METHODS,
+        SchemaName::OPENRPC,          SchemaName::SETTINGS,        SchemaName::DESCRIPTOR,
+        SchemaName::METADATA_METHODS, SchemaName::PUBLISH_METHODS,
     };
     return names;
 }
@@ -24,8 +24,6 @@ std::string_view schema_name_text(SchemaName name) {
         return "settings";
     case SchemaName::DESCRIPTOR:
         return "descriptor";
-    case SchemaName::PUBLISH_REQUEST:
-        return "publish-request";
     case SchemaName::METADATA_METHODS:
         return "metadata-methods";
     case SchemaName::PUBLISH_METHODS:
@@ -109,37 +107,6 @@ static const char *mode_description(Mode mode, ModeAction action) {
 const std::vector<CommandDefinition> &command_definitions() {
     static const std::vector<CommandDefinition> definitions = {
         {
-            .name = CommandName::JSONRPC_SERVE,
-            .words = {"jsonrpc", "serve"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = "Reads JSON-RPC 2.0 requests from stdin, one for each line, and writes\n"
-                           "the responses to stdout.",
-        },
-        {
-            .name = CommandName::JSONRPC_CHECK,
-            .words = {"jsonrpc", "check"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description =
-                "Does the start of jsonrpc serve: examines the settings, the descriptor\n"
-                "and the keys, and stops.",
-        },
-        {
-            .name = CommandName::JSONRPC_SELF_TEST,
-            .words = {"jsonrpc", "self-test"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = "Does the start of jsonrpc serve, verifies a fixed signature and signs\n"
-                           "one message with the local key, and stops.",
-        },
-        {
             .name = CommandName::SP_JSONRPC,
             .words = {"sp", "jsonrpc"},
             .argument = "",
@@ -178,6 +145,102 @@ const std::vector<CommandDefinition> &command_definitions() {
                            "signs the root, checks the result and writes the XML to stdout.\n"
                            "The key and conforms_to give the signature method. It reads no\n"
                            "settings.",
+        },
+        {
+            .name = CommandName::METADATA_JSONRPC,
+            .words = {"metadata", "jsonrpc"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::METADATA_SETTINGS,
+            .options = {},
+            .description = "The keyless metadata mode. It reads JSON-RPC 2.0 requests from\n"
+                           "stdin and writes the responses to stdout.",
+        },
+        {
+            .name = CommandName::METADATA_CHECK,
+            .words = {"metadata", "check"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::METADATA_SETTINGS,
+            .options = {},
+            .description = "Checks the metadata mode settings and stops. It reads no request.",
+        },
+        {
+            .name = CommandName::PUBLISH_JSONRPC,
+            .words = {"publish", "jsonrpc"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options =
+                {
+                    {
+                        .name = "--key",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The PEM private key of the publisher.",
+                    },
+                    {
+                        .name = "--certificate",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The certificate of the publisher key.",
+                    },
+                },
+            .description = "The publisher mode. It reads JSON-RPC 2.0 requests from stdin and\n"
+                           "writes the responses to stdout.",
+        },
+        {
+            .name = CommandName::PUBLISH_CHECK,
+            .words = {"publish", "check"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options =
+                {
+                    {
+                        .name = "--key",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The PEM private key of the publisher.",
+                    },
+                    {
+                        .name = "--certificate",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The certificate of the publisher key.",
+                    },
+                },
+            .description = "Checks the publisher mode key and certificate and stops.",
+        },
+        {
+            .name = CommandName::PUBLISH_SELF_TEST,
+            .words = {"publish", "self-test"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options =
+                {
+                    {
+                        .name = "--key",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The PEM private key of the publisher.",
+                    },
+                    {
+                        .name = "--certificate",
+                        .value = "FILE",
+                        .count = OptionCount::REQUIRED,
+                        .choices = {},
+                        .description = "The certificate of the publisher key.",
+                    },
+                },
+            .description = "Checks the publisher mode and signs and verifies a fixed document\n"
+                           "with the publisher key and certificate.",
         },
         {
             .name = CommandName::IDP_JSONRPC,
@@ -228,128 +291,9 @@ const std::vector<CommandDefinition> &command_definitions() {
             .options = {},
             .description =
                 "Writes a JSON Schema that the executable has: openrpc is the interface\n"
-                "of jsonrpc serve (the method rpc.discover gives it too), settings is\n"
-                "the settings file, descriptor is the descriptor file, publish-request is\n"
-                "the request of feed verify and publish, metadata-methods has the\n"
-                "parameters of feed.verify and publish-methods has the parameters of\n"
-                "descriptor.sign.",
-        },
-        {
-            .name = CommandName::FEED_VERIFY,
-            .words = {"feed", "verify"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options =
-                {
-                    {
-                        .name = "--request",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The request (schema publish-request).",
-                    },
-                    {
-                        .name = "--url",
-                        .value = "URL",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The URL of a source of the request.",
-                    },
-                    {
-                        .name = "--body",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The downloaded body of the source.",
-                    },
-                    {
-                        .name = "--verified",
-                        .value = "DIR",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The directory of the verified bodies.",
-                    },
-                    {
-                        .name = "--now",
-                        .value = "TIME",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "The present time as an absolute UTC time. Default: the\n"
-                                       "      system clock.",
-                    },
-                },
-            .description = "Stage A of the publication: verifies one body of one feed and writes\n"
-                           "the result to the directory of the verified bodies.",
-        },
-        {
-            .name = CommandName::PUBLISH,
-            .words = {"publish"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options =
-                {
-                    {
-                        .name = "--request",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The request (schema publish-request).",
-                    },
-                    {
-                        .name = "--downloads",
-                        .value = "DIR",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The directory of the downloaded bodies.",
-                    },
-                    {
-                        .name = "--verified",
-                        .value = "DIR",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The directory of the verified bodies.",
-                    },
-                    {
-                        .name = "--now",
-                        .value = "TIME",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "The present time as an absolute UTC time. Default: the\n"
-                                       "      system clock.",
-                    },
-                    {
-                        .name = "--key",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The PEM private key of the publisher.",
-                    },
-                    {
-                        .name = "--certificate",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The certificate of the publisher key.",
-                    },
-                    {
-                        .name = "--out",
-                        .value = "DIR",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The output directory.",
-                    },
-                    {
-                        .name = "--channel",
-                        .value = "NAME",
-                        .count = OptionCount::REPEATED,
-                        .choices = {},
-                        .description = "A channel of the request to publish. None: each channel.",
-                    },
-                },
-            .description = "Stage B of the publication: the signed descriptors and the manifest\n"
-                           "of each channel, from verified bodies only.",
+                "(the method rpc.discover gives it too), settings is the settings file,\n"
+                "descriptor is the descriptor file, metadata-methods has the parameters\n"
+                "of feed.verify and publish-methods has the parameters of descriptor.sign.",
         },
         {
             .name = CommandName::SQL_MIGRATIONS,
@@ -463,13 +407,21 @@ static const CommandDefinition &definition_at_start(const std::vector<std::strin
         throw StartError{"the command line has no command"};
     }
     std::vector<std::string> next_words;
+    const CommandDefinition *best = nullptr;
     for (const CommandDefinition &definition : command_definitions()) {
-        if (starts_with_words(arguments, definition)) {
-            return definition;
+        bool matches = starts_with_words(arguments, definition);
+        if (matches && (best == nullptr || definition.words.size() > best->words.size())) {
+            best = &definition;
         }
-        if (definition.words.size() > 1 && definition.words[0] == arguments[0]) {
-            next_words.push_back(definition.words[1]);
+        if (definition.words.size() > 1 && definition.words[0] == arguments[0] &&
+            (!matches || definition.words.size() > 1)) {
+            if (!matches) {
+                next_words.push_back(definition.words[1]);
+            }
         }
+    }
+    if (best != nullptr) {
+        return *best;
     }
     if (!next_words.empty()) {
         throw StartError{arguments[0] + " needs one of the commands: " + choices_text(next_words)};
@@ -560,19 +512,6 @@ static int64_t time_option(const std::string &text, const std::string &name) {
     return seconds.value();
 }
 
-// The --now of a command, or the system clock.
-static int64_t now_option(const ListedOptions &options) {
-    if (!options.contains("--now")) {
-        return now_seconds();
-    }
-    return time_option(one_value(options, "--now"), "--now");
-}
-
-// The --now of a command as a system time.
-static std::chrono::sys_seconds run_time(const ListedOptions &options) {
-    return std::chrono::sys_seconds(std::chrono::seconds(now_option(options)));
-}
-
 // The time of --valid-until, in seconds since 1970 (UTC). Throws StartError if it is not an
 // absolute UTC time with no leap second, in the future and at most 366 days ahead.
 static int64_t valid_until_seconds(const std::string &text, int64_t now) {
@@ -584,14 +523,6 @@ static int64_t valid_until_seconds(const std::string &text, int64_t now) {
         throw StartError{"--valid-until must be at most 366 days after the start"};
     }
     return seconds;
-}
-
-// The values of a REPEATED option: empty if `options` does not have it.
-static std::vector<std::string> all_values(const ListedOptions &options, const std::string &name) {
-    if (!options.contains(name)) {
-        return {};
-    }
-    return options.at(name);
 }
 
 // The MigrationsFormat of the option --format. No option: SQL.
@@ -645,6 +576,32 @@ Command parse_command(const std::vector<std::string> &arguments) {
     }
 
     switch (definition.name) {
+    case CommandName::METADATA_JSONRPC:
+    case CommandName::METADATA_CHECK: {
+        return MetadataRun{
+            .name = definition.name,
+            .action = definition.name == CommandName::METADATA_CHECK ? ModeAction::CHECK
+                                                                     : ModeAction::SERVE,
+            .settings = read_metadata_settings(rest),
+        };
+    }
+    case CommandName::PUBLISH_JSONRPC:
+    case CommandName::PUBLISH_CHECK:
+    case CommandName::PUBLISH_SELF_TEST: {
+        ListedOptions options = read_listed_options(definition, rest);
+        ModeAction action = ModeAction::SERVE;
+        if (definition.name == CommandName::PUBLISH_CHECK) {
+            action = ModeAction::CHECK;
+        } else if (definition.name == CommandName::PUBLISH_SELF_TEST) {
+            action = ModeAction::SELF_TEST;
+        }
+        return PublishRun{
+            .name = definition.name,
+            .action = action,
+            .key = one_value(options, "--key"),
+            .certificate = one_value(options, "--certificate"),
+        };
+    }
     case CommandName::SP_JSONRPC:
     case CommandName::SP_CHECK:
     case CommandName::SP_SELF_TEST:
@@ -671,7 +628,8 @@ Command parse_command(const std::vector<std::string> &arguments) {
     case CommandName::SP_SIGN_METADATA:
     case CommandName::IDP_SIGN_METADATA: {
         ListedOptions options = read_listed_options(definition, rest);
-        int64_t now = now_option(options);
+        int64_t now = options.contains("--now") ? time_option(one_value(options, "--now"), "--now")
+                                                : now_seconds();
         return ModeSignMetadata{
             .name = definition.name,
             .mode = definition.name == CommandName::SP_SIGN_METADATA ? Mode::SP : Mode::IDP,
@@ -681,39 +639,10 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .now = now,
         };
     }
-    case JsonrpcServe::name:
-        return JsonrpcServe{.settings = read_settings(rest)};
-    case JsonrpcCheck::name:
-        return JsonrpcCheck{.settings = read_settings(rest)};
-    case JsonrpcSelfTest::name:
-        return JsonrpcSelfTest{.settings = read_settings(rest)};
     case PrintSchema::name: {
         SchemaName schema = schema_name_from_text(read_argument(definition, rest));
         read_listed_options(definition, rest);
         return PrintSchema{.schema = schema};
-    }
-    case FeedVerify::name: {
-        ListedOptions options = read_listed_options(definition, rest);
-        return FeedVerify{
-            .request = one_value(options, "--request"),
-            .url = one_value(options, "--url"),
-            .body = one_value(options, "--body"),
-            .verified = one_value(options, "--verified"),
-            .now = run_time(options),
-        };
-    }
-    case Publish::name: {
-        ListedOptions options = read_listed_options(definition, rest);
-        return Publish{
-            .request = one_value(options, "--request"),
-            .downloads = one_value(options, "--downloads"),
-            .verified = one_value(options, "--verified"),
-            .key = one_value(options, "--key"),
-            .certificate = one_value(options, "--certificate"),
-            .out = one_value(options, "--out"),
-            .channels = all_values(options, "--channel"),
-            .now = run_time(options),
-        };
     }
     case PrintMigrations::name:
         return PrintMigrations{.format = migrations_format(read_listed_options(definition, rest))};
@@ -743,6 +672,9 @@ static std::string usage_text(const CommandDefinition &definition) {
     switch (definition.source) {
     case OptionSource::SETTINGS:
         text += " --descriptor FILE --key FILE [OPTION VALUE ...]";
+        break;
+    case OptionSource::METADATA_SETTINGS:
+        text += " [OPTION VALUE ...]";
         break;
     case OptionSource::LISTED:
         break;
@@ -810,6 +742,7 @@ std::string help_text(std::optional<CommandName> command) {
         text += "\n" + details_text(definition);
         switch (definition.source) {
         case OptionSource::SETTINGS:
+        case OptionSource::METADATA_SETTINGS:
             has_settings = true;
             break;
         case OptionSource::LISTED:

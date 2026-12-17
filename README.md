@@ -28,9 +28,9 @@ typed Python client.
 
 ```sh
 saml-glovebox help
-saml-glovebox jsonrpc check --descriptor sp.json --key sp.key --metadata-trust source
-saml-glovebox jsonrpc self-test --descriptor sp.json --key sp.key --metadata-trust source
-echo '{"jsonrpc":"2.0","id":1,"method":"process.info"}' | saml-glovebox jsonrpc serve --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox sp check --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --key sp.key --metadata-trust source
+echo '{"jsonrpc":"2.0","id":1,"method":"process.info"}' | saml-glovebox sp jsonrpc --descriptor sp.json --key sp.key --metadata-trust source
 ```
 
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID

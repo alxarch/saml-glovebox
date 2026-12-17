@@ -12,8 +12,7 @@ WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
   -Wnull-dereference -Wimplicit-fallthrough -Werror -Wno-c23-extensions \
   -Wno-missing-designated-field-initializers
 # -Wno-c23-extensions: src/embedded.cpp uses #embed to put openrpc.json, descriptor.schema.json,
-# settings.schema.json, sql/replay/0001_replay.sql, publish-request.schema.json,
-# metadata-methods.schema.json and publish-methods.schema.json in the executable, and the
+# settings.schema.json, sql/replay/0001_replay.sql, metadata-methods.schema.json and publish-methods.schema.json in the executable, and the
 # test files use it for the fixtures under src/testing/fixtures/.
 # #embed is in the C23 and C++26 standards, and clang has it for C++23 as an extension.
 # -Wno-missing-designated-field-initializers: a struct is made with its field names
@@ -136,8 +135,7 @@ build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
 	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
 
 # src/embedded.cpp has the bytes of openrpc.json, descriptor.schema.json,
-# settings.schema.json, sql/replay/0001_replay.sql, publish-request.schema.json,
-# metadata-methods.schema.json and publish-methods.schema.json (#embed).
+# settings.schema.json, sql/replay/0001_replay.sql, metadata-methods.schema.json and publish-methods.schema.json (#embed).
 # ccache 4.11 does not read the files of #embed and can give an object with the old bytes,
 # so this one small file compiles with no launcher.
 build/embedded.o: override COMPILER_LAUNCHER :=

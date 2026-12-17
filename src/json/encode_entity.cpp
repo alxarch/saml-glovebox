@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../entity_facts.hpp"
+#include "../publication.hpp"
 #include "../refusal.hpp"
 #include "descriptor_parts.hpp"
 
@@ -104,7 +105,7 @@ static yyjson_mut_val *sp_role_value(yyjson_mut_doc *doc, const PublishedRole &r
 
 // The members of the entity level are the same in the descriptors of the two roles: the
 // file has those of the first role of EntityRoles.
-std::string encode_entity_file(const EntityFacts &facts) {
+yyjson_mut_val *entity_file_value(yyjson_mut_doc *doc, const EntityFacts &facts) {
     const PublishedRole *idp = nullptr;
     const PublishedRole *sp = nullptr;
     // One branch for each case of EntityRoles.
@@ -122,43 +123,105 @@ std::string encode_entity_file(const EntityFacts &facts) {
         first = sp;
     }
     const SamlForm &form = first->descriptor.form;
-    MutDoc doc = new_document();
-    yyjson_mut_val *file = yyjson_mut_obj(doc.get());
-    put_integer(doc.get(), file, "version", ENTITY_FILE_VERSION);
-    // The protocol of the entity: EntityFacts is a SAML entity.
-    put_text(doc.get(), file, "protocol", "saml");
-    put_text(doc.get(), file, "entity_id", entity_id_of(form));
+    yyjson_mut_val *file = yyjson_mut_obj(doc);
+    put_integer(doc, file, "version", ENTITY_FILE_VERSION);
+    put_text(doc, file, "protocol", "saml");
+    put_text(doc, file, "entity_id", entity_id_of(form));
     const std::optional<Organization> &organization = organization_of(form);
     if (organization.has_value()) {
-        put_value(doc.get(), file, "organization",
-                  organization_value(doc.get(), organization.value()));
+        put_value(doc, file, "organization", organization_value(doc, organization.value()));
     }
     const std::optional<Contacts> &contacts = contacts_of(form);
     if (contacts.has_value()) {
-        put_list(doc.get(), file, "contacts", contacts_value(doc.get(), contacts.value()));
+        put_list(doc, file, "contacts", contacts_value(doc, contacts.value()));
     }
     const std::optional<Registration> &registration = registration_of(form);
     if (registration.has_value()) {
-        put_value(doc.get(), file, "registration",
-                  registration_value(doc.get(), registration.value()));
+        put_value(doc, file, "registration", registration_value(doc, registration.value()));
     }
     const std::optional<EntityAttributes> &attributes = entity_attributes_of(form);
     if (attributes.has_value()) {
-        put_list(doc.get(), file, "entity_attributes",
-                 entity_attributes_value(doc.get(), attributes.value()));
+        put_list(doc, file, "entity_attributes", entity_attributes_value(doc, attributes.value()));
     }
     const std::optional<AlgorithmSupport> &algorithms = algorithm_support_of(form);
     if (algorithms.has_value()) {
-        put_value(doc.get(), file, "algorithm_support",
-                  algorithm_support_value(doc.get(), algorithms.value()));
+        put_value(doc, file, "algorithm_support", algorithm_support_value(doc, algorithms.value()));
     }
     if (idp != nullptr) {
-        put_value(doc.get(), file, "idp", idp_role_value(doc.get(), *idp));
+        put_value(doc, file, "idp", idp_role_value(doc, *idp));
     }
     if (sp != nullptr) {
-        put_value(doc.get(), file, "sp", sp_role_value(doc.get(), *sp));
+        put_value(doc, file, "sp", sp_role_value(doc, *sp));
     }
+    return file;
+}
+
+std::string encode_entity_file(const EntityFacts &facts) {
+    MutDoc doc = new_document();
+    yyjson_mut_val *file = entity_file_value(doc.get(), facts);
     std::optional<std::string> text = write_document(doc.get(), file);
+    if (!text.has_value()) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::JSON,
+            .message = "a JSON file cannot be written",
+        };
+    }
+    return text.value() + "\n";
+}
+
+} // namespace json
+
+namespace json {
+
+namespace {
+
+yyjson_mut_val *publication_value(yyjson_mut_doc *doc, const PublicationInfoParams &publication) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "publisher", publication.publisher);
+    put_value(doc, object, "creation_instant",
+              publication.creation_instant.has_value()
+                  ? text_value(doc, publication.creation_instant.value())
+                  : yyjson_mut_null(doc));
+    put_value(doc, object, "publication_id",
+              publication.publication_id.has_value()
+                  ? text_value(doc, publication.publication_id.value())
+                  : yyjson_mut_null(doc));
+    return object;
+}
+
+} // namespace
+
+std::string encode_descriptor_sign_sidecar(const std::string &signed_sha256,
+                                           const std::string &valid_until,
+                                           const std::string &certificate_sha256,
+                                           const std::string &certificate_not_after,
+                                           const std::optional<PublicationInfoParams> &removed,
+                                           const EntityFacts &facts,
+                                           const std::vector<PublishedLogo> &logos) {
+    MutDoc holder = new_document();
+    yyjson_mut_doc *doc = holder.get();
+    yyjson_mut_val *sidecar = yyjson_mut_obj(doc);
+    put_text(doc, sidecar, "signed_sha256", signed_sha256);
+    put_text(doc, sidecar, "valid_until", valid_until);
+    put_text(doc, sidecar, "certificate_sha256", certificate_sha256);
+    put_text(doc, sidecar, "certificate_not_after", certificate_not_after);
+    if (removed.has_value()) {
+        put_value(doc, sidecar, "removed_publication",
+                  publication_value(doc, removed.value()));
+    } else {
+        put_value(doc, sidecar, "removed_publication", yyjson_mut_null(doc));
+    }
+    put_value(doc, sidecar, "facts", entity_file_value(doc, facts));
+    yyjson_mut_val *logo_array = yyjson_mut_arr(doc);
+    for (const PublishedLogo &logo : logos) {
+        yyjson_mut_val *item = yyjson_mut_obj(doc);
+        put_text(doc, item, "path", logo.path);
+        put_text(doc, item, "text", logo.text);
+        yyjson_mut_arr_append(logo_array, item);
+    }
+    put_value(doc, sidecar, "logos", logo_array);
+    std::optional<std::string> text = write_document(doc, sidecar, YYJSON_WRITE_PRETTY_TWO_SPACES);
     if (!text.has_value()) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,

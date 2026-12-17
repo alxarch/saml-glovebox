@@ -35,12 +35,17 @@ from .models import (
     AuthnRequestOptions,
     Binding,
     DecodedAuthnRequest,
+    DescriptorSignParams,
+    DescriptorSignResult,
     Element,
     EncodedMessage,
     EncodedPostMessage,
     EncodedRedirectMessage,
     ErrorData,
     ExtensionName,
+    FeedSource,
+    FeedVerifyParams,
+    FeedVerifyResult,
     IncomingMessage,
     LogoutRequestCreateParams,
     LogoutRequestVerifyParams,
@@ -48,9 +53,11 @@ from .models import (
     LogoutResponseVerifyParams,
     MetadataDescribeParams,
     MetadataDescription,
+    Mdrpi,
     NameId,
     PostMessage,
     ProcessInfo,
+    PublicationInfo,
     ReplayContract,
     ReplayEntry,
     Requirement,
@@ -330,6 +337,10 @@ class GloveboxClient:
                 if params is None
                 else params.model_dump(mode="json", exclude_none=True, by_alias=True)
             )
+            if params is not None:
+                for name, field in type(params).model_fields.items():
+                    if field.is_required() and getattr(params, name) is None:
+                        values[name] = None
             if not values:
                 values = None
             result = self.transport.call(method, values, remaining, validate=validate)
@@ -558,6 +569,54 @@ class GloveboxClient:
         """
         deadline = Deadline.after(self.timeout)
         return self._typed("metadata.self", None, SelfMetadata, deadline)
+
+    def verify_feed(
+        self,
+        *,
+        version: int,
+        input: str,
+        out_dir: str,
+        source: FeedSource,
+    ) -> FeedVerifyResult:
+        """Verifies one feed body and writes its CAS bundle (`feed.verify`)."""
+        deadline = Deadline.after(self.timeout)
+        params = _params(
+            FeedVerifyParams,
+            version=version,
+            input=input,
+            out_dir=out_dir,
+            source=source,
+        )
+        return self._typed("feed.verify", params, FeedVerifyResult, deadline)
+
+    def sign_descriptor(
+        self,
+        *,
+        version: int,
+        input: str,
+        out_dir: str,
+        now: str,
+        max_valid_until: str,
+        signature_method: str,
+        mdrpi: Optional[Mdrpi],
+        feed_publication: Optional[PublicationInfo],
+        assets_base_url: Optional[str],
+    ) -> DescriptorSignResult:
+        """Changes and signs one descriptor XML document (`descriptor.sign`)."""
+        deadline = Deadline.after(self.timeout)
+        params = _params(
+            DescriptorSignParams,
+            version=version,
+            input=input,
+            out_dir=out_dir,
+            now=now,
+            max_valid_until=max_valid_until,
+            signature_method=signature_method,
+            mdrpi=mdrpi,
+            feed_publication=feed_publication,
+            assets_base_url=assets_base_url,
+        )
+        return self._typed("descriptor.sign", params, DescriptorSignResult, deadline)
 
 
 class ReplayProtectedResponse(VerifiedResponse):

@@ -170,9 +170,12 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
     put_text(doc, result, "name", info.name);
     put_text(doc, result, "version", info.version);
     put_text(doc, result, "interface", info.interface);
+    put_text(doc, result, "mode", info.mode);
     put_value(doc, result, "libraries", libraries_value(doc, info.libraries));
     put_value(doc, result, "limits", limits_value(doc, info));
-    put_value(doc, result, "entity", entity_value(doc, info));
+    if (info.has_entity) {
+        put_value(doc, result, "entity", entity_value(doc, info));
+    }
     put_text(doc, result, "metadata_dir", info.metadata_dir);
     put_integer(doc, result, "metadata_max_age_seconds", info.metadata_max_age_seconds);
     put_text(doc, result, "metadata_trust", info.metadata_trust);
@@ -182,6 +185,7 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
     put_value(doc, result, "profile", profile_value(doc, info.profile));
     put_texts(doc, result, "methods", info.methods);
     return result_response(doc, id, result);
+}
 }
 
 } // namespace json

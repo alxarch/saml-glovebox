@@ -48,6 +48,16 @@
               "type": "string",
               "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
             },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "sp",
+                "idp",
+                "metadata",
+                "publish"
+              ],
+              "description": "The role mode of the process."
+            },
             "libraries": {
               "type": "object",
               "description": "The versions of the libraries.",
@@ -138,7 +148,8 @@
               ]
             },
             "entity": {
-              "$ref": "#/components/schemas/LocalEntity"
+              "$ref": "#/components/schemas/LocalEntity",
+              "description": "The local entity of a process with a descriptor. It is not present in the metadata and publish modes."
             },
             "metadata_dir": {
               "type": "string",
@@ -349,8 +360,8 @@
             "name",
             "version",
             "interface",
+            "mode",
             "limits",
-            "entity",
             "metadata_dir",
             "metadata_max_age_seconds",
             "methods",
@@ -471,7 +482,8 @@
                 "contract_version": 1,
                 "schema_version": 1,
                 "function_version": 1
-              }
+              },
+              "mode": "sp"
             }
           }
         }
@@ -814,6 +826,9 @@
         },
         {
           "name": "idp"
+        },
+        {
+          "name": "sp"
         }
       ],
       "paramStructure": "by-name",
@@ -923,6 +938,9 @@
         },
         {
           "name": "sp"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",
@@ -1295,6 +1313,9 @@
         },
         {
           "name": "sp"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",
@@ -1419,6 +1440,9 @@
         },
         {
           "name": "idp"
+        },
+        {
+          "name": "sp"
         }
       ],
       "paramStructure": "by-name",
@@ -1777,6 +1801,351 @@
               "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<md:EntityDescriptor ...>...</md:EntityDescriptor>\n",
               "valid_until": "2026-12-01T11:00:00Z",
               "sha256": "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "feed.verify",
+      "summary": "Verify one feed body and write its CAS bundle",
+      "description": "Verifies one feed body with the pinned certificates or the configured trust, extracts each descriptor, and writes a content-addressed bundle under out_dir. It has no clock and no private key.",
+      "tags": [
+        {
+          "name": "metadata"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "version",
+          "description": "The version of the parameters.",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "const": 1,
+            "description": "The version of the parameters."
+          }
+        },
+        {
+          "name": "input",
+          "description": "The feed XML body.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "An absolute path to a regular file or directory.",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "out_dir",
+          "description": "The content-addressed output directory.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "An absolute path to a regular file or directory.",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "source",
+          "description": "The source metadata and its trust decision.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/FeedSource"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/FeedVerifyResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Malformed"
+        },
+        {
+          "$ref": "#/components/errors/Signature"
+        },
+        {
+          "$ref": "#/components/errors/Condition"
+        }
+      ],
+      "examples": [
+        {
+          "name": "signed",
+          "summary": "A signed feed",
+          "params": [
+            {
+              "name": "version",
+              "value": 1
+            },
+            {
+              "name": "input",
+              "value": "/var/lib/mdx/downloads/bodies/abc.xml"
+            },
+            {
+              "name": "out_dir",
+              "value": "/var/lib/mdx/cas"
+            },
+            {
+              "name": "source",
+              "value": {
+                "url": "https://feed.example.org/feed.xml",
+                "trust": {
+                  "mode": "signature",
+                  "certificates": [
+                    "-----BEGIN CERTIFICATE-----\nMIIB..."
+                  ],
+                  "require_valid_until": true
+                }
+              }
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "version": 1,
+              "body_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+              "verify_key": "1111111111111111111111111111111111111111111111111111111111111111",
+              "out": "feeds/0000000000000000000000000000000000000000000000000000000000000000/1111111111111111111111111111111111111111111111111111111111111111",
+              "descriptor_count": 12,
+              "descriptors_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "verified_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+              "feed_valid_until": "2026-12-13T12:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "descriptor.sign",
+      "summary": "Change and sign one descriptor XML document",
+      "description": "Changes one descriptor XML document for publication, signs the root with the publisher key, checks the signed output, and writes a content-addressed bundle under out_dir. The publisher key and certificate come from the process arguments.",
+      "tags": [
+        {
+          "name": "publish"
+        }
+      ],
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "version",
+          "description": "The version of the parameters.",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "const": 1,
+            "description": "The version of the parameters."
+          }
+        },
+        {
+          "name": "input",
+          "description": "The descriptor XML input file.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "An absolute path to a regular file or directory.",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "out_dir",
+          "description": "The content-addressed output directory.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "An absolute path to a regular file or directory.",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "now",
+          "description": "The time of the run.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "An absolute UTC time with whole seconds.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          }
+        },
+        {
+          "name": "max_valid_until",
+          "description": "The upper limit for validUntil.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "An absolute UTC time with whole seconds.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          }
+        },
+        {
+          "name": "signature_method",
+          "description": "The signature method of the publisher signature.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "The signature method.",
+            "enum": [
+              "rsa-sha256",
+              "rsa-pss-sha256",
+              "ecdsa-sha256"
+            ]
+          }
+        },
+        {
+          "name": "mdrpi",
+          "description": "The MDRPI publication data, or null.",
+          "required": true,
+          "schema": {
+            "description": "The MDRPI publication data, or null.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Mdrpi"
+              },
+              {
+                "type": "null",
+                "description": "No MDRPI publication data."
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed_publication",
+          "description": "The PublicationInfo of the feed root, or null.",
+          "required": true,
+          "schema": {
+            "description": "The PublicationInfo of the feed root, or null.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicationInfo"
+              },
+              {
+                "type": "null",
+                "description": "No feed publication."
+              }
+            ]
+          }
+        },
+        {
+          "name": "assets_base_url",
+          "description": "The URL under which the release server serves logos, or null.",
+          "required": true,
+          "schema": {
+            "description": "The URL under which the release server serves logos, or null.",
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "The URL under which the release server serves logos.",
+                "minLength": 10,
+                "maxLength": 1024,
+                "pattern": "^https?://[^/?#\\s][^?#\\s]*/$"
+              },
+              {
+                "type": "null",
+                "description": "No assets base URL."
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/DescriptorSignResult"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/Limit"
+        },
+        {
+          "$ref": "#/components/errors/Malformed"
+        },
+        {
+          "$ref": "#/components/errors/Signature"
+        },
+        {
+          "$ref": "#/components/errors/Condition"
+        },
+        {
+          "$ref": "#/components/errors/Unsupported"
+        }
+      ],
+      "examples": [
+        {
+          "name": "sign",
+          "summary": "Sign one descriptor",
+          "params": [
+            {
+              "name": "version",
+              "value": 1
+            },
+            {
+              "name": "input",
+              "value": "/var/lib/mdx/cas/feeds/abc/def/descriptors/0123.xml"
+            },
+            {
+              "name": "out_dir",
+              "value": "/var/lib/mdx/cas"
+            },
+            {
+              "name": "now",
+              "value": "2026-12-09T12:00:00Z"
+            },
+            {
+              "name": "max_valid_until",
+              "value": "2026-12-13T12:00:00Z"
+            },
+            {
+              "name": "signature_method",
+              "value": "rsa-sha256"
+            },
+            {
+              "name": "mdrpi",
+              "value": {
+                "publisher": "https://mdq.example.org/",
+                "creation_instant": "2026-12-09T12:00:00Z",
+                "publication_id": "20261209T120000Z-0123456789ab-01234567"
+              }
+            },
+            {
+              "name": "feed_publication",
+              "value": {
+                "publisher": "https://feed.example.org/",
+                "creation_instant": "2026-12-08T12:00:00Z",
+                "publication_id": "20261208T120000Z-feed"
+              }
+            },
+            {
+              "name": "assets_base_url",
+              "value": "https://mdq.example.org/channel/default/logos/"
+            }
+          ],
+          "result": {
+            "name": "result",
+            "value": {
+              "version": 1,
+              "descriptor_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+              "certificate_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+              "sign_inputs_key": "6666666666666666666666666666666666666666666666666666666666666666",
+              "out": "signatures/4444444444444444444444444444444444444444444444444444444444444444/6666666666666666666666666666666666666666666666666666666666666666",
+              "signed_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "valid_until": "2026-12-13T12:00:00Z",
+              "result_sha256": "8888888888888888888888888888888888888888888888888888888888888888"
             }
           }
         }
@@ -5580,6 +5949,303 @@
           "id",
           "issue_instant"
         ]
+      },
+      "SignatureTrust": {
+        "type": "object",
+        "description": "The root of the feed must have a signature that verifies with one of the pinned certificates.",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "certificates",
+          "require_valid_until"
+        ],
+        "properties": {
+          "mode": {
+            "const": "signature",
+            "description": "The trust mode."
+          },
+          "certificates": {
+            "type": "array",
+            "description": "The pinned certificates.",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "description": "One X.509 certificate in PEM text.",
+              "minLength": 1,
+              "maxLength": 65536,
+              "pattern": "^-----BEGIN CERTIFICATE-----"
+            }
+          },
+          "require_valid_until": {
+            "type": "boolean",
+            "description": "Refuse a feed whose root has no validUntil attribute."
+          }
+        }
+      },
+      "ConfiguredTrust": {
+        "type": "object",
+        "description": "The operator vouches for the source. The executable examines no feed signature.",
+        "additionalProperties": false,
+        "required": [
+          "mode",
+          "require_valid_until"
+        ],
+        "properties": {
+          "mode": {
+            "const": "configured",
+            "description": "The trust mode."
+          },
+          "require_valid_until": {
+            "type": "boolean",
+            "description": "Refuse a feed whose root has no validUntil attribute."
+          }
+        }
+      },
+      "FeedSource": {
+        "type": "object",
+        "description": "The source metadata and its trust decision.",
+        "additionalProperties": false,
+        "required": [
+          "url",
+          "trust"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The URL of a feed, as bytes. The executable does not fetch it.",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^(https?|file)://[^\\s]+$"
+          },
+          "trust": {
+            "description": "The trust decision of the feed.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignatureTrust"
+              },
+              {
+                "$ref": "#/components/schemas/ConfiguredTrust"
+              }
+            ]
+          }
+        }
+      },
+      "FeedVerifyResult": {
+        "type": "object",
+        "description": "The small summary of a feed body in the CAS.",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "body_sha256",
+          "verify_key",
+          "out",
+          "descriptor_count",
+          "descriptors_sha256",
+          "verified_sha256",
+          "feed_valid_until"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1,
+            "description": "The version of the result."
+          },
+          "body_sha256": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "verify_key": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "out": {
+            "type": "string",
+            "description": "The path of the bundle, relative to out_dir."
+          },
+          "descriptor_count": {
+            "type": "integer",
+            "description": "The number of descriptors in the bundle.",
+            "minimum": 0
+          },
+          "descriptors_sha256": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "verified_sha256": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "feed_valid_until": {
+            "description": "The validUntil of the root of the feed, or null.",
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "An absolute UTC time with whole seconds.",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+              },
+              {
+                "type": "null",
+                "description": "No validUntil."
+              }
+            ]
+          }
+        }
+      },
+      "Mdrpi": {
+        "type": "object",
+        "description": "The MDRPI publication data that the publisher adds to each descriptor.",
+        "additionalProperties": false,
+        "required": [
+          "publisher",
+          "creation_instant",
+          "publication_id"
+        ],
+        "properties": {
+          "publisher": {
+            "type": "string",
+            "description": "A non-empty text value of at most 1024 bytes.",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "creation_instant": {
+            "type": "string",
+            "description": "An absolute UTC time with whole seconds.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          },
+          "publication_id": {
+            "type": "string",
+            "description": "A non-empty text value of at most 1024 bytes.",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        }
+      },
+      "PublicationInfo": {
+        "type": "object",
+        "description": "The mdrpi:PublicationInfo that the executable read from the root of the feed.",
+        "additionalProperties": false,
+        "required": [
+          "publisher",
+          "creation_instant",
+          "publication_id"
+        ],
+        "properties": {
+          "publisher": {
+            "type": "string",
+            "description": "A non-empty text value of at most 1024 bytes.",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "creation_instant": {
+            "description": "The creation instant, or null.",
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "A non-empty text value of at most 1024 bytes.",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              {
+                "type": "null",
+                "description": "No creation instant."
+              }
+            ]
+          },
+          "publication_id": {
+            "description": "The publication ID, or null.",
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "A non-empty text value of at most 1024 bytes.",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              {
+                "type": "null",
+                "description": "No publication ID."
+              }
+            ]
+          }
+        }
+      },
+      "DescriptorSignResult": {
+        "type": "object",
+        "description": "The small summary of a signed descriptor in the CAS.",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "descriptor_sha256",
+          "certificate_sha256",
+          "sign_inputs_key",
+          "out",
+          "signed_sha256",
+          "valid_until",
+          "result_sha256"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "const": 1,
+            "description": "The version of the result."
+          },
+          "descriptor_sha256": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "certificate_sha256": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sign_inputs_key": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "out": {
+            "type": "string",
+            "description": "The path of the bundle, relative to out_dir."
+          },
+          "signed_sha256": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "valid_until": {
+            "type": "string",
+            "description": "An absolute UTC time with whole seconds.",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          },
+          "result_sha256": {
+            "type": "string",
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
       }
     },
     "errors": {

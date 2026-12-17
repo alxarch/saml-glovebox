@@ -228,3 +228,51 @@ void start_process(const Settings &settings, Mode mode) {
     state.metadata_directory = open_metadata_dir(state.metadata_dir);
     state.metadata_trust = load_certificate_files(state.settings.metadata_trust_certificates);
 }
+
+void start_metadata_process(const Settings &settings) {
+    state.mode = Mode::METADATA;
+    state.settings = settings;
+    state.metadata_dir = prepare_metadata_dir(state.settings.metadata_dir);
+    state.metadata_directory = open_metadata_dir(state.metadata_dir);
+    state.metadata_trust = load_certificate_files(state.settings.metadata_trust_certificates);
+}
+
+void start_publish_process(const std::string &key_path, const std::string &certificate_path) {
+    state.mode = Mode::PUBLISH;
+    state.settings = Settings{};
+    state.settings.request_ms = DEFAULT_REQUEST_MS;
+    state.settings.metadata_max_age_seconds = 3600;
+    state.settings.metadata_trust = MetadataTrust::SOURCE;
+    state.settings.clock_skew_seconds = 60;
+    state.settings.max_message_age_seconds = 300;
+    std::vector<PrivateKey> keys = load_private_keys({key_path});
+    std::vector<Certificate> certificates = load_certificate_files({certificate_path});
+    if (keys.size() != 1 || certificates.size() != 1 ||
+        !key_matches_certificate(keys[0], certificates[0])) {
+        throw StartError{"the publisher key is not the key of the publisher certificate"};
+    }
+    state.publisher_key.emplace(std::move(keys[0]));
+    state.publisher_certificate = std::move(certificates[0]);
+}
+
+const PrivateKey &publisher_key() {
+    if (!state.publisher_key.has_value()) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGNING_KEY,
+            .message = "the process has no publisher key",
+        };
+    }
+    return state.publisher_key.value();
+}
+
+const Certificate &publisher_certificate() {
+    if (!state.publisher_certificate.has_value()) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::SIGNING_KEY,
+            .message = "the process has no publisher certificate",
+        };
+    }
+    return state.publisher_certificate.value();
+}

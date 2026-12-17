@@ -656,9 +656,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
                 {
                     "namespace": "urn:x",
                     "name": "a",
-                    "children": [
-                        {"namespace": "urn:x", "name": "b", "other": 1}
-                    ],
+                    "children": [{"namespace": "urn:x", "name": "b", "other": 1}],
                 },
                 "unknown_parameter",
             ),
@@ -800,7 +798,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
                 self,
                 process.request("authn_request.create", {"idp": IDP}),
                 -32601,
-                "role",
+                "method_not_found",
                 1,
             )
 
@@ -1769,7 +1767,13 @@ class ResponseCreateTest(IdpTestCase):
         )
 
     def test_method_is_for_an_identity_provider(self):
-        check_error(self, self.as_sp("response.create", {"sp": SP}), -32601, "role", 1)
+        check_error(
+            self,
+            self.as_sp("response.create", {"sp": SP}),
+            -32601,
+            "method_not_found",
+            1,
+        )
 
     def test_round_trip_of_verified_attributes(self):
         # A proxy gives the attributes that it got from response.verify to response.create.

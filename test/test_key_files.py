@@ -25,7 +25,6 @@ from harness import (
     write_file,
 )
 from test_metadata_sign import until
-from test_publish import Workspace
 
 MAX_KEY_BYTES = 64 * 1024
 # The user `nobody` of Debian.
@@ -52,13 +51,13 @@ def warnings(output):
 
 
 def jsonrpc(command, path, *options):
-    """The command line of a jsonrpc command for a service provider with the key `main`."""
+    """The command line of an sp mode command for a service provider with the key `main`."""
     descriptor = descriptor_file(
         "key-files.json",
         sp_descriptor([signing_and_encryption_key(key("main").certificate)]),
     )
     return [
-        "jsonrpc",
+        "sp",
         command,
         "--descriptor",
         descriptor,
@@ -89,22 +88,24 @@ def metadata_sign(path):
 
 
 def publish(path):
-    """The command line of publish with no source: it reads the key and has no work."""
-    workspace = Workspace()
-    workspace.publisher = key("main")
-    workspace.add_source("https://feed.example.org/feed.xml")
-    arguments = workspace.publish_arguments()
-    arguments[arguments.index("--key") + 1] = path
-    return arguments
+    """The command line of the publish mode check with the key `path`."""
+    return [
+        "publish",
+        "check",
+        "--key",
+        path,
+        "--certificate",
+        key("main").path.replace(".key", ".crt"),
+    ]
 
 
 # Each command that reads a private key and ends, with the path of the key as `path`.
 COMMANDS = {
-    "serve": lambda path: jsonrpc("serve", path),
+    "jsonrpc": lambda path: jsonrpc("jsonrpc", path),
     "check": lambda path: jsonrpc("check", path),
     "self-test": lambda path: jsonrpc("self-test", path),
     "sign-metadata": metadata_sign,
-    "publish": publish,
+    "publish check": publish,
 }
 
 

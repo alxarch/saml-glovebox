@@ -74,8 +74,10 @@ class ModeTest(unittest.TestCase):
                 "process.info",
                 "response.verify",
                 "authn_request.create",
-                "logout_request.create",
+                "logout_request.verify",
                 "logout_response.verify",
+                "logout_request.create",
+                "logout_response.create",
                 "metadata.describe",
             },
         )
@@ -98,6 +100,8 @@ class ModeTest(unittest.TestCase):
                 "authn_request.decode",
                 "response.create",
                 "logout_request.verify",
+                "logout_response.verify",
+                "logout_request.create",
                 "logout_response.create",
                 "metadata.describe",
             },
@@ -108,7 +112,7 @@ class ModeTest(unittest.TestCase):
         with Process(command=SP_MODE) as process:
             response = process.request("authn_request.decode", {"bogus": 1})
             check_error(self, response, -32601, "method_not_found", 1)
-            response = process.request("logout_request.verify", {"bogus": 1})
+            response = process.request("response.create", {"bogus": 1})
             check_error(self, response, -32601, "method_not_found", 1)
         with Process(
             *idp_options(), command=IDP_MODE, entity=False, request_ms=None
@@ -177,6 +181,19 @@ class ModeTest(unittest.TestCase):
             process.send(b"x" * (MAX_REQUEST_BYTES + 1) + b"\n")
             check_error(self, process.read_response(), -32001, "request_too_large")
             self.assertIn("result", process.request("rpc.discover"))
+
+    def test_old_command_families_are_removed(self):
+        for arguments, text in [
+            (("jsonrpc",), "the command is not known: jsonrpc"),
+            (("jsonrpc", "serve"), "the command is not known: jsonrpc"),
+            (("metadata", "sign"), "metadata needs one of the commands"),
+            (("feed", "verify"), "the command is not known: feed"),
+            (("publish", "--request", "x"), "publish needs one of the commands"),
+        ]:
+            with self.subTest(arguments=arguments):
+                status, error, output = start(*arguments)
+                self.assertEqual((status, output), (2, ""), arguments)
+                self.assertIn(text, error)
 
     def test_mode_schemas_are_embedded(self):
         for name in ["metadata-methods", "publish-methods"]:

@@ -165,6 +165,7 @@ ENCODED = {
 
 PROCESS_INFO = {
     "name": "saml-glovebox",
+    "mode": "sp",
     "version": "0.1.0",
     "interface": "1",
     "limits": {
@@ -999,8 +1000,8 @@ def real_client(tmp_path):
     metadata_dir.mkdir()
     command = [
         SAML_GLOVEBOX,
+        "sp",
         "jsonrpc",
-        "serve",
         "--descriptor",
         str(descriptor),
         "--key",
