@@ -7,7 +7,7 @@ advisory, the product, a link, and the cause in a few words.
 The advisories are for other implementations (Java, Python, C and C++, Go, PHP, .NET, Ruby,
 Node.js). The tests show that the same message does not have the same effect here.
 
-docs/advisories.md has the table of the advisories and the test for each one.
+docs/assurance/advisories.md has the table of the advisories and the test for each one.
 """
 
 import base64

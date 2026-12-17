@@ -20,7 +20,7 @@ def schema_path(name):
     return os.path.join(REPOSITORY_DIRECTORY, name)
 
 
-# The command words of the role modes (docs/agnostic-publish-plan.md).
+# The command words of the role modes (SPECIFICATION.md, section 4.1).
 SP_MODE = ["sp", "jsonrpc"]
 IDP_MODE = ["idp", "jsonrpc"]
 SERVE = SP_MODE

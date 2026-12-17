@@ -418,7 +418,7 @@ def lint_claims(document):
     return found
 
 
-# ---- The rules that draft-07 cannot state (design.md, section 4) ----
+# ---- The rules that draft-07 cannot state (SPECIFICATION.md, section 13.1) ----
 
 
 def rule_problems(text):

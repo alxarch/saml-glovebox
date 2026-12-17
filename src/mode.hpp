@@ -1,5 +1,5 @@
 // The role modes of the executable: the capability context of one process
-// (docs/agnostic-publish-plan.md).
+// (SPECIFICATION.md, sections 4 and 5).
 #pragma once
 
 #include <cstdint>

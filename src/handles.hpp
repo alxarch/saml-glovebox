@@ -1,6 +1,6 @@
 // Types that release a pointer of a C library when the variable goes out of scope, as
 // `defer` does in Go and `with` does in Python. This file and `src/xml/children.hpp` have
-// unusual C++ syntax (docs/code-style.md). The other files use the types and never call a
+// unusual C++ syntax (docs/design/code-style.md). The other files use the types and never call a
 // release function.
 //
 // How to read one of them:

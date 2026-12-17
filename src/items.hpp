@@ -3,7 +3,7 @@
 //
 // The limits are part of the type, so src/json refuses a JSON array with a different number
 // of items when it reads it. Items has no check: code that makes a list obeys the limits.
-// Items is the one template of the project (docs/code-style.md).
+// Items is the one template of the project (docs/design/code-style.md).
 #pragma once
 
 #include <cstddef>

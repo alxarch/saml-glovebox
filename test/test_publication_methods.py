@@ -1,6 +1,6 @@
 """Tests of the metadata and publish modes and the feed.verify and descriptor.sign methods.
 
-docs/agnostic-publish-plan.md, sections 7.2 and 7.3.
+SPECIFICATION.md, sections 13.5.1 and 13.5.2.
 """
 
 import hashlib

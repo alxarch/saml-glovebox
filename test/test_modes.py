@@ -1,6 +1,6 @@
 """Tests of the role mode commands and the mode allowlists.
 
-docs/agnostic-publish-plan.md, sections 2, 3, 5 and 6.
+SPECIFICATION.md, sections 4.1, 5 and 13.3.
 """
 
 import json

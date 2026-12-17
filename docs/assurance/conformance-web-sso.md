@@ -7,9 +7,8 @@ Status of saml-glovebox against the two profiles it implements:
 - **SLO profile:** SAML V2.0 Single Logout, `saml-profiles-2.0-os` section 4.4
   (4.4.3.1, 4.4.3.4, 4.4.3.5, 4.4.4.1, 4.4.4.2, 4.4.5).
 
-The baseline is the code in `src/` and the tests in `test/`
-at the time of this review. It is a **step-0 table**: it records what the implementation
-does, where, and which test proves it. It does not propose changes.
+This document records what the implementation in `src/` does, where the process enforces
+each rule, and which test proves it.
 
 Where a rule comes from SAML Core (for example `Destination` on a signed message, or the
 `SPNameQualifier` rule) and the profile repeats it only through "assertions valid in other
@@ -33,12 +32,11 @@ Setting names in this document are the names in the implementation and in
 - `checks.enforce_destination_when_signed`
 - `checks.enforce_authn_statement`
 
-The implemented settings, schema and SPECIFICATION.md use these names. The handoff's
-`checks.require_*` spellings are not accepted: there is one name for each setting.
-
 Common implementation entry points used in the tables:
 
-- `src/methods.cpp` — the ten RPC methods.
+- `src/methods.cpp` — the message methods, `process.describe` and `metadata.sign`.
+- `src/methods_metadata.cpp` — `metadata.describe`.
+- `src/publication_methods.cpp` — `feed.verify` and `descriptor.sign`.
 - `src/verify.cpp` — message decoding, XML rules, signature walk, issuer binding.
 - `src/signature.cpp` — signature examination and xmlsec verification.
 - `src/decrypt.cpp` — encrypted-element examination and decryption.
@@ -76,7 +74,7 @@ a reporting limitation, not a profile violation.
 
 ## 2. `metadata.describe`
 
-`src/methods.cpp::metadata_describe` reads a peer metadata file and returns the profile
+`src/methods_metadata.cpp::metadata_describe` reads a peer metadata file and returns the profile
 facts that other methods use. It applies the same metadata validity rules as verification
 (XML rules, entity ID, age, `validUntil`, trust) and does not itself verify a SAML message.
 
@@ -171,9 +169,9 @@ is part of the message the SP receives.
 **Notes.** `response.create` is stricter than the base profile on destination and on
 self-verification. It keeps one caller capability that can produce a nonconforming base
 message: a supplied audience that omits the SP. That is a profile-boundary rule for
-`saml2int`/`eidas`, not a base-profile rule, and the default audience is the SP. The
-outbound unsigned-assertion shape is no longer configurable (`response.signing=response`
-is refused), and a success response now needs an `AuthnStatement`.
+`saml2int`/`eidas`, not a base-profile rule, and the default audience is the SP.
+`response.signing=response` is refused at start, and a success response needs an
+`AuthnStatement`.
 
 ---
 
@@ -186,10 +184,10 @@ is additional, not from the profile.
 
 | Profile rule (section) | saml-glovebox behaviour (SPEC §) | Enforced at | Test(s) | Status |
 | --- | --- | --- | --- | --- |
-| 4.1.4.3: verify signatures on the assertion(s) and the response | The signature policy comes from the descriptor and the optional stricter setting; invalid signature on root or top assertion refuses the message; invalid signature elsewhere removes the element | `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`, `verify_signature`; `src/signature.cpp::verify_signature`, `examine_signature` | `test_signatures.VerifyTest.test_signed_response`, `test_signatures.VerifyTest.test_changed_response`, `test_signatures.VerifyTest.test_changed_assertion`, `test_signatures.PolicyTest.*` | OK |
-| 4.1.4.5 / 4.1.3.5: with HTTP-POST, the enclosed assertion(s) MUST be signed | Default policy `either` accepts a signed response whose assertion has no signature; `verification.signature_policy=response` also accepts it. This is a named `web_sso` relaxation for status-only IdPs. `WantAssertionsSigned=true` selects `assertions` and does require it; `saml2int`/`eidas` can enforce the strict rule | `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`; `SPECIFICATION.md` 6.4.4 | `test_response.PolicyAndRoleTest.test_setting_signature_policy`, `test_signatures.PolicyTest.test_want_assertions_signed_of_the_descriptor_is_not_weaker_than_either` | RELAX (named) |
+| 4.1.4.3: verify signatures on the assertion(s) and the response | The signature policy comes from the descriptor and the optional stricter setting; invalid signature on root or top assertion refuses the message; invalid signature elsewhere removes the element | `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`, `verify_signature`; `src/signature.cpp::verify_signature`, `examine_signature` | `test_response.PolicyAndRoleTest.test_setting_signature_policy`, `test_response.ContentTest.test_assertion_with_no_signature_is_not_returned`, `test_response.SignatureRulesTest.test_signer_that_the_metadata_does_not_have`, `test_advisories.SignatureWrappingTest.test_changed_assertion_with_its_digest_in_a_different_place` | OK |
+| 4.1.4.5 / 4.1.3.5: with HTTP-POST, the enclosed assertion(s) MUST be signed | Default policy `either` accepts a signed response whose assertion has no signature; `verification.signature_policy=response` also accepts it. This is a named `web_sso` relaxation for status-only IdPs. `WantAssertionsSigned=true` selects `assertions` and does require it; `saml2int`/`eidas` can enforce the strict rule | `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`; `SPECIFICATION.md` 6.4.4 | `test_response.PolicyAndRoleTest.test_setting_signature_policy`, `test_response.PolicyAndRoleTest.test_want_assertions_signed_of_the_descriptor` | RELAX (named) |
 | 4.1.4.5: the SP MUST ensure bearer assertions are not replayed | No replay detection in the process. The result gives one `replay` entry for each accepted assertion: the SHA-256 key and the earliest expiry including the clock skew. `replay_contract` names the gate's fixed PostgreSQL function; SPECIFICATION.md section 6.6 makes the gate reserve the keys in the login transaction and fail closed | `src/content.cpp::response_content`, `src/replay.cpp::make_replay_entry`; no check in `src/checks.cpp`; DDL in `sql/replay/0001_replay.sql` | `test_replay.ReplayResultTest`, `test_replay.MigrationsTest`; `test/postgres/test_replay_postgres.py` against PostgreSQL 16-18; the gate's login transaction remains an integration gate | DELEGATED (contract) |
-| 4.1.4.3: bearer `SubjectConfirmationData/@Recipient` must match the ACS URL that received the response | `require.recipient` is the receiving ACS; it must be a local ACS location, and the assertion `Recipient` must equal it exactly | `src/methods.cpp::response_verify`; `src/checks.cpp::check_subject_confirmation` | `test_response` recipient tests; the required parameter is covered in `test_response.ParametersTest.test_parameters` | OK, strict |
+| 4.1.4.3: bearer `SubjectConfirmationData/@Recipient` must match the ACS URL that received the response | `require.recipient` is the receiving ACS; it must be a local ACS location, and the assertion `Recipient` must equal it exactly | `src/methods.cpp::response_verify`; `src/checks.cpp::check_subject_confirmation` | `test_response` recipient tests; the required parameter is covered in `test_response.PolicyAndRoleTest.test_parameters` | OK, strict |
 | 4.1.4.3: bearer `NotOnOrAfter` must not have passed, subject to clock skew | `NotOnOrAfter` must be present and in the future; a missing value or an expired value fails | `src/checks.cpp::check_subject_confirmation` | `test_response.CheckTest.test_subject_confirmation`, `test_response.CheckTest.test_times_of_the_conditions_with_the_clock_skew` | OK |
 | 4.1.4.3: bearer data MUST NOT contain `NotBefore` | Any `NotBefore` on the bearer confirmation data fails the check | `src/checks.cpp::check_subject_confirmation` | `test_response.CheckTest.test_subject_confirmation` | OK |
 | 4.1.4.3: `InResponseTo` in bearer data equals the original `AuthnRequest` ID; unsolicited MUST NOT have it | Solicited mode requires equality; unsolicited mode requires absence; a mismatch or an unexpected value fails `subject_confirmation` | `src/checks.cpp::check_subject_confirmation`, `check_in_response_to` | `test_response.CheckTest.test_in_response_to_of_the_subject_confirmation`, `test_response.CheckTest.test_in_response_to`, `test_response.CheckTest.test_response_with_no_request` | OK |
@@ -201,13 +199,13 @@ is additional, not from the profile.
 | 4.1.4.2: assertion(s) with a bearer confirmation MUST contain an `AudienceRestriction` including the SP entity ID | Each `AudienceRestriction` must contain the local entity ID; at least one restriction is required by default | `src/checks.cpp::check_conditions` | `test_response.CheckTest.test_audience` | OK (RELAX) |
 | 4.1.4.2: if SLO is supported, an `AuthnStatement` must carry `SessionIndex` | No check for the presence of `SessionIndex` in an incoming `AuthnStatement` | No check in `src/checks.cpp::check_response` | **None** | **GAP** |
 | 4.1.4.2: an error response MUST NOT include assertions; a success response MUST contain at least one | A non-success status returns no assertions; a success with no covered assertion is `signature`/`no_assertion` | `src/checks.cpp::check_response`, `status_code`; `src/content.cpp::response_content` | `test_response.ContentTest.test_status_that_is_not_success_gives_no_assertions`, `test_response.ContentTest.test_success_with_no_assertion_is_refused`, `test_response.ContentTest.test_error_response_with_no_signature_is_refused` | OK |
-| 4.1.4.2: response and assertion issuers are the IdP; Format entity | Issuer required (root or first assertion); Format omitted or entity; every top assertion issuer must equal the message issuer | `src/verify.cpp::verify_message`, `issuer_of` | `test_signatures.IssuerTest.test_no_issuer`, `test_signatures.IssuerTest.test_issuer_of_the_first_assertion_if_the_root_has_none`, `test_signatures.IssuerTest.test_issuer_format`, `test_signatures.IssuerTest.test_assertion_of_a_different_issuer`, `test_response.PolicyAndRoleTest.test_required_issuer` | OK, strict |
+| 4.1.4.2: response and assertion issuers are the IdP; Format entity | Issuer required (root or first assertion); Format omitted or entity; every top assertion issuer must equal the message issuer | `src/verify.cpp::verify_message`, `issuer_of` | `test_response.ContentTest.test_root_with_no_issuer_gives_no_issuer`, `test_response.IssuerRulesTest.test_assertion_with_a_different_issuer`, `test_response.PolicyAndRoleTest.test_required_issuer`, `src/testing/signature_tests.cpp` (`issuer rules`) | OK, strict |
 | 4.1.5: an unsolicited response MUST NOT contain `InResponseTo`; the SP may accept it | Unsolicited mode requires `checks.allow_unsolicited=true`; then `InResponseTo` and bearer `InResponseTo` must be absent | `src/checks.cpp::check_response`, `check_in_response_to`; `src/methods.cpp::response_verify` | `test_response.CheckTest.test_response_with_no_request` | OK |
 | 4.1.4.5: only HTTP-POST carries a response | `response.verify` has only the `post` binding; a redirect shape is `invalid_params` | `src/json/decode_shapes.cpp`; `src/methods.cpp::response_verify` | `test_response.PolicyAndRoleTest.test_parameters` | OK |
 | 4.1.6: Destination must be a local endpoint; signed messages carry Destination (SAML Core) | If present, `Destination` must be a local ACS; if absent on a signed response, refused by default | `src/checks.cpp::check_response` | `test_response.CheckTest.test_destination`, `test_response.CheckTest.test_signed_response_needs_a_destination` | OK (RELAX) |
 | 6.6 (not in 4.1): message age, assertion issue time, unknown condition, UTC-only times | Enforces maximum age, future issue time, unknown conditions, strict UTC dates | `src/checks.cpp::check_message_age`, `check_identity`, `check_conditions`; `src/times.cpp` | `test_response.CheckTest.test_message_age`, `test_response.CheckTest.test_condition_that_is_not_known`, `test_response.CheckTest.test_time_that_is_not_utc`, `test_response.CheckTest.test_time_with_a_day_that_the_month_does_not_have` | OK, strict |
 | 6.7: encrypted assertions may be decrypted before the checks | `EncryptedAssertion`, `EncryptedID`, `EncryptedAttribute` are decrypted under the section 6.7 allow-list and limits; an undecryptable `EncryptedID` in a verified assertion refuses | `src/verify.cpp::verify_tree`; `src/decrypt.cpp::decrypt_element` | `test_decrypt.DecryptTest.test_encrypted_assertion`, `test_response.ContentTest.test_encrypted_assertion`, `test_response.ContentTest.test_encrypted_name_id` | OK |
-| 6.4/6.5/6.8: signature wrapping, issuer binding, redirect signature | Additional hardening beyond the profile; see the sections 6.4–6.8 rules | `src/verify.cpp`, `src/signature.cpp`, `src/redirect.cpp` | `test_signatures.WrappingTest.*`, `test_advisories.SignatureWrappingTest` | OK, strict |
+| 6.4/6.5/6.8: signature wrapping, issuer binding, redirect signature | Additional hardening beyond the profile; see the sections 6.4–6.8 rules | `src/verify.cpp`, `src/signature.cpp`, `src/redirect.cpp` | `test_response.WrappingRulesTest.*`, `test_advisories.SignatureWrappingTest.*` | OK, strict |
 
 **Notes.** `response.verify` is materially stricter than the base profile except for the
 POST assertion-signature rule and replay. The `either` default is the most visible profile
@@ -316,22 +314,22 @@ section 4.1 of the profile.
 
 ## 12. Where saml-glovebox is stricter than the base profile
 
-These are not violations. They are recorded so that a later comparison does not mistake
+These are not violations. This table records them so that a comparison does not mistake
 them for missing rules.
 
 | Area | Stricter behaviour | SPEC § | Test(s) |
 | --- | --- | --- | --- |
-| Issuer | Every message needs an issuer; every top assertion issuer must equal the message issuer; Format must be entity | 6.5 | `test_signatures.IssuerTest.*` |
+| Issuer | Every message needs an issuer; every top assertion issuer must equal the message issuer; Format must be entity | 6.5 | `test_response.IssuerRulesTest.test_assertion_with_a_different_issuer`, `test_response.ContentTest.test_root_with_no_issuer_gives_no_issuer`, `test_response.PolicyAndRoleTest.test_required_issuer`, `src/testing/signature_tests.cpp` (`issuer rules`) |
 | Destination | Must be a local endpoint of the correct kind; signed messages must carry it by default | 6.6 | `test_response.CheckTest.test_destination`, `test_requests.AuthnRequestPostTest.test_destination`, `test_requests.LogoutTest.test_destination` |
 | Audience | Every restriction must contain the local entity; at least one restriction is required by default | 6.6 | `test_response.CheckTest.test_audience` |
 | Subject confirmation | Every top assertion must have a valid bearer confirmation, not merely one assertion | 6.6 | `test_response.CheckTest.test_subject_confirmation` |
-| Invalid assertion | Refuses the whole message instead of discarding the invalid assertion (`SHOULD` in 4.1.4.3) | 6.4.3, 6.6 | `test_signatures.VerifyTest.test_changed_assertion`, `test_response.ContentTest.test_assertion_with_no_signature_is_not_returned` |
+| Invalid assertion | Refuses the whole message instead of discarding the invalid assertion (`SHOULD` in 4.1.4.3) | 6.4.3, 6.6 | `test_response.SignatureRulesTest.*`, `test_response.ContentTest.test_assertion_with_no_signature_is_not_returned`, `test_advisories.SignatureWrappingTest.test_changed_assertion_with_its_digest_in_a_different_place` |
 | Message age | Maximum age plus clock skew; not a profile rule | 6.6 | `test_response.CheckTest.test_message_age`, `test_requests.AuthnRequestPostTest.test_old_request_is_refused` |
 | LogoutResponse `InResponseTo` | Required and checked; the profile only implies the correlation | 6.6 | `test_requests.LogoutTest.test_logout_response` |
 | Logout signature | Always required, not only when a particular binding is used | 6.4.4 | `test_requests.LogoutTest.test_logout_message_needs_a_signature` |
 | `SPNameQualifier` | Must equal the requester (SAML Core 3.4.1.1) | 6.6 | `test_requests.AuthnRequestPostTest.test_sp_name_qualifier_must_be_the_requester` |
 | Unsigned AuthnRequest encryption | An unsigned AuthnRequest refuses an encrypted element before decryption; the profile permits unsigned requests and does not forbid encrypted content | 6.7 | `test_requests.AuthnRequestPostTest.test_unsigned_encrypted_subject_is_refused`, `test_requests.AuthnRequestPostTest.test_unsigned_encrypted_element_outside_subject_is_refused` |
-| XML/signature/encryption hardening | Wrapping, duplicate ID, canonicalization, transform, algorithm, decryption-oracle and limit rules | 6.3, 6.4, 6.7, 11 | `test_signatures.*`, `test_decrypt.*`, `test_advisories.py` |
+| XML/signature/encryption hardening | Wrapping, duplicate ID, canonicalization, transform, algorithm, decryption-oracle and limit rules | 6.3, 6.4, 6.7, 11 | `test_response.SignatureRulesTest.*`, `test_response.WrappingRulesTest.*`, `test_decrypt.DecryptTest.*`, `test_advisories.py` |
 
 ---
 
@@ -344,8 +342,8 @@ option, can accept or emit a message that does not satisfy the base profile.
    `response.verify` defaults to `SignaturePolicy::EITHER`. A response whose root is signed
    and whose assertion is not is accepted, as a named `web_sso` relaxation for identity
    providers that sign only the response. The profile says the enclosed assertions MUST be
-   signed when HTTP-POST is used. `saml-glovebox` no longer emits this shape: `response.signing=response`
-   is refused at start.
+   signed when HTTP-POST is used. The process does not emit this shape:
+   `response.signing=response` is refused at start.
    Evidence: `src/methods.cpp::response_verify`; `src/verify.cpp::verify_tree`;
    `src/create.cpp::response_create`; `src/settings.cpp`.
    Tests showing the accepted shape: `test_response.PolicyAndRoleTest.test_setting_signature_policy`,
@@ -361,7 +359,7 @@ option, can accept or emit a message that does not satisfy the base profile.
    process alone does not satisfy the rule.
    Evidence: `src/checks.cpp` (no replay state); `src/content.cpp::response_content`;
    `src/replay.cpp::make_replay_entry`; `sql/replay/0001_replay.sql`;
-   `test_replay.py`, `ReplayResultTest` and `MigrationsTest`;
+   `test_replay.ReplayResultTest` and `test_replay.MigrationsTest`;
    `test/postgres/test_replay_postgres.py` against PostgreSQL 16, 17 and 18, including
    concurrent separate processes. The gate's own login transaction remains an integration
    gate.
@@ -405,24 +403,22 @@ saml-glovebox alone does not satisfy them. They are outside the process boundary
 
 ## 14. Rules that have no test
 
-A rule listed here is implemented or partially implemented, but no test in
-`test/` exercises the rule (or exercises only the positive side). This is
+A rule listed here is implemented or partially implemented, but no test in `test/`
+or `src/testing/` exercises the rule (or exercises only the positive side). This is
 the answer to "which rule has no test?" for the profile surface. A rule that is a **GAP**
 above is listed again only if its absence of a test is independent of the gap.
 
 | Method | Profile rule | Why there is no test |
 | --- | --- | --- |
-| `authn_request.decode` | 4.1.4.1: `<Issuer>` Format is omitted or the entity format | `test_signatures.IssuerTest.test_issuer_format` covers `response.verify` only; no AuthnRequest variant. The code path is shared (`issuer_of`), so a unit-level test would close it. |
+| `authn_request.decode` | 4.1.4.1: `<Issuer>` Format is omitted or the entity format | `src/testing/signature_tests.cpp` (`issuer rules`) covers `response.verify` only; no AuthnRequest variant. The code path is shared (`issuer_of`), so a unit-level test would close it. |
 | `authn_request.decode` | 4.1.4.1: `AllowCreate` policy | Delegated to the IdP; no observable process behaviour. |
 | `authn_request.decode` | 4.1.3.4: `ForceAuthn` forces fresh authentication; `IsPassive` constrains interaction | Delegated to the caller; only the boolean parsing is tested. |
-| `response.create` | 4.1.4.2: at least one `AuthnStatement` in the set | Not enforced; no test supplies an assertion with zero `authn_statements`. |
-| `response.create` | 4.1.4.2: bearer assertion has an `AudienceRestriction` containing the SP | Not enforced; `test_lifetimes_and_conditions` only uses a list that contains the SP. |
+| `response.create` | 4.1.4.2: bearer assertion has an `AudienceRestriction` containing the SP | A `web_sso` capability allows a caller-supplied list without the SP. `test_create.ResponseCreateTest.test_lifetimes_and_conditions` uses a list that contains the SP. |
 | `response.verify` | 4.1.4.2: `SessionIndex` required when SLO is supported | Not enforced; the test builder always writes `_s1`. |
 | `response.verify` | 4.1.4.5: replay detection | Delegated; the key vector, the expiry and the contract are tested, and the DDL/function are tested on PostgreSQL 16-18 including concurrent separate processes. The gate's login transaction and the refusal path through it remain gate integration tests. |
 | `response.verify` | 4.1.4.3: `Address` attribute is optional and MAY be checked | Not checked by design (no client address in the process). The profile makes it optional; no test is needed for conformance. |
 | `logout_request.verify` | 4.4.4.1: `<Issuer>` Format is entity | The shared issuer code is tested for `response.verify`; no logout-specific test. |
-| `logout_response.verify` | 4.4.3.4/4.4.3.5: a `LogoutResponse` without a `Status` is refused | Enforced by `status_code`, but no test removes the status element; `test_logout_response` only uses success. |
-| `logout_response.verify` | 4.4.5 + SAML Core: `Destination` matches a local SLO `ResponseLocation` | `check_destination` accepts `ResponseLocation` for a response only; `test_requests.LogoutTest.test_request_cannot_target_the_response_location` tests both a request that targets it and a response that targets it. |
+| `logout_response.verify` | 4.4.3.4/4.4.3.5: a `LogoutResponse` without a `Status` is refused | Enforced by `status_code`, but no test removes the status element; `test_requests.LogoutTest.test_logout_response` only uses success. |
 | `logout_response.verify` | 4.4.4.2: `<Issuer>` Format is entity | Shared issuer code; no logout-response-specific format test. |
 | `logout_request.create` / `logout_response.create` | 4.4.4.1/4.4.4.2: the issuer is the local entity with entity Format | The create round-trip verifies the issuer value, but there is no assertion on the absence of a `Format` attribute or on an explicit entity `Format`. Low risk; the builder omits it. |
 

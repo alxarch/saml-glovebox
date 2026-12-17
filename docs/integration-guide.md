@@ -1,0 +1,198 @@
+# Integration guide
+
+This guide describes how an application uses `saml-glovebox`. The process owns XML
+parsing, canonicalization, signature checks, encryption, decryption and SAML rules.
+The caller owns the HTTP transport, the metadata source, replay protection, request
+rate, memory limits, the user interface and the login decision.
+
+`docs/assumptions-of-use.md` lists the obligations of the caller.
+`openrpc.json` is the authoritative interface definition: each method, parameter,
+result and error with JSON Schema descriptions.
+
+## Transport rules
+
+- JSON-RPC 2.0 on stdin and stdout, UTF-8.
+- One request is one line. One response is one line. Each line is one complete JSON
+  object and one line feed.
+- The process handles requests in order, one at a time. It writes the response before
+  it reads the next request.
+- A request line can have 4 MiB. A response line can have 8 MiB. A longer request
+  line gets the error `limit` with ID `null`.
+- `params` is an object with named members. An unknown member or a duplicate member
+  is `invalid_params`. A batch or a request without an `id` is `invalid_request`.
+- The process logs one JSON object per line on stderr. The caller drains stderr at
+  all times. A full stderr pipe blocks the process.
+- The process does not enforce a time limit. The caller starts a timer for each
+  request, sends SIGKILL to the process group when the timer ends, discards the
+  process and reports the request as failed.
+- Do not send a request again after a dead process. The process can produce a
+  response that the caller did not read. A create retry makes a new message with a
+  new ID. A verify retry is not safe for a message that stopped the process.
+
+The caller passes the raw `message` value from the HTTP request to the process. It
+does not decode, re-encode or parse the XML. The process processes the bytes as they
+came.
+
+## Modes and methods
+
+Each mode has a fixed context and a fixed method allowlist. A method outside the
+allowlist gets `method_not_found` before parameter decoding.
+
+| Mode | Context | Methods |
+| --- | --- | --- |
+| `sp` | Local SP descriptor, keys, settings, metadata directory | `rpc.discover`, `process.describe`, `response.verify`, `authn_request.create`, `logout_request.create`, `logout_request.verify`, `logout_response.create`, `logout_response.verify`, `metadata.describe`, `metadata.sign` when configured |
+| `idp` | Local IdP descriptor, keys, settings, metadata directory | `rpc.discover`, `process.describe`, `authn_request.decode`, `response.create`, the four logout methods, `metadata.describe`, `metadata.sign` when configured |
+| `metadata` | Metadata directory, trust settings and limits. No private key | `rpc.discover`, `process.describe`, `metadata.describe`, `feed.verify` |
+| `publish` | Publisher key and certificate | `rpc.discover`, `process.describe`, `descriptor.sign` |
+
+`process.describe` reports the method list and the effective limits.
+`rpc.discover` returns the OpenRPC document filtered to the current mode.
+
+## Login flow for a service provider
+
+1. Start an `sp` process for the local entity. For each request, either start one
+   process and close stdin after the request, or keep a process and send one request
+   at a time.
+2. Call `authn_request.create` with the peer entity ID (`idp`), the binding and the
+   options. Keep the values that the result gives: the request ID, the issuer and
+   the issue instant. The caller does not edit the message.
+3. Send the user to the identity provider with the encoded message.
+4. Receive the `SAMLResponse` form field. Call `response.verify` with the raw value
+   and a `require` object.
+
+A solicited requirement names the request ID, the issuer and the recipient:
+
+```json
+{"mode":"solicited","request_id":"_3f...","issuer":"https://idp.example.edu/idp","recipient":"https://sp.example.org/acs"}
+```
+
+Every member is necessary. The `recipient` is the assertion consumer service that
+received the response. The process refuses a recipient that is not an ACS location
+of the local descriptor.
+
+An unsolicited requirement has `mode: "unsolicited"`, an optional `issuer` and a
+necessary `recipient`. The process accepts it only when
+`checks.allow_unsolicited` is true.
+
+Both modes accept the optional strict-profile members `force_authn_since`,
+`authn_context` and `required_attributes`. Absence means no check. See
+`docs/profiles.md` and `SPECIFICATION.md`, section 5.
+
+5. The result has only data that a verified signature covers. A response with no
+   signed root has no `signed_response`. Its signed assertions are in `assertions`.
+   Use only `response.verify` results for a login. `authn_request.decode` returns
+   an unsigned shape with no identity field.
+6. Reserve the `replay` entries before the transaction accepts the login. See
+   "Replay protection" below.
+7. Create the session and rotate its identifier after the login.
+
+## Logout flow
+
+`logout_request.create` builds, signs and encodes a logout request for a peer.
+`logout_request.verify` verifies an incoming request with the `issuer` parameter.
+`logout_response.create` builds, signs and encodes the response.
+`logout_response.verify` verifies the response with `request_id` and `issuer`.
+
+The logout methods use expectation fields as direct parameters. The caller
+matches the name ID to its own session and chooses the status code. The process does
+not look up sessions.
+
+## Metadata reconciliation
+
+When a method needs the metadata of a peer and the directory has no usable file, the
+result is the error `metadata` (-32004). `error.data` has `cause`, `entity` and, in
+most cases, `path`.
+
+| Cause | Caller action |
+| --- | --- |
+| `missing`, `stale`, `expired` | Fetch the `md:EntityDescriptor` of `error.data.entity` as bytes. Write it to a temporary file in the directory of `error.data.path`, rename it to `error.data.path`, and send the same request again one time |
+| `invalid`, `signature` | Refuse the request. Report the bad document to the operator |
+| `no_role`, `no_certificate`, `no_endpoint`, `no_issuer` | Refuse the request. Do not delete the metadata file |
+
+The file name is the SHA-1 of the entity ID as 40 lowercase hexadecimal digits plus
+`.xml`. The path depends only on the entity ID and the metadata directory. A caller
+can compute the path and prefill the directory.
+
+The caller controls requests to its metadata source. An attacker can send messages
+with invented issuer IDs and cause a `missing` error for each one. Cache "no such
+entity" results for a period and limit concurrent requests to the source.
+
+The process does not use the network and does not write the metadata directory. It
+reads only files with the entity ID SHA-1 name, files of at most 1 MiB, and symlinks
+that resolve inside the directory.
+
+## Errors
+
+The error has a JSON-RPC `code`, a `message` and `data`. Use `code` and the stable
+fields in `data`. `message` is English text for the operator and can change. Never
+show `message` to an end user.
+
+| Code | Name | Caller action |
+| --- | --- | --- |
+| -32700 | `parse_error` | Caller defect |
+| -32600 | `invalid_request` | Caller defect |
+| -32601 | `method_not_found` | Wrong method for the mode, or caller defect |
+| -32602 | `invalid_params` | Caller defect. A create method also uses it when the parameters break an incoming message rule |
+| -32603 | `internal_error` | Library failure that the message did not cause |
+| -32001 | `limit` | Refuse. The message or request exceeds a limit |
+| -32002 | `malformed` | Refuse. The message is not XML or not a SAML shape |
+| -32003 | `signature` | Refuse. A necessary signature is missing or invalid |
+| -32004 | `metadata` | See "Metadata reconciliation" |
+| -32005 | `condition` | Refuse. A SAML check failed; `data.check` names it |
+| -32006 | `issuer` | Refuse. The issuer rules failed |
+| -32007 | `unsupported` | Refuse. The message type, binding or version is not supported |
+
+For every refusal of a message, show the same page to the user. A different page for
+a bad signature and a bad padding helps an attacker. Log the detail for the
+operator.
+
+## Replay protection
+
+`response.verify` does not keep state and does not detect replay. It returns a
+`replay` list with one entry for each accepted assertion. Each entry has a SHA-256
+key and the earliest expiry as a millisecond time, including the clock skew. A
+non-success response has an empty list.
+
+The gate reserves every entry in the transaction that accepts the login. Install the
+SQL with `saml-glovebox sql migrations` and call
+`saml_glovebox.lock_replay_v1(namespace, replay)` in the same transaction. Roll back
+and refuse the login on `P0001`, on a version mismatch, or when the database is
+unavailable. `process.describe` reports the replay contract and schema version.
+
+The Python SDK has an optional PostgreSQL guard:
+`ReplayProtectedClient.verify_login_response` with `PostgresReplayGuard` from the
+`postgres` extra. A caller with another store implements the `ReplayGuard`
+interface. See `python/README.md`.
+
+## Metadata details for presentation
+
+`metadata.describe` returns the facts of a peer metadata file that verification does
+not return: endpoints, name ID formats, requested attributes, organization, contacts
+and the listed elements of `md:Extensions`. Use `extension_names` to select
+extension elements. The content of an extension is presentation data, never an
+authorization input.
+
+## Messages that the process creates
+
+`authn_request.create`, `response.create`, `logout_request.create` and
+`logout_response.create` build, sign and encode messages. The process generates the
+message ID and the time values. The caller reads them from the result.
+
+`response.create` in `idp` mode builds a `Response` with zero or more assertions,
+signs it, encrypts it if the settings require that, and encodes it. The peer entity
+ID is `sp`.
+
+The process does not hand out unsigned-assertion or unsigned-response variants that
+the strict profiles refuse.
+
+## Supported surface
+
+This version supports the SAML 2.0 Web Browser SSO profile with HTTP-POST responses
+and the Single Logout profile with HTTP-Redirect and HTTP-POST bindings. It does not
+support SOAP or artifact bindings, `ArtifactResolve`, `AttributeQuery`,
+`AuthnQuery`, `AuthzDecisionQuery`, `ManageNameID`, `NameIDMapping`, ECP, PAOS,
+SAML 1.x or `EntitiesDescriptor` aggregates. An incoming message that uses them gets
+`unsupported`.
+
+The full rule set and limits are in `SPECIFICATION.md`, sections 5, 6, 8, 11 and 12.
+The conformance baseline is in `docs/assurance/conformance-web-sso.md`.
