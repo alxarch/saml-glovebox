@@ -85,8 +85,11 @@ build/saml-glovebox: build/saml-glovebox.unstripped
 # It stays optimized and is not stripped. The objects live in build/profile, so the
 # release build and its cache stay small.
 PROFILE_DIR := build/profile
-PROFILE_CXXFLAGS := $(patsubst -g0,-g,$(CXXFLAGS)) -fno-omit-frame-pointer
-PROFILE_REFLECTCPP_CXXFLAGS := $(patsubst -g0,-g,$(REFLECTCPP_CXXFLAGS)) \
+PROFILE_OPT ?= -O2
+PROFILE_CXXFLAGS := $(patsubst -O2,$(PROFILE_OPT),$(patsubst -g0,-g,$(CXXFLAGS))) \
+  -fno-omit-frame-pointer
+PROFILE_REFLECTCPP_CXXFLAGS := \
+  $(patsubst -O2,$(PROFILE_OPT),$(patsubst -g0,-g,$(REFLECTCPP_CXXFLAGS))) \
   -fno-omit-frame-pointer
 PROFILE_OBJECTS := $(patsubst src/%.cpp,$(PROFILE_DIR)/%.o,$(SOURCES)) \
   $(patsubst %.cpp,$(PROFILE_DIR)/%.o,$(notdir $(REFLECTCPP_SOURCES)))
