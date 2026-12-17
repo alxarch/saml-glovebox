@@ -1,0 +1,31 @@
+// The role modes of the executable: the capability context of one process
+// (docs/agnostic-publish-plan.md).
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+enum class Mode : uint8_t {
+    // The local service provider.
+    SP,
+    // The local identity provider.
+    IDP,
+    // Peer metadata lookup and feed verification. The mode has no private key.
+    METADATA,
+    // Descriptor signing. The mode has a publisher key and certificate.
+    PUBLISH,
+    // The temporary compatibility form of `saml-glovebox jsonrpc serve`.
+    LEGACY,
+};
+
+// The word of a mode: "sp".
+std::string_view mode_text(Mode mode);
+
+// True if the mode allowlist has `method`.
+bool mode_has_method(Mode mode, std::string_view method);
+
+// The methods of the mode, in the order of the mode table. `self_metadata` adds
+// metadata.self to the sp and idp modes.
+std::vector<std::string> mode_method_names(Mode mode, bool self_metadata);

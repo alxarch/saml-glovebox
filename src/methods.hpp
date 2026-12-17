@@ -16,6 +16,9 @@ ProcessInfo process_info();
 // The names of the methods that the executable has for the role of the local entity.
 std::vector<std::string> method_names();
 
+// True if the process has the method metadata.self.
+bool self_metadata_enabled();
+
 // response.verify: verifies and decrypts a Response that came to an assertion consumer
 // service of the local entity, does the SAML checks, and gives the verified content.
 VerifiedResponse response_verify(const ResponseVerifyParams &params);

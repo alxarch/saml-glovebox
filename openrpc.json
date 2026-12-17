@@ -13,6 +13,18 @@
       "tags": [
         {
           "name": "process"
+        },
+        {
+          "name": "sp"
+        },
+        {
+          "name": "idp"
+        },
+        {
+          "name": "metadata"
+        },
+        {
+          "name": "publish"
         }
       ],
       "paramStructure": "by-name",
@@ -472,6 +484,9 @@
       "tags": [
         {
           "name": "incoming"
+        },
+        {
+          "name": "sp"
         }
       ],
       "paramStructure": "by-name",
@@ -649,6 +664,9 @@
       "tags": [
         {
           "name": "incoming"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",
@@ -793,6 +811,9 @@
       "tags": [
         {
           "name": "incoming"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",
@@ -899,6 +920,9 @@
       "tags": [
         {
           "name": "incoming"
+        },
+        {
+          "name": "sp"
         }
       ],
       "paramStructure": "by-name",
@@ -1015,6 +1039,9 @@
       "tags": [
         {
           "name": "outgoing"
+        },
+        {
+          "name": "sp"
         }
       ],
       "paramStructure": "by-name",
@@ -1106,6 +1133,9 @@
       "tags": [
         {
           "name": "outgoing"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",
@@ -1262,6 +1292,9 @@
       "tags": [
         {
           "name": "outgoing"
+        },
+        {
+          "name": "sp"
         }
       ],
       "paramStructure": "by-name",
@@ -1383,6 +1416,9 @@
       "tags": [
         {
           "name": "outgoing"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",
@@ -1486,6 +1522,12 @@
       "tags": [
         {
           "name": "metadata"
+        },
+        {
+          "name": "sp"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",
@@ -1682,6 +1724,12 @@
       "tags": [
         {
           "name": "metadata"
+        },
+        {
+          "name": "sp"
+        },
+        {
+          "name": "idp"
         }
       ],
       "paramStructure": "by-name",

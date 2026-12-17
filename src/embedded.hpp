@@ -30,3 +30,7 @@ std::string_view replay_v1_sql_bytes();
 // The bytes of publish-request.schema.json, exactly as the file has them, for `saml-glovebox
 // publish schema`. They stay for the life of the process.
 std::string_view publish_request_schema_bytes();
+
+// The parameter schemas of the metadata and publish modes.
+std::string_view metadata_methods_schema_bytes();
+std::string_view publish_methods_schema_bytes();

@@ -13,6 +13,7 @@
 
 #include "../embedded.hpp"
 #include "../limits.hpp"
+#include "../mode.hpp"
 #include "levels.hpp"
 #include "yy.hpp"
 
@@ -257,10 +258,58 @@ void load_openrpc() {
     openrpc_document = std::move(document);
 }
 
-std::string write_openrpc_response(const std::string &id) {
-    MutDoc document = new_document();
+// True if the method object has the tag `name`.
+static bool method_has_tag(yyjson_val *method, std::string_view name) {
+    yyjson_val *tags = member_of(method, "tags");
+    for (yyjson_val *tag : items_of(tags)) {
+        std::optional<std::string> tag_name = text_of(member_of(tag, "name"));
+        if (tag_name.has_value() && tag_name.value() == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static std::string method_name_of(yyjson_val *method) {
+    return text_of(member_of(method, "name")).value_or("");
+}
+
+// The OpenRPC value with only the methods of `mode`.
+static yyjson_mut_val *filtered_openrpc(yyjson_mut_doc *doc, const std::string &id, Mode mode,
+                                       bool self_metadata) {
     yyjson_val *root = yyjson_doc_get_root(openrpc_document.get());
-    return result_response(document.get(), id, yyjson_val_mut_copy(document.get(), root));
+    if (mode == Mode::LEGACY) {
+        return yyjson_val_mut_copy(doc, root);
+    }
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    for (const char *name : {"openrpc", "info", "components"}) {
+        yyjson_val *value = member_of(root, name);
+        if (value != nullptr) {
+            put_value(doc, object, name, yyjson_val_mut_copy(doc, value));
+        }
+    }
+    yyjson_mut_val *methods = yyjson_mut_arr(doc);
+    yyjson_val *source_methods = member_of(root, "methods");
+    for (yyjson_val *method : items_of(source_methods)) {
+        std::string method_name = method_name_of(method);
+        if (method_name == "metadata.self" &&
+            (!self_metadata || mode == Mode::METADATA || mode == Mode::PUBLISH)) {
+            continue;
+        }
+        if (method_has_tag(method, mode_text(mode))) {
+            yyjson_mut_arr_append(methods, yyjson_val_mut_copy(doc, method));
+        }
+    }
+    put_value(doc, object, "methods", methods);
+    (void)id;
+    return object;
+}
+
+std::string write_openrpc_response(const std::string &id, Mode mode, bool self_metadata) {
+    MutDoc document = new_document();
+    yyjson_mut_val *root = filtered_openrpc(document.get(), id, mode, self_metadata);
+    return result_response(document.get(), id, root);
+}
 }
 
 } // namespace json

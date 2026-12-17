@@ -10,6 +10,7 @@
 #include "../json/encode.hpp"
 #include "../metadata_description.hpp"
 #include "../methods.hpp"
+#include "../mode.hpp"
 #include "../process.hpp"
 #include "../refusal.hpp"
 #include "../times.hpp"
@@ -31,12 +32,19 @@ std::string schema_text() {
 
 // Each branch has the same three steps: decode the parameters, call the method, encode the
 // result.
-std::string call_method(const json::Request &request, const std::string &line) {
+std::string call_method(const json::Request &request, const std::string &line, Mode mode) {
     const std::string &name = request.method;
     const std::string &id = request.id;
+    if (mode != Mode::LEGACY && !mode_has_method(mode, name)) {
+        throw Refusal{
+            .reason = ErrorReason::METHOD_NOT_FOUND,
+            .detail = ErrorDetail::METHOD_NOT_FOUND,
+            .message = "the method does not exist",
+        };
+    }
     if (name == "rpc.discover") {
         json::decode_no_params(line);
-        return json::write_openrpc_response(id);
+        return json::write_openrpc_response(id, mode, self_metadata_enabled());
     }
     if (name == "process.info") {
         json::decode_no_params(line);

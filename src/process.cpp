@@ -192,9 +192,16 @@ static void read_local_descriptor() {
     }
 }
 
-void start_process(const Settings &settings) {
+void start_process(const Settings &settings, Mode mode) {
+    state.mode = mode;
     state.settings = settings;
     read_local_descriptor();
+    if (mode == Mode::SP && state.entity.role != Role::SP) {
+        throw StartError{"the sp mode needs a descriptor with the role sp"};
+    }
+    if (mode == Mode::IDP && state.entity.role != Role::IDP) {
+        throw StartError{"the idp mode needs a descriptor with the role idp"};
+    }
     if (state.entity.endpoints.empty()) {
         throw StartError{
             "the descriptor has no endpoint with the HTTP-POST or the HTTP-Redirect binding"};

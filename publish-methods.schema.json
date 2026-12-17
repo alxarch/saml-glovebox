@@ -1,12 +1,9 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://saml-glovebox.invalid/publish-call-params.schema.json",
-  "title": "saml-glovebox metadata feed.verify and publish descriptor.sign parameters",
-  "description": "Draft method parameter objects for `feed.verify` in the metadata mode and `descriptor.sign` in the publish mode. The mode selects the method set. The signer private key and certificate are process arguments of the publish mode, not parameters. The executable checks the rules that this schema cannot state.",
+  "$id": "https://saml-glovebox.invalid/publish-methods.schema.json",
+  "title": "saml-glovebox publish mode method parameters",
+  "description": "The closed parameter objects of the methods of the publish mode. The signer private key and certificate are process arguments, not parameters. The executable checks the rules that this schema cannot state.",
   "oneOf": [
-    {
-      "$ref": "#/definitions/FeedVerifyParams"
-    },
     {
       "$ref": "#/definitions/DescriptorSignParams"
     }
@@ -17,11 +14,6 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
     },
-    "Sha256Hex": {
-      "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
-    },
     "AbsolutePath": {
       "description": "An absolute path to a regular file or directory. The executable refuses NUL bytes, symbolic links that change the target, and paths that do not have the required type.",
       "type": "string",
@@ -29,121 +21,11 @@
       "maxLength": 4096,
       "pattern": "^/"
     },
-    "PemCertificate": {
-      "description": "One X.509 certificate in PEM text.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 65536,
-      "pattern": "^-----BEGIN CERTIFICATE-----"
-    },
-    "SourceUrl": {
-      "description": "The URL of a feed, as bytes. The executable does not fetch it.",
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096,
-      "pattern": "^(https?|file)://[^\\s]+$"
-    },
     "NonEmptyText": {
       "description": "A non-empty text value of at most 1024 bytes.",
       "type": "string",
       "minLength": 1,
       "maxLength": 1024
-    },
-    "SignatureTrust": {
-      "description": "The root of the feed must have a signature that verifies with one of the pinned certificates.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "mode",
-        "certificates",
-        "require_valid_until"
-      ],
-      "properties": {
-        "mode": {
-          "const": "signature"
-        },
-        "certificates": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 16,
-          "items": {
-            "$ref": "#/definitions/PemCertificate"
-          }
-        },
-        "require_valid_until": {
-          "description": "Refuse a feed whose root has no validUntil attribute.",
-          "type": "boolean"
-        }
-      }
-    },
-    "ConfiguredTrust": {
-      "description": "The operator vouches for the source. The executable examines no feed signature.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "mode",
-        "require_valid_until"
-      ],
-      "properties": {
-        "mode": {
-          "const": "configured"
-        },
-        "require_valid_until": {
-          "description": "Refuse a feed whose root has no validUntil attribute.",
-          "type": "boolean"
-        }
-      }
-    },
-    "FeedSource": {
-      "description": "The source metadata and its trust decision.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "url",
-        "trust"
-      ],
-      "properties": {
-        "url": {
-          "$ref": "#/definitions/SourceUrl"
-        },
-        "trust": {
-          "oneOf": [
-            {
-              "$ref": "#/definitions/SignatureTrust"
-            },
-            {
-              "$ref": "#/definitions/ConfiguredTrust"
-            }
-          ]
-        }
-      }
-    },
-    "FeedVerifyParams": {
-      "description": "Parameters of the feed.verify method. The method verifies one feed body and writes its content-addressed output bundle.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "version",
-        "input",
-        "out_dir",
-        "source"
-      ],
-      "properties": {
-        "version": {
-          "const": 1
-        },
-        "input": {
-          "$ref": "#/definitions/AbsolutePath",
-          "description": "The absolute path of the feed XML body."
-        },
-        "out_dir": {
-          "$ref": "#/definitions/AbsolutePath",
-          "description": "The absolute path of the content-addressed output directory."
-        },
-        "source": {
-          "$ref": "#/definitions/FeedSource"
-        }
-      }
     },
     "Mdrpi": {
       "description": "The MDRPI publication data that the publisher adds to each descriptor.",

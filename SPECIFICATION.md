@@ -75,6 +75,10 @@ has the rules.
 ### 4.1 Start
 
 ```
+saml-glovebox sp|idp [--check|--self-test]
+                     --descriptor FILE --key FILE [--key FILE ...]
+                     [--retired-key FILE ...]
+                     [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox jsonrpc serve --descriptor FILE --key FILE [--key FILE ...]
                      [--retired-key FILE ...]
                      [--settings FILE] [--SETTING VALUE ...]
@@ -85,7 +89,7 @@ saml-glovebox metadata sign --descriptor FILE --key FILE
 saml-glovebox feed verify --request FILE --url URL --body FILE --verified DIR
 saml-glovebox publish --request FILE --downloads DIR --verified DIR --key FILE
                --certificate FILE --out DIR [--channel NAME ...]
-saml-glovebox schema openrpc|settings|descriptor|publish-request
+saml-glovebox schema openrpc|settings|descriptor|publish-request|metadata-methods|publish-methods
 saml-glovebox version
 saml-glovebox help [COMMAND]
 saml-glovebox COMMAND --help
@@ -96,7 +100,12 @@ The command line is a list of commands, and each command has its own words and o
 - **One command, one form.** Each command is one form of a union of typed structs in the
   code (`src/command.hpp`). A command has exactly one name: there is no alias, and no flag
   that changes a command into a different command. `jsonrpc check` and `jsonrpc self-test`
-  are commands, not options of `jsonrpc serve`, so the process cannot get two of them.
+  are commands, not options of `jsonrpc serve`, so the process cannot get two of them. The
+  `sp` and `idp` modes take `--check` or `--self-test` as the action that reads no request.
+- **Role modes.** `sp` and `idp` select one fixed role and one fixed method allowlist. The
+  descriptor role must agree with the mode. `--check` does the start checks and stops;
+  `--self-test` also runs the known-answer signature test. The `jsonrpc` commands are the
+  temporary compatibility wrappers of the earlier interface.
 - **One table.** One table in the code has the words, the argument and the options of each
   command. The parser and the help use that table, so the help cannot be different from what
   the parser accepts. The options of the `jsonrpc` commands come from the table of the
@@ -122,10 +131,11 @@ All that does not change between requests comes from the descriptor, the key fil
 settings (command line options, which a JSON file can also give). A request has only the data of one login. Thus a method has few parameters,
 and a caller cannot give a wrong audience or a wrong endpoint.
 
-`--schema` writes the OpenRPC document of the interface, the bytes of
+`saml-glovebox schema openrpc` writes the OpenRPC document of the interface, the bytes of
 [openrpc.json](openrpc.json), and stops. The build puts the file in the executable, so an
 executable always has the schema of its own interface. The method `rpc.discover`, the
-service discovery method of OpenRPC, gives the same document as its result.
+service discovery method of OpenRPC, gives the document with only the methods of the current
+role mode. The legacy `jsonrpc serve` wrapper gives the full document.
 
 The process reads the files at start. An error stops the process with status 2 and one
 line on stderr that names the file and the cause. `--check` does the same checks and stops

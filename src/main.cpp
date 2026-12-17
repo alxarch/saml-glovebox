@@ -56,7 +56,7 @@ static std::string version_text() {
 // Reads requests from stdin and writes responses to stdout, to the end of stdin, or to the
 // response of the last request of the setting process.max_requests. Returns the exit
 // status.
-static int32_t serve() {
+static int32_t serve(Mode mode) {
     int64_t request_ms = process_state().settings.request_ms;
     int64_t max_requests = process_state().settings.max_requests;
     // Each line that got a response counts: also a line that is too long, or that is not
@@ -85,7 +85,7 @@ static int32_t serve() {
         if (status == rpc::LINE_STATUS_TOO_LONG) {
             handled = rpc::handle_too_long_line();
         } else {
-            handled = rpc::handle_line(line);
+            handled = rpc::handle_line(line, mode);
         }
         std::chrono::steady_clock::duration duration = std::chrono::steady_clock::now() - start;
         int64_t milliseconds =
@@ -118,6 +118,10 @@ static std::string schema_text(SchemaName name) {
         return std::string(descriptor_schema_bytes());
     case SchemaName::PUBLISH_REQUEST:
         return std::string(publish_request_schema_bytes());
+    case SchemaName::METADATA_METHODS:
+        return std::string(metadata_methods_schema_bytes());
+    case SchemaName::PUBLISH_METHODS:
+        return std::string(publish_methods_schema_bytes());
     }
     throw std::logic_error("a SchemaName with no schema");
 }
@@ -133,6 +137,23 @@ static std::string migrations_output(MigrationsFormat format) {
     throw std::logic_error("a MigrationsFormat with no output");
 }
 
+// Starts a role mode and does its action.
+static int32_t run_mode(Mode mode, const Settings &settings, ModeAction action) {
+    protect_memory();
+    start_libraries();
+    start_process(settings, mode);
+    switch (action) {
+    case ModeAction::SERVE:
+        return serve(mode);
+    case ModeAction::CHECK:
+        return print("saml-glovebox: the settings, the descriptor and the keys are correct\n");
+    case ModeAction::SELF_TEST:
+        run_self_test();
+        return print("saml-glovebox: the self-test passed\n");
+    }
+    throw std::logic_error("a ModeAction with no work");
+}
+
 // Does the work of the command line. Returns the exit status. Each command starts only the
 // parts that it uses: the help, the schemas and the SQL start no library. A command that reads
 // a private key calls protect_memory first.
@@ -146,11 +167,19 @@ static int32_t run(const std::vector<std::string> &arguments) {
     case PrintVersion::name:
         start_libraries();
         return print(version_text());
+    case SpMode::name: {
+        const SpMode &mode = std::get<SpMode>(command);
+        return run_mode(Mode::SP, mode.settings, mode.action);
+    }
+    case IdpMode::name: {
+        const IdpMode &mode = std::get<IdpMode>(command);
+        return run_mode(Mode::IDP, mode.settings, mode.action);
+    }
     case JsonrpcServe::name:
         protect_memory();
         start_libraries();
         start_process(std::get<JsonrpcServe>(command).settings);
-        return serve();
+        return serve(Mode::LEGACY);
     case JsonrpcCheck::name:
         protect_memory();
         start_libraries();

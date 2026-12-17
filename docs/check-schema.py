@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks openrpc.json and publish-request.schema.json.
+"""Checks openrpc.json, publish-request.schema.json and the mode method schemas.
 
 - Each "$ref" points to a definition that exists.
 - Each method has a summary, a description, and one example at least.
@@ -9,6 +9,9 @@
 - publish-request.schema.json is a valid draft-07 schema, each of its object schemas
   refuses properties that it does not name, each property has a description, and its
   examples agree with it.
+- metadata-methods.schema.json and publish-methods.schema.json are valid draft-07 schemas,
+  each object schema refuses properties that it does not name, and each property has a
+  description.
 
 Run it with the jsonschema package:
 
@@ -25,6 +28,12 @@ PATH = pathlib.Path(__file__).resolve().parent.parent / "openrpc.json"
 PUBLISH_PATH = (
     pathlib.Path(__file__).resolve().parent.parent / "publish-request.schema.json"
 )
+METHODS_PATHS = {
+    "metadata methods": pathlib.Path(__file__).resolve().parent.parent
+    / "metadata-methods.schema.json",
+    "publish methods": pathlib.Path(__file__).resolve().parent.parent
+    / "publish-methods.schema.json",
+}
 
 
 def resolve(document, reference):
@@ -76,6 +85,33 @@ def check_publish_request(problems):
     for index, example in enumerate(schema.get("examples", [])):
         for error in jsonschema.Draft7Validator(schema).iter_errors(example):
             problems.append(f"publish request example {index}: {error.message[:200]}")
+
+
+def check_methods_schema(path, label, problems):
+    """Adds the problems of one mode method schema to problems."""
+    schema = json.loads(path.read_text())
+    try:
+        jsonschema.Draft7Validator.check_schema(schema)
+    except jsonschema.SchemaError as error:
+        problems.append(f"{label}: {error.message[:200]}")
+        return
+
+    def check_node(node, node_path):
+        if node.get("type") == "object" and "/examples/" not in node_path:
+            if node.get("additionalProperties") is not False:
+                problems.append(
+                    f"{label} {node_path}: additionalProperties is not false"
+                )
+            for name, property_schema in node.get("properties", {}).items():
+                if (
+                    "description" not in property_schema
+                    and "$ref" not in property_schema
+                ):
+                    problems.append(
+                        f"{label} {node_path}/properties/{name}: no description"
+                    )
+
+    walk(schema, "#", check_node)
 
 
 def main():
@@ -145,6 +181,8 @@ def main():
                 problems.append(f"{where}: result: {error.message[:200]}")
 
     check_publish_request(problems)
+    for label, path in METHODS_PATHS.items():
+        check_methods_schema(path, label, problems)
 
     for problem in problems:
         print(problem)
