@@ -27,8 +27,10 @@ PACKAGE_SYSTEM_CFLAGS := $(patsubst -I%,-isystem %,$(PACKAGE_CFLAGS))
 # -ffunction-sections, -fdata-sections and --gc-sections remove the code and data that the
 # executable does not use. -z pack-relative-relocs stores the static PIE relative relocations
 # in DT_RELR instead of one 24-byte entry for each pointer.
+# -Oz: optimize the project sources for size. The profile build replaces it with PROFILE_OPT.
 # Fil-C does not support the sigaltstack call of doctest's fatal-signal handler.
-CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
+OPT ?= -Oz
+CXXFLAGS := -std=c++23 $(OPT) -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
   $(PACKAGE_SYSTEM_CFLAGS) -isystem $(DOCTEST_INCLUDE) \
   -DDOCTEST_CONFIG_NO_POSIX_SIGNALS
 # -MMD -MP: the compiler writes build/X.d, the headers and the #embed files that build/X.o
@@ -72,10 +74,10 @@ build/saml-glovebox: build/saml-glovebox.unstripped
 # .gnu_debuglink section of the executable. The objects and the debug file live in
 # build/profile, so the release build and its cache stay small.
 PROFILE_DIR := build/profile
-PROFILE_OPT ?= -O2
+PROFILE_OPT ?= $(OPT)
 PROFILE_BINARY := $(PROFILE_DIR)/saml-glovebox
 PROFILE_DEBUG := $(PROFILE_BINARY).debug
-PROFILE_CXXFLAGS := $(patsubst -O2,$(PROFILE_OPT),$(patsubst -g0,-g,$(CXXFLAGS))) \
+PROFILE_CXXFLAGS := $(patsubst $(OPT),$(PROFILE_OPT),$(patsubst -g0,-g,$(CXXFLAGS))) \
   -fno-omit-frame-pointer
 PROFILE_OBJECTS := $(patsubst src/%.cpp,$(PROFILE_DIR)/%.o,$(SOURCES))
 PROFILE_DIRECTORIES := $(PROFILE_DIR) $(PROFILE_DIR)/testing \
