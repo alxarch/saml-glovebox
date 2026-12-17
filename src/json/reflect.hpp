@@ -145,14 +145,35 @@ void StructPart<T>::write(const ReflectWriter &writer, const T &value, const Jso
     ReflectParser<View>::write(writer, rfl::to_view(value), parent);
 }
 
-// A struct that is only read, as StructPart.
+// A struct that is only read, as StructPart. Its explicit instance has read only.
 template <class T> struct ReadPart {
     static rfl::Result<T> read(const ReflectReader &reader, const ReflectInput &var);
 };
 
 template <class T>
 rfl::Result<T> ReadPart<T>::read(const ReflectReader &reader, const ReflectInput &var) {
-    return StructPart<T>::read(reader, var);
+    using Fields = rfl::named_tuple_t<T>;
+    return ReflectParser<Fields>::read(reader, var).transform([](Fields &&fields) {
+        return rfl::from_named_tuple<T>(std::move(fields));
+    });
+}
+
+// A struct that is only written, as StructPart. Its explicit instance has write only.
+template <class T> struct WritePart {
+    static void write(const ReflectWriter &writer, const T &value, const JsonObject &parent);
+    static void write(const ReflectWriter &writer, const T &value, const JsonArray &parent);
+};
+
+template <class T>
+void WritePart<T>::write(const ReflectWriter &writer, const T &value, const JsonObject &parent) {
+    using View = decltype(rfl::to_view(value));
+    ReflectParser<View>::write(writer, rfl::to_view(value), parent);
+}
+
+template <class T>
+void WritePart<T>::write(const ReflectWriter &writer, const T &value, const JsonArray &parent) {
+    using View = decltype(rfl::to_view(value));
+    ReflectParser<View>::write(writer, rfl::to_view(value), parent);
 }
 
 } // namespace json
