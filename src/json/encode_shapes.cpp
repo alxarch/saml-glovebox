@@ -12,10 +12,10 @@
 
 namespace json {
 
-template struct StructPart<NameIdOut>;
-template struct StructPart<StatusOut>;
-template struct StructPart<MetadataUseOut>;
-template struct StructPart<EndpointOut>;
+template struct WritePart<NameIdOut>;
+template struct WritePart<StatusOut>;
+template struct WritePart<MetadataUseOut>;
+template struct WritePart<EndpointOut>;
 
 std::optional<bool> only_true(bool flag) {
     if (!flag) {

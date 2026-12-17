@@ -146,11 +146,11 @@ std::optional<std::vector<Item>> unless_empty(const std::vector<Item> &items) {
 // A flag that is only written if it is true.
 std::optional<bool> only_true(bool flag);
 
-// The parts, each one in encode_shapes.cpp.
-extern template struct StructPart<NameIdOut>;
-extern template struct StructPart<StatusOut>;
-extern template struct StructPart<MetadataUseOut>;
-extern template struct StructPart<EndpointOut>;
+// The parts, each one in encode_shapes.cpp. They are only written.
+extern template struct WritePart<NameIdOut>;
+extern template struct WritePart<StatusOut>;
+extern template struct WritePart<MetadataUseOut>;
+extern template struct WritePart<EndpointOut>;
 
 } // namespace json
 
@@ -165,15 +165,15 @@ struct Parser<::json::ReflectReader, ::json::ReflectWriter, Assertion, ::json::R
 
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::NameIdOut,
-              ::json::ReflectProcessors> : ::json::StructPart<::json::NameIdOut> {};
+              ::json::ReflectProcessors> : ::json::WritePart<::json::NameIdOut> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::StatusOut,
-              ::json::ReflectProcessors> : ::json::StructPart<::json::StatusOut> {};
+              ::json::ReflectProcessors> : ::json::WritePart<::json::StatusOut> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::MetadataUseOut,
-              ::json::ReflectProcessors> : ::json::StructPart<::json::MetadataUseOut> {};
+              ::json::ReflectProcessors> : ::json::WritePart<::json::MetadataUseOut> {};
 template <>
 struct Parser<::json::ReflectReader, ::json::ReflectWriter, ::json::EndpointOut,
-              ::json::ReflectProcessors> : ::json::StructPart<::json::EndpointOut> {};
+              ::json::ReflectProcessors> : ::json::WritePart<::json::EndpointOut> {};
 
 } // namespace rfl::parsing
