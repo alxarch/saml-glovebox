@@ -626,6 +626,17 @@ static Settings read_settings_impl(const std::vector<std::string> &options, bool
     settings.profile = from_profile;
     check_profile_selection(settings.profile);
 
+    for (const auto &[path, values] : from_options) {
+        (void)values;
+        settings.given_settings.push_back(path);
+    }
+    for (const auto &[path, values] : from_file) {
+        (void)values;
+        if (from_options.count(path) == 0) {
+            settings.given_settings.push_back(path);
+        }
+    }
+
     if (require_entity && settings.descriptor.empty()) {
         throw StartError{"--descriptor is necessary"};
     }
