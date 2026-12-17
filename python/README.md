@@ -12,6 +12,7 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 | `saml_glovebox.models` | The parameters and the results of the methods as pydantic models. A test compares them with `openrpc.json` |
 | `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in a PostgreSQL transaction |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
+| `saml_glovebox.publish_host` | Proof of concept for a host publisher that calls the agnostic `feed verify` and `descriptor sign` commands |
 
 ## Methods
 
@@ -116,6 +117,46 @@ Local caller errors raise `UsageError`, which is a `GloveboxError`: invalid para
 a value that cannot be serialized as JSON, an invalid client timeout, or a local
 transport/operating-system failure. A parameter error is detected before the request is
 sent. A `GloveboxRefusal` is different: it is an error reply from saml-glovebox.
+
+## Host publish proof of concept
+
+`saml_glovebox.publish_host` shows the work that a host program does with the agnostic
+the one-shot JSON-RPC calls of the `saml-glovebox publish` command. The host reads its
+TOML files, downloads feeds, keeps the download cache, selects entities, writes release
+files and keeps OCI state. saml-glovebox verifies feeds, changes XML and signs
+descriptors. The host script does not parse or build XML.
+
+Each call sends one JSON-RPC 2.0 request on stdin and reads one JSON-RPC 2.0 reply from
+stdout. The `method` member selects `feed.verify` or `descriptor.sign`. The
+`feed.verify` call has no key options. The `descriptor.sign` call takes `--key FILE` and
+`--certificate FILE` as process arguments. The host config has a `cas` directory for the
+content-addressed feed and signature outputs. It sets `signature_method` to
+`rsa-sha256`, `rsa-pss-sha256` or `ecdsa-sha256`.
+
+A channel is a host publication group. The PoC verifies each unique source one time and
+uses the result in each channel that names the source. This gives verify-once reuse in
+multiple publications.
+
+The PoC also has a separate `images` command for logo work. It reads `logos.jsonl` from
+each current channel release, merges the paths, decodes a data URL or downloads a public
+URL, and calls a configured normalizer command with `{input}` and `{output}` paths. It
+checks the PNG signature and size, writes the PNGs to a separate logos directory and
+keeps image state in `state.json`. A failed image never changes a signed descriptor and
+never blocks a release. The image phase runs outside feed verification and descriptor
+signing.
+
+```sh
+cd python
+uv run python -m saml_glovebox.publish_host run --config publish.toml
+uv run python -m saml_glovebox.publish_host images --config publish.toml
+```
+
+The optional `[images]` table has `work`, `logos`, `normalize`, `max_source_bytes` and
+`max_png_bytes`. The `normalize` command must contain the `{input}` and `{output}` paths.
+
+`python/saml_glovebox/publish_host.py` is a PoC. It stops before the OCI push of the
+release and logos artifacts. It shows the command shapes in
+[docs/agnostic-publish-plan.md](../docs/agnostic-publish-plan.md).
 
 ## Tests
 
