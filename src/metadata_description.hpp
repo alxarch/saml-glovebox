@@ -12,8 +12,11 @@
 struct MetadataDescription {
     // The metadata file of the peer.
     MetadataInfo metadata;
+    // The conformance claim of the peer role from the peer metadata rules.
+    std::vector<profiles::Profile> conforms_to;
     // The content of the file for one role, with the names and the forms of the
-    // descriptor. `conforms_to` and `keys` are always empty: the result does not have them.
-    // An endpoint list with no item is not in the result.
+    // descriptor. `conforms_to` and `keys` of the descriptor form are always empty: the
+    // result has the top-level `conforms_to`. An endpoint list with no item is not in the
+    // result.
     SamlDescriptor descriptor;
 };

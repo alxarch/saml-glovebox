@@ -1,4 +1,5 @@
 #include "methods.hpp"
+#include "descriptor_model.hpp"
 
 #include "checks.hpp"
 #include "content.hpp"
@@ -102,6 +103,11 @@ ProcessInfo process_info() {
 
     info.entity_id = state.entity.entity_id;
     info.role = state.entity.role;
+    if (info.has_entity) {
+        for (profiles::Profile profile : conforms_to_of(local_descriptor().form)) {
+            info.conforms_to.emplace_back(profiles::name(profile));
+        }
+    }
     info.descriptor_sha256 = state.descriptor_sha256;
     for (const Certificate &certificate : state.entity.certificates) {
         if (certificate.for_signing) {

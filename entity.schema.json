@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://saml-glovebox.invalid/entity.schema.json",
   "title": "entities/<sha1>.json of a manifest of saml-glovebox publish",
-  "description": "The facts of one published md:EntityDescriptor for discovery and display (SPECIFICATION.md, section 13.5.9). The file is a projection of the descriptor (descriptor.schema.json): each member has the name and the form of the descriptor, and each definition with the name of a definition of the descriptor schema is that definition. `idp` and `sp` are members, because a published entity can have the two roles. The file has no keys, no flags of a role, no extension element with no type and no `conforms_to`. saml-glovebox leaves out a value that does not have its form, and a list with no item.",
+  "description": "The facts of one published md:EntityDescriptor for discovery and display (SPECIFICATION.md, section 13.5.2). The file is a projection of the descriptor (descriptor.schema.json): each member has the name and the form of the descriptor, and each definition with the name of a definition of the descriptor schema is that definition. `idp` and `sp` are members, because a published entity can have the two roles. The file has no keys, no flags of a role and no extension element with no type. Each role has the conformance claim `conforms_to`. saml-glovebox leaves out a value that does not have its form, and a list with no item.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,8 +24,8 @@
   ],
   "properties": {
     "version": {
-      "description": "The version of this shape. It is also the number in the name of the file in the store (entity-2.json).",
-      "const": 2
+      "description": "The version of this shape. It is also the number in the name of the file in the store (entity-3.json).",
+      "const": 3
     },
     "protocol": {
       "description": "The protocol of the entity, the word of `protocol` of the descriptor. A file of another protocol has another word and its own members.",
@@ -917,6 +917,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "conforms_to": {
+          "type": "array",
+          "description": "The peer metadata profiles that this role conforms to, computed by the process.",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "enum": [
+              "web_sso",
+              "saml2int",
+              "eidas"
+            ]
+          }
+        },
         "single_sign_on_services": {
           "type": "array",
           "minItems": 1,
@@ -986,13 +1000,30 @@
             ]
           }
         }
-      }
+      },
+      "required": [
+        "conforms_to"
+      ]
     },
     "sp": {
       "description": "The first SAML 2.0 md:SPSSODescriptor: the members of the role level of a service provider descriptor, with the same names and forms, without the flags and `keys`, and the endpoints of other bindings.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "conforms_to": {
+          "type": "array",
+          "description": "The peer metadata profiles that this role conforms to, computed by the process.",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "enum": [
+              "web_sso",
+              "saml2int",
+              "eidas"
+            ]
+          }
+        },
         "assertion_consumer_services": {
           "$ref": "#/definitions/assertion_consumer_services"
         },
@@ -1049,7 +1080,10 @@
             ]
           }
         }
-      }
+      },
+      "required": [
+        "conforms_to"
+      ]
     }
   }
 }

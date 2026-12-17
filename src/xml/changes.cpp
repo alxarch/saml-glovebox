@@ -221,4 +221,131 @@ void put_root_signature(xmlDoc *document, xmlNode *signature) {
     xmlAddChild(root.raw, signature);
 }
 
+
+// The SAML 2.0 role element of `role` in `document`, or MISSING.
+static Node role_element_for(xmlDoc *document, Role role) {
+    const Name wanted =
+        role == Role::IDP ? MD.IDPSSODescriptor : MD.SPSSODescriptor;
+    for (Node child : root_of(document).children(wanted)) {
+        std::string protocols =
+            child.attr("protocolSupportEnumeration").transform(trim).transform(copy_text).value_or("");
+        for (const std::string &word : split_words(protocols)) {
+            if (word == NS_SAMLP) {
+                return child;
+            }
+        }
+    }
+    return MISSING;
+}
+
+// The md:Extensions child of the role element `parent`. Makes it after each ds:Signature
+// child and before each other child, as the metadata schema orders it.
+static xmlNode *ensure_role_extensions(xmlDoc *document, Node parent) {
+    std::optional<Node> existing = parent.find_child(MD.Extensions);
+    if (existing.has_value()) {
+        return existing.value().raw;
+    }
+    xmlNode *extensions =
+        xmlNewDocNode(document, parent.raw->ns, BAD_CAST "Extensions", nullptr);
+    if (extensions == nullptr) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::EXTENSIONS,
+            .message = "libxml2 cannot make an element",
+        };
+    }
+    xmlNode *last_signature = nullptr;
+    xmlNode *first_other = nullptr;
+    for (Node child : parent.children()) {
+        if (first_other != nullptr) {
+            break;
+        }
+        if (child.name() == DSIG.Signature) {
+            last_signature = child.raw;
+        } else {
+            first_other = child.raw;
+        }
+    }
+    if (last_signature != nullptr) {
+        xmlAddNextSibling(last_signature, extensions);
+    } else if (first_other != nullptr) {
+        xmlAddPrevSibling(first_other, extensions);
+    } else {
+        xmlAddChild(parent.raw, extensions);
+    }
+    return extensions;
+}
+
+void remove_conformance_claims(xmlDoc *document) {
+    std::vector<xmlNode *> remove;
+    for (Role role : {Role::IDP, Role::SP}) {
+        Node role_element = role_element_for(document, role);
+        if (!role_element.exists()) {
+            continue;
+        }
+        for (Node extensions : role_element.children(MD.Extensions)) {
+            for (Node claim : extensions.children(PROFILES.ConformsTo)) {
+                remove.push_back(claim.raw);
+            }
+            if (extensions.count() == extensions.count(PROFILES.ConformsTo)) {
+                remove.push_back(extensions.raw);
+            }
+        }
+    }
+    for (xmlNode *node : remove) {
+        remove_node(node);
+    }
+}
+
+void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::string> &profiles) {
+    Node role_element = role_element_for(document, role);
+    if (!role_element.exists()) {
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::NO_ROLE,
+            .message = "the entity descriptor has no SAML 2.0 role descriptor",
+        };
+    }
+    xmlNode *extensions = ensure_role_extensions(document, role_element);
+    XmlNodeOwner claim_owner(
+        xmlNewDocNode(document, nullptr, BAD_CAST "ConformsTo", nullptr));
+    if (claim_owner == nullptr) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::EXTENSIONS,
+            .message = "libxml2 cannot make an element",
+        };
+    }
+    xmlNode *claim = claim_owner.get();
+    xmlNs *ns = xmlNewNs(claim, BAD_CAST NS_PROFILES, BAD_CAST "sg");
+    if (ns == nullptr) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::EXTENSIONS,
+            .message = "libxml2 cannot declare a namespace",
+        };
+    }
+    xmlSetNs(claim, ns);
+    if (xmlSetProp(claim, BAD_CAST "version", BAD_CAST "1") == nullptr) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::EXTENSIONS,
+            .message = "libxml2 cannot set the version attribute",
+        };
+    }
+    for (const std::string &profile : profiles) {
+        xmlNode *child = xmlNewDocNode(document, ns, BAD_CAST "Profile", nullptr);
+        if (child == nullptr) {
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::EXTENSIONS,
+                .message = "libxml2 cannot make an element",
+            };
+        }
+        xmlNodeAddContentLen(child, BAD_CAST profile.data(), static_cast<int32_t>(profile.size()));
+        xmlAddChild(claim, child);
+    }
+    xmlAddChild(extensions, claim_owner.release());
+}
+
 } // namespace xml

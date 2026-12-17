@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, RootModel, model_validator
 
 # Fixed word lists of the interface.
 Role = Literal["idp", "sp"]
+ProfileName = Literal["web_sso", "saml2int", "eidas"]
 Binding = Literal["post", "redirect"]
 FormField = Literal["SAMLRequest", "SAMLResponse"]
 CoveredBy = Literal["own_signature", "response_signature", "enclosing_assertion"]
@@ -502,6 +503,7 @@ class VerifiedLogoutResponse(Closed):
 class LocalEntity(Closed):
     entity_id: str
     role: Role
+    conforms_to: list[ProfileName]
     descriptor_sha256: str
     signing: list[KeyCertificate]
     decryption: list[KeyCertificate]
@@ -900,6 +902,7 @@ class MetadataDescription(Closed):
     metadata: MetadataUse
     role: Role
     entity_id: str
+    conforms_to: list[ProfileName]
     authn_requests_signed: Optional[bool] = None
     want_assertions_signed: Optional[bool] = None
     want_authn_requests_signed: Optional[bool] = None

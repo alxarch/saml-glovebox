@@ -38,6 +38,11 @@ static void put_other_endpoints(yyjson_mut_doc *doc, yyjson_mut_val *object,
 static yyjson_mut_val *idp_role_value(yyjson_mut_doc *doc, const PublishedRole &role) {
     const IdpDescriptor &idp = std::get<IdpDescriptor>(role.descriptor.form);
     yyjson_mut_val *object = yyjson_mut_obj(doc);
+    yyjson_mut_val *conforms_to = yyjson_mut_arr(doc);
+    for (profiles::Profile profile : role.conforms_to) {
+        yyjson_mut_arr_append(conforms_to, text_value(doc, profiles::name(profile)));
+    }
+    put_value(doc, object, "conforms_to", conforms_to);
     put_list(doc, object, "single_sign_on_services",
              single_sign_on_services_value(doc, idp.single_sign_on_services));
     if (idp.single_logout_services.has_value()) {
@@ -72,6 +77,11 @@ static yyjson_mut_val *idp_role_value(yyjson_mut_doc *doc, const PublishedRole &
 static yyjson_mut_val *sp_role_value(yyjson_mut_doc *doc, const PublishedRole &role) {
     const SpDescriptor &sp = std::get<SpDescriptor>(role.descriptor.form);
     yyjson_mut_val *object = yyjson_mut_obj(doc);
+    yyjson_mut_val *conforms_to = yyjson_mut_arr(doc);
+    for (profiles::Profile profile : role.conforms_to) {
+        yyjson_mut_arr_append(conforms_to, text_value(doc, profiles::name(profile)));
+    }
+    put_value(doc, object, "conforms_to", conforms_to);
     // The object of the services is only there with an endpoint.
     if (!sp.assertion_consumer_services.endpoints.items.empty()) {
         put_value(doc, object, "assertion_consumer_services",

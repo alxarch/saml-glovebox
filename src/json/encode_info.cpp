@@ -97,6 +97,7 @@ static yyjson_mut_val *entity_value(yyjson_mut_doc *doc, const ProcessInfo &info
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "entity_id", info.entity_id);
     put_text(doc, object, "role", role_text(info.role));
+    put_texts(doc, object, "conforms_to", info.conforms_to);
     put_text(doc, object, "descriptor_sha256", info.descriptor_sha256);
     put_value(doc, object, "signing", certificates_value(doc, info.signing));
     put_value(doc, object, "decryption", certificates_value(doc, info.decryption));

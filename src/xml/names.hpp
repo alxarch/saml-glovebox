@@ -52,6 +52,7 @@ inline constexpr char NS_MDRPI[] = "urn:oasis:names:tc:SAML:metadata:rpi";
 inline constexpr char NS_MDUI[] = "urn:oasis:names:tc:SAML:metadata:ui";
 inline constexpr char NS_MDATTR[] = "urn:oasis:names:tc:SAML:metadata:attribute";
 inline constexpr char NS_IDPDISC[] = "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
+inline constexpr char NS_PROFILES[] = "urn:saml-glovebox:metadata:profiles:1";
 inline constexpr char NS_XS[] = "http://www.w3.org/2001/XMLSchema";
 
 // The elements of SAML assertions (saml:) that the code reads or writes.
@@ -186,6 +187,13 @@ struct IdpdiscNames {
     Name DiscoveryResponse = {"DiscoveryResponse", NS_IDPDISC};
 };
 inline constexpr IdpdiscNames IDPDISC = {};
+
+// The saml-glovebox profile conformance claim of a role descriptor.
+struct ProfilesNames {
+    Name ConformsTo = {"ConformsTo", NS_PROFILES};
+    Name Profile = {"Profile", NS_PROFILES};
+};
+inline constexpr ProfilesNames PROFILES = {};
 
 // The shibmd:Scope element of the SAML metadata extension of Shibboleth.
 struct ShibmdNames {

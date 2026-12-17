@@ -167,9 +167,9 @@ interface. See `python/README.md`.
 ## Metadata details for presentation
 
 `metadata.describe` returns the facts of a peer metadata file that verification does
-not return: endpoints, name ID formats, requested attributes, organization, contacts
-and the listed elements of `md:Extensions`. Use `extension_names` to select
-extension elements. The content of an extension is presentation data, never an
+not return: endpoints, name ID formats, requested attributes, organization, contacts,
+`conforms_to` computed from the peer metadata rules, and the listed elements of
+`md:Extensions`. Use `extension_names` to select extension elements. The content of an extension is presentation data, never an
 authorization input.
 
 ## Messages that the process creates

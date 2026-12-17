@@ -735,6 +735,7 @@ struct ProcessInfo {
 
     std::string entity_id;
     Role role = Role::SP;
+    std::vector<std::string> conforms_to;
     std::string descriptor_sha256;
     std::vector<CertificateInfo> signing;
     std::vector<CertificateInfo> decryption;

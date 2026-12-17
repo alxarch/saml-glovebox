@@ -291,7 +291,7 @@ keep_manifests = 1
                 certificate_sha256="6" * 64,
                 certificate_not_after=pub.utc_text(moment + timedelta(days=30)),
                 removed_publication=None,
-                facts={"version": 2, "protocol": "saml", "entity_id": item.entity_id},
+                facts={"version": 3, "protocol": "saml", "entity_id": item.entity_id},
                 logos=[
                     pub.PublishedLogo(
                         path="a" * 64 + ".png", text="https://logo.example/a.png"

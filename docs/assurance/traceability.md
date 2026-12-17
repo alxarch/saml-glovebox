@@ -132,6 +132,7 @@ scripts, incremental image state, local-filesystem imgproxy, release reuse and p
 | 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover` |
 | 13.5.1 `feed.verify` parameters, trust, CAS bundle, logos and refusal | `test_publication_methods.py`, `MetadataModeTest` |
 | 13.5.2 `descriptor.sign` parameters, effective `validUntil`, MDRPI, logos and sidecar | `test_publication_methods.py`, `PublishModeTest` |
+| 13.5.2 conformance claim `sg:ConformsTo` and facts JSON `conforms_to` | `test_publication_methods.py`, `test_descriptor_sign_writes_bundle_and_result`; `test_start.py`, `StartTest.test_service_provider`; `test_metadata_describe.py`, `FieldsTest.test_service_provider` |
 | 13.5.3 schemas, closed parameters, absolute paths, null policy objects and create-once reuse | `test_publication_methods.py`, `test_same_inputs_reuse_the_bundle`, `test_descriptor_sign_refusals_write_no_bundle`; `test_modes.py`; `python/tests/test_saml_glovebox_models.py` |
 | Host artifact module, fetch, keyless verify, release writes, channel locks, indexes and pruning | `python/tests/test_saml_glovebox_publication.py` |
 | Image normalization, command and local-filesystem imgproxy, incremental state and logos index | `python/tests/test_saml_glovebox_publication.py` |

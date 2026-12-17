@@ -133,6 +133,7 @@ class StartTest(unittest.TestCase):
         entity = result["entity"]
         self.assertEqual(entity["entity_id"], "https://sp.example.org/sp")
         self.assertEqual(entity["role"], "sp")
+        self.assertEqual(entity["conforms_to"], ["web_sso"])
         self.assertEqual(
             entity["descriptor_sha256"], hashlib.sha256(content).hexdigest()
         )

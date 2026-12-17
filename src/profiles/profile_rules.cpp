@@ -540,6 +540,44 @@ void check_peer_metadata(const PeerMetadataInput &input) {
     check_peer_keys(role, entity, path, profile);
 }
 
+// True if the role metadata passes the peer metadata rules of `profile`. Only the
+// metadata error of a rule is false: an internal error is still a throw.
+static bool peer_metadata_passes(Profile profile, xml::Node root, const RoleDescriptor &role) {
+    try {
+        check_peer_metadata({
+            .profile = profile,
+            .root = root,
+            .role = role,
+            .entity = "",
+            .path = "",
+        });
+        return true;
+    } catch (const Refusal &refusal) {
+        const MetadataCause *cause = std::get_if<MetadataCause>(&refusal.detail);
+        if (refusal.reason == ErrorReason::METADATA && cause != nullptr &&
+            *cause == MetadataCause::INVALID) {
+            return false;
+        }
+        throw;
+    }
+}
+
+std::vector<Profile> peer_metadata_conformance(xml::Node root, const RoleDescriptor &role) {
+    bool saml2int = peer_metadata_passes(Profile::SAML2INT, root, role);
+    bool eidas = peer_metadata_passes(Profile::EIDAS, root, role);
+    if (saml2int && eidas) {
+        return {Profile::SAML2INT, Profile::EIDAS};
+    }
+    if (saml2int) {
+        return {Profile::SAML2INT};
+    }
+    if (eidas) {
+        return {Profile::EIDAS};
+    }
+    return {Profile::WEB_SSO};
+}
+
+
 // The force_authn_since requirement of a solicited request, or nullptr for an unsolicited
 // request.
 static const std::optional<std::string> *force_authn_since_of(const Requirement &requirement) {

@@ -9,6 +9,7 @@
 #include "descriptor_forms.hpp"
 #include "entity_facts.hpp"
 #include "limits.hpp"
+#include "profiles/profile_rules.hpp"
 #include "metadata_description.hpp"
 #include "refusal.hpp"
 #include "value_prefix.hpp"
@@ -1022,6 +1023,7 @@ MetadataDescription metadata_description(const PeerDocument &peer,
                 .valid_until = peer.metadata.valid_until,
                 .age_seconds = peer.metadata.age_seconds,
             },
+        .conforms_to = profiles::peer_metadata_conformance(root, peer.metadata.role),
         .descriptor = describe_descriptor(root, peer.metadata.role, extension_names,
                                           peer.value_prefix_coverage),
     };
@@ -1076,7 +1078,8 @@ static PublishedRole published_role(xml::Node root, Role role) {
     // The facts of a published entity are not a metadata.trust read: the publisher made this
     // file, and its caller trusts the publication. The value prefixes stay unrestricted.
     PublishedRole result = {
-        .descriptor = describe_descriptor(root, read, {}, ValuePrefixCoverage::unrestricted())};
+        .descriptor = describe_descriptor(root, read, {}, ValuePrefixCoverage::unrestricted()),
+        .conforms_to = profiles::peer_metadata_conformance(root, read)};
     xml::Node role_element = expect_role_element(root, role);
     // The compiler stops if a role has no `case` here.
     switch (role) {

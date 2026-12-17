@@ -10,6 +10,7 @@
 
 #include <libxml/tree.h>
 
+#include "../words.hpp"
 #include "stream.hpp"
 
 namespace xml {
@@ -44,5 +45,14 @@ void replace_logos(xmlDoc *document,
 // Puts `signature` (an element of signature_template) in the document as the first child
 // element of the root, where the schema of SAML metadata puts it.
 void put_root_signature(xmlDoc *document, xmlNode *signature);
+
+// Removes every saml-glovebox conformance claim from every SAML 2.0 role descriptor of the
+// root. Removes an md:Extensions element that has no child element after the removal.
+void remove_conformance_claims(xmlDoc *document);
+
+// Adds the saml-glovebox conformance claim to the md:Extensions of the SAML 2.0 role
+// `role`. `profiles` is the closed list of profile names, in the canonical order of the XML
+// schema: web_sso alone, saml2int alone, eidas alone, or saml2int then eidas.
+void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::string> &profiles);
 
 } // namespace xml
