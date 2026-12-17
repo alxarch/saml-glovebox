@@ -12,9 +12,9 @@
 #include "../xml/doc.hpp"
 #include "../xml/writer.hpp"
 
-// An XPath expression for an XML test helper. It is a view of the expression text.
+// An XPath expression for an XML test helper. It is a view of the expression.
 struct XPath {
-    std::string_view text;
+    std::string_view expression;
 };
 
 // One change of an XML test document. The fields that an action does not use are empty.

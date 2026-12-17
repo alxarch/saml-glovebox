@@ -67,7 +67,7 @@ void register_namespaces(xmlXPathContext *context) {
 }
 
 std::vector<xmlNode *> evaluate(xmlDoc *document, const XPath &xpath) {
-    const std::string expression(xpath.text);
+    const std::string expression(xpath.expression);
     XPathContext context(xmlXPathNewContext(document));
     if (context == nullptr) {
         throw std::runtime_error("cannot make an XPath context");
@@ -93,7 +93,7 @@ std::vector<xmlNode *> evaluate(xmlDoc *document, const XPath &xpath) {
 }
 
 xmlNode *only_node(xmlDoc *document, const XmlMutation &mutation) {
-    const std::vector<xmlNode *> nodes = evaluate(document, XPath{.text = mutation.xpath});
+    const std::vector<xmlNode *> nodes = evaluate(document, XPath{.expression = mutation.xpath});
     if (nodes.size() != 1) {
         throw std::runtime_error("the XPath \"" + mutation.xpath + "\" matched " +
                                  std::to_string(nodes.size()) + " elements, expected 1");
