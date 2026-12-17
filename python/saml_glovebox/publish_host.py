@@ -16,6 +16,7 @@ Commands:
     verify   call `feed.verify` for each unique source
     publish  select descriptors, call `descriptor.sign` and write releases
     images   normalize the logos of current releases in a separate host phase
+    prune    remove unreferenced CAS feed, signature and logo files
     run      fetch, verify and publish
 
 The config file is TOML. The channel file is TOML, as in the mdx host. A channel is a
@@ -183,6 +184,8 @@ class VerifiedBody:
     directory: Path
     verified: dict[str, Any]
     descriptors: list[dict[str, Any]]
+    out: str = ""
+    newest: bool = True
 
 
 def utc_text(moment: datetime) -> str:
@@ -351,7 +354,9 @@ def parse_source(table: dict[str, Any], base: Path) -> Source:
     )
 
 
-def load_image_settings(raw: dict[str, Any], base: Path) -> ImageSettings | None:
+def load_image_settings(
+    raw: dict[str, Any], base: Path, out: Path
+) -> ImageSettings | None:
     """Read the optional [images] table of the publish file."""
     table = raw.get("images")
     if table is None:
@@ -359,11 +364,14 @@ def load_image_settings(raw: dict[str, Any], base: Path) -> ImageSettings | None
     if not isinstance(table, dict):
         raise HostError("the [images] value is not a table")
 
-    def text(name: str) -> str:
+    def path_value(name: str, default: Path) -> Path:
         value = table.get(name)
+        if value is None:
+            return default.resolve()
         if not isinstance(value, str) or not value:
-            raise HostError(f"the [images] table has no {name}")
-        return value
+            raise HostError(f"the [images] table has an invalid {name}")
+        path = Path(value)
+        return (path if path.is_absolute() else base / path).resolve()
 
     normalize = table.get("normalize")
     if (
@@ -377,8 +385,8 @@ def load_image_settings(raw: dict[str, Any], base: Path) -> ImageSettings | None
     ):
         raise HostError("images.normalize needs the {input} and {output} paths")
     return ImageSettings(
-        work=(base / text("work")).resolve(),
-        logos=(base / text("logos")).resolve(),
+        work=path_value("work", base / "images-work"),
+        logos=path_value("logos", out / "logos"),
         normalize=[str(item) for item in normalize],
         max_source_bytes=require_int(
             table.get("max_source_bytes", 1024 * 1024),
@@ -436,13 +444,14 @@ def load_config(path: Path) -> ChannelConfig:
     signature_method = table.get("signature_method", "rsa-sha256")
     if signature_method not in ("rsa-sha256", "rsa-pss-sha256", "ecdsa-sha256"):
         raise HostError(f"signature_method is not permitted: {signature_method}")
-    images = load_image_settings(raw, base)
+    out = (base / text("out")).resolve()
+    images = load_image_settings(raw, base, out)
     settings = Settings(
         base=base,
         channels_path=channels_path,
         downloads=(base / text("downloads")).resolve(),
         cas=(base / text("cas")).resolve(),
-        out=(base / text("out")).resolve(),
+        out=out,
         key=(base / text("key")).resolve(),
         certificate=(base / text("certificate")).resolve(),
         valid_for_seconds=require_int(
@@ -570,7 +579,10 @@ def confirm_body(bodies: Path, body_hash: str, now: datetime) -> None:
 
 
 def fetch_bytes(
-    url: str, timeout: float = 30.0
+    url: str,
+    timeout: float = 30.0,
+    etag: str | None = None,
+    last_modified: str | None = None,
 ) -> tuple[int, bytes | None, dict[str, str]]:
     """Fetch one URL. Return status, bytes and response headers. 304 has no bytes."""
     parsed = urllib.parse.urlparse(url)
@@ -583,9 +595,12 @@ def fetch_bytes(
         return 200, path.read_bytes(), {}
     if parsed.scheme not in ("http", "https"):
         raise HostError(f"the source URL is not http, https or file: {url}")
-    request = urllib.request.Request(
-        url, headers={"Accept": "application/samlmetadata+xml, application/xml;q=0.9"}
-    )
+    headers = {"Accept": "application/samlmetadata+xml, application/xml;q=0.9"}
+    if isinstance(etag, str) and etag:
+        headers["If-None-Match"] = etag
+    if isinstance(last_modified, str) and last_modified:
+        headers["If-Modified-Since"] = last_modified
+    request = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             data = response.read(MAX_BODY_BYTES + 1)
@@ -611,7 +626,15 @@ def fetch_source(settings: Settings, source: Source, now: datetime) -> None:
     latest_path = directory / "latest.json"
     latest = read_json(latest_path) or {}
     try:
-        status, data, headers = fetch_bytes(source.url)
+        status, data, headers = fetch_bytes(
+            source.url,
+            etag=latest.get("etag") if isinstance(latest.get("etag"), str) else None,
+            last_modified=(
+                latest.get("last_modified")
+                if isinstance(latest.get("last_modified"), str)
+                else None
+            ),
+        )
         if status == 304:
             body_hash = str(latest.get("body", ""))
             if not re.fullmatch(r"[0-9a-f]{64}", body_hash):
@@ -869,7 +892,7 @@ def verify_body(
     body_hash: str,
     body_path: Path,
     now: datetime,
-    client: RpcClient,
+    client: RpcClient | RpcPool,
 ) -> tuple[bool, Path]:
     """Call feed.verify for one body. Return (verified, directory)."""
     target = settings.cas / "feeds" / body_hash / verify_key_for(source)
@@ -907,7 +930,11 @@ def verify_body(
 
 
 def load_verified(
-    source: Source, directory: Path, body_hash: str, confirmed: datetime
+    settings: Settings,
+    source: Source,
+    directory: Path,
+    body_hash: str,
+    confirmed: datetime,
 ) -> VerifiedBody:
     """Read the JSON output of `feed.verify`."""
     verified = read_json(directory / "verified.json")
@@ -928,6 +955,10 @@ def load_verified(
         if not isinstance(value, dict):
             raise HostError(f"a descriptor line is not an object: {directory}")
         descriptors.append(value)
+    try:
+        relative = directory.resolve().relative_to(settings.cas.resolve()).as_posix()
+    except ValueError:
+        relative = ""
     return VerifiedBody(
         source=source,
         body_sha256=body_hash,
@@ -935,6 +966,7 @@ def load_verified(
         directory=directory,
         verified=verified,
         descriptors=descriptors,
+        out=relative,
     )
 
 
@@ -950,40 +982,64 @@ def feed_usable(body: VerifiedBody, source: Source, now: datetime) -> bool:
     return True
 
 
+def verify_source(
+    config: ChannelConfig, source: Source, now: datetime, pool: RpcPool
+) -> VerifiedBody | None:
+    """Verify the newest usable body of one source."""
+    for index, body in enumerate(usable_bodies(config.settings, source, now)):
+        verified, directory = verify_body(
+            config.settings,
+            source,
+            body["sha256"],
+            body["path"],
+            now,
+            pool,
+        )
+        if not verified:
+            continue
+        loaded = load_verified(
+            config.settings,
+            source,
+            directory,
+            body["sha256"],
+            body["confirmed_at"],
+        )
+        if not feed_usable(loaded, source, now):
+            log(
+                "feed_not_usable",
+                url=source.url,
+                body=body["sha256"],
+                reason="time policy",
+            )
+            continue
+        loaded.newest = index == 0
+        if index != 0:
+            log(
+                "older_body",
+                url=source.url,
+                body=body["sha256"],
+                confirmed_at=utc_text(body["confirmed_at"]),
+            )
+        return loaded
+    log("feed_not_verified", url=source.url)
+    return None
+
+
 def verify_all(config: ChannelConfig, now: datetime) -> dict[str, VerifiedBody]:
     """Verify the newest usable body of each unique source."""
     config.settings.cas.mkdir(parents=True, exist_ok=True)
+    sources = config.sources()
+    size = max(1, min(config.settings.workers, len(sources)))
     results: dict[str, VerifiedBody] = {}
-    with RpcClient(metadata_command(config.settings)) as client:
-        for source in config.sources():
-            ok = False
-            for body in usable_bodies(config.settings, source, now):
-                verified, directory = verify_body(
-                    config.settings,
-                    source,
-                    body["sha256"],
-                    body["path"],
-                    now,
-                    client,
-                )
-                if not verified:
-                    continue
-                loaded = load_verified(
-                    source, directory, body["sha256"], body["confirmed_at"]
-                )
-                if not feed_usable(loaded, source, now):
-                    log(
-                        "feed_not_usable",
-                        url=source.url,
-                        body=body["sha256"],
-                        reason="time policy",
-                    )
-                    continue
-                results[source.url] = loaded
-                ok = True
-                break
-            if not ok:
-                log("feed_not_verified", url=source.url)
+    with RpcPool(metadata_command(config.settings), size) as pool:
+
+        def verify_one(source: Source) -> tuple[str, VerifiedBody | None]:
+            return source.url, verify_source(config, source, now, pool)
+
+        with ThreadPoolExecutor(max_workers=size) as executor:
+            for url, body in executor.map(verify_one, sources):
+                if body is not None:
+                    results[url] = body
     return results
 
 
@@ -1003,9 +1059,14 @@ class Selected:
 
 def select_descriptors(
     channel: Channel, verified: dict[str, VerifiedBody], now: datetime
-) -> dict[str, Selected] | None:
+) -> tuple[dict[str, Selected] | None, dict[str, int]]:
     """Select one descriptor for each entity. Return None if a source has no body."""
     best: dict[str, Selected] = {}
+    skipped: dict[str, int] = {}
+
+    def skip(reason: str) -> None:
+        skipped[reason] = skipped.get(reason, 0) + 1
+
     for index, channel_source in enumerate(channel.sources):
         body = verified.get(channel_source.url)
         if body is None:
@@ -1015,22 +1076,26 @@ def select_descriptors(
                 url=channel_source.url,
                 reason="the source has no verified body",
             )
-            return None
+            return None, skipped
         omit = set(channel_source.omit)
         for descriptor in body.descriptors:
             entity_id = descriptor.get("entity_id")
             digest = descriptor.get("sha256")
             if not isinstance(entity_id, str) or not isinstance(digest, str):
+                skip("invalid")
                 continue
             if entity_id in omit:
+                skip("omit")
                 continue
             roles = descriptor.get("roles", [])
             if not isinstance(roles, list) or not any(
                 role in ("idp", "sp") for role in roles
             ):
+                skip("no_role")
                 continue
             valid_text = descriptor.get("valid_until")
             if isinstance(valid_text, str) and parse_utc(valid_text) <= now:
+                skip("expired")
                 continue
             offer = Selected(entity_id, digest, descriptor, index, body)
             current = best.get(entity_id)
@@ -1046,7 +1111,7 @@ def select_descriptors(
                 and digest < current.descriptor_hash
             ):
                 best[entity_id] = offer
-    return best
+    return best, skipped
 
 
 def effective_limit(
@@ -1157,21 +1222,106 @@ def sign_selected(
             f"descriptor.sign wrote no signed.xml for {selected.entity_id}"
         ) from error
     sidecar["_signed_xml"] = signed
+    sidecar["_out"] = out
     return sidecar
+
+
+def current_manifest(config: ChannelConfig, channel: Channel) -> dict[str, Any] | None:
+    """Return the manifest of the current release of a channel."""
+    path = config.settings.out / channel.name / "current" / "manifest.json"
+    value = read_json(path)
+    return value if isinstance(value, dict) else None
+
+
+def channel_is_current(
+    config: ChannelConfig,
+    channel: Channel,
+    selected: dict[str, Selected],
+    verified: dict[str, VerifiedBody],
+    manifest: dict[str, Any],
+    signing_inputs: dict[str, Any],
+    now: datetime,
+) -> bool:
+    """True if the current manifest already names this release."""
+    renew_at = now + _seconds(config.settings.republish_before_seconds)
+    if manifest.get("digest") != selection_digest(selected):
+        return False
+    if manifest.get("signing_inputs") != signing_inputs:
+        return False
+    logos = manifest.get("logos")
+    expected_base = channel.assets_base_url
+    if expected_base is None:
+        if logos is not None:
+            return False
+    elif not isinstance(logos, dict) or logos.get("base_url") != expected_base:
+        return False
+    valid_text = manifest.get("valid_until")
+    if not isinstance(valid_text, str) or parse_utc(valid_text) <= renew_at:
+        return False
+    sources = manifest.get("sources")
+    if not isinstance(sources, list) or len(sources) != len(channel.sources):
+        return False
+    for index, channel_source in enumerate(channel.sources):
+        source = channel_source.url
+        body = verified.get(source)
+        entry = sources[index]
+        if body is None or not isinstance(entry, dict):
+            return False
+        if entry.get("url") != source or entry.get("body_sha256") != body.body_sha256:
+            return False
+        if body.confirmed_at + _seconds(body.source.max_stale_seconds) <= renew_at:
+            return False
+        feed_valid = body.verified.get("feed_valid_until")
+        if isinstance(feed_valid, str) and parse_utc(feed_valid) <= renew_at:
+            return False
+    entities = config.settings.out / channel.name / "current" / "entities"
+    try:
+        xml_files = sum(1 for item in entities.iterdir() if item.suffix == ".xml")
+        json_files = sum(1 for item in entities.iterdir() if item.suffix == ".json")
+    except OSError:
+        return False
+    return xml_files == json_files == len(selected)
+
+
+def clean_manifests(settings: Settings, channel: Channel, current_id: str) -> None:
+    """Remove old manifests beyond keep_manifests, keeping the current one."""
+    manifests = settings.out / channel.name / "manifests"
+    try:
+        names = sorted(
+            entry.name
+            for entry in manifests.iterdir()
+            if entry.is_dir() and entry.name != current_id
+        )
+    except OSError:
+        return
+    keep_other = max(0, settings.keep_manifests - 1)
+    for name in names[:-keep_other] if keep_other else names:
+        shutil.rmtree(manifests / name, ignore_errors=True)
+        log("manifest_removed", channel=channel.name, manifest=name)
 
 
 def write_release(
     config: ChannelConfig,
     channel: Channel,
     selected: dict[str, Selected],
+    skipped: dict[str, int],
     verified_bodies: dict[str, VerifiedBody],
     now: datetime,
     pool: RpcPool,
-) -> None:
-    """Sign selected descriptors and write one host release."""
+) -> bool:
+    """Sign selected descriptors and write one host release. Return True if written."""
     settings = config.settings
     key, signing_inputs = inputs_key(settings)
     digest = selection_digest(selected)
+    current = current_manifest(config, channel)
+    if current is not None and channel_is_current(
+        config, channel, selected, verified_bodies, current, signing_inputs, now
+    ):
+        log(
+            "channel_current", channel=channel.name, manifest=current.get("manifest_id")
+        )
+        return False
+
     manifest_id = f"{compact_time(now)}-{digest[:12]}-{key[:8]}"
     manifests = settings.out / channel.name / "manifests"
     number = 2
@@ -1195,9 +1345,10 @@ def write_release(
                 "url": body.source.url,
                 "body_sha256": body.body_sha256,
                 "confirmed_at": utc_text(body.confirmed_at),
-                "newest": True,
+                "newest": body.newest,
                 "feed_valid_until": body.verified.get("feed_valid_until"),
                 "publication": body.verified.get("publication"),
+                "out": body.out,
             }
         )
 
@@ -1215,9 +1366,13 @@ def write_release(
 
     with ThreadPoolExecutor(max_workers=config.settings.workers) as executor:
         results = list(executor.map(sign_one, entity_ids))
+    signatures: list[str] = []
     for entity_id, result in zip(entity_ids, results):
         item = selected[entity_id]
         signed = result.pop("_signed_xml")
+        signature_out = result.pop("_out", None)
+        if isinstance(signature_out, str):
+            signatures.append(signature_out)
         name = sha1_hex(entity_id)
         (entities_dir / f"{name}.xml").write_bytes(signed)
         facts = result.get("facts")
@@ -1266,7 +1421,8 @@ def write_release(
         "signing_inputs": signing_inputs,
         "sources": manifest_sources,
         "entities": len(entity_lines),
-        "skipped": {},
+        "skipped": skipped,
+        "signatures": sorted(set(signatures)),
         "logos": (
             {"base_url": channel.assets_base_url, "count": len(logos_lines)}
             if channel.assets_base_url is not None
@@ -1283,6 +1439,7 @@ def write_release(
         pass
     os.symlink(f"manifests/{manifest_id}", link_temporary)
     os.replace(link_temporary, settings.out / channel.name / "current")
+    clean_manifests(settings, channel, manifest_id)
     log(
         "channel_published",
         channel=channel.name,
@@ -1290,6 +1447,110 @@ def write_release(
         entities=len(entity_lines),
         valid_until=utc_text(manifest_valid),
     )
+    return True
+
+
+def write_channels_index(config: ChannelConfig, now: datetime) -> None:
+    """Write the OCI packaging index of the current channel releases."""
+    channels: dict[str, Any] = {}
+    for channel in config.channels:
+        manifest = current_manifest(config, channel)
+        if manifest is None:
+            continue
+        manifest_id = manifest.get("manifest_id")
+        if not isinstance(manifest_id, str):
+            continue
+        channels[channel.name] = {
+            "manifest": f"{channel.name}/manifests/{manifest_id}",
+            "manifest_id": manifest_id,
+            "published_at": manifest.get("published_at"),
+            "valid_until": manifest.get("valid_until"),
+            "digest": manifest.get("digest"),
+            "entities": manifest.get("entities", 0),
+            "logos": manifest.get("logos"),
+        }
+    config.settings.out.mkdir(parents=True, exist_ok=True)
+    write_json(
+        config.settings.out / "channels.json",
+        {"version": 1, "updated_at": utc_text(now), "channels": channels},
+    )
+
+
+def prune_cas(config: ChannelConfig) -> dict[str, int]:
+    """Remove unreferenced feed bundles, signature bundles and logo sources."""
+    feed_references: set[str] = set()
+    signature_references: set[str] = set()
+    logo_references: set[str] = set()
+    for channel in config.channels:
+        manifest = current_manifest(config, channel)
+        if manifest is None:
+            continue
+        sources = manifest.get("sources")
+        if isinstance(sources, list):
+            for source in sources:
+                if isinstance(source, dict) and isinstance(source.get("out"), str):
+                    feed_references.add(source["out"])
+        signatures = manifest.get("signatures")
+        if isinstance(signatures, list):
+            for signature in signatures:
+                if isinstance(signature, str):
+                    signature_references.add(signature)
+        logos_path = config.settings.out / channel.name / "current" / "logos.jsonl"
+        if logos_path.is_file():
+            for path, _ in parse_logos(logos_path):
+                logo_references.add(path + ".source")
+    cas = config.settings.cas
+    removed = {"feeds": 0, "signatures": 0, "logos": 0}
+    feeds = cas / "feeds"
+    if feeds.is_dir():
+        for body_dir in feeds.iterdir():
+            if not body_dir.is_dir():
+                continue
+            for bundle in body_dir.iterdir():
+                relative = bundle.relative_to(cas).as_posix()
+                if not bundle.is_dir() or relative not in feed_references:
+                    if bundle.is_dir():
+                        shutil.rmtree(bundle, ignore_errors=True)
+                    else:
+                        bundle.unlink(missing_ok=True)
+                    removed["feeds"] += 1
+            try:
+                body_dir.rmdir()
+            except OSError:
+                pass
+    signatures = cas / "signatures"
+    if signatures.is_dir():
+        for descriptor_dir in signatures.iterdir():
+            if not descriptor_dir.is_dir():
+                continue
+            for bundle in descriptor_dir.iterdir():
+                relative = bundle.relative_to(cas).as_posix()
+                if not bundle.is_dir() or relative not in signature_references:
+                    if bundle.is_dir():
+                        shutil.rmtree(bundle, ignore_errors=True)
+                    else:
+                        bundle.unlink(missing_ok=True)
+                    removed["signatures"] += 1
+            try:
+                descriptor_dir.rmdir()
+            except OSError:
+                pass
+    logos = cas / "logos"
+    if logos.is_dir():
+        for item in logos.iterdir():
+            if item.name not in logo_references:
+                if item.is_dir():
+                    shutil.rmtree(item, ignore_errors=True)
+                else:
+                    item.unlink(missing_ok=True)
+                removed["logos"] += 1
+    log(
+        "cas_pruned",
+        feeds=removed["feeds"],
+        signatures=removed["signatures"],
+        logos=removed["logos"],
+    )
+    return removed
 
 
 def publish_all(config: ChannelConfig, now: datetime) -> int:
@@ -1298,15 +1559,17 @@ def publish_all(config: ChannelConfig, now: datetime) -> int:
     status = EXIT_OK
     with RpcPool(publish_command(config.settings), config.settings.workers) as pool:
         for channel in config.channels:
-            selected = select_descriptors(channel, verified, now)
+            selected, skipped = select_descriptors(channel, verified, now)
             if selected is None:
                 status = 4
                 continue
             try:
-                write_release(config, channel, selected, verified, now, pool)
+                write_release(config, channel, selected, skipped, verified, now, pool)
             except HostError as error:
                 log("channel_publish_failed", channel=channel.name, error=str(error))
                 status = 1
+    write_channels_index(config, now)
+    prune_cas(config)
     return status
 
 
@@ -1494,11 +1757,35 @@ def run_images(config: ChannelConfig, now: datetime) -> int:
     for existing in images.logos.iterdir():
         if existing.name == "state.json":
             continue
-        if LOGO_PATH.match(existing.name) and existing.name not in wanted:
+        if existing.is_file() and (
+            LOGO_PATH.match(existing.name) and existing.name not in wanted
+        ):
             existing.unlink()
+    images.work.mkdir(parents=True, exist_ok=True)
     write_json(
-        images.logos / "state.json",
+        images.work / "state.json",
         {"version": 1, "updated_at": utc_text(now), "logos": logos_state},
+    )
+    try:
+        logos_relative = images.logos.relative_to(config.settings.out).as_posix()
+    except ValueError:
+        logos_relative = str(images.logos)
+    config.settings.out.mkdir(parents=True, exist_ok=True)
+    write_json(
+        config.settings.out / "logos.json",
+        {
+            "version": 1,
+            "updated_at": utc_text(now),
+            "path": logos_relative,
+            "files": {
+                path: {
+                    "png_sha256": state.get("png_sha256"),
+                    "source_sha256": state.get("source_sha256"),
+                    "failed": state.get("failed_at") is not None,
+                }
+                for path, state in sorted(logos_state.items())
+            },
+        },
     )
     log(
         "images_run",
@@ -1513,7 +1800,7 @@ def main(arguments: list[str] | None = None) -> int:
     """Run the host publish script."""
     parser = argparse.ArgumentParser(prog="publish_host")
     parser.add_argument(
-        "command", choices=["fetch", "verify", "publish", "images", "run"]
+        "command", choices=["fetch", "verify", "publish", "images", "prune", "run"]
     )
     parser.add_argument("--config", required=True)
     parser.add_argument("--now", default=None)
@@ -1532,6 +1819,9 @@ def main(arguments: list[str] | None = None) -> int:
             verify_all(config, now)
         if args.command == "images":
             return run_images(config, now)
+        if args.command == "prune":
+            prune_cas(config)
+            return EXIT_OK
         if args.command in ("publish", "run"):
             return publish_all(config, now)
         return EXIT_OK

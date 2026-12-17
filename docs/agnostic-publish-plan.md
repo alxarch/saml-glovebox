@@ -365,7 +365,8 @@ The result is:
 | Logo download, data URL decode and limits | Yes | No |
 | Image normalization to bounded PNG | Yes | No |
 | Logo state, refresh and logos artifact | Yes | No |
-| OCI push, tags and registry state | Yes | No |
+| Release and logos artifact files in out_dir | Yes | No |
+| OCI packaging, tags, push and registry state | Separate packager | No |
 | Retention and pruning | Yes | No |
 
 ## 9. Host workflow
@@ -480,13 +481,17 @@ modes. It keeps long-running processes for each mode and sends one request for e
 - Do not add `descriptor.inspect`. The host reads the JSON from `feed.verify` and
   `descriptor.sign`.
 
-### Step 6: Move the hosts
+### Step 6: Complete the Python host and the artifact boundary
 
-- Update the Python PoC to use `metadata` mode for `feed.verify` and `publish` mode for
-  `descriptor.sign`.
-- Port the flow to `projects/mdx/publish` in a separate change.
-- Keep `projects/mdx/images` as the reference image job.
-- Keep OCI push, state restore and release checks in the host.
+- Complete the Python PoC as the reference host for the whole host boundary. It does
+  conditional downloads, parallel feed verification, selection, channel releases,
+  manifests, logo normalization, retention and pruning.
+- Do not port the flow to `projects/mdx/publish`. The PoC is the reference host.
+- End the PoC at the artifact directory. It writes immutable channel releases, normalized
+  logos and index files under `out`. A separate process packages those directories into
+  OCI artifacts and pushes them.
+- Keep OCI push, tags, registry state and state restore out of the PoC and out of
+  saml-glovebox.
 - Update the SATOSA plugin integration:
   - SP side uses `sp` mode.
   - IdP side uses `idp` mode.
