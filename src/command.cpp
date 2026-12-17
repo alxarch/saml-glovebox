@@ -43,6 +43,69 @@ static std::vector<std::string> schema_name_texts() {
     return texts;
 }
 
+// The options of `saml-glovebox sp|idp sign-metadata`.
+static std::vector<OptionDefinition> sign_metadata_options() {
+    return {
+        {
+            .name = "--descriptor",
+            .value = "FILE",
+            .count = OptionCount::REQUIRED,
+            .choices = {},
+            .description = "The descriptor JSON of the local entity.",
+        },
+        {
+            .name = "--key",
+            .value = "FILE",
+            .count = OptionCount::REQUIRED,
+            .choices = {},
+            .description = "The PEM private key that signs the metadata. It is\n"
+                           "      never in a text or in a log.",
+        },
+        {
+            .name = "--valid-until",
+            .value = "TIME",
+            .count = OptionCount::REQUIRED,
+            .choices = {},
+            .description = "validUntil as an absolute UTC time, for example\n"
+                           "      2030-01-01T00:00:00Z. It must be after --now and at\n"
+                           "      most 366 days after --now.",
+        },
+        {
+            .name = "--now",
+            .value = "TIME",
+            .count = OptionCount::OPTIONAL,
+            .choices = {},
+            .description = "The present time as an absolute UTC time. Default: the\n"
+                           "      system clock.",
+        },
+    };
+}
+
+// The descriptions of the key-bearing mode subcommands.
+static const char *mode_description(Mode mode, ModeAction action) {
+    bool sp = mode == Mode::SP;
+    switch (action) {
+    case ModeAction::SERVE:
+        return sp ? "The local service provider mode. Reads JSON-RPC 2.0 requests from\n"
+                    "stdin, one for each line, and writes the responses to stdout. The\n"
+                    "mode has only the methods of the sp allowlist."
+                  : "The local identity provider mode. Reads JSON-RPC 2.0 requests from\n"
+                    "stdin, one for each line, and writes the responses to stdout. The\n"
+                    "mode has only the methods of the idp allowlist.";
+    case ModeAction::CHECK:
+        return sp ? "Checks the sp context, the descriptor, the keys and the settings and\n"
+                    "stops. It reads no request."
+                  : "Checks the idp context, the descriptor, the keys and the settings and\n"
+                    "stops. It reads no request.";
+    case ModeAction::SELF_TEST:
+        return sp ? "Checks the sp context and runs the known-answer signature test, then\n"
+                    "stops. It reads no request."
+                  : "Checks the idp context and runs the known-answer signature test, then\n"
+                    "stops. It reads no request.";
+    }
+    return "";
+}
+
 const std::vector<CommandDefinition> &command_definitions() {
     static const std::vector<CommandDefinition> definitions = {
         {
@@ -77,62 +140,84 @@ const std::vector<CommandDefinition> &command_definitions() {
                            "one message with the local key, and stops.",
         },
         {
-            .name = CommandName::SP_MODE,
-            .words = {"sp"},
+            .name = CommandName::SP_JSONRPC,
+            .words = {"sp", "jsonrpc"},
             .argument = "",
             .argument_choices = {},
             .source = OptionSource::SETTINGS,
-            .options =
-                {
-                    {
-                        .name = "--check",
-                        .value = "",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "Checks the context, the descriptor, the keys and the\n"
-                                       "      settings and stops. It reads no request.",
-                    },
-                    {
-                        .name = "--self-test",
-                        .value = "",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "Checks the context and runs the known-answer signature\n"
-                                       "      test, then stops. It reads no request.",
-                    },
-                },
-            .description = "The local service provider mode. Reads JSON-RPC 2.0 requests from\n"
-                           "stdin, one for each line, and writes the responses to stdout. The\n"
-                           "mode has only the methods of the sp allowlist.",
+            .options = {},
+            .description = mode_description(Mode::SP, ModeAction::SERVE),
         },
         {
-            .name = CommandName::IDP_MODE,
-            .words = {"idp"},
+            .name = CommandName::SP_CHECK,
+            .words = {"sp", "check"},
             .argument = "",
             .argument_choices = {},
             .source = OptionSource::SETTINGS,
-            .options =
-                {
-                    {
-                        .name = "--check",
-                        .value = "",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "Checks the context, the descriptor, the keys and the\n"
-                                       "      settings and stops. It reads no request.",
-                    },
-                    {
-                        .name = "--self-test",
-                        .value = "",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {},
-                        .description = "Checks the context and runs the known-answer signature\n"
-                                       "      test, then stops. It reads no request.",
-                    },
-                },
-            .description = "The local identity provider mode. Reads JSON-RPC 2.0 requests from\n"
-                           "stdin, one for each line, and writes the responses to stdout. The\n"
-                           "mode has only the methods of the idp allowlist.",
+            .options = {},
+            .description = mode_description(Mode::SP, ModeAction::CHECK),
+        },
+        {
+            .name = CommandName::SP_SELF_TEST,
+            .words = {"sp", "self-test"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::SETTINGS,
+            .options = {},
+            .description = mode_description(Mode::SP, ModeAction::SELF_TEST),
+        },
+        {
+            .name = CommandName::SP_SIGN_METADATA,
+            .words = {"sp", "sign-metadata"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options = sign_metadata_options(),
+            .description = "Reads the sp descriptor, checks it with the rules of each profile\n"
+                           "of conforms_to, writes its md:EntityDescriptor with validUntil,\n"
+                           "signs the root, checks the result and writes the XML to stdout.\n"
+                           "The key and conforms_to give the signature method. It reads no\n"
+                           "settings.",
+        },
+        {
+            .name = CommandName::IDP_JSONRPC,
+            .words = {"idp", "jsonrpc"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::SETTINGS,
+            .options = {},
+            .description = mode_description(Mode::IDP, ModeAction::SERVE),
+        },
+        {
+            .name = CommandName::IDP_CHECK,
+            .words = {"idp", "check"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::SETTINGS,
+            .options = {},
+            .description = mode_description(Mode::IDP, ModeAction::CHECK),
+        },
+        {
+            .name = CommandName::IDP_SELF_TEST,
+            .words = {"idp", "self-test"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::SETTINGS,
+            .options = {},
+            .description = mode_description(Mode::IDP, ModeAction::SELF_TEST),
+        },
+        {
+            .name = CommandName::IDP_SIGN_METADATA,
+            .words = {"idp", "sign-metadata"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::LISTED,
+            .options = sign_metadata_options(),
+            .description = "Reads the idp descriptor, checks it with the rules of each profile\n"
+                           "of conforms_to, writes its md:EntityDescriptor with validUntil,\n"
+                           "signs the root, checks the result and writes the XML to stdout.\n"
+                           "The key and conforms_to give the signature method. It reads no\n"
+                           "settings.",
         },
         {
             .name = CommandName::SCHEMA,
@@ -148,60 +233,6 @@ const std::vector<CommandDefinition> &command_definitions() {
                 "the request of feed verify and publish, metadata-methods has the\n"
                 "parameters of feed.verify and publish-methods has the parameters of\n"
                 "descriptor.sign.",
-        },
-        {
-            .name = CommandName::METADATA_SIGN,
-            .words = {"metadata", "sign"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options =
-                {
-                    {
-                        .name = "--descriptor",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The descriptor, the file that jsonrpc serve reads.",
-                    },
-                    {
-                        .name = "--key",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The PEM private key that signs the metadata. It is\n"
-                                       "      never in a text or in a log.",
-                    },
-                    {
-                        .name = "--valid-until",
-                        .value = "TIME",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "validUntil as an absolute UTC time, for example\n"
-                                       "      2030-01-01T00:00:00Z. It must be in the future and\n"
-                                       "      at most 366 days ahead.",
-                    },
-                    {
-                        .name = "--out",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The XML file to write. stdout stays empty.",
-                    },
-                    {
-                        .name = "--existing",
-                        .value = "ACTION",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {"refuse", "replace"},
-                        .description = "What to do with an --out file that exists: refuse (the\n"
-                                       "      default) or replace it. replace does not skip a\n"
-                                       "      check.",
-                    },
-                },
-            .description = "Reads the descriptor, checks it with the rules of each profile of\n"
-                           "conforms_to, writes its md:EntityDescriptor with validUntil, signs\n"
-                           "the root, checks the result and writes the XML atomically. The key\n"
-                           "and conforms_to give the signature method. It reads no settings.",
         },
         {
             .name = CommandName::FEED_VERIFY,
@@ -239,6 +270,14 @@ const std::vector<CommandDefinition> &command_definitions() {
                         .choices = {},
                         .description = "The directory of the verified bodies.",
                     },
+                    {
+                        .name = "--now",
+                        .value = "TIME",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "The present time as an absolute UTC time. Default: the\n"
+                                       "      system clock.",
+                    },
                 },
             .description = "Stage A of the publication: verifies one body of one feed and writes\n"
                            "the result to the directory of the verified bodies.",
@@ -271,6 +310,14 @@ const std::vector<CommandDefinition> &command_definitions() {
                         .count = OptionCount::REQUIRED,
                         .choices = {},
                         .description = "The directory of the verified bodies.",
+                    },
+                    {
+                        .name = "--now",
+                        .value = "TIME",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "The present time as an absolute UTC time. Default: the\n"
+                                       "      system clock.",
                     },
                     {
                         .name = "--key",
@@ -494,37 +541,49 @@ static std::string one_value(const ListedOptions &options, const std::string &na
     return options.at(name)[0];
 }
 
-// The latest validUntil of `saml-glovebox metadata sign`: 366 days after the present time.
+// The latest validUntil: 366 days after the present time.
 static const int64_t MAX_VALID_UNTIL_SECONDS = int64_t{366} * 86400;
 
-// The time of --valid-until, in seconds since 1970 (UTC). Throws StartError if it is not an
-// absolute UTC time with no leap second, in the future and at most 366 days ahead.
-static int64_t valid_until_seconds(const std::string &text) {
+// An absolute UTC time with whole seconds from the option `name`, in seconds since 1970.
+static int64_t time_option(const std::string &text, const std::string &name) {
     if (text.size() != 20 || text[4] != '-' || text[7] != '-' || text[10] != 'T' ||
         text[13] != ':' || text[16] != ':' || text[19] != 'Z') {
-        throw StartError{"--valid-until must be an absolute UTC time, for example "
-                         "2030-01-01T00:00:00Z"};
+        throw StartError{name + " must be an absolute UTC time, for example 2030-01-01T00:00:00Z"};
     }
     if (text[17] == '6' && text[18] == '0') {
-        throw StartError{"--valid-until must not have a leap second"};
+        throw StartError{name + " must not have a leap second"};
     }
     std::optional<int64_t> seconds = parse_utc_time(text);
     if (!seconds.has_value()) {
-        throw StartError{"--valid-until is not a correct UTC time"};
-    }
-    int64_t now = now_seconds();
-    if (seconds.value() <= now) {
-        throw StartError{"--valid-until must be in the future"};
-    }
-    if (seconds.value() > now + MAX_VALID_UNTIL_SECONDS) {
-        throw StartError{"--valid-until must be at most 366 days after the start"};
+        throw StartError{name + " is not a correct UTC time"};
     }
     return seconds.value();
 }
 
-// The time of the run: the clock.
-static std::chrono::sys_seconds run_time() {
-    return std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
+// The --now of a command, or the system clock.
+static int64_t now_option(const ListedOptions &options) {
+    if (!options.contains("--now")) {
+        return now_seconds();
+    }
+    return time_option(one_value(options, "--now"), "--now");
+}
+
+// The --now of a command as a system time.
+static std::chrono::sys_seconds run_time(const ListedOptions &options) {
+    return std::chrono::sys_seconds(std::chrono::seconds(now_option(options)));
+}
+
+// The time of --valid-until, in seconds since 1970 (UTC). Throws StartError if it is not an
+// absolute UTC time with no leap second, in the future and at most 366 days ahead.
+static int64_t valid_until_seconds(const std::string &text, int64_t now) {
+    int64_t seconds = time_option(text, "--valid-until");
+    if (seconds <= now) {
+        throw StartError{"--valid-until must be in the future"};
+    }
+    if (seconds > now + MAX_VALID_UNTIL_SECONDS) {
+        throw StartError{"--valid-until must be at most 366 days after the start"};
+    }
+    return seconds;
 }
 
 // The values of a REPEATED option: empty if `options` does not have it.
@@ -533,21 +592,6 @@ static std::vector<std::string> all_values(const ListedOptions &options, const s
         return {};
     }
     return options.at(name);
-}
-
-// The ExistingOutput of the option --existing. No option: REFUSE.
-static ExistingOutput existing_output(const ListedOptions &options) {
-    if (!options.contains("--existing")) {
-        return ExistingOutput::REFUSE;
-    }
-    std::string word = one_value(options, "--existing");
-    if (word == "refuse") {
-        return ExistingOutput::REFUSE;
-    }
-    if (word == "replace") {
-        return ExistingOutput::REPLACE;
-    }
-    throw std::logic_error("the parser accepted an --existing that is not known: " + word);
 }
 
 // The MigrationsFormat of the option --format. No option: SQL.
@@ -592,32 +636,6 @@ static std::string read_argument(const CommandDefinition &definition,
     return argument;
 }
 
-// Reads the settings and the start action of a mode. The flags --check and --self-test
-// have no value; each other option has one value after it.
-static std::pair<Settings, ModeAction> read_mode(const std::vector<std::string> &options) {
-    std::vector<std::string> settings_options;
-    ModeAction action = ModeAction::SERVE;
-    bool has_action = false;
-    for (size_t i = 0; i < options.size(); i++) {
-        const std::string &name = options[i];
-        if (name == "--check" || name == "--self-test") {
-            if (has_action) {
-                throw StartError{"the option is given two times: " + name};
-            }
-            has_action = true;
-            action = name == "--check" ? ModeAction::CHECK : ModeAction::SELF_TEST;
-            continue;
-        }
-        if (i + 1 >= options.size()) {
-            throw StartError{"the option has no value: " + name};
-        }
-        settings_options.push_back(name);
-        settings_options.push_back(options[i + 1]);
-        i++;
-    }
-    return {read_settings(settings_options), action};
-}
-
 Command parse_command(const std::vector<std::string> &arguments) {
     const CommandDefinition &definition = definition_at_start(arguments);
     std::vector<std::string> rest(
@@ -627,13 +645,41 @@ Command parse_command(const std::vector<std::string> &arguments) {
     }
 
     switch (definition.name) {
-    case SpMode::name: {
-        std::pair<Settings, ModeAction> mode = read_mode(rest);
-        return SpMode{.settings = std::move(mode.first), .action = mode.second};
+    case CommandName::SP_JSONRPC:
+    case CommandName::SP_CHECK:
+    case CommandName::SP_SELF_TEST:
+    case CommandName::IDP_JSONRPC:
+    case CommandName::IDP_CHECK:
+    case CommandName::IDP_SELF_TEST: {
+        bool sp = definition.name == CommandName::SP_JSONRPC ||
+                  definition.name == CommandName::SP_CHECK ||
+                  definition.name == CommandName::SP_SELF_TEST;
+        ModeAction action = ModeAction::SERVE;
+        if (definition.name == CommandName::SP_CHECK || definition.name == CommandName::IDP_CHECK) {
+            action = ModeAction::CHECK;
+        } else if (definition.name == CommandName::SP_SELF_TEST ||
+                   definition.name == CommandName::IDP_SELF_TEST) {
+            action = ModeAction::SELF_TEST;
+        }
+        return ModeRun{
+            .name = definition.name,
+            .mode = sp ? Mode::SP : Mode::IDP,
+            .action = action,
+            .settings = read_settings(rest),
+        };
     }
-    case IdpMode::name: {
-        std::pair<Settings, ModeAction> mode = read_mode(rest);
-        return IdpMode{.settings = std::move(mode.first), .action = mode.second};
+    case CommandName::SP_SIGN_METADATA:
+    case CommandName::IDP_SIGN_METADATA: {
+        ListedOptions options = read_listed_options(definition, rest);
+        int64_t now = now_option(options);
+        return ModeSignMetadata{
+            .name = definition.name,
+            .mode = definition.name == CommandName::SP_SIGN_METADATA ? Mode::SP : Mode::IDP,
+            .descriptor = one_value(options, "--descriptor"),
+            .key = one_value(options, "--key"),
+            .valid_until = valid_until_seconds(one_value(options, "--valid-until"), now),
+            .now = now,
+        };
     }
     case JsonrpcServe::name:
         return JsonrpcServe{.settings = read_settings(rest)};
@@ -646,16 +692,6 @@ Command parse_command(const std::vector<std::string> &arguments) {
         read_listed_options(definition, rest);
         return PrintSchema{.schema = schema};
     }
-    case MetadataSign::name: {
-        ListedOptions options = read_listed_options(definition, rest);
-        return MetadataSign{
-            .descriptor = one_value(options, "--descriptor"),
-            .key = one_value(options, "--key"),
-            .valid_until = valid_until_seconds(one_value(options, "--valid-until")),
-            .out = one_value(options, "--out"),
-            .existing = existing_output(options),
-        };
-    }
     case FeedVerify::name: {
         ListedOptions options = read_listed_options(definition, rest);
         return FeedVerify{
@@ -663,7 +699,7 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .url = one_value(options, "--url"),
             .body = one_value(options, "--body"),
             .verified = one_value(options, "--verified"),
-            .now = run_time(),
+            .now = run_time(options),
         };
     }
     case Publish::name: {
@@ -676,7 +712,7 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .certificate = one_value(options, "--certificate"),
             .out = one_value(options, "--out"),
             .channels = all_values(options, "--channel"),
-            .now = run_time(),
+            .now = run_time(options),
         };
     }
     case PrintMigrations::name:

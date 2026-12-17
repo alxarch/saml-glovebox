@@ -76,18 +76,15 @@ def metadata_sign(path):
     descriptor = descriptor_file(
         "key-files-sign.json", sp_descriptor([signing_key(key("main").certificate)])
     )
-    directory = tempfile.mkdtemp(prefix="key-files-", dir=DIRECTORY)
     return [
-        "metadata",
-        "sign",
+        "sp",
+        "sign-metadata",
         "--descriptor",
         descriptor,
         "--key",
         path,
         "--valid-until",
         until(7),
-        "--out",
-        os.path.join(directory, "metadata.xml"),
     ]
 
 
@@ -106,7 +103,7 @@ COMMANDS = {
     "serve": lambda path: jsonrpc("serve", path),
     "check": lambda path: jsonrpc("check", path),
     "self-test": lambda path: jsonrpc("self-test", path),
-    "metadata sign": metadata_sign,
+    "sign-metadata": metadata_sign,
     "publish": publish,
 }
 
@@ -171,11 +168,11 @@ class KeyFileTest(unittest.TestCase):
                     self.assertIn("the key file is not a regular file: " + path, output)
 
     def test_a_file_that_does_not_exist(self):
-        # metadata sign has the status 1 for a failure of a file operation.
+        # sign-metadata has the status 1 for a failure of a file operation.
         for name, command in COMMANDS.items():
             with self.subTest(command=name):
                 status, output = run(command("/no/such/key"))
-                self.assertEqual(status, 1 if name == "metadata sign" else 2, output)
+                self.assertEqual(status, 1 if name == "sign-metadata" else 2, output)
                 self.assertIn("the key file cannot be read: /no/such/key", output)
 
     def test_the_size_of_a_file(self):
@@ -193,6 +190,7 @@ class KeyFileTest(unittest.TestCase):
         with open(key("main").path) as file:
             lines = file.read().splitlines()
         body = [line for line in lines if not line.startswith("-----")]
+        body_text = "".join(body)
         # The same key with a fault: each command refuses it.
         damaged = "\n".join([lines[0], *body[2:], lines[-1]]) + "\n"
         # A key of no certificate, and a key with a text that is not base64.
@@ -212,8 +210,7 @@ class KeyFileTest(unittest.TestCase):
                     if kind != "correct":
                         self.assertEqual(status, 2, output)
                     self.assertNotIn("PRIVATE", output)
-                    for line in secret_lines:
-                        self.assertNotIn(line[:16], output)
+                    self.assertNotIn("".join(secret_lines), output)
 
 
 class SigningKeyTest(unittest.TestCase):

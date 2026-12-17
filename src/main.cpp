@@ -167,14 +167,20 @@ static int32_t run(const std::vector<std::string> &arguments) {
     case PrintVersion::name:
         start_libraries();
         return print(version_text());
-    case SpMode::name: {
-        const SpMode &mode = std::get<SpMode>(command);
-        return run_mode(Mode::SP, mode.settings, mode.action);
+    case CommandName::SP_JSONRPC:
+    case CommandName::SP_CHECK:
+    case CommandName::SP_SELF_TEST:
+    case CommandName::IDP_JSONRPC:
+    case CommandName::IDP_CHECK:
+    case CommandName::IDP_SELF_TEST: {
+        const ModeRun &mode = std::get<ModeRun>(command);
+        return run_mode(mode.mode, mode.settings, mode.action);
     }
-    case IdpMode::name: {
-        const IdpMode &mode = std::get<IdpMode>(command);
-        return run_mode(Mode::IDP, mode.settings, mode.action);
-    }
+    case CommandName::SP_SIGN_METADATA:
+    case CommandName::IDP_SIGN_METADATA:
+        protect_memory();
+        start_libraries();
+        return run_sign_metadata(std::get<ModeSignMetadata>(command));
     case JsonrpcServe::name:
         protect_memory();
         start_libraries();
@@ -191,10 +197,6 @@ static int32_t run(const std::vector<std::string> &arguments) {
         start_process(std::get<JsonrpcSelfTest>(command).settings);
         run_self_test();
         return print("saml-glovebox: the self-test passed\n");
-    case MetadataSign::name:
-        protect_memory();
-        start_libraries();
-        return run_metadata_sign(std::get<MetadataSign>(command));
     case FeedVerify::name:
         start_libraries();
         return exit_code(run_feed_verify(std::get<FeedVerify>(command)));

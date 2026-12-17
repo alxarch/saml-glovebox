@@ -39,9 +39,7 @@ DS = "http://www.w3.org/2000/09/xmldsig#"
 MDRPI = "urn:oasis:names:tc:SAML:metadata:rpi"
 ENTITIES = "urn:oasis:names:tc:SAML:2.0:metadata:EntitiesDescriptor"
 SCHEMA = schema_path("publish-request.schema.json")
-FIXTURES = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "fixtures"
-)
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 FEED = "https://feed.example.org/feed.xml"
 OTHER = "https://other.example.org/feed.xml"
 EXIT_OK = 0
@@ -361,16 +359,21 @@ class CommandLineTest(unittest.TestCase):
         self.work.add_source(FEED)
         self.body = self.work.add_body(FEED, signed(feed([entity(saml.IDP)])))
 
-    def test_now_is_not_an_option(self):
-        status, _ = self.work.verify(FEED, self.body, extra=("--now", utc()))
-        self.assertEqual(status, EXIT_INPUT)
-        status, _ = self.work.publish(extra=("--now", utc()))
-        self.assertEqual(status, EXIT_INPUT)
+    def test_now_is_an_option(self):
+        status, log = self.work.verify(FEED, self.body, extra=("--now", utc()))
+        self.assertEqual(status, EXIT_OK, log)
+        result = subprocess.run(
+            [EXECUTABLE, "feed", "verify", "--help"],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"--now", result.stdout)
         result = subprocess.run(
             [EXECUTABLE, "publish", "--help"], capture_output=True, check=False
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn(b"--now", result.stdout)
+        self.assertIn(b"--now", result.stdout)
 
     def test_an_option_two_times_is_refused(self):
         path = self.work.write_request()

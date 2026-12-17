@@ -23,8 +23,8 @@ def schema_path(name):
 # The command words of the jsonrpc commands (SPECIFICATION.md, section 4.1).
 SERVE = ["jsonrpc", "serve"]
 CHECK = ["jsonrpc", "check"]
-SP_MODE = ["sp"]
-IDP_MODE = ["idp"]
+SP_MODE = ["sp", "jsonrpc"]
+IDP_MODE = ["idp", "jsonrpc"]
 
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024

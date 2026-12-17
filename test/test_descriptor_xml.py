@@ -3,7 +3,7 @@
 The internal writer and strict reader are tested in src/testing/descriptor_xml_tests.cpp:
 the round trip, the ignored members, the accepted XML variants and the refusal codes. This
 module keeps the externally visible part and the rich descriptors that test_start.py
-uses: the production `metadata sign` command writes a fixed XML document and reads it back
+uses: the production `sign-metadata` subcommand writes a fixed XML document and reads it back
 with its own strict reader before it writes the file.
 """
 
@@ -285,7 +285,7 @@ class DescriptorXmlTest(unittest.TestCase):
         first = signed.sign(valid_until=valid_until)
         self.assertEqual(first.returncode, 0, first.stderr)
         first_xml = signed.xml()
-        second = signed.sign(valid_until=valid_until, existing="replace")
+        second = signed.sign(valid_until=valid_until)
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(signed.xml(), first_xml)
         self.assertNotIn("\n<md:", first_xml.split("\n", 1)[1])

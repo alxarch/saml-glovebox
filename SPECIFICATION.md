@@ -75,17 +75,23 @@ has the rules.
 ### 4.1 Start
 
 ```
-saml-glovebox sp|idp [--check|--self-test]
-                     --descriptor FILE --key FILE [--key FILE ...]
+saml-glovebox sp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
                      [--retired-key FILE ...]
                      [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp check --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox sp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox idp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
+                     [--retired-key FILE ...]
+                     [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox idp check --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox idp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox sp|idp sign-metadata --descriptor FILE --key FILE
+                     --valid-until TIME [--now TIME]
 saml-glovebox jsonrpc serve --descriptor FILE --key FILE [--key FILE ...]
                      [--retired-key FILE ...]
                      [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox jsonrpc check --descriptor FILE --key FILE --metadata-trust signed|source ...
 saml-glovebox jsonrpc self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox metadata sign --descriptor FILE --key FILE
-                     --valid-until TIME --out FILE [--existing refuse|replace]
 saml-glovebox feed verify --request FILE --url URL --body FILE --verified DIR
 saml-glovebox publish --request FILE --downloads DIR --verified DIR --key FILE
                --certificate FILE --out DIR [--channel NAME ...]
@@ -101,10 +107,12 @@ The command line is a list of commands, and each command has its own words and o
   code (`src/command.hpp`). A command has exactly one name: there is no alias, and no flag
   that changes a command into a different command. `jsonrpc check` and `jsonrpc self-test`
   are commands, not options of `jsonrpc serve`, so the process cannot get two of them. The
-  `sp` and `idp` modes take `--check` or `--self-test` as the action that reads no request.
-- **Role modes.** `sp` and `idp` select one fixed role and one fixed method allowlist. The
-  descriptor role must agree with the mode. `--check` does the start checks and stops;
-  `--self-test` also runs the known-answer signature test. The `jsonrpc` commands are the
+  `sp` and `idp` modes have the required subcommands `jsonrpc`, `check`, `self-test` and
+  `sign-metadata`.
+- **Role modes.** `sp` and `idp` select one fixed role. `jsonrpc` selects the service
+  method allowlist. `check` does the start checks and stops; `self-test` also runs the
+  known-answer signature test; `sign-metadata` signs the local descriptor and writes XML
+  to stdout. The descriptor role must agree with the mode. The `jsonrpc` commands are the
   temporary compatibility wrappers of the earlier interface.
 - **One table.** One table in the code has the words, the argument and the options of each
   command. The parser and the help use that table, so the help cannot be different from what
@@ -122,7 +130,7 @@ The command line is a list of commands, and each command has its own words and o
 
 One process serves one local entity in one role. The descriptor of that entity is the
 configuration of the process. The metadata that the operator publishes is the XML of the
-same descriptor: `metadata.self` (section 13.1.6) or `saml-glovebox metadata sign` (section 13.4)
+same descriptor: `metadata.self` (section 13.1.6) or `saml-glovebox sp|idp sign-metadata` (section 13.4)
 writes it. The process reads from the descriptor the entity ID, the role, the endpoints, the
 certificates and the signature flags. Thus the process and the published metadata cannot
 be different. Section 13 has the rules.
@@ -138,10 +146,10 @@ service discovery method of OpenRPC, gives the document with only the methods of
 role mode. The legacy `jsonrpc serve` wrapper gives the full document.
 
 The process reads the files at start. An error stops the process with status 2 and one
-line on stderr that names the file and the cause. `--check` does the same checks and stops
-with status 0 or 2. `--self-test` also verifies a fixed known-answer XML signature with the
-libraries of the build, and signs and verifies a small message with the local key; it stops
-with status 2 on a failure. After the start the process reads none of these files again. To change
+line on stderr that names the file and the cause. The `check` subcommand does the same
+checks and stops with status 0 or 2. The `self-test` subcommand also verifies a fixed
+known-answer XML signature with the libraries of the build, and signs and verifies a small
+message with the local key; it stops with status 2 on a failure. After the start the process reads none of these files again. To change
 the descriptor, a key or a setting, the caller starts new processes and stops the old
 ones.
 
@@ -1330,7 +1338,7 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   Reason: a path in a request would let a caller with a defect read any file, and a key in
   a request would put key bytes in the request line, in buffers and maybe in logs.
 - Each command that reads a private key (`jsonrpc serve`, `check` and `self-test`,
-  `metadata sign`, `publish`) has the same rules for the key file. It is a regular file of
+  `sign-metadata`, `publish`) has the same rules for the key file. It is a regular file of
   64 KiB at most, with one PEM private key with no password. A symbolic link to such a file
   is permitted: each file of a Kubernetes secret is a symbolic link.
 - If the group or other users have a permission for the key file, the log has the warning
@@ -1635,7 +1643,7 @@ and no profile two times.
 
 - **The descriptor must obey the rules of each profile of the list.** The schema applies
   the rules that need no certificate, so an editor shows them. The process and
-  `saml-glovebox metadata sign` apply all of them. The error has the rule ID (`eidas-MD-04`).
+  `saml-glovebox sp|idp sign-metadata` apply all of them. The error has the rule ID (`eidas-MD-04`).
 - **A missing member is an error.** A descriptor that names `eidas` and has no `eidas`
   member is refused (`eidas-MD-05`). A descriptor with no `conforms_to` is refused.
 - **The `eidas` member and the list agree.** The `eidas` member is necessary with `eidas`
@@ -1737,7 +1745,7 @@ no profile, as for each other method.
   empty URI, exclusive canonicalization, SHA-256, and the signing certificate in
   `ds:KeyInfo`. The `PrefixList` has `xs`, the prefix that the type of an attribute value
   uses (6.3.1). The key is the signing key of the entity: the first key of `keys` that
-  signs and has a private key. `saml-glovebox metadata sign` makes the same signature (section
+  signs and has a private key. `saml-glovebox sp|idp sign-metadata` makes the same signature (section
   13.4.3).
 - **The signature method** is the method of the messages of the process: ECDSA-SHA256 for
   an EC key; for an RSA key, RSA-SHA256 or RSA-PSS as the setting `signature.rsa_padding`
@@ -1785,7 +1793,7 @@ rows have these codes:
 | A `--retired-key` whose public key is in a certificate of the descriptor | `descriptor-PAIR-04` |
 | A certificate two times in keys that have a use in common | `descriptor-CERT-02` |
 
-`saml-glovebox metadata sign` (section 13.4) has one more code: `descriptor-PAIR-05`, a `--key`
+`saml-glovebox sp|idp sign-metadata` (section 13.4) has one more code: `descriptor-PAIR-05`, a `--key`
 whose public key is in no certificate, or in more than one certificate, of the keys that
 sign.
 
@@ -1876,10 +1884,11 @@ method has a parameter that changes the entity.
 
 ### 13.4 Metadata generation and signing
 
-`saml-glovebox metadata sign` is an offline command. It writes the signed metadata of the local
-entity to a file, from the descriptor of section 13.1: the file that the process reads. A
+`saml-glovebox sp|idp sign-metadata` is an offline subcommand. It writes the signed metadata of the local
+entity to stdout, from the descriptor of section 13.1: the file that the process reads. A
 release job or an operator uses it where no process runs, or to publish a document with a
-key that the process does not have.
+key that the process does not have. The mode word names the role; the descriptor role must
+agree with it.
 
 The command and `metadata.self` (section 13.1.6) use the same write (13.1.5), the same
 signature and the same check. They are different only in the source of the key, of
@@ -1888,9 +1897,9 @@ signature and the same check. They are different only in the source of the key, 
 #### 13.4.1 The command line
 
 ```
-saml-glovebox metadata sign --descriptor FILE --key FILE
-                     --valid-until TIME --out FILE [--existing refuse|replace]
-saml-glovebox metadata sign --help
+saml-glovebox sp|idp sign-metadata --descriptor FILE --key FILE
+                     --valid-until TIME [--now TIME]
+saml-glovebox sp|idp sign-metadata --help
 ```
 
 | Option | Meaning |
@@ -1898,39 +1907,39 @@ saml-glovebox metadata sign --help
 | `--descriptor FILE` | The descriptor of section 13.1. One file, necessary |
 | `--key FILE` | The private key that signs the metadata. One file, necessary |
 | `--valid-until TIME` | The `validUntil` attribute, as an absolute UTC time. Necessary |
-| `--out FILE` | The output XML file. Necessary. The command writes nothing to stdout |
-| `--existing refuse\|replace` | What to do with an `--out` file that exists. `refuse` (the default): an error. `replace`: replace it atomically |
+| `--now TIME` | The present time for the certificate and validity checks, as an absolute UTC time. Optional: the default is the system clock |
 
-- The command has no profile option and reads no settings. The profiles are the list
+- The subcommand has no profile option and reads no settings. The profiles are the list
   `conforms_to` of the descriptor.
 - `TIME` has the form `2030-01-01T00:00:00Z`. An offset other than `Z`, a date with no
-  time, a leap second, a time that is not after the present time and a time more than 366
-  days after the present time are errors. There is no smaller margin: a time one second
-  from now is correct if the certificates permit it.
-- `--existing replace` replaces an existing output file. It does not stop a check.
+  time, a leap second, a time that is not after `--now`, and a time more than 366 days
+  after `--now` are errors. There is no smaller margin: a time one second after `--now` is
+  correct if the certificates permit it.
+- The subcommand writes the signed XML to stdout and no file. It has no `--out` option.
 - `saml-glovebox schema descriptor` (section 4.1) writes `descriptor.schema.json`. It needs no
   file and no crypto library.
-- The command does no JSON-RPC work: it reads no stdin and writes no stdout. The result is
-  the output file and one log line on stderr: the event `metadata_sign`, the output path,
-  the SHA-256 of the output, `conforms_to` and `validUntil`. The line has no key material.
-- The exit status is 0 for success, 2 for an input that the command refuses (the
-  descriptor, the key, a certificate, the time, the options, or an existing output with no
-  `--existing replace`), 1 for a failure of a file operation, and 133 for an unexpected error, as at
-  the start (section 4.1). For a defect of the executable (`descriptor-SELF-01`, or a
-  signature that does not verify), the status is 133. stdout is empty in each case.
+- The subcommand does no JSON-RPC work: it reads no stdin. The result is the XML on stdout
+  and one log line on stderr: the event `metadata_sign`, the SHA-256 of the XML,
+  `conforms_to` and `validUntil`. The line has no key material and no output path.
+- The exit status is 0 for success, 2 for an input that the subcommand refuses (the mode,
+  the descriptor, the key, a certificate, the time, or the options), 1 for a failure of a
+  file operation, and 133 for an unexpected error, as at the start (section 4.1). For a
+  defect of the executable (`descriptor-SELF-01`, or a signature that does not verify), the
+  status is 133. stdout is empty in each refusal case.
 
 #### 13.4.2 The checks
 
-The command refuses the input with status 2 before it writes a file. The error starts with
-the code of the rule.
+The subcommand refuses the input with status 2 before it writes stdout. The error starts
+with the code of the rule.
 
 1. **The descriptor**, with the code of the start: the strict JSON and the form of the
    schema (`descriptor-JSON-01`, `-02`, `-VERSION-01`, `-PROTOCOL-01`, `-ID-01`,
    `-TEXT-01`, `-TEXT-02`), the rules with a code (13.1.1), and the rules of each profile
    of `conforms_to` (13.1.3). A relative certificate path is relative to the directory of
    the descriptor (`descriptor-CERT-01`, `descriptor-CERT-02`).
-2. **The validity of the certificates.** Each certificate of the descriptor is valid at the
-   present time, and it does not end before `--valid-until` (`descriptor-CERT-03`).
+2. **The validity of the certificates.** Each certificate of the descriptor is valid at
+   `--now` (or the system clock), and it does not end before `--valid-until`
+   (`descriptor-CERT-03`).
    Metadata must not publish a key whose certificate is not valid.
 3. **The key.** The key file has the form of section 10.1: RSA of 2048 bits at least, or EC
    of 256 bits at least. The command reads it one time
@@ -1945,12 +1954,11 @@ the code of the rule.
    does. Each certificate of a key that encrypts has a private key at the start
    (`descriptor-PAIR-02`), so the command applies these rules as if it had them. The start
    rules that need the settings are not applied: the command reads no settings.
-6. **The output path.** Its directory exists. It is not a symbolic link, and it is not the
-   descriptor, the key or a certificate file.
 
-The command does not apply the other start rules: the keys that the process gets
-(`descriptor-PAIR-01` to `-04`) and `descriptor-CONFORM-01`. `saml-glovebox jsonrpc check` with the
-same descriptor, the keys and the settings of the deployment applies them.
+The subcommand does not apply the other start rules: the keys that the process gets
+(`descriptor-PAIR-01` to `-04`) and `descriptor-CONFORM-01`. `saml-glovebox sp check` or
+`saml-glovebox idp check` with the same descriptor, the keys and the settings of the
+deployment applies them.
 
 #### 13.4.3 The signature
 
@@ -1994,12 +2002,9 @@ ECDSA signature have a random part. The two documents are the same but for
    each certificate inline, and `validUntil` again (`descriptor-SELF-01`), and the
    signature verifies with the signing certificate. A failure is a defect of the
    executable: status 133.
-4. Write to a temporary file in the directory of `--out`, with mode 0644, and `fsync` it.
-   Then link it to `--out` (rename it over `--out` with `--existing replace`) and `fsync` the
-   directory. On a failure, the command removes the temporary file and does not change the
-   old output.
+4. Write the XML to stdout. The caller writes any file.
 
-The command does not call the start of section 4.1: it reads no settings and starts no
+The subcommand does not call the start of section 4.1: it reads no settings and starts no
 request loop. It starts the crypto libraries, checks, signs and stops.
 
 #### 13.4.5 Tests
@@ -2007,7 +2012,7 @@ request loop. It starts the crypto libraries, checks, signs and stops.
 `test/test_metadata_sign.py` gives new keys to each valid example of `test/descriptor`
 (an SP and an IdP for each list of `conforms_to`) and proves that:
 
-- the command signs it, `saml-glovebox jsonrpc check` accepts the same descriptor and key, and the
+- the subcommand signs it, `saml-glovebox sp check` or `saml-glovebox idp check` accepts the same descriptor and key, and the
   strict reader gives the descriptor, with each certificate inline, and `validUntil` from
   the output;
 - the signature verifies with the signing certificate, has the method of the table of
@@ -2015,9 +2020,9 @@ request loop. It starts the crypto libraries, checks, signs and stops.
 - two runs give the same document but for `SignatureValue`;
 - `descriptor-PAIR-05`, `descriptor-ALG-01`, `descriptor-CERT-03`, a rule of a profile and
   a code of the descriptor refuse the input with status 2 and no output;
-- a wrong `--valid-until`, an existing output without `--existing replace`, an output that is an input
-  file, and an option that the command does not know (`--descriptor-json`, `--profile`)
-  give status 2;
+- a wrong `--valid-until`, a wrong `--now`, a descriptor of the other role, and an option
+  that the subcommand does not know (`--descriptor-json`, `--profile`, `--out`) give
+  status 2;
 - a failure of the write leaves the old output and no temporary file;
 - `saml-glovebox schema descriptor` writes `descriptor.schema.json`;
 - the log line has no key material.
@@ -2353,7 +2358,7 @@ Without `settings.mdrpi`, the provenance is only in `manifest.json` (13.5.9).
 Thus the publisher never extends a validity that a federation signed, and the data of a
 source that cannot be reached expires on its own time.
 
-**The signature** is the function of `metadata sign` (13.4.5): enveloped on the root
+**The signature** is the function of `sign-metadata` (13.4.5): enveloped on the root
 `md:EntityDescriptor` as its first child, one reference with an empty URI, the transforms
 enveloped and exclusive canonicalisation, SHA-256, `KeyInfo` with the publisher
 certificate. The signature method follows the key: RSA-SHA256 for an RSA key, ECDSA-SHA256
@@ -2916,7 +2921,7 @@ request has all the steps.
 | 10 | `authn_request.create` and the signature of outgoing messages |
 | 11 | `response.create` with encryption, the logout methods |
 | 12 | The CI job `lint`, the traceability and self-test, the arm64 tests, the fuzz job, the release job |
-| 13 | The offline `metadata sign` command of section 13.4: the descriptor of section 13.1, the signature method of the key and `conforms_to`, the atomic output and the tests |
+| 13 | The offline `sign-metadata` subcommand of section 13.4: the descriptor of section 13.1, the signature method of the key, `conforms_to`, stdout output and the tests |
 | 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.info`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
 | 15 (done) | `saml-glovebox feed verify` and `saml-glovebox publish` of section 13.5: the request and its embedded schema, the two passes with the limits of the read callback, the verified directories, the locks for parallel runs, the selection, the changes, the signature and its reuse, the output directory, `manifest.json`, and the tests |
 | Later | Redis replay (section 6.6), a Lua script and CLI with the same entries and a different contract |

@@ -25,10 +25,10 @@ void log_stop(const std::string &cause);
 // process.max_requests. `requests` is the number of requests that it did.
 void log_max_requests(int64_t requests);
 
-// `saml-glovebox metadata sign` wrote `output`: its SHA-256, the profiles of conforms_to and
-// validUntil. The line has no key material.
-void log_metadata_sign(const std::string &output, const std::string &sha256,
-                       const std::vector<std::string> &conforms_to, const std::string &valid_until);
+// `saml-glovebox sp|idp sign-metadata` wrote signed XML to stdout: its SHA-256, the profiles
+// of conforms_to and validUntil. The line has no key material.
+void log_metadata_sign(const std::string &sha256, const std::vector<std::string> &conforms_to,
+                       const std::string &valid_until);
 
 // One field of a log line of `saml-glovebox publish`: text, or a number if `number` has a value.
 struct LogField {
