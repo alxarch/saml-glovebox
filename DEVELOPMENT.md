@@ -40,6 +40,12 @@ make format
 clang-format -i src/keys.cpp
 ```
 
+`make profile PROFILE_OPT=-Oz` builds `build/profile/saml-glovebox` with frame pointers and
+`-Oz` for profilers and debuggers. The executable keeps its symbol table for `perf`. The
+full debug information is in `build/profile/saml-glovebox.debug`. The executable has a
+`.gnu_debuglink` section that points to this file, so `gdb build/profile/saml-glovebox`
+finds it when both files are in `build/profile`.
+
 From the host, `devcontainer exec --workspace-folder . make test` runs a make target in the
 container. An editor with the Dev Containers extension opens the environment from
 `.devcontainer/devcontainer.json`; the configuration installs clangd 22 and the clangd
