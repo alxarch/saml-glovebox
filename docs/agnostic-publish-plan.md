@@ -14,6 +14,10 @@ This plan replaces `jsonrpc serve` with four role modes:
 - `metadata`: peer metadata lookup and feed verification.
 - `publish`: descriptor signing for a metadata publisher.
 
+The `sp` and `idp` modes also have `metadata.sign` for the local descriptor JSON. The
+signer needs the local entity key, and only these modes have it. The old `metadata sign`
+command is a temporary compatibility wrapper.
+
 Each mode has a fixed process context, a fixed CLI flag set and a closed method allowlist.
 Each mode handles multiple JSON-RPC 2.0 requests on stdin and stdout. The mode selects the
 role and the capabilities. The JSON-RPC `method` selects the operation.
@@ -43,8 +47,8 @@ This removes the earlier conflicts:
 
 | Mode | Process context | CLI flags | Allowed methods | Unavailable methods |
 | --- | --- | --- | --- | --- |
-| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `--descriptor`, `--key`, settings options | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, `logout_request.create`, `logout_response.verify`, `metadata.describe`, `metadata.self` when configured | All IdP methods |
-| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `--descriptor`, `--key`, settings options | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, `logout_request.verify`, `logout_response.create`, `metadata.describe`, `metadata.self` when configured | All SP methods |
+| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `--descriptor`, `--key`, settings options | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, `logout_request.create`, `logout_response.verify`, `metadata.describe`, `metadata.sign`, `metadata.self` when configured | All IdP methods |
+| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `--descriptor`, `--key`, settings options | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, `logout_request.verify`, `logout_response.create`, `metadata.describe`, `metadata.sign`, `metadata.self` when configured | All SP methods |
 | `metadata` | Metadata directory, trust settings, limits. No local entity key. | Metadata directory and trust options | `rpc.discover`, `process.info`, `metadata.describe`, `feed.verify` | Entity message methods, `metadata.self`, signing |
 | `publish` | Publisher key and certificate, output settings | `--key`, `--certificate` | `rpc.discover`, `process.info`, `descriptor.sign` | Entity message methods, feed verification, signing of local entity JSON |
 
@@ -56,11 +60,10 @@ schema openrpc|settings|descriptor|metadata-methods|publish-methods
 sql migrations
 sql schema-version
 help
-metadata sign
 ```
 
-`metadata sign` remains an offline utility for the local descriptor JSON. It uses the
-local entity key, not the publisher key. The role modes do not call it.
+The old `metadata sign` command remains a temporary compatibility wrapper for one
+migration period. New callers use `metadata.sign` in the `sp` or `idp` mode.
 
 ## 4. SATOSA plugin fit
 
@@ -151,6 +154,7 @@ The method name is one namespace. Existing names stay unchanged:
 - `logout_response.create`
 - `logout_response.verify`
 - `metadata.describe`
+- `metadata.sign`
 - `metadata.self`
 - `feed.verify`
 - `descriptor.sign`
@@ -436,7 +440,8 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
 - Write the CAS bundle with create-once semantics.
 - Return the small summary and sidecar hashes.
 - Remove the old `publish` command after the compatibility period.
-- Keep `metadata sign` as an offline utility and use the same signer core.
+- Add `metadata.sign` to the `sp` and `idp` modes and use the same signer core.
+- Keep the old `metadata sign` command as a temporary compatibility wrapper.
 
 ### Step 5: Add startup checks and retire old commands
 
@@ -467,8 +472,7 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
 - Whether `--check` and `--self-test` are flags of each mode or remain small utilities.
 - Whether `metadata.self` stays in `sp` and `idp` only, or also has a metadata context
   with a local entity key.
-- Whether `metadata.sign` later becomes a method of `sp` and `idp`, or stays an offline
-  utility.
+- The parameter object and result of `metadata.sign`.
 - Whether `publish` later gets `metadata.sign` for publisher-signed local metadata.
 - The compatibility period for the old `jsonrpc`, `feed verify` and `publish` commands.
 - The split of the OpenRPC document by mode.
