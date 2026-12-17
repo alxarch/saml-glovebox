@@ -15,8 +15,8 @@ This plan replaces `jsonrpc serve` with four role modes:
 - `publish`: descriptor signing for a metadata publisher.
 
 The `sp` and `idp` modes also have `metadata.sign` for the local descriptor JSON. The
-signer needs the local entity key, and only these modes have it. The old `metadata sign`
-command is a temporary compatibility wrapper.
+signer needs the local entity key, and only these modes have it. The `metadata sign`
+command is removed, and `metadata.sign` replaces it.
 
 Each mode has a fixed process context, a fixed CLI flag set and a closed method allowlist.
 Each mode handles multiple JSON-RPC 2.0 requests on stdin and stdout. The mode selects the
@@ -62,8 +62,8 @@ sql schema-version
 help
 ```
 
-The old `metadata sign` command remains a temporary compatibility wrapper for one
-migration period. New callers use `metadata.sign` in the `sp` or `idp` mode.
+The `metadata sign` command is removed. Callers use `metadata.sign` in the `sp` or `idp`
+mode.
 
 ## 4. SATOSA plugin fit
 
@@ -136,8 +136,7 @@ saml-glovebox publish --self-test --key publisher.key --certificate publisher.cr
 - `metadata` has no `--self-test` because it has no signing key.
 - A mode with `--check` or `--self-test` reads no request.
 
-This removes the separate `jsonrpc` command family. The old `jsonrpc` commands remain
-temporary compatibility wrappers during migration.
+This removes the separate `jsonrpc` command family.
 
 ## 7. Method and parameter schemas
 
@@ -428,7 +427,7 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
 - Remove channels, publication settings and time policy from feed verification.
 - Remove the hidden verified and refused cache. The host checks CAS paths.
 - Remove the IdP and SP role filter. Report roles in JSON metadata.
-- Remove the old `feed verify` command after the compatibility period.
+- Remove the `feed verify` command. `feed.verify` replaces it.
 
 ### Step 4: Add the publish mode
 
@@ -439,16 +438,16 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
 - Compute `sign_inputs_key` from the canonical signing inputs.
 - Write the CAS bundle with create-once semantics.
 - Return the small summary and sidecar hashes.
-- Remove the old `publish` command after the compatibility period.
+- Remove the `publish` command. `descriptor.sign` replaces it.
 - Add `metadata.sign` to the `sp` and `idp` modes and use the same signer core.
-- Keep the old `metadata sign` command as a temporary compatibility wrapper.
+- Remove the `metadata sign` command. `metadata.sign` replaces it.
 
 ### Step 5: Add startup checks and retire old commands
 
 - Add `--check` and `--self-test` to the key-bearing modes.
 - Add `--check` to `metadata`.
-- Keep temporary `jsonrpc serve|check|self-test` wrappers for one migration period.
-- Remove `publish-request.schema.json` after the compatibility period.
+- Remove the `jsonrpc serve|check|self-test` commands.
+- Remove `publish-request.schema.json`.
 - Do not add `descriptor.inspect`. The host reads the JSON from `feed.verify` and
   `descriptor.sign`.
 
@@ -474,5 +473,4 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
   with a local entity key.
 - The parameter object and result of `metadata.sign`.
 - Whether `publish` later gets `metadata.sign` for publisher-signed local metadata.
-- The compatibility period for the old `jsonrpc`, `feed verify` and `publish` commands.
 - The split of the OpenRPC document by mode.
