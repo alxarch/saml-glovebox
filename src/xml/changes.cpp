@@ -284,10 +284,10 @@ void remove_conformance_claims(xmlDoc *document) {
             continue;
         }
         for (Node extensions : role_element.children(MD.Extensions)) {
-            for (Node claim : extensions.children(PROFILES.ConformsTo)) {
+            for (Node claim : extensions.children(SG_METADATA.ConformsTo)) {
                 remove.push_back(claim.raw);
             }
-            if (extensions.count() == extensions.count(PROFILES.ConformsTo)) {
+            if (extensions.count() == extensions.count(SG_METADATA.ConformsTo)) {
                 remove.push_back(extensions.raw);
             }
         }
@@ -317,7 +317,7 @@ void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::s
         };
     }
     xmlNode *claim = claim_owner.get();
-    xmlNs *ns = xmlNewNs(claim, BAD_CAST NS_PROFILES, BAD_CAST "sg");
+    xmlNs *ns = xmlNewNs(claim, BAD_CAST NS_SG_METADATA, BAD_CAST "sg");
     if (ns == nullptr) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,

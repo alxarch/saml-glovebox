@@ -15,7 +15,7 @@ namespace json {
 
 // The version of the JSON file of an entity: the member "version" of the file and the number
 // in the name of the file in the store.
-inline constexpr int64_t ENTITY_FILE_VERSION = 3;
+inline constexpr int64_t ENTITY_FILE_VERSION = 2;
 
 // The facts of one entity as one line of JSON, with a line feed.
 std::string encode_entity_file(const EntityFacts &facts);

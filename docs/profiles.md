@@ -46,7 +46,7 @@ reports the computed `conforms_to` list of the selected role of a peer metadata 
 Publication adds a peer metadata conformance claim to each signed role descriptor and to
 each role object of the published entity JSON. The claim uses the peer metadata rules, not
 the local descriptor rules. The XML claim is the element `sg:ConformsTo` in the role
-`md:Extensions`, namespace `urn:saml-glovebox:metadata:profiles:1`, with `version="1"` and
+`md:Extensions`, namespace `urn:saml-glovebox:metadata:1`, with `version="1"` and
 one or two `sg:Profile` children in canonical order. A discovery service can filter on the
 claim; a runtime still enforces its own profile rules.
 

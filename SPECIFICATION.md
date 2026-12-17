@@ -2154,7 +2154,7 @@ role descriptor. It computes the claim for each role with the peer metadata rule
 alone, `saml2int`, `eidas`, or `saml2int` then `eidas`. The claim is a dedicated element in
 the role `md:Extensions`:
 
-- namespace `urn:saml-glovebox:metadata:profiles:1`, prefix `sg`;
+- namespace `urn:saml-glovebox:metadata:1`, prefix `sg`;
 - element `sg:ConformsTo` with the only attribute `version="1"`;
 - one or two child elements `sg:Profile`, in canonical order: `web_sso` alone, or
   `saml2int`, `eidas`, or `saml2int` then `eidas`;
@@ -2167,8 +2167,8 @@ claim, so a stale claim cannot survive re-signing.
 It signs the root with the publisher key, checks the signed metadata before it writes, and
 writes `out_dir/signatures/<descriptor_sha256>/<sign_inputs_key>/` with `signed.xml` and
 `result.json`. `result.json` has the signed hash, `validUntil`, certificate hash and end,
-the removed publication, the facts and the logos. The facts JSON (`entity.schema.json`,
-version 3) has the same `conforms_to` list in each role object (`idp` and `sp`). The result
+the removed publication, the facts and the logos. The facts JSON (`entity.schema.json`) has the same `conforms_to` list in each role
+object (`idp` and `sp`). The result
 is the small summary with the paths and hashes. No request parameter and no process flag
 changes the claim; the claim is a function of the final signed descriptor and the peer
 metadata rules.
