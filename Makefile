@@ -81,6 +81,37 @@ build/saml-glovebox: build/saml-glovebox.unstripped
 	cp $< $@
 	strip $@
 
+# A separate build with debug information and frame pointers for profilers and debuggers.
+# It stays optimized and is not stripped. The objects live in build/profile, so the
+# release build and its cache stay small.
+PROFILE_DIR := build/profile
+PROFILE_CXXFLAGS := $(patsubst -g0,-g,$(CXXFLAGS)) -fno-omit-frame-pointer
+PROFILE_REFLECTCPP_CXXFLAGS := $(patsubst -g0,-g,$(REFLECTCPP_CXXFLAGS)) \
+  -fno-omit-frame-pointer
+PROFILE_OBJECTS := $(patsubst src/%.cpp,$(PROFILE_DIR)/%.o,$(SOURCES)) \
+  $(patsubst %.cpp,$(PROFILE_DIR)/%.o,$(notdir $(REFLECTCPP_SOURCES)))
+PROFILE_DIRECTORIES := $(PROFILE_DIR) $(PROFILE_DIR)/testing \
+  $(NAMESPACES:%=$(PROFILE_DIR)/%)
+
+$(PROFILE_DIR)/saml-glovebox: $(PROFILE_OBJECTS) $(PROFILE_DIR)/testing/no_test_methods.o
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+profile: $(PROFILE_DIR)/saml-glovebox
+
+$(PROFILE_DIR)/%.o: src/%.cpp | $(PROFILE_DIRECTORIES)
+	$(COMPILER_LAUNCHER) $(CXX) $(PROFILE_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
+
+$(PROFILE_DIR)/embedded.o: override COMPILER_LAUNCHER :=
+$(PROFILE_DIR)/version.o: PROFILE_CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'
+
+$(PROFILE_DIR)/reflectcpp.o: $(word 1,$(REFLECTCPP_SOURCES)) | $(PROFILE_DIRECTORIES)
+	$(COMPILER_LAUNCHER) $(CXX) $(PROFILE_REFLECTCPP_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
+
+$(PROFILE_DIR)/reflectcpp_json.o: $(word 2,$(REFLECTCPP_SOURCES)) | $(PROFILE_DIRECTORIES)
+	$(COMPILER_LAUNCHER) $(CXX) $(PROFILE_REFLECTCPP_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
+
+-include $(wildcard $(PROFILE_DIR)/*.d $(PROFILE_DIR)/*/*.d $(PROFILE_DIR)/*/*/*.d)
+
 # The C++ tests call the functions of the executable directly, not through JSON-RPC. The
 # unit-test executable defines its doctest main in src/testing/unit_tests.cpp.
 UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
@@ -146,7 +177,7 @@ build/reflectcpp_json.o: $(word 2,$(REFLECTCPP_SOURCES)) | $(BUILD_DIRECTORIES)
 # (build/lint/, build/lint/NAMESPACE/).
 -include $(wildcard build/*.d build/*/*.d build/*/*/*.d)
 
-$(BUILD_DIRECTORIES):
+$(BUILD_DIRECTORIES) $(PROFILE_DIRECTORIES):
 	mkdir -p $@
 
 # The checks of the sources: SPECIFICATION.md, section 15.3. They compile nothing that
@@ -299,4 +330,4 @@ clean:
 	rm -rf build
 
 .PHONY: all analyze check-dependencies clean compile-commands editor-flags lint lint-changed \
-  lint-fast lint-full format check unit-tests test test-integration test-sdk build
+  lint-fast lint-full format check unit-tests test test-integration test-sdk build profile
