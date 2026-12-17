@@ -24,8 +24,9 @@ DOCTEST_INCLUDE ?= /src/doctest/include
 # do not examine the library headers. pkg-config gives its include options with -I.
 PACKAGE_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PACKAGES))
 PACKAGE_SYSTEM_CFLAGS := $(patsubst -I%,-isystem %,$(PACKAGE_CFLAGS))
-# -ffunction-sections, -fdata-sections and --gc-sections remove the library code that the
-# executable does not use.
+# -ffunction-sections, -fdata-sections and --gc-sections remove the code and data that the
+# executable does not use. -z pack-relative-relocs stores the static PIE relative relocations
+# in DT_RELR instead of one 24-byte entry for each pointer.
 # Fil-C does not support the sigaltstack call of doctest's fatal-signal handler.
 CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
   $(PACKAGE_SYSTEM_CFLAGS) -isystem $(DOCTEST_INCLUDE) \
@@ -35,7 +36,7 @@ CXXFLAGS := -std=c++23 -O2 -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
 DEPENDENCY_FLAGS := -MMD -MP
 # The program that runs each compile, for example `ccache`. It is empty by default.
 COMPILER_LAUNCHER ?=
-LDFLAGS := -static -Wl,--gc-sections
+LDFLAGS := -static -Wl,--gc-sections -Wl,-z,pack-relative-relocs
 # The unit-test executable is not shipped. Keep its symbols and skip the dead-code pass so
 # a test change links faster. It stays static so the test-unit image needs no Fil-C files.
 TEST_LDFLAGS := -static
