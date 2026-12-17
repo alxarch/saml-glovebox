@@ -112,7 +112,11 @@ RUN printf '%s\n' '#!/bin/sh' 'set -eu' \
     && chmod +x /usr/local/bin/fetch
 
 # OpenSSL without assembly code: the toolchain has no OpenSSL. The executable uses only
-# libcrypto.
+# libcrypto. The build removes the protocols and algorithms that saml-glovebox and xmlsec do
+# not use. The build keeps RSA (PKCS #1 v1.5, PSS and OAEP), EC (ECDSA and ECDH), AES,
+# Triple DES, the SHA-1 and SHA-2 digests, X.509, PEM and the SSKDF key derivation. The
+# legacy provider is kept for Triple DES. OpenSSL keeps MD5 because its PEM code uses
+# EVP_md5. xmlsec disables MD5.
 FROM library-base AS openssl
 ARG OPENSSL_VERSION=4.1.1
 ARG OPENSSL_SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
@@ -120,7 +124,18 @@ RUN fetch openssl \
       "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz" \
       "${OPENSSL_SHA256}" \
     && cd /src/openssl \
-    && ./Configure linux-generic64 no-asm no-shared no-module no-dso no-tests no-docs no-apps \
+    && ./Configure linux-generic64 \
+      no-asm no-shared no-module no-dso no-tests no-docs no-apps \
+      no-zlib no-brotli no-zstd \
+      no-tls no-dtls no-quic no-cmp no-http no-ocsp no-ktls no-sctp no-srp no-srtp \
+      no-argon2 no-aria no-bf no-blake2 no-camellia no-cast no-chacha no-cmac \
+      no-cms no-comp no-ct no-dh no-dsa no-ec2m no-fips no-gost no-hmac-drbg-kdf \
+      no-idea no-ikev2kdf no-kbkdf no-krb5kdf no-lms \
+      no-md2 no-md4 no-mdc2 no-ml-dsa no-ml-kem \
+      no-ocb no-poly1305 no-psk no-pvkkdf no-rc2 no-rc4 no-rc5 \
+      no-rmd160 no-scrypt no-seed no-siphash no-siv no-slh-dsa \
+      no-sm2 no-sm3 no-sm4 no-snmpkdf no-srtpkdf no-sshkdf no-ts \
+      no-whirlpool no-x942kdf no-x963kdf \
       --prefix=/static --libdir=lib \
     && make -j"$(nproc)" \
     && make install_sw
@@ -215,18 +230,13 @@ RUN fetch doctest \
 # - OpenSSL is the only crypto backend, linked in directly: --disable-crypto-dl removes the
 #   run-time loading of backends, and with it libltdl.
 # - libxslt is disabled: SAML does not use XSLT transforms.
-# - --disable-files removes the reader of file URIs: a transform of a reference cannot
-#   read a file. HTTP and FTP are off by default.
+# - The file, HTTP and FTP readers are disabled: a message cannot read a resource.
 # - --disable-pedantic: pedantic mode adds -Werror, and the Fil-C clang (20) stops on
 #   warnings in the xmlsec sources.
-# - --enable-ml-kem: the experimental ML-KEM (FIPS 203) key transport of xmlsec 1.3.13.
-# - --enable-ml-dsa: the experimental ML-DSA (FIPS 204) signature algorithms.
-#   Both are library capabilities only. src/algorithms.cpp and src/decrypt.cpp have no
-#   URI or shape for the experimental as:EncapsulationMechanism yet, and the signature
-#   path (src/algorithms.hpp, src/signature.cpp, src/build.cpp, src/keys.cpp) still
-#   permits only RSA and ECDSA. A message that uses either is refused. The flags are the
-#   prerequisite for adding that support; the URIs are experimental in xmlsec 1.3.13 and
-#   are not yet an OASIS/W3C SAML profile.
+# - The experimental algorithms (ML-KEM, ML-DSA and SLH-DSA) are disabled. The process
+#   permits only RSA and ECDSA signatures and AES, Triple DES and RSA/ECDH-ES encryption.
+# - The algorithms that the profiles do not use are disabled: MD5, RIPEMD-160, SHA3, HMAC,
+#   DH, DSA, EdDSA, XDH, ChaCha20, Camellia, PBKDF2 and HKDF.
 FROM library-base AS xmlsec
 COPY --from=openssl /static /static
 COPY --from=libxml2 /static /static
@@ -255,12 +265,27 @@ RUN fetch xmlsec1 \
       --without-gnutls \
       --without-gcrypt \
       --without-libxslt \
-      --disable-docs \
-      --disable-manpages \
       --disable-pedantic \
+      --disable-legacy-features \
+      --disable-experimental-features \
       --disable-files \
-      --enable-ml-kem \
-      --enable-ml-dsa \
+      --disable-http \
+      --disable-ftp \
+      --disable-md5 \
+      --disable-ripemd160 \
+      --disable-sha3 \
+      --disable-hmac \
+      --disable-dh \
+      --disable-dsa \
+      --disable-eddsa \
+      --disable-xdh \
+      --disable-chacha20 \
+      --disable-camellia \
+      --disable-pbkdf2 \
+      --disable-hkdf \
+      --disable-ml-kem \
+      --disable-ml-dsa \
+      --disable-slh-dsa \
     && make -j"$(nproc)" \
     && make install
 
