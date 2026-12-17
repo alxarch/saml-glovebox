@@ -977,8 +977,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
 
         // The decrypted data goes to a buffer and not to the document, so that the limits
         // apply before the XML parser reads it. The context owns the buffer.
-        xmlSecBuffer *buffer =
-            xmlSecEncCtxDecryptToBuffer(context.get(), working_data.value().raw);
+        xmlSecBuffer *buffer = xmlSecEncCtxDecryptToBuffer(context.get(), working_data.value().raw);
         if (buffer == nullptr || context->type == nullptr) {
             continue;
         }

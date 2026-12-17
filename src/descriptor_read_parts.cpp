@@ -36,15 +36,14 @@ XmlPath::XmlPath(xml::Node element) : previous(current_path) {
         names.push_back(name_text(node.name()));
     }
     current_path.clear();
-    for (std::vector<std::string>::reverse_iterator it = names.rbegin(); it != names.rend();
-         ++it) {
+    for (std::vector<std::string>::reverse_iterator it = names.rbegin(); it != names.rend(); ++it) {
         current_path += "/";
         current_path += *it;
     }
 }
 
 XmlPath::~XmlPath() {
-    current_path = previous;
+    current_path.swap(previous);
 }
 
 std::string current_xml_path() {

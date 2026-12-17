@@ -26,8 +26,8 @@ MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
     how.resolve = static_cast<std::uint64_t>(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS);
     long opened = syscall(SYS_openat2, directory, name.c_str(), &how, sizeof(how));
     if (opened < 0 || opened > std::numeric_limits<std::int32_t>::max()) {
-        result.status = errno == ENOENT ? MetadataFileStatus::MISSING
-                                        : MetadataFileStatus::UNREADABLE;
+        result.status =
+            errno == ENOENT ? MetadataFileStatus::MISSING : MetadataFileStatus::UNREADABLE;
         return result;
     }
     FileDescriptor file(static_cast<std::int32_t>(opened));

@@ -400,6 +400,7 @@ std::string mutate_test_xml(std::string_view xml, const std::vector<XmlMutation>
     return serialize_test_xml(document.get());
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 bool xml_has_element(std::string_view xml, std::string_view xpath) {
     xml::Doc document = parse_test_xml(xml);
     return !evaluate(document.get(), std::string(xpath)).empty();
