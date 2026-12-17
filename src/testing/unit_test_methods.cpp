@@ -6,8 +6,14 @@
 #include <stdexcept>
 #include <string>
 
-#include "../json/response.hpp"
+#include "../json/yy.hpp"
 #include "../limits.hpp"
+
+// The response line with the text `text` as the result.
+static std::string text_response(const std::string &id, const std::string &text) {
+    json::MutDoc document = json::new_document();
+    return json::result_response(document.get(), id, json::text_value(document.get(), text));
+}
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
@@ -17,14 +23,14 @@ std::optional<std::string> call_test_method(const std::string &name, const std::
         throw std::runtime_error("a test exception");
     }
     if (name == "unit.response_at_limit") {
-        const std::string empty = json::write_result_response(id, std::string());
+        const std::string empty = text_response(id, "");
         const std::string result(MAX_RESPONSE_BYTES - empty.size(), 'x');
-        return json::write_result_response(id, result);
+        return text_response(id, result);
     }
     if (name == "unit.response_over_limit") {
-        const std::string empty = json::write_result_response(id, std::string());
+        const std::string empty = text_response(id, "");
         const std::string result(MAX_RESPONSE_BYTES - empty.size() + 1, 'x');
-        return json::write_result_response(id, result);
+        return text_response(id, result);
     }
     return std::nullopt;
 }

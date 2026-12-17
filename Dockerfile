@@ -199,16 +199,6 @@ RUN fetch yyjson \
     && cp src/yyjson.h /static/include/ \
     && rm yyjson.o yyjson-test.o
 
-# reflect-cpp: the headers and the C++ files that read and write the JSON of the descriptor.
-# The stage only downloads it. `libraries` copies the sources to /src/reflect-cpp: the Makefile compiles the two C++ files of the JSON
-# part. reflect-cpp uses the yyjson of the executable, so its own copy of yyjson is not built.
-FROM library-base AS reflect-cpp
-ARG REFLECTCPP_VERSION=0.27.1
-ARG REFLECTCPP_SHA256=c50b221080687b42f852b58e651441d8130107ece17312218e5d31ce081206ea
-RUN fetch reflect-cpp \
-      "https://github.com/munich-data-engineering/reflect-cpp/archive/refs/tags/v${REFLECTCPP_VERSION}.tar.gz" \
-      "${REFLECTCPP_SHA256}"
-
 # doctest: the header of the C++ test framework. It is only in the unit-test build and
 # the lint build; the production executable does not include it.
 FROM library-base AS doctest
@@ -274,13 +264,12 @@ RUN fetch xmlsec1 \
     && make -j"$(nproc)" \
     && make install
 
-# All the libraries in /static, the sources of reflect-cpp and the include directory of
-# doctest. `xmlsec` has also OpenSSL and libxml2.
+# All the libraries in /static and the include directory of doctest. `xmlsec` has also
+# OpenSSL and libxml2.
 FROM library-base AS libraries
 COPY --from=xmlsec /static /static
 COPY --from=zlib /static /static
 COPY --from=yyjson /static /static
-COPY --from=reflect-cpp /src/reflect-cpp /src/reflect-cpp
 COPY --from=doctest /src/doctest/include /src/doctest/include
 
 # The development environment of .devcontainer/devcontainer.json. It has the compiler,
@@ -348,7 +337,6 @@ RUN apt-get update \
 ENV CXX=/usr/local/bin/fil++ PKG_CONFIG_LIBDIR=/static/lib/pkgconfig CLANG_TIDY=clang-tidy-22
 COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
-COPY --from=libraries /src/reflect-cpp/include /src/reflect-cpp/include
 COPY --from=doctest /src/doctest/include /src/doctest/include
 WORKDIR /project
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json publish-request.schema.json .clang-format .clang-tidy .clang-tidy-fast /project/

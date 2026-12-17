@@ -1,9 +1,9 @@
 // The rules of descriptor.schema.json that the type of one value cannot state, and the
 // rules on the bytes of a text.
 //
-// reflect-cpp reads the structure and the form of each value: the members, their names, the
-// tag of each union, the pattern, the length and the range of each value, and the number of
-// items of each list (descriptor_reflect.hpp). These checks are plain C++ on the decoded
+// The descriptor reader checks the structure and the form of each value: the members, their
+// names, the tag of each union, the pattern, the length and the range of each value, and the
+// number of items of each list (descriptor_parts.hpp). These checks are plain C++ on the decoded
 // structs, and they throw DescriptorError with the first problem:
 // - the rules on more than one value: two equal items (uniqueItems), the list of
 //   conforms_to, one key that can sign (contains), an object with no member

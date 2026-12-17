@@ -3,9 +3,9 @@
 // `saml-glovebox publish` do not compile again when a struct of the descriptor changes.
 //
 // The members of the descriptor have the names and the forms of the descriptor, and the
-// parts of descriptor_reflect.hpp write them. A list with no item is not in the file
-// (ListPart), and "idp" or "sp" is not in it for the role that EntityRoles does not have.
-// The file has no extension element with no type: entity_facts reads none.
+// write functions of descriptor_parts.hpp write them. A list with no item is not in the
+// file (put_list), and "idp" or "sp" is not in it for the role that EntityRoles does not
+// have. The file has no extension element with no type: entity_facts reads none.
 #include "entity_file.hpp"
 
 #include <optional>
@@ -15,99 +15,91 @@
 
 #include "../entity_facts.hpp"
 #include "../refusal.hpp"
-#include "descriptor_reflect.hpp"
+#include "descriptor_parts.hpp"
 
 namespace json {
 
-struct OtherEndpointJson {
-    std::string kind;
-    std::string binding_uri;
-    std::string location;
-};
-
-struct IdpRoleJson {
-    SingleSignOnServices single_sign_on_services;
-    std::optional<SingleLogoutServices> single_logout_services;
-    std::optional<NameIdFormats> name_id_formats;
-    std::optional<UiInfo> ui_info;
-    std::optional<AttributeDeclarations> attributes;
-    std::optional<Scopes> scopes;
-    std::optional<DiscoHints> disco_hints;
-    std::optional<IdpEidas> eidas;
-    std::optional<std::vector<OtherEndpointJson>> other_endpoints;
-};
-
-struct SpRoleJson {
-    std::optional<AssertionConsumerServices> assertion_consumer_services;
-    std::optional<SingleLogoutServices> single_logout_services;
-    std::optional<NameIdFormats> name_id_formats;
-    std::optional<UiInfo> ui_info;
-    std::optional<AttributeConsumingServices> attribute_consuming_services;
-    std::optional<DiscoveryResponses> discovery_responses;
-    std::optional<SpEidas> eidas;
-    std::optional<std::vector<OtherEndpointJson>> other_endpoints;
-};
-
-struct EntityFileJson {
-    int64_t version = ENTITY_FILE_VERSION;
-    // The protocol of the entity: EntityFacts is a SAML entity.
-    rfl::Literal<"saml"> protocol;
-    EntityId entity_id;
-    std::optional<Organization> organization;
-    std::optional<Contacts> contacts;
-    std::optional<Registration> registration;
-    std::optional<EntityAttributes> entity_attributes;
-    std::optional<AlgorithmSupport> algorithm_support;
-    std::optional<IdpRoleJson> idp;
-    std::optional<SpRoleJson> sp;
-};
-
-static std::optional<std::vector<OtherEndpointJson>>
-other_endpoints_of(const std::vector<OtherEndpoint> &endpoints) {
-    if (endpoints.empty()) {
-        return std::nullopt;
-    }
-    std::vector<OtherEndpointJson> result;
+// Adds the member `other_endpoints` at the end of `object`, if the role has such an
+// endpoint.
+static void put_other_endpoints(yyjson_mut_doc *doc, yyjson_mut_val *object,
+                                const std::vector<OtherEndpoint> &endpoints) {
+    yyjson_mut_val *list = yyjson_mut_arr(doc);
     for (const OtherEndpoint &endpoint : endpoints) {
-        result.push_back({
-            .kind = std::string(endpoint_kind_text(endpoint.kind)),
-            .binding_uri = endpoint.binding_uri,
-            .location = endpoint.location,
-        });
+        yyjson_mut_val *item = yyjson_mut_arr_add_obj(doc, list);
+        put_text(doc, item, "kind", endpoint_kind_text(endpoint.kind));
+        put_text(doc, item, "binding_uri", endpoint.binding_uri);
+        put_text(doc, item, "location", endpoint.location);
     }
-    return result;
+    put_list(doc, object, "other_endpoints", list);
 }
 
-static IdpRoleJson idp_role_of(const PublishedRole &role) {
+// The member "idp" of the file: the members of the role of an identity provider.
+static yyjson_mut_val *idp_role_value(yyjson_mut_doc *doc, const PublishedRole &role) {
     const IdpDescriptor &idp = std::get<IdpDescriptor>(role.descriptor.form);
-    return IdpRoleJson{
-        .single_sign_on_services = idp.single_sign_on_services,
-        .single_logout_services = idp.single_logout_services,
-        .name_id_formats = idp.name_id_formats,
-        .ui_info = idp.ui_info,
-        .attributes = idp.attributes,
-        .scopes = idp.scopes,
-        .disco_hints = idp.disco_hints,
-        .eidas = idp.eidas,
-        .other_endpoints = other_endpoints_of(role.other_endpoints),
-    };
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_list(doc, object, "single_sign_on_services",
+             single_sign_on_services_value(doc, idp.single_sign_on_services));
+    if (idp.single_logout_services.has_value()) {
+        put_list(doc, object, "single_logout_services",
+                 single_logout_services_value(doc, idp.single_logout_services.value()));
+    }
+    if (idp.name_id_formats.has_value()) {
+        put_list(doc, object, "name_id_formats",
+                 name_id_formats_value(doc, idp.name_id_formats.value()));
+    }
+    if (idp.ui_info.has_value()) {
+        put_value(doc, object, "ui_info", ui_info_value(doc, idp.ui_info.value()));
+    }
+    if (idp.attributes.has_value()) {
+        put_list(doc, object, "attributes",
+                 attribute_declarations_value(doc, idp.attributes.value()));
+    }
+    if (idp.scopes.has_value()) {
+        put_list(doc, object, "scopes", scopes_value(doc, idp.scopes.value()));
+    }
+    if (idp.disco_hints.has_value()) {
+        put_value(doc, object, "disco_hints", disco_hints_value(doc, idp.disco_hints.value()));
+    }
+    if (idp.eidas.has_value()) {
+        put_value(doc, object, "eidas", idp_eidas_value(doc, idp.eidas.value()));
+    }
+    put_other_endpoints(doc, object, role.other_endpoints);
+    return object;
 }
 
-static SpRoleJson sp_role_of(const PublishedRole &role) {
+// The member "sp" of the file: the members of the role of a service provider.
+static yyjson_mut_val *sp_role_value(yyjson_mut_doc *doc, const PublishedRole &role) {
     const SpDescriptor &sp = std::get<SpDescriptor>(role.descriptor.form);
-    SpRoleJson result = {
-        .single_logout_services = sp.single_logout_services,
-        .name_id_formats = sp.name_id_formats,
-        .ui_info = sp.ui_info,
-        .attribute_consuming_services = sp.attribute_consuming_services,
-        .discovery_responses = sp.discovery_responses,
-        .eidas = sp.eidas,
-        .other_endpoints = other_endpoints_of(role.other_endpoints),
-    };
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    // The object of the services is only there with an endpoint.
     if (!sp.assertion_consumer_services.endpoints.items.empty()) {
-        result.assertion_consumer_services = sp.assertion_consumer_services;
+        put_value(doc, object, "assertion_consumer_services",
+                  assertion_consumer_services_value(doc, sp.assertion_consumer_services));
     }
-    return result;
+    if (sp.single_logout_services.has_value()) {
+        put_list(doc, object, "single_logout_services",
+                 single_logout_services_value(doc, sp.single_logout_services.value()));
+    }
+    if (sp.name_id_formats.has_value()) {
+        put_list(doc, object, "name_id_formats",
+                 name_id_formats_value(doc, sp.name_id_formats.value()));
+    }
+    if (sp.ui_info.has_value()) {
+        put_value(doc, object, "ui_info", ui_info_value(doc, sp.ui_info.value()));
+    }
+    if (sp.attribute_consuming_services.has_value()) {
+        put_value(doc, object, "attribute_consuming_services",
+                  attribute_consuming_services_value(doc, sp.attribute_consuming_services.value()));
+    }
+    if (sp.discovery_responses.has_value()) {
+        put_value(doc, object, "discovery_responses",
+                  discovery_responses_value(doc, sp.discovery_responses.value()));
+    }
+    if (sp.eidas.has_value()) {
+        put_value(doc, object, "eidas", sp_eidas_value(doc, sp.eidas.value()));
+    }
+    put_other_endpoints(doc, object, role.other_endpoints);
+    return object;
 }
 
 // The members of the entity level are the same in the descriptors of the two roles: the
@@ -130,21 +122,43 @@ std::string encode_entity_file(const EntityFacts &facts) {
         first = sp;
     }
     const SamlForm &form = first->descriptor.form;
-    EntityFileJson file = {
-        .entity_id = {.text = entity_id_of(form)},
-        .organization = organization_of(form),
-        .contacts = contacts_of(form),
-        .registration = registration_of(form),
-        .entity_attributes = entity_attributes_of(form),
-        .algorithm_support = algorithm_support_of(form),
-    };
+    MutDoc doc = new_document();
+    yyjson_mut_val *file = yyjson_mut_obj(doc.get());
+    put_integer(doc.get(), file, "version", ENTITY_FILE_VERSION);
+    // The protocol of the entity: EntityFacts is a SAML entity.
+    put_text(doc.get(), file, "protocol", "saml");
+    put_text(doc.get(), file, "entity_id", entity_id_of(form));
+    const std::optional<Organization> &organization = organization_of(form);
+    if (organization.has_value()) {
+        put_value(doc.get(), file, "organization",
+                  organization_value(doc.get(), organization.value()));
+    }
+    const std::optional<Contacts> &contacts = contacts_of(form);
+    if (contacts.has_value()) {
+        put_list(doc.get(), file, "contacts", contacts_value(doc.get(), contacts.value()));
+    }
+    const std::optional<Registration> &registration = registration_of(form);
+    if (registration.has_value()) {
+        put_value(doc.get(), file, "registration",
+                  registration_value(doc.get(), registration.value()));
+    }
+    const std::optional<EntityAttributes> &attributes = entity_attributes_of(form);
+    if (attributes.has_value()) {
+        put_list(doc.get(), file, "entity_attributes",
+                 entity_attributes_value(doc.get(), attributes.value()));
+    }
+    const std::optional<AlgorithmSupport> &algorithms = algorithm_support_of(form);
+    if (algorithms.has_value()) {
+        put_value(doc.get(), file, "algorithm_support",
+                  algorithm_support_value(doc.get(), algorithms.value()));
+    }
     if (idp != nullptr) {
-        file.idp = idp_role_of(*idp);
+        put_value(doc.get(), file, "idp", idp_role_value(doc.get(), *idp));
     }
     if (sp != nullptr) {
-        file.sp = sp_role_of(*sp);
+        put_value(doc.get(), file, "sp", sp_role_value(doc.get(), *sp));
     }
-    std::optional<std::string> text = write_json(file);
+    std::optional<std::string> text = write_document(doc.get(), file);
     if (!text.has_value()) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
