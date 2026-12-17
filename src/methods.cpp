@@ -117,7 +117,7 @@ ProcessInfo process_info() {
             info.decryption.push_back(CertificateInfo::from_certificate(certificate));
         }
     }
-    info.retired_keys = state.retired_keys.size();
+    info.retired_keys = state.private_keys.retired_keys.size();
     info.endpoints = state.entity.endpoints;
 
     info.metadata_dir = state.metadata_dir;

@@ -222,27 +222,26 @@ bool signing_key_suits_pss(const RoleDescriptor &entity) {
     return false;
 }
 
-// The index of the key of `certificate` in `keys`. Nothing if the certificate has no key.
-static std::optional<size_t> key_of_certificate(const std::vector<PrivateKey> &keys,
-                                                const Certificate &certificate) {
-    for (size_t i = 0; i < keys.size(); i++) {
-        if (key_matches_certificate(keys[i], certificate)) {
-            return i;
-        }
-    }
-    return std::nullopt;
-}
-
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
-                      const std::vector<PrivateKey> &retired_keys) {
-    for (const PrivateKey &key : keys) {
+KeyPlan plan_keys(RoleDescriptor &entity, const PrivateKeySet &private_keys) {
+    std::vector<std::optional<size_t>> key_for_certificate(entity.certificates.size());
+    std::vector<bool> encryption_key(private_keys.keys.size(), false);
+    for (size_t key_index = 0; key_index < private_keys.keys.size(); key_index++) {
+        const PrivateKey &key = private_keys.keys[key_index];
         bool found = false;
-        for (Certificate &certificate : entity.certificates) {
-            if (key_matches_certificate(key, certificate)) {
-                certificate.has_key = true;
-                found = true;
+        for (size_t certificate_index = 0; certificate_index < entity.certificates.size();
+             certificate_index++) {
+            Certificate &certificate = entity.certificates[certificate_index];
+            if (!key_matches_certificate(key, certificate)) {
+                continue;
             }
+            certificate.has_key = true;
+            if (!key_for_certificate[certificate_index].has_value()) {
+                key_for_certificate[certificate_index] = key_index;
+            }
+            if (certificate.for_encryption) {
+                encryption_key[key_index] = true;
+            }
+            found = true;
         }
         if (!found) {
             throw StartError{"descriptor-PAIR-01: no certificate of the descriptor has the public "
@@ -251,7 +250,7 @@ SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &key
         }
     }
 
-    for (const PrivateKey &key : retired_keys) {
+    for (const PrivateKey &key : private_keys.retired_keys) {
         for (const Certificate &certificate : entity.certificates) {
             if (key_matches_certificate(key, certificate)) {
                 throw StartError{
@@ -260,7 +259,7 @@ SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &key
                     key.path};
             }
         }
-        for (const PrivateKey &other : keys) {
+        for (const PrivateKey &other : private_keys.keys) {
             if (is_same_key(key, other)) {
                 throw StartError{"a key is also a retired key: " + key.path};
             }
@@ -268,24 +267,32 @@ SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &key
     }
 
     std::optional<SigningPair> signing;
-    for (size_t i = 0; i < entity.certificates.size(); i++) {
-        const Certificate &certificate = entity.certificates[i];
-        if (certificate.for_encryption && !certificate.has_key) {
+    for (size_t certificate_index = 0; certificate_index < entity.certificates.size();
+         certificate_index++) {
+        const Certificate &certificate = entity.certificates[certificate_index];
+        const std::optional<size_t> &key_index = key_for_certificate[certificate_index];
+        if (certificate.for_encryption && !key_index.has_value()) {
             throw StartError{"descriptor-PAIR-02: the descriptor has an encryption certificate "
                              "with no key (SHA-256 " +
                              certificate.sha256 + ")"};
         }
-        if (certificate.for_signing && !signing.has_value()) {
-            std::optional<size_t> key = key_of_certificate(keys, certificate);
-            if (key.has_value()) {
-                signing = SigningPair{.key = key.value(), .certificate = i};
-            }
+        if (certificate.for_signing && !signing.has_value() && key_index.has_value()) {
+            signing = SigningPair{.key = key_index.value(), .certificate = certificate_index};
         }
     }
     if (!signing.has_value()) {
         throw StartError{"descriptor-PAIR-03: no signing certificate of the descriptor has a key"};
     }
-    return signing.value();
+    KeyPlan plan = {.signing = signing.value()};
+    for (size_t i = 0; i < private_keys.keys.size(); i++) {
+        if (encryption_key[i]) {
+            plan.encryption_keys.push_back(i);
+        }
+    }
+    for (size_t i = 0; i < private_keys.retired_keys.size(); i++) {
+        plan.retired_keys.push_back(i);
+    }
+    return plan;
 }
 
 std::optional<Certificate> certificate_from_pem(const std::string &pem) {

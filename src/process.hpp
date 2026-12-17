@@ -31,11 +31,9 @@ struct ProcessState {
     RoleDescriptor entity;
     // The SHA-256 of the bytes of the descriptor file.
     std::string descriptor_sha256;
-    std::vector<PrivateKey> keys;
-    std::vector<PrivateKey> retired_keys;
-    // The key of `keys` and the certificate of `entity` that sign each message. Nothing before
-    // the start.
-    std::optional<SigningPair> signing;
+    PrivateKeySet private_keys;
+    // The role of each key after pairing it with the descriptor. Nothing before the start.
+    std::optional<KeyPlan> key_plan;
     // The absolute path of the metadata directory.
     std::string metadata_dir;
     // The open metadata directory, for the reads of the metadata files with openat2.

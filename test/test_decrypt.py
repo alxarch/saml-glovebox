@@ -186,6 +186,32 @@ class DecryptTest(DecryptTestCase):
                 else:
                     self.assertEqual(answer["error"]["code"], -32003, answer)
 
+    def test_multiple_active_encryption_keys(self):
+        second = key("second")
+        keys = [
+            signing_key(self.main.certificate),
+            encryption_key(second.certificate),
+            encryption_key(self.other.certificate),
+        ]
+        descriptor = descriptor_file("multiple-encryption.json", sp_descriptor(keys))
+        options = [
+            "--descriptor",
+            descriptor,
+            "--key",
+            self.main.path,
+            "--key",
+            second.path,
+            "--key",
+            self.other.path,
+            "--metadata-dir",
+            metadata_dir(),
+        ]
+        for recipient in (second, self.other):
+            with self.subTest(recipient=recipient.path):
+                document = self.encrypted_response(recipient=recipient)
+                result = self.result(document, *options, entity=False)
+                self.assertEqual(len(result["assertions"]), 1)
+
     def test_signed_response_with_an_encrypted_assertion(self):
         document = login_response(
             encrypted(login_assertion("_a1")),

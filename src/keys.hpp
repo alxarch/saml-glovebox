@@ -22,10 +22,25 @@ struct PrivateKey {
     int32_t bits = 0;
 };
 
-// The private key and the certificate that sign: indexes of the lists that pair_keys got.
+// The private key and the certificate that sign: indexes of the lists that plan_keys got.
 struct SigningPair {
     size_t key = 0;
     size_t certificate = 0;
+};
+
+// The active private keys of the local entity and the retired keys that only decrypt.
+struct PrivateKeySet {
+    std::vector<PrivateKey> keys;
+    std::vector<PrivateKey> retired_keys;
+};
+
+// The roles of the local entity's keys after pairing them with its descriptor.
+struct KeyPlan {
+    SigningPair signing;
+    // Indexes in `PrivateKeySet::keys` of the active keys that have an encryption certificate.
+    std::vector<size_t> encryption_keys;
+    // Indexes in `PrivateKeySet::retired_keys` of the retired keys that only decrypt.
+    std::vector<size_t> retired_keys;
 };
 
 // A key file that cannot be opened or read.
@@ -67,7 +82,7 @@ bool signing_key_is_rsa(const RoleDescriptor &entity);
 // True if the first signing certificate of the descriptor that has a key has an RSA public
 // key of MIN_EIDAS_RSA_BITS bits at least: a key that can make an RSA-PSS signature of the
 // eIDAS cryptographic profile. That is the certificate whose key signs a message
-// (build.cpp). pair_keys has set has_key of each certificate before this function is called.
+// (build.cpp). plan_keys has set has_key of each certificate before this function is called.
 bool signing_key_suits_pss(const RoleDescriptor &entity);
 
 // The first certificate of PEM text, as a signing certificate. Nothing if OpenSSL cannot
@@ -78,13 +93,13 @@ std::optional<Certificate> certificate_from_pem(const std::string &pem);
 // is a signing certificate. Throws StartError if a file is not one PEM certificate.
 std::vector<Certificate> load_certificate_files(const std::vector<std::string> &paths);
 
-// Pairs the keys with the certificates of the local entity, and sets has_key of each
-// certificate that has a key. Returns the first signing certificate that has a key, in
-// document order, and its key: they sign each message. Throws StartError for each state that
-// SPECIFICATION.md, section 13.2, refuses. The message starts with the code:
+// Pairs the active and retired keys with the certificates of the local entity, and sets
+// has_key of each certificate that has a key. Returns the first signing certificate that
+// has a key, in document order, with its key, the active keys that decrypt, and the retired
+// keys that decrypt. Throws StartError for each state that SPECIFICATION.md, section 13.2,
+// refuses. The message starts with the code:
 // - descriptor-PAIR-01: a key that no certificate of the descriptor has,
 // - descriptor-PAIR-02: an encryption certificate with no key,
 // - descriptor-PAIR-03: no signing certificate with a key,
 // - descriptor-PAIR-04: a retired key that a certificate of the descriptor has.
-SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
-                      const std::vector<PrivateKey> &retired_keys);
+KeyPlan plan_keys(RoleDescriptor &entity, const PrivateKeySet &private_keys);
