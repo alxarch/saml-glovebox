@@ -201,8 +201,8 @@ CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
 # LINT_CACHE is a directory with a record of each file that passed the analyzer and clang-tidy
 # (tools/lint-file.sh). It is empty by default: all files are checked. A record that no run
 # used for 30 days is removed.
-# LINT_PART=N LINT_PARTS=M checks each M-th file, from file N: the CI runs the M parts at the
-# same time. Part 1 also runs clang-format and cppcheck, for all the files.
+# LINT_PART=N LINT_PARTS=M checks each M-th file, from file N. Part 1 also runs clang-format
+# and cppcheck, for all the files.
 LINT_CACHE ?=
 LINT_PART ?= 1
 LINT_PARTS ?= 1
@@ -227,7 +227,7 @@ endif
 # For each file that passes, build/lint/X.stamp records the pass, and build/lint/X.d (from
 # the analyzer) has the headers that the file reads. A change of .clang-tidy or of the
 # Makefile checks all the files again. clang-format and cppcheck are fast, and they check
-# all the files. CI runs `lint`, which checks all the files.
+# all the files.
 LINT_CONFIG ?= .clang-tidy
 LINT_DIR ?= build/lint
 LINT_STAMPS := $(patsubst src/%.cpp,$(LINT_DIR)/%.stamp,$(ALL_SOURCES))
@@ -238,14 +238,13 @@ lint-changed: $(LINT_STAMPS)
 
 # Fast checks only the files that changed and uses the lighter .clang-tidy-fast profile.
 # Full checks every file with .clang-tidy. Keep `lint` and `lint-changed` for existing
-# callers and the CI.
+# callers.
 lint-fast:
 	$(MAKE) -j$(JOBS) --output-sync lint-changed \
 	  LINT_CONFIG=.clang-tidy-fast LINT_DIR=build/lint-fast
 lint-full: lint
 
-# The layout of .clang-format and the fast development check. CI runs `lint` for the full
-# check of all the files.
+# The layout of .clang-format and the fast development check.
 format:
 	clang-format -i $(ALL_SOURCES) $(HEADERS)
 
@@ -263,7 +262,7 @@ $(LINT_DIR)/testing/%.stamp: ANALYZER_CONFIG += $(TEST_ANALYZER_CONFIG)
 
 # The analyzer on all the files, with no records and with its default options: it goes into
 # the code of the templates (ANALYZER_CONFIG does not apply). It takes about two times the
-# time of the analyzer in `lint`, so the CI runs it each night and not for each pull request.
+# time of the analyzer in `lint`, so it is separate from `lint`.
 TEST_ANALYZER_FLAGS := $(ANALYZE_FLAGS) $(TEST_ANALYZER_CONFIG)
 analyze:
 	printf '%s\n' $(filter-out src/testing/%,$(ALL_SOURCES)) | xargs -P $(JOBS) -I '{}' \

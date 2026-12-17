@@ -215,20 +215,19 @@ docker build --target lint .
 The `lint` stage runs `make lint`: the format (`clang-format`), the static analyzer of the
 Fil-C compiler (`fil++ --analyze`), `clang-tidy` 22 with the checks of `.clang-tidy`, and
 `cppcheck`. They read `src/` with the headers of the libraries and compile nothing that
-runs. A finding stops the build.
+runs. A finding stops the build. Run them locally in the dev container.
 
 In `make lint` the analyzer does not go into the code of the templates, which takes about
 half of the time. The `analyze` stage (`docker build --target analyze .`, `make analyze`)
-runs the analyzer on all the files without this limit and with no records. The workflow
-`analyze` builds it each night.
+runs the analyzer on all the files without this limit and with no records.
 
 A file that passed the analyzer and `clang-tidy` is not checked again while nothing that
 they read has changed: the source, each header and `#embed` file that it includes, the
 options and the versions of the tools (`tools/lint-file.sh`). `--build-arg LINT_CACHE=`
 checks all the files. `--build-arg LINT_PART=1 --build-arg LINT_PARTS=4` checks a quarter of
-the files. These records and the compiler cache (ccache) are caches of BuildKit, and the CI
-jobs save them for the next run. BuildKit deletes such caches first when the disk has little
-free space, and a build then compiles and checks all the files again.
+the files. These records and the compiler cache (ccache) are caches of BuildKit, on the
+persistent local buildx builder. BuildKit deletes such caches first when the disk has
+little free space, and a build then compiles and checks all the files again.
 
 In the dev container, `make check` (the target `check`, the same as `lint-fast`) runs the
 analyzer and a lighter `clang-tidy` profile
@@ -236,9 +235,8 @@ analyzer and a lighter `clang-tidy` profile
 `performance` families and drops the broad `cert` and `misc` families and the dataflow-heavy
 checks. The analyzer and `clang-tidy` check
 only the files that changed after their last pass, or that read a header that changed. A
-change of one `.cpp` file takes seconds, not minutes. CI runs `make lint`, in four parts at
-the same time. `lint-full` is the other name for the full `lint` check. `make format`
-writes the layout of `.clang-format`.
+change of one `.cpp` file takes seconds, not minutes. `lint-full` is the other name for the
+full `lint` check. `make format` writes the layout of `.clang-format`.
 
 Coverage is not measured: the Fil-C distribution has no profile runtime library, so an
 instrumented executable does not link (SPECIFICATION.md, section 15.5).
@@ -263,12 +261,10 @@ Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `test`, `test` | By hand | The default target, on amd64 and on arm64 |
-| `test`, `lint` | By hand | The `lint` stage, in four parts at the same time |
 | `test`, `postgres` | By hand | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | By hand | `docs/check-schema.py` |
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
-| `analyze` | Each night, or by hand | The `analyze` stage: the analyzer on all the files, with the code of the templates |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
 | `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64 and the postgres tests; then the tag and the release |
 
