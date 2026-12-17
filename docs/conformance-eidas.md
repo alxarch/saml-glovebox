@@ -2,7 +2,7 @@
 
 The proof suite is `test/test_profile_eidas.py`. Each test names the rule IDs that it
 proves in the `@rule(...)` marker. `CoverageTest.test_every_rule_has_a_test` compares
-those IDs with the rule table of the profile in `process.info`.
+those IDs with the rule table of the profile in `process.describe`.
 
 The tags are the D3 tags: `security` rules refuse an incoming message; `interop` rules are
 enforced on outgoing messages only. The current profile covers the cryptographic rules,
@@ -66,7 +66,7 @@ This deployment is an eIDAS **Connector/SP only**. Two deliberate reductions app
 ## Limits of this version
 
 The `alg:` algorithm-support extension, UIInfo, organization and contact details are
-members of the descriptor (`SPECIFICATION.md` section 13.1). `metadata.self` and the
+members of the descriptor (`SPECIFICATION.md` section 13.1). `metadata.sign` and the
 offline command `saml-glovebox sp|idp sign-metadata` (section 13.4) write them in the signed metadata.
 The descriptor rules refuse an algorithm that the eIDAS rules do not permit
 (`eidas-ALG-01`). `eidas:SPType` and `eidas:NodeCountry` come from the `eidas` member;

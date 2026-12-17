@@ -69,7 +69,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The creation instant of the feed publication, or null."
         },
         "publication_id": {
           "oneOf": [
@@ -79,7 +80,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The publication identifier of the feed publication, or null."
         }
       }
     },
@@ -116,7 +118,8 @@
       ],
       "properties": {
         "version": {
-          "const": 1
+          "const": 1,
+          "description": "The version of the parameters."
         },
         "input": {
           "$ref": "#/definitions/AbsolutePath",
@@ -145,7 +148,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The MDRPI publication data, or null."
         },
         "feed_publication": {
           "oneOf": [
@@ -155,7 +159,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The PublicationInfo of the feed root, or null."
         },
         "assets_base_url": {
           "oneOf": [
@@ -165,7 +170,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The URL under which the release server serves logos, or null."
         }
       }
     }

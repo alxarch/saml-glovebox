@@ -292,7 +292,7 @@ static yyjson_mut_val *filtered_openrpc(yyjson_mut_doc *doc, const std::string &
     yyjson_val *source_methods = member_of(root, "methods");
     for (yyjson_val *method : items_of(source_methods)) {
         std::string method_name = method_name_of(method);
-        if (method_name == "metadata.self" &&
+        if (method_name == "metadata.sign" &&
             (!self_metadata || mode == Mode::METADATA || mode == Mode::PUBLISH)) {
             continue;
         }

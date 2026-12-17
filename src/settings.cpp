@@ -294,9 +294,9 @@ const std::vector<SettingDefinition> &setting_definitions() {
          3600,
          31622400,
          {},
-         "The period of the metadata that metadata.self gives: its validUntil is the time of "
+         "The period of the metadata that metadata.sign gives: its validUntil is the time of "
          "the call and this period, and not after the end of a certificate of the descriptor. "
-         "No default: with no value, the process does not have the method metadata.self."},
+         "No default: with no value, the process does not have the method metadata.sign."},
         {"decryption.signed_only",
          SettingType::BOOLEAN,
          "false",

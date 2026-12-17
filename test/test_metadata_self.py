@@ -1,4 +1,4 @@
-"""Tests of the method metadata.self: SPECIFICATION.md, section 13.1.6.
+"""Tests of the method metadata.sign: SPECIFICATION.md, section 13.1.6.
 
 The XML is the write of the descriptor with validUntil and a signature. The signature
 verifies with the signing certificate (the xmlsec1 command of Debian), has the method of
@@ -110,26 +110,26 @@ class MetadataSelfTest(unittest.TestCase):
 
     def call(self, *options):
         with Process(*options, entity=False) as process:
-            return process.request("metadata.self")
+            return process.request("metadata.sign")
 
     def result(self, *options):
         response = self.call(*options)
         self.assertIn("result", response, response)
         result = response["result"]
         self.assertEqual(
-            schema.problems(result, schema.result_schema("metadata.self")), []
+            schema.problems(result, schema.result_schema("metadata.sign")), []
         )
         return result
 
     def test_no_method_with_no_setting(self):
         with Process(*self.options(period=None), entity=False) as process:
-            methods = process.request("process.info")["result"]["methods"]
-            response = process.request("metadata.self")
-        self.assertNotIn("metadata.self", methods)
+            methods = process.request("process.describe")["result"]["methods"]
+            response = process.request("metadata.sign")
+        self.assertNotIn("metadata.sign", methods)
         self.assertEqual(response["error"]["code"], -32601, response)
         with Process(*self.options(), entity=False) as process:
-            methods = process.request("process.info")["result"]["methods"]
-        self.assertIn("metadata.self", methods)
+            methods = process.request("process.describe")["result"]["methods"]
+        self.assertIn("metadata.sign", methods)
 
     def test_setting_range(self):
         for period in ["3599", "31622401", "0", "x"]:
@@ -164,7 +164,7 @@ class MetadataSelfTest(unittest.TestCase):
 
     def test_no_parameter(self):
         with Process(*self.options(), entity=False) as process:
-            response = process.request("metadata.self", {"profile": "saml2int"})
+            response = process.request("metadata.sign", {"profile": "saml2int"})
         self.assertEqual(response["error"]["code"], -32602, response)
 
     def test_xml_is_the_write_of_the_descriptor(self):
@@ -180,7 +180,7 @@ class MetadataSelfTest(unittest.TestCase):
                 "sign-metadata",
                 "--descriptor",
                 options[1],
-                "--key",
+                "--signing-key",
                 self.main.path,
                 "--valid-until",
                 result["valid_until"],
@@ -278,10 +278,10 @@ class MetadataSelfTest(unittest.TestCase):
         # The certificates of the tests end after 30 days: a longer period ends with the
         # earliest end of a certificate.
         with Process(*self.options(period=31622400), entity=False) as process:
-            not_after = process.request("process.info")["result"]["entity"]["signing"][
+            not_after = process.request("process.describe")["result"]["entity"]["signing"][
                 0
             ]["not_after"]
-            result = process.request("metadata.self")["result"]
+            result = process.request("metadata.sign")["result"]
         self.assertEqual(result["valid_until"], not_after)
 
     def test_certificate_that_is_not_valid_now(self):
@@ -307,9 +307,9 @@ class MetadataSelfTest(unittest.TestCase):
     def test_two_calls_differ_only_in_the_issuance_values(self):
         value = idp_descriptor([signing_key(self.main.certificate)])
         with Process(*self.options(value), entity=False) as process:
-            first = process.request("metadata.self")["result"]["xml"]
+            first = process.request("metadata.sign")["result"]["xml"]
             time.sleep(1.1)
-            second = process.request("metadata.self")["result"]["xml"]
+            second = process.request("metadata.sign")["result"]["xml"]
         self.assertNotEqual(first, second)
 
         def without_issuance_values(text):

@@ -1,4 +1,4 @@
-// The check of the signed metadata of the local entity, for metadata.self
+// The check of the signed metadata of the local entity, for metadata.sign
 // (create_metadata.cpp) and for `saml-glovebox sp|idp sign-metadata` (metadata_command.cpp). It
 // uses the structs of descriptor_model.hpp, so it is not in create.hpp.
 #pragma once

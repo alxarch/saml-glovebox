@@ -640,7 +640,7 @@ class AuthnRequestPostTest(RequestTestCase):
 
     def test_methods_are_for_an_identity_provider(self):
         with Process() as process:
-            methods = process.request("process.info")["result"]["methods"]
+            methods = process.request("process.describe")["result"]["methods"]
             self.assertNotIn("authn_request.decode", methods)
             self.assertIn("logout_request.verify", methods)
             self.assertIn("logout_response.verify", methods)

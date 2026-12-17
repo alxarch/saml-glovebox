@@ -582,7 +582,7 @@ class ProcessReplay(Closed):
 
 
 class ProcessInfo(Closed):
-    """The result of `process.info`."""
+    """The result of `process.describe`."""
 
     name: str
     version: str
@@ -601,11 +601,11 @@ class ProcessInfo(Closed):
     methods: list[str]
 
 
-# metadata.self.
+# metadata.sign.
 
 
 class SelfMetadata(Closed):
-    """The result of `metadata.self`: the signed metadata of the local entity."""
+    """The result of `metadata.sign`: the signed metadata of the local entity."""
 
     xml: str
     valid_until: str
@@ -1138,7 +1138,7 @@ class MetadataDescribeParams(Closed):
 # `rpc.discover` is the OpenRPC document as a dict.
 METHODS: dict[str, tuple[type[BaseModel], Optional[type[BaseModel]]]] = {
     "rpc.discover": (NoParams, None),
-    "process.info": (NoParams, ProcessInfo),
+    "process.describe": (NoParams, ProcessInfo),
     "response.verify": (ResponseVerifyParams, VerifiedResponse),
     "authn_request.decode": (AuthnRequestDecodeParams, DecodedAuthnRequest),
     "logout_request.verify": (LogoutRequestVerifyParams, VerifiedLogoutRequest),
@@ -1147,7 +1147,7 @@ METHODS: dict[str, tuple[type[BaseModel], Optional[type[BaseModel]]]] = {
     "response.create": (ResponseCreateParams, EncodedMessage),
     "logout_request.create": (LogoutRequestCreateParams, EncodedMessage),
     "logout_response.create": (LogoutResponseCreateParams, EncodedMessage),
-    "metadata.self": (NoParams, SelfMetadata),
+    "metadata.sign": (NoParams, SelfMetadata),
     "metadata.describe": (MetadataDescribeParams, MetadataDescription),
     "feed.verify": (FeedVerifyParams, FeedVerifyResult),
     "descriptor.sign": (DescriptorSignParams, DescriptorSignResult),

@@ -20,20 +20,20 @@ std::string_view mode_text(Mode mode) {
 
 static const std::vector<std::string> &sp_methods() {
     static const std::vector<std::string> names = {
-        "rpc.discover",          "process.info",           "response.verify",
+        "rpc.discover",          "process.describe",       "response.verify",
         "authn_request.create",  "logout_request.verify",  "logout_response.verify",
         "logout_request.create", "logout_response.create", "metadata.describe",
-        "metadata.self",
+        "metadata.sign",
     };
     return names;
 }
 
 static const std::vector<std::string> &idp_methods() {
     static const std::vector<std::string> names = {
-        "rpc.discover",          "process.info",           "authn_request.decode",
+        "rpc.discover",          "process.describe",       "authn_request.decode",
         "response.create",       "logout_request.verify",  "logout_response.verify",
         "logout_request.create", "logout_response.create", "metadata.describe",
-        "metadata.self",
+        "metadata.sign",
     };
     return names;
 }
@@ -41,7 +41,7 @@ static const std::vector<std::string> &idp_methods() {
 static const std::vector<std::string> &metadata_methods() {
     static const std::vector<std::string> names = {
         "rpc.discover",
-        "process.info",
+        "process.describe",
         "metadata.describe",
         "feed.verify",
     };
@@ -51,7 +51,7 @@ static const std::vector<std::string> &metadata_methods() {
 static const std::vector<std::string> &publish_methods() {
     static const std::vector<std::string> names = {
         "rpc.discover",
-        "process.info",
+        "process.describe",
         "descriptor.sign",
     };
     return names;
@@ -59,12 +59,12 @@ static const std::vector<std::string> &publish_methods() {
 
 static const std::vector<std::string> &legacy_methods() {
     static const std::vector<std::string> names = {
-        "rpc.discover",          "process.info",
+        "rpc.discover",          "process.describe",
         "response.verify",       "authn_request.decode",
         "logout_request.verify", "logout_response.verify",
         "authn_request.create",  "response.create",
         "logout_request.create", "logout_response.create",
-        "metadata.describe",     "metadata.self",
+        "metadata.describe",     "metadata.sign",
         "feed.verify",           "descriptor.sign",
     };
     return names;
@@ -94,7 +94,7 @@ bool mode_has_method(Mode mode, std::string_view method) {
 std::vector<std::string> mode_method_names(Mode mode, bool self_metadata) {
     std::vector<std::string> names;
     for (const std::string &name : methods_of(mode)) {
-        if (name == "metadata.self" && !self_metadata) {
+        if (name == "metadata.sign" && !self_metadata) {
             continue;
         }
         names.push_back(name);

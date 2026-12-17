@@ -107,11 +107,11 @@ provider descriptor fixture.
 | Workload | Requests | Previous build | Typed yyjson |
 | --- | --- | --- | --- |
 | `rpc.discover` responses of about 208 KiB | 200 | 0.528 s | 0.107 s |
-| `process.info` responses | 5,000 | 0.249 s | 0.209 s |
+| `process.describe` responses | 5,000 | 0.249 s | 0.209 s |
 | `metadata.describe` with a role error and 8 extension names | 2,000 | 0.0826 s | 0.0904 s |
 | `response.verify` with a post message and a requirement | 2,000 | 0.0811 s | 0.0800 s |
 
-The large JSON result write is about 4.9 times faster. The `process.info` write is about
+The large JSON result write is about 4.9 times faster. The `process.describe` write is about
 16% faster. The two nested parameter workloads are within 10% of the previous build.
 
 The profile binary measurements use inline debug information. The final build also uses a

@@ -156,7 +156,7 @@ def publish_command(settings: Settings) -> list[str]:
         *settings.glovebox,
         "publish",
         "jsonrpc",
-        "--key",
+        "--publisher-key",
         str(settings.key.resolve()),
         "--certificate",
         str(settings.certificate.resolve()),

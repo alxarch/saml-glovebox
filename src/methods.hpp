@@ -1,4 +1,4 @@
-// The methods of the interface that verify a message, process.info and metadata.describe.
+// The methods of the interface that verify a message, process.describe and metadata.describe.
 // Each one takes its parameters as a struct and gives its result as a struct (types.hpp).
 // create.hpp has the methods that build a message. dispatch.cpp calls the methods for the
 // JSON-RPC requests.
@@ -9,14 +9,14 @@
 
 #include "types.hpp"
 
-// process.info: the version, the limits and the local entity. It gives no private key and
+// process.describe: the version, the limits and the local entity. It gives no private key and
 // no path of a key.
 ProcessInfo process_info();
 
 // The names of the methods that the executable has for the role of the local entity.
 std::vector<std::string> method_names();
 
-// True if the process has the method metadata.self.
+// True if the process has the method metadata.sign.
 bool self_metadata_enabled();
 
 // response.verify: verifies and decrypts a Response that came to an assertion consumer

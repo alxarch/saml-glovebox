@@ -175,7 +175,7 @@ def test_each_method_has_types():
 
 CLIENT_FUNCTIONS = {
     "rpc.discover": "discover_rpc",
-    "process.info": "get_process_info",
+    "process.describe": "get_process_info",
     "response.verify": "verify_response",
     "authn_request.decode": "decode_authn_request",
     "logout_request.verify": "verify_logout_request",
@@ -184,7 +184,7 @@ CLIENT_FUNCTIONS = {
     "response.create": "create_response",
     "logout_request.create": "create_logout_request",
     "logout_response.create": "create_logout_response",
-    "metadata.self": "get_self_metadata",
+    "metadata.sign": "get_self_metadata",
     "metadata.describe": "describe_metadata",
     "feed.verify": "verify_feed",
     "descriptor.sign": "sign_descriptor",
