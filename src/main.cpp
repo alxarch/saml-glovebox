@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -189,7 +190,10 @@ static int32_t run(const std::vector<std::string> &arguments) {
         const PublishRun &mode = std::get<PublishRun>(command);
         protect_memory();
         start_libraries();
-        start_publish_process(mode.key, mode.certificate);
+        start_publish_process({
+            .key = std::filesystem::path(mode.key),
+            .certificate = std::filesystem::path(mode.certificate),
+        });
         if (mode.action == ModeAction::CHECK) {
             return print("saml-glovebox: the publisher key and certificate are correct\n");
         }

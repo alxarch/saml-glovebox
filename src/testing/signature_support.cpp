@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -206,15 +207,15 @@ std::string signed_extensions(const std::vector<std::string> &elements) {
         mutations);
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void write_file(const std::string &path, const std::string &content) {
+void write_file(const std::filesystem::path &path, std::string_view content) {
+    const std::string path_text = path.string();
     std::FILE *file = std::fopen(path.c_str(), "wb");
     if (file == nullptr) {
-        throw std::runtime_error("cannot open " + path);
+        throw std::runtime_error("cannot open " + path_text);
     }
     if (std::fwrite(content.data(), 1, content.size(), file) != content.size()) {
         std::fclose(file);
-        throw std::runtime_error("cannot write " + path);
+        throw std::runtime_error("cannot write " + path_text);
     }
     std::fclose(file);
 }

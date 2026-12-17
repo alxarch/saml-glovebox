@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -59,7 +60,7 @@ struct FeedDocument {
 // that are one text, and namespace declarations in the limits of section 11. Throws a
 // Refusal ("limit" or "malformed") if a rule is broken, and an internal error if the file
 // cannot be read.
-FeedDocument parse_feed(const std::string &path, const StreamLimits &limits);
+FeedDocument parse_feed(const std::filesystem::path &path, const StreamLimits &limits);
 
 // The values of an mdrpi:PublicationInfo element.
 struct PublicationValues {
@@ -109,7 +110,7 @@ struct FeedReader {
 };
 
 // A reader of the file at `path`, with the read function and the limits of a feed.
-FeedReader open_feed_reader(const std::string &path, const StreamLimits &limits);
+FeedReader open_feed_reader(const std::filesystem::path &path, const StreamLimits &limits);
 
 // The next md:EntityDescriptor of the feed, or nothing at the end. Throws a Refusal if the
 // file breaks a limit or is not XML.
@@ -122,6 +123,6 @@ std::string finish_feed_reader(FeedReader &reader);
 // The value of the attribute `name` (with no namespace) of the root element of the file at
 // `path`. The reader of libxml2 reads the file only to the root element. Nothing if the file
 // cannot be read, is not XML, or the root has no such attribute.
-std::optional<std::string> read_root_attribute(const std::string &path, const char *name);
+std::optional<std::string> read_root_attribute(const std::filesystem::path &path, const char *name);
 
 } // namespace xml

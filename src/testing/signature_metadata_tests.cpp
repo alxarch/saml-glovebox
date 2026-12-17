@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <ctime>
 #include <dirent.h>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
@@ -59,18 +60,18 @@ static void expect_metadata_refused(const std::string &encoded, const std::strin
 }
 
 // Sets the modification time of the metadata file.
-static void set_metadata_age(const std::string &path, time_t time) {
+static void set_metadata_age(const std::filesystem::path &path, time_t time) {
     utimbuf times{.actime = time, .modtime = time};
     if (utime(path.c_str(), &times) != 0) {
-        throw std::runtime_error("cannot set the time of " + path);
+        throw std::runtime_error("cannot set the time of " + path.string());
     }
 }
 
 // Returns the sorted names of the files in a directory.
-static std::vector<std::string> directory_entries(const std::string &path) {
+static std::vector<std::string> directory_entries(const std::filesystem::path &path) {
     DIR *directory = opendir(path.c_str());
     if (directory == nullptr) {
-        throw std::runtime_error("cannot list " + path);
+        throw std::runtime_error("cannot list " + path.string());
     }
     std::vector<std::string> entries;
     while (dirent *entry = readdir(directory)) {

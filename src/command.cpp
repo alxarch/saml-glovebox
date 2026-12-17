@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <map>
 #include <stdexcept>
+#include <string_view>
 
 #include "publish_common.hpp"
 #include "refusal.hpp"
@@ -497,17 +498,19 @@ static std::string one_value(const ListedOptions &options, const std::string &na
 static const int64_t MAX_VALID_UNTIL_SECONDS = int64_t{366} * 86400;
 
 // An absolute UTC time with whole seconds from the option `name`, in seconds since 1970.
-static int64_t time_option(const std::string &text, const std::string &name) {
+static int64_t time_option(const std::string &text, std::string_view name) {
+    const std::string name_text(name);
     if (text.size() != 20 || text[4] != '-' || text[7] != '-' || text[10] != 'T' ||
         text[13] != ':' || text[16] != ':' || text[19] != 'Z') {
-        throw StartError{name + " must be an absolute UTC time, for example 2030-01-01T00:00:00Z"};
+        throw StartError{name_text +
+                         " must be an absolute UTC time, for example 2030-01-01T00:00:00Z"};
     }
     if (text[17] == '6' && text[18] == '0') {
-        throw StartError{name + " must not have a leap second"};
+        throw StartError{name_text + " must not have a leap second"};
     }
     std::optional<int64_t> seconds = parse_utc_time(text);
     if (!seconds.has_value()) {
-        throw StartError{name + " is not a correct UTC time"};
+        throw StartError{name_text + " is not a correct UTC time"};
     }
     return seconds.value();
 }

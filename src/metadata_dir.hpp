@@ -1,7 +1,7 @@
 // The directory with the metadata files of the peers. SPECIFICATION.md, section 9.1.
 #pragma once
 
-#include <string>
+#include <filesystem>
 
 #include "handles.hpp"
 
@@ -15,8 +15,8 @@
 // owns it, or if other users can write to it.
 //
 // Throws StartError if the directory cannot be used.
-std::string prepare_metadata_dir(const std::string &configured);
+std::filesystem::path prepare_metadata_dir(const std::filesystem::path &configured);
 
 // Opens the metadata directory once, for the reads of the metadata files with openat2.
 // Throws StartError if it cannot be opened.
-FileDescriptor open_metadata_dir(const std::string &path);
+FileDescriptor open_metadata_dir(const std::filesystem::path &path);

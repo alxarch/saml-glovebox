@@ -3,7 +3,9 @@
 // section 13.1.
 #pragma once
 
+#include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "descriptor_model.hpp"
@@ -11,16 +13,17 @@
 // The text of the problems of a descriptor in a StartError: the code of each problem, the
 // JSON pointer of its place, its message, and the path of the descriptor file. The text
 // starts with the code of the first problem.
-std::string descriptor_problems_text(const std::string &path,
+std::string descriptor_problems_text(const std::filesystem::path &path,
                                      const std::vector<DescriptorProblem> &problems);
 
 // The SAML descriptor of `text`, the JSON of the descriptor file `path`:
 // json::decode_descriptor, the rules with a code (descriptor_rule_problems) and the rules of
 // each profile of conforms_to (descriptor_profile_problems). Throws StartError with the code
 // of each problem.
-SamlDescriptor checked_descriptor(const std::string &path, const std::string &text);
+SamlDescriptor checked_descriptor(const std::filesystem::path &path, std::string_view text);
 
 // `descriptor` with each certificate inline (resolve_descriptor, descriptor-CERT-01): a
 // relative path is relative to the directory of `path`. Then descriptor-CERT-02 on the DER
 // bytes. Throws StartError with the code of each problem.
-SamlDescriptor resolved_descriptor(const std::string &path, const SamlDescriptor &descriptor);
+SamlDescriptor resolved_descriptor(const std::filesystem::path &path,
+                                   const SamlDescriptor &descriptor);

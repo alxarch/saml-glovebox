@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -22,8 +23,8 @@
 #include "keys.hpp"
 #include "limits.hpp"
 #include "metadata.hpp"
-#include "profiles/profile_rules.hpp"
 #include "process.hpp"
+#include "profiles/profile_rules.hpp"
 #include "publish_common.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
@@ -49,25 +50,21 @@ static Refusal io_refusal(const std::string &message) {
     };
 }
 
-static void make_directories(const std::string &path) {
-    if (path.empty() || path[0] != '/') {
-        throw io_refusal("the directory path is not absolute: " + path);
+static void make_directories(const std::filesystem::path &path) {
+    if (!path.is_absolute()) {
+        throw io_refusal("the directory path is not absolute: " + path.string());
     }
-    size_t position = 1;
-    while (position <= path.size()) {
-        size_t slash = path.find('/', position);
-        std::string part = slash == std::string::npos ? path : path.substr(0, slash);
-        if (!part.empty()) {
-            if (!path_exists(part)) {
-                make_directory(part);
-            } else if (!is_directory(part)) {
-                throw io_refusal("the path is not a directory: " + part);
-            }
+    std::filesystem::path prefix;
+    for (const std::filesystem::path &component : path) {
+        prefix /= component;
+        if (prefix == prefix.root_path()) {
+            continue;
         }
-        if (slash == std::string::npos) {
-            break;
+        if (!path_exists(prefix)) {
+            make_directory(prefix);
+        } else if (!::is_directory(prefix)) {
+            throw io_refusal("the path is not a directory: " + prefix.string());
         }
-        position = slash + 1;
     }
 }
 
@@ -113,7 +110,8 @@ static std::vector<PublishedLogo> logo_entries_of(xmlDoc *document) {
 }
 
 static std::optional<std::string> verify_feed_pass(const FeedVerifyParams &params,
-                                                   const std::string &path, std::string &hash) {
+                                                   const std::filesystem::path &path,
+                                                   std::string &hash) {
     xml::FeedDocument feed = xml::parse_feed(path, FEED_LIMITS);
     hash = feed.sha256;
     xml::Node root = xml::root_of(feed.document.get());
@@ -187,21 +185,23 @@ static std::optional<std::string> earliest_time(std::optional<std::string> curre
 }
 
 FeedVerifyResult feed_verify_method(const FeedVerifyParams &params) {
+    const std::filesystem::path input = params.input;
+    const std::filesystem::path out_dir = params.out_dir;
     std::string body_hash;
-    std::optional<std::string> feed_valid_until = verify_feed_pass(params, params.input, body_hash);
+    std::optional<std::string> feed_valid_until = verify_feed_pass(params, input, body_hash);
     std::string verify_key = verify_key_of(params);
     std::string relative_out = "feeds/" + body_hash + "/" + verify_key;
-    std::string out = join(params.out_dir, relative_out);
-    make_directories(params.out_dir);
-    std::string stage_template = join(params.out_dir, ".verify-" + verify_key + "-XXXXXX");
+    std::filesystem::path out = out_dir / relative_out;
+    make_directories(out_dir);
+    std::string stage_template = (out_dir / (".verify-" + verify_key + "-XXXXXX")).string();
     std::vector<char> stage_name(stage_template.begin(), stage_template.end());
     stage_name.push_back('\0');
     char *made = mkdtemp(stage_name.data());
     if (made == nullptr) {
         throw io_refusal("cannot make the verification directory: " + stage_template);
     }
-    std::string stage(made);
-    std::string descriptors_dir = join(stage, "descriptors");
+    std::filesystem::path stage(made);
+    std::filesystem::path descriptors_dir = stage / "descriptors";
     make_directory(descriptors_dir);
 
     std::map<std::string, int64_t> skipped;
@@ -209,7 +209,7 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params) {
     std::string descriptors_lines;
     int64_t descriptor_count = 0;
 
-    xml::FeedReader reader = xml::open_feed_reader(params.input, FEED_LIMITS);
+    xml::FeedReader reader = xml::open_feed_reader(input, FEED_LIMITS);
     try {
         for (;;) {
             std::optional<xml::FeedEntity> next = xml::next_entity(reader);
@@ -256,11 +256,11 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params) {
             }
             std::string bytes = serialize(item.document.get());
             std::string descriptor_hash = sha256_hex(bytes);
-            std::string xml_path = join(descriptors_dir, descriptor_hash + ".xml");
+            std::filesystem::path xml_path = descriptors_dir / (descriptor_hash + ".xml");
             if (!path_exists(xml_path)) {
                 write_new_file(xml_path, bytes);
             }
-            std::string json_path = join(descriptors_dir, descriptor_hash + ".json");
+            std::filesystem::path json_path = descriptors_dir / (descriptor_hash + ".json");
             if (!path_exists(json_path)) {
                 EntityFacts facts = entity_facts(xml::root_of(item.document.get()), item.entity_id);
                 write_new_file(json_path, json::encode_entity_file(facts));
@@ -290,22 +290,22 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params) {
             };
         }
         std::string descriptors_sha256 = sha256_hex(descriptors_lines);
-        write_file_atomically(stage, "descriptors.jsonl", descriptors_lines);
-        write_file_atomically(stage, "logos.jsonl",
+        write_file_atomically(stage / "descriptors.jsonl", descriptors_lines);
+        write_file_atomically(stage / "logos.jsonl",
                               json::encode_publication_logo_lines(logo_sources));
         std::string verified_text = json::encode_publication_verified(
             params.url, body_hash, params.trust, feed_valid_until, publication, skipped,
             descriptors_sha256, descriptor_count);
-        write_file_atomically(stage, "verified.json", verified_text);
+        write_file_atomically(stage / "verified.json", verified_text);
         if (path_exists(out)) {
             remove_tree(stage);
         } else {
-            make_directories(join(params.out_dir, "feeds/" + body_hash));
+            make_directories(out_dir / "feeds" / body_hash);
             rename_path(stage, out);
         }
-        make_directories(join(params.out_dir, "logos"));
+        make_directories(out_dir / "logos");
         for (const auto &[path, text] : logo_sources) {
-            std::string target = join(join(params.out_dir, "logos"), path + ".source");
+            std::filesystem::path target = out_dir / "logos" / (path + ".source");
             if (!path_exists(target)) {
                 write_new_file(target, text);
             }
@@ -330,6 +330,8 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params) {
 DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) {
     const Certificate &certificate = publisher_certificate();
     const PrivateKey &key = publisher_key();
+    const std::filesystem::path input = params.input;
+    const std::filesystem::path out_dir = params.out_dir;
     std::optional<int64_t> not_before = parse_utc_time(certificate.not_before);
     std::optional<int64_t> not_after = parse_utc_time(certificate.not_after);
     if (!not_before.has_value() || !not_after.has_value()) {
@@ -356,7 +358,7 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
     }
     std::string valid_until = utc_seconds_text(effective);
 
-    std::optional<std::string> input_bytes = read_limited(params.input, MAX_METADATA_BYTES);
+    std::optional<std::string> input_bytes = read_limited(input, MAX_METADATA_BYTES);
     if (!input_bytes.has_value()) {
         throw Refusal{
             .reason = ErrorReason::LIMIT,
@@ -450,13 +452,13 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
     std::string sign_inputs_key =
         sign_inputs_key_of(params, descriptor_sha256, certificate.sha256, valid_until);
     std::string relative_out = "signatures/" + descriptor_sha256 + "/" + sign_inputs_key;
-    std::string out = join(params.out_dir, relative_out);
+    std::filesystem::path out = out_dir / relative_out;
     make_directories(out);
-    std::string signed_path = join(out, "signed.xml");
-    std::string result_path = join(out, "result.json");
+    std::filesystem::path signed_path = out / "signed.xml";
+    std::filesystem::path result_path = out / "result.json";
     if (path_exists(signed_path) && path_exists(result_path)) {
         std::optional<std::string> existing_signed = read_limited(signed_path, MAX_METADATA_BYTES);
-        std::optional<std::string> existing_result = read_limited(result_path, 1024 * 1024);
+        std::optional<std::string> existing_result = read_limited(result_path, size_t{1024} * 1024);
         if (existing_signed.has_value() && existing_result.has_value()) {
             return DescriptorSignResult{
                 .version = 1,
@@ -470,8 +472,8 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
             };
         }
     }
-    write_file_atomically(out, "signed.xml", signed_bytes);
-    write_file_atomically(out, "result.json", sidecar);
+    write_file_atomically(signed_path, signed_bytes);
+    write_file_atomically(result_path, sidecar);
     return DescriptorSignResult{
         .version = 1,
         .descriptor_sha256 = descriptor_sha256,

@@ -3,8 +3,10 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../process.hpp"
@@ -44,7 +46,7 @@ std::string signed_element(const std::string &id, const std::vector<std::string>
 // The contents of samlp:Extensions from signed element fragments.
 std::string signed_extensions(const std::vector<std::string> &elements);
 
-void write_file(const std::string &path, const std::string &content);
+void write_file(const std::filesystem::path &path, std::string_view content);
 std::string temporary_directory();
 Expectation response_expectation();
 
