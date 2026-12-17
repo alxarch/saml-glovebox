@@ -522,6 +522,20 @@ class AuthnRequestCreateTest(unittest.TestCase):
         )
         check_error(
             self,
+            self.create({"options": {"attribute_consuming_service_index": 65536}}),
+            -32602,
+            "out_of_range",
+            1,
+        )
+        check_error(
+            self,
+            self.create({"options": {"provider_name": "x" * 2049}}),
+            -32602,
+            "out_of_range",
+            1,
+        )
+        check_error(
+            self,
             self.create({"options": {"force_authn": "yes"}}),
             -32602,
             "wrong_type",
@@ -1589,6 +1603,37 @@ class ResponseCreateTest(IdpTestCase):
         self.assertEqual(statement["subject_locality"], {"address": "192.0.2.7"})
         self.assertEqual(verified["subject"]["confirmation"]["address"], "192.0.2.7")
 
+    def test_parameter_bounds(self):
+        for assertion in [
+            {
+                "subject": {"name_id": {"value": "x"}},
+                "conditions": {"proxy_restriction": {"count": 1001}},
+            },
+            {
+                "subject": {"name_id": {"value": "x"}},
+                "authn_statements": [
+                    {
+                        "authn_instant": "2026-01-01T00:00:00Z",
+                        "session_lifetime_seconds": 31536001,
+                    }
+                ],
+            },
+        ]:
+            check_error(
+                self,
+                self.create({"assertions": [assertion]}),
+                -32602,
+                "out_of_range",
+                1,
+            )
+        check_error(
+            self,
+            self.create({"status": {"code": ""}}),
+            -32602,
+            "out_of_range",
+            1,
+        )
+
     def test_a_message_that_breaks_a_rule_is_a_fault_of_the_parameters(self):
         # With a limit of 100 elements, 120 attributes make a response that a peer with the
         # same limits refuses. The cause is the parameters, not a message of a peer.
@@ -1824,6 +1869,27 @@ class LogoutCreateTest(IdpTestCase):
             {"peer": IDP, "name_id": {"value": "u7x2k"}, "binding": "post"},
         )
         check_error(self, response, -32602, "session_index", 1)
+
+    def test_logout_request_parameter_bounds(self):
+        for params in [
+            {
+                "peer": IDP,
+                "name_id": {"value": "u7x2k"},
+                "session_indexes": ["_s"] * 257,
+            },
+            {
+                "peer": IDP,
+                "name_id": {"value": "u7x2k"},
+                "reason": "x" * 2049,
+            },
+        ]:
+            check_error(
+                self,
+                self.as_sp("logout_request.create", params),
+                -32602,
+                "out_of_range",
+                1,
+            )
 
     def test_identity_provider_logout_request_may_omit_session_index(self):
         # A session authority may terminate all sessions of the principal.

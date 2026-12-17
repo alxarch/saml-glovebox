@@ -164,7 +164,11 @@ CallerElement read_element(yyjson_val *value) {
             throw invalid_params(ErrorDetail::ELEMENT,
                                  "the attributes of an element must be a list");
         }
-        for (yyjson_val *item : items_of(attributes)) {
+        std::vector<yyjson_val *> items = items_of(attributes);
+        if (items.size() > MAX_PARAM_ITEMS) {
+            throw too_many_items("attributes");
+        }
+        for (yyjson_val *item : items) {
             element.attributes.push_back(read_element_attribute(item));
         }
     }
@@ -174,7 +178,11 @@ CallerElement read_element(yyjson_val *value) {
         if (!yyjson_is_arr(children)) {
             throw invalid_params(ErrorDetail::ELEMENT, "the children of an element must be a list");
         }
-        for (yyjson_val *item : items_of(children)) {
+        std::vector<yyjson_val *> items = items_of(children);
+        if (items.size() > MAX_PARAM_ITEMS) {
+            throw too_many_items("children");
+        }
+        for (yyjson_val *item : items) {
             std::optional<std::string> text = text_of(item);
             if (text.has_value()) {
                 element.children.push_back(CallerText{.text = text.value()});
