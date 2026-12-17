@@ -19,9 +19,12 @@ def schema_path(name):
         return beside_tests
     return os.path.join(REPOSITORY_DIRECTORY, name)
 
+
 # The command words of the jsonrpc commands (SPECIFICATION.md, section 4.1).
 SERVE = ["jsonrpc", "serve"]
 CHECK = ["jsonrpc", "check"]
+SP_MODE = ["sp"]
+IDP_MODE = ["idp"]
 
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -335,6 +338,7 @@ class Process:
         environment=None,
         request_ms=TEST_REQUEST_MS,
         user=None,
+        command=SERVE,
     ):
         options = list(options)
         if entity:
@@ -356,7 +360,7 @@ class Process:
         self.log_file = tempfile.TemporaryFile()
         self.closed_log = ""
         self.process = subprocess.Popen(
-            [executable, *SERVE, *options],
+            [executable, *command, *options],
             env=environment,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

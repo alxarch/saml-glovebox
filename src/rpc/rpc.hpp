@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 
+#include "../mode.hpp"
+
 namespace rpc {
 
 // The response to one request line, and what the log needs.
@@ -19,8 +21,8 @@ struct Handled {
 };
 
 // Does the request of one line. It always returns a response: each error is a JSON-RPC
-// error in the response.
-Handled handle_line(const std::string &line);
+// error in the response. The LEGACY mode serves the temporary jsonrpc wrapper.
+Handled handle_line(const std::string &line, Mode mode = Mode::LEGACY);
 
 // The response for a line that was more than MAX_REQUEST_BYTES and was not read.
 Handled handle_too_long_line();

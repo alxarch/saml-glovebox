@@ -9,6 +9,7 @@
 #include "decryption_keys.hpp"
 #include "descriptor.hpp"
 #include "keys.hpp"
+#include "mode.hpp"
 #include "settings.hpp"
 
 // A descriptor of descriptor_model.hpp. Only local_descriptor() names it here, so a file
@@ -22,6 +23,8 @@ struct SigningContext;
 struct CreationContext;
 
 struct ProcessState {
+    // The mode of this process. LEGACY is the temporary jsonrpc serve wrapper.
+    Mode mode = Mode::LEGACY;
     Settings settings;
     // The local entity, as the XML of the descriptor has it, with has_key on each
     // certificate. The requests use this view.
@@ -48,8 +51,9 @@ struct ProcessState {
 // Does all the work of the start with the settings of the command line: reads the
 // descriptor and the keys, pairs the keys with the certificates, and prepares the metadata
 // directory. Throws StartError if something is not correct. After this call,
-// process_state() gives the result.
-void start_process(const Settings &settings);
+// process_state() gives the result. A mode with a role refuses a descriptor of another
+// role.
+void start_process(const Settings &settings, Mode mode = Mode::LEGACY);
 
 // The state that start_process made.
 const ProcessState &process_state();

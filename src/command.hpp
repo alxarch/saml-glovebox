@@ -18,6 +18,8 @@ enum class CommandName : uint8_t {
     JSONRPC_SERVE,
     JSONRPC_CHECK,
     JSONRPC_SELF_TEST,
+    SP_MODE,
+    IDP_MODE,
     SCHEMA,
     METADATA_SIGN,
     FEED_VERIFY,
@@ -34,6 +36,8 @@ enum class SchemaName : uint8_t {
     SETTINGS,
     DESCRIPTOR,
     PUBLISH_REQUEST,
+    METADATA_METHODS,
+    PUBLISH_METHODS,
 };
 
 // What `saml-glovebox metadata sign` does with an output file that exists.
@@ -77,6 +81,28 @@ struct JsonrpcCheck {
 struct JsonrpcSelfTest {
     static constexpr CommandName name = CommandName::JSONRPC_SELF_TEST;
     Settings settings;
+};
+
+// What a role mode does at start: serve the request loop, check the context, or check it and
+// run the known-answer signature test.
+enum class ModeAction : uint8_t {
+    SERVE,
+    CHECK,
+    SELF_TEST,
+};
+
+// saml-glovebox sp: the local service provider mode.
+struct SpMode {
+    static constexpr CommandName name = CommandName::SP_MODE;
+    Settings settings;
+    ModeAction action = ModeAction::SERVE;
+};
+
+// saml-glovebox idp: the local identity provider mode.
+struct IdpMode {
+    static constexpr CommandName name = CommandName::IDP_MODE;
+    Settings settings;
+    ModeAction action = ModeAction::SERVE;
 };
 
 // saml-glovebox schema NAME: writes one JSON Schema to stdout.
@@ -150,9 +176,9 @@ struct PrintHelp {
     std::optional<CommandName> command;
 };
 
-using Command =
-    std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, PrintSchema, MetadataSign, FeedVerify,
-                 Publish, PrintMigrations, PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
+using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, SpMode, IdpMode,
+                             PrintSchema, MetadataSign, FeedVerify, Publish, PrintMigrations,
+                             PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
 inline CommandName name_of(const Command &command) {
     return std::visit([](const auto &form) { return form.name; }, command);
 }

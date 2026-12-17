@@ -5,6 +5,7 @@
 #include "libraries.hpp"
 #include "limits.hpp"
 #include "metadata.hpp"
+#include "mode.hpp"
 #include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
@@ -13,8 +14,13 @@
 #include "version.hpp"
 
 std::vector<std::string> method_names() {
+    const ProcessState &state = process_state();
+    if (state.mode != Mode::LEGACY) {
+        return mode_method_names(state.mode,
+                                 state.settings.self_metadata_valid_for_seconds.has_value());
+    }
     std::vector<std::string> names = {"rpc.discover", "process.info"};
-    if (process_state().entity.role == Role::SP) {
+    if (state.entity.role == Role::SP) {
         names.push_back("response.verify");
         names.push_back("authn_request.create");
     } else {
@@ -26,10 +32,14 @@ std::vector<std::string> method_names() {
     names.push_back("logout_request.create");
     names.push_back("logout_response.create");
     names.push_back("metadata.describe");
-    if (process_state().settings.self_metadata_valid_for_seconds.has_value()) {
+    if (state.settings.self_metadata_valid_for_seconds.has_value()) {
         names.push_back("metadata.self");
     }
     return names;
+}
+
+bool self_metadata_enabled() {
+    return process_state().settings.self_metadata_valid_for_seconds.has_value();
 }
 
 CertificateInfo CertificateInfo::from_certificate(const Certificate &certificate) {

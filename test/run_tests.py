@@ -32,6 +32,7 @@ GROUPS = {
     "core": [
         "test_protocol.py",
         "test_start.py",
+        "test_modes.py",
         "test_version.py",
         "test_max_requests.py",
         "test_replay.py",

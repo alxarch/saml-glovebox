@@ -24,6 +24,14 @@ static const char publish_request_schema_file[] = {
 #embed "../publish-request.schema.json"
 };
 
+static const char metadata_methods_schema_file[] = {
+#embed "../metadata-methods.schema.json"
+};
+
+static const char publish_methods_schema_file[] = {
+#embed "../publish-methods.schema.json"
+};
+
 std::string_view openrpc_bytes() {
     return {openrpc_file, sizeof(openrpc_file)};
 }
@@ -42,4 +50,12 @@ std::string_view replay_v1_sql_bytes() {
 
 std::string_view publish_request_schema_bytes() {
     return {publish_request_schema_file, sizeof(publish_request_schema_file)};
+}
+
+std::string_view metadata_methods_schema_bytes() {
+    return {metadata_methods_schema_file, sizeof(metadata_methods_schema_file)};
+}
+
+std::string_view publish_methods_schema_bytes() {
+    return {publish_methods_schema_file, sizeof(publish_methods_schema_file)};
 }

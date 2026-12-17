@@ -12,13 +12,13 @@
 
 namespace rpc {
 
-Handled handle_line(const std::string &line) {
+Handled handle_line(const std::string &line, Mode mode) {
     Handled handled;
     try {
         json::Request request = json::read_request(line);
         handled.id = request.id;
         handled.method = request.method;
-        handled.response = call_method(request, line);
+        handled.response = call_method(request, line, mode);
         if (handled.response.size() > MAX_RESPONSE_BYTES) {
             throw Refusal{
                 .reason = ErrorReason::LIMIT,

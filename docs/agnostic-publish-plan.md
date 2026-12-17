@@ -162,8 +162,9 @@ are explicit. Unused nullable policy objects use explicit `null`.
 Existing SP and IdP methods keep their OpenRPC schemas. `rpc.discover` returns an OpenRPC
 document with only the methods of the mode that handles the request.
 
-The new method parameter schemas are drafts in `docs/publish-call-params.schema.json`.
-They become the method parameter objects for `metadata` and `publish`:
+The new method parameter schemas are `metadata-methods.schema.json` and
+`publish-methods.schema.json`. They give the method parameter objects for `metadata` and
+`publish`:
 
 - `FeedVerifyParams` for `feed.verify` in `metadata` mode.
 - `DescriptorSignParams` for `descriptor.sign` in `publish` mode.

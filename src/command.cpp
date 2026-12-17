@@ -10,10 +10,8 @@
 
 const std::vector<SchemaName> &schema_names() {
     static const std::vector<SchemaName> names = {
-        SchemaName::OPENRPC,
-        SchemaName::SETTINGS,
-        SchemaName::DESCRIPTOR,
-        SchemaName::PUBLISH_REQUEST,
+        SchemaName::OPENRPC,         SchemaName::SETTINGS,         SchemaName::DESCRIPTOR,
+        SchemaName::PUBLISH_REQUEST, SchemaName::METADATA_METHODS, SchemaName::PUBLISH_METHODS,
     };
     return names;
 }
@@ -28,6 +26,10 @@ std::string_view schema_name_text(SchemaName name) {
         return "descriptor";
     case SchemaName::PUBLISH_REQUEST:
         return "publish-request";
+    case SchemaName::METADATA_METHODS:
+        return "metadata-methods";
+    case SchemaName::PUBLISH_METHODS:
+        return "publish-methods";
     }
     throw std::logic_error("a SchemaName with no text");
 }
@@ -75,6 +77,64 @@ const std::vector<CommandDefinition> &command_definitions() {
                            "one message with the local key, and stops.",
         },
         {
+            .name = CommandName::SP_MODE,
+            .words = {"sp"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::SETTINGS,
+            .options =
+                {
+                    {
+                        .name = "--check",
+                        .value = "",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "Checks the context, the descriptor, the keys and the\n"
+                                       "      settings and stops. It reads no request.",
+                    },
+                    {
+                        .name = "--self-test",
+                        .value = "",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "Checks the context and runs the known-answer signature\n"
+                                       "      test, then stops. It reads no request.",
+                    },
+                },
+            .description = "The local service provider mode. Reads JSON-RPC 2.0 requests from\n"
+                           "stdin, one for each line, and writes the responses to stdout. The\n"
+                           "mode has only the methods of the sp allowlist.",
+        },
+        {
+            .name = CommandName::IDP_MODE,
+            .words = {"idp"},
+            .argument = "",
+            .argument_choices = {},
+            .source = OptionSource::SETTINGS,
+            .options =
+                {
+                    {
+                        .name = "--check",
+                        .value = "",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "Checks the context, the descriptor, the keys and the\n"
+                                       "      settings and stops. It reads no request.",
+                    },
+                    {
+                        .name = "--self-test",
+                        .value = "",
+                        .count = OptionCount::OPTIONAL,
+                        .choices = {},
+                        .description = "Checks the context and runs the known-answer signature\n"
+                                       "      test, then stops. It reads no request.",
+                    },
+                },
+            .description = "The local identity provider mode. Reads JSON-RPC 2.0 requests from\n"
+                           "stdin, one for each line, and writes the responses to stdout. The\n"
+                           "mode has only the methods of the idp allowlist.",
+        },
+        {
             .name = CommandName::SCHEMA,
             .words = {"schema"},
             .argument = "NAME",
@@ -84,8 +144,10 @@ const std::vector<CommandDefinition> &command_definitions() {
             .description =
                 "Writes a JSON Schema that the executable has: openrpc is the interface\n"
                 "of jsonrpc serve (the method rpc.discover gives it too), settings is\n"
-                "the settings file, descriptor is the descriptor file and\n"
-                "publish-request is the request of feed verify and publish.",
+                "the settings file, descriptor is the descriptor file, publish-request is\n"
+                "the request of feed verify and publish, metadata-methods has the\n"
+                "parameters of feed.verify and publish-methods has the parameters of\n"
+                "descriptor.sign.",
         },
         {
             .name = CommandName::METADATA_SIGN,
@@ -530,6 +592,32 @@ static std::string read_argument(const CommandDefinition &definition,
     return argument;
 }
 
+// Reads the settings and the start action of a mode. The flags --check and --self-test
+// have no value; each other option has one value after it.
+static std::pair<Settings, ModeAction> read_mode(const std::vector<std::string> &options) {
+    std::vector<std::string> settings_options;
+    ModeAction action = ModeAction::SERVE;
+    bool has_action = false;
+    for (size_t i = 0; i < options.size(); i++) {
+        const std::string &name = options[i];
+        if (name == "--check" || name == "--self-test") {
+            if (has_action) {
+                throw StartError{"the option is given two times: " + name};
+            }
+            has_action = true;
+            action = name == "--check" ? ModeAction::CHECK : ModeAction::SELF_TEST;
+            continue;
+        }
+        if (i + 1 >= options.size()) {
+            throw StartError{"the option has no value: " + name};
+        }
+        settings_options.push_back(name);
+        settings_options.push_back(options[i + 1]);
+        i++;
+    }
+    return {read_settings(settings_options), action};
+}
+
 Command parse_command(const std::vector<std::string> &arguments) {
     const CommandDefinition &definition = definition_at_start(arguments);
     std::vector<std::string> rest(
@@ -539,6 +627,14 @@ Command parse_command(const std::vector<std::string> &arguments) {
     }
 
     switch (definition.name) {
+    case SpMode::name: {
+        std::pair<Settings, ModeAction> mode = read_mode(rest);
+        return SpMode{.settings = std::move(mode.first), .action = mode.second};
+    }
+    case IdpMode::name: {
+        std::pair<Settings, ModeAction> mode = read_mode(rest);
+        return IdpMode{.settings = std::move(mode.first), .action = mode.second};
+    }
     case JsonrpcServe::name:
         return JsonrpcServe{.settings = read_settings(rest)};
     case JsonrpcCheck::name:
@@ -616,15 +712,16 @@ static std::string usage_text(const CommandDefinition &definition) {
         break;
     }
     for (const OptionDefinition &option : definition.options) {
+        const std::string value = option.value.empty() ? "" : " " + option.value;
         switch (option.count) {
         case OptionCount::REQUIRED:
-            text += " " + option.name + " " + option.value;
+            text += " " + option.name + value;
             break;
         case OptionCount::OPTIONAL:
-            text += " [" + option.name + " " + option.value + "]";
+            text += " [" + option.name + value + "]";
             break;
         case OptionCount::REPEATED:
-            text += " [" + option.name + " " + option.value + " ...]";
+            text += " [" + option.name + value + " ...]";
             break;
         }
     }
@@ -647,7 +744,8 @@ static std::string details_text(const CommandDefinition &definition) {
     }
     text += "\n";
     for (const OptionDefinition &option : definition.options) {
-        text += "  " + option.name + " " + option.value + "\n      " + option.description;
+        const std::string value = option.value.empty() ? "" : " " + option.value;
+        text += "  " + option.name + value + "\n      " + option.description;
         if (!option.choices.empty()) {
             text += " One of: " + choices_text(option.choices) + ".";
         }
