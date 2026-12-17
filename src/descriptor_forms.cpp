@@ -35,18 +35,10 @@ static const std::vector<std::string_view> RESERVED_NAMESPACES = {
 // The declarations of the root of a written descriptor. The XML writer uses this table, so
 // a new prefix of the root is also a prefix that an extension value cannot have.
 static const std::vector<WriterNamespace> ROOT_NAMESPACES = {
-    {"md", xml::NS_METADATA},
-    {"ds", xml::NS_DSIG},
-    {"saml", xml::NS_SAML},
-    {"xsi", xml::NS_XSI},
-    {"xs", xml::NS_XS},
-    {"alg", xml::NS_ALG},
-    {"mdattr", xml::NS_MDATTR},
-    {"mdrpi", xml::NS_MDRPI},
-    {"mdui", xml::NS_MDUI},
-    {"shibmd", xml::NS_SHIBMD},
-    {"eidas", xml::NS_EIDAS},
-    {"idpdisc", xml::NS_IDPDISC},
+    {"md", xml::NS_METADATA},   {"ds", xml::NS_DSIG},     {"saml", xml::NS_SAML},
+    {"xsi", xml::NS_XSI},       {"xs", xml::NS_XS},       {"alg", xml::NS_ALG},
+    {"mdattr", xml::NS_MDATTR}, {"mdrpi", xml::NS_MDRPI}, {"mdui", xml::NS_MDUI},
+    {"shibmd", xml::NS_SHIBMD}, {"eidas", xml::NS_EIDAS}, {"idpdisc", xml::NS_IDPDISC},
     {"xenc11", xml::NS_XENC11},
 };
 
@@ -191,8 +183,7 @@ bool is_der_base64(std::string_view text) {
 
 // An ISO 3166-1 alpha-2 code: two ASCII capital letters.
 bool is_node_country(std::string_view text) {
-    return text.size() == 2 && text[0] >= 'A' && text[0] <= 'Z' && text[1] >= 'A' &&
-           text[1] <= 'Z';
+    return text.size() == 2 && text[0] >= 'A' && text[0] <= 'Z' && text[1] >= 'A' && text[1] <= 'Z';
 }
 
 // The definition `lang`: [A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*.
@@ -361,8 +352,7 @@ std::optional<std::string_view> qname_prefix(std::string_view text) {
     if (colon == std::string_view::npos || colon == 0) {
         return std::nullopt;
     }
-    if (!is_extension_name(core.substr(0, colon)) ||
-        !is_extension_name(core.substr(colon + 1))) {
+    if (!is_extension_name(core.substr(0, colon)) || !is_extension_name(core.substr(colon + 1))) {
         return std::nullopt;
     }
     return core.substr(0, colon);

@@ -71,10 +71,11 @@ xml::Element transform_element(const std::string &algorithm,
     return element;
 }
 
-xml::Element signature_element(const std::string &reference_id, const std::string &canonicalization,
-                               const std::string &method, const std::string &digest,
-                               const std::optional<std::string> &transforms,
-                               const std::optional<std::string> &uri) {
+// NOLINTBEGIN(bugprone-easily-swappable-parameters): distinct roles.
+xml::Element signature_element(
+    const std::string &reference_id, const std::string &canonicalization, const std::string &method,
+    const std::string &digest, const std::optional<std::string> &transforms,
+    const std::optional<std::string> &uri) { // NOLINTEND(bugprone-easily-swappable-parameters)
     const std::string effective_uri = uri.has_value() ? uri.value() : "#" + reference_id;
     xml::Element transforms_element = {.name = xml::DSIG.Transforms};
     if (!transforms.has_value()) {

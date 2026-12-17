@@ -22,6 +22,7 @@ XML_ROOT_HEADERS = {
     "limits.hpp",
     "refusal.hpp",
     "text.hpp",
+    "words.hpp",
     "xml_shape.hpp",
 }
 
