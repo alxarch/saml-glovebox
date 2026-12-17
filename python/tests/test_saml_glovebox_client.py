@@ -188,6 +188,7 @@ PROCESS_INFO = {
     "entity": {
         "entity_id": "https://proxy.example.org/sp",
         "role": "sp",
+        "conforms_to": ["web_sso"],
         "descriptor_sha256": "f" * 64,
         "signing": [],
         "decryption": [],
@@ -229,6 +230,7 @@ PROCESS_INFO = {
 DESCRIPTION = {
     "entity_id": "https://sp.example.org/sp",
     "role": "sp",
+    "conforms_to": ["web_sso"],
     "metadata": METADATA,
     "authn_requests_signed": False,
     "want_assertions_signed": True,
@@ -279,6 +281,7 @@ DESCRIPTION = {
 IDP_DESCRIPTION = {
     "entity_id": "https://idp.example.org/idp",
     "role": "idp",
+    "conforms_to": ["web_sso"],
     "metadata": METADATA,
     "want_authn_requests_signed": True,
     "single_sign_on_services": [

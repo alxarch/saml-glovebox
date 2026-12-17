@@ -53,6 +53,11 @@ struct PeerMetadataInput {
 // metadata_error.
 void check_peer_metadata(const PeerMetadataInput &input);
 
+// The profile list of a peer role descriptor, for the conformance claim. It is the
+// canonical list of the descriptor schema: web_sso alone, saml2int, eidas, or saml2int
+// and eidas in this order. It checks only the peer metadata rules.
+std::vector<Profile> peer_metadata_conformance(xml::Node root, const RoleDescriptor &role);
+
 // Rules of an incoming verified message. Throws condition_error.
 void check_response(Profile profile, const VerifiedMessage &message,
                     const Requirement &requirement);

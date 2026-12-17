@@ -16,11 +16,13 @@
 #include <openssl/evp.h>
 
 #include "build.hpp"
+#include "descriptor.hpp"
 #include "entity_facts.hpp"
 #include "files.hpp"
 #include "keys.hpp"
 #include "limits.hpp"
 #include "metadata.hpp"
+#include "profiles/profile_rules.hpp"
 #include "process.hpp"
 #include "publish_common.hpp"
 #include "refusal.hpp"
@@ -418,6 +420,21 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
                 .publication_id = gone->publication_id,
             };
         }
+    }
+    xml::remove_conformance_claims(document.get());
+    xml::Node root_node = xml::root_of(document.get());
+    for (Role role : {Role::IDP, Role::SP}) {
+        const xml::Name &role_name =
+            role == Role::IDP ? xml::MD.IDPSSODescriptor : xml::MD.SPSSODescriptor;
+        if (saml2_role_elements(root_node, role_name).empty()) {
+            continue;
+        }
+        RoleDescriptor read = read_role_descriptor(root_node, role);
+        std::vector<std::string> profiles;
+        for (profiles::Profile profile : profiles::peer_metadata_conformance(root_node, read)) {
+            profiles.emplace_back(profiles::name(profile));
+        }
+        xml::add_conformance_claim(document.get(), role, profiles);
     }
     xmlNode *signature =
         signature_template(document.get(), {.method = params.signature_method, .uri = ""});

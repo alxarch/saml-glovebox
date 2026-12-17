@@ -191,7 +191,7 @@ class MetadataModeTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(descriptor_json))
         with open(descriptor_json) as file:
             facts = json.load(file)
-        self.assertEqual(facts["version"], 2)
+        self.assertEqual(facts["version"], 3)
         self.assertEqual(facts["protocol"], "saml")
         self.assertEqual(facts["entity_id"], line["entity_id"])
         with open(os.path.join(bundle, "verified.json")) as file:
@@ -463,6 +463,7 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(sidecar["certificate_sha256"], result["certificate_sha256"])
         self.assertEqual(sidecar["facts"]["protocol"], "saml")
         self.assertEqual(sidecar["facts"]["entity_id"], "https://idp.example.org/idp")
+        self.assertEqual(sidecar["facts"]["idp"]["conforms_to"], ["saml2int"])
         self.assertEqual(sidecar["logos"], [])
         self.assertIsNone(sidecar["removed_publication"])
         with open(result_path, "rb") as file:
@@ -473,6 +474,45 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(xml.get("entityID"), "https://idp.example.org/idp")
         self.assertEqual(xml.get("validUntil"), result["valid_until"])
         self.assertIsNotNone(xml.find(f"{{{DS}}}Signature"))
+        claim = xml.find(
+            f".//{{{MD}}}IDPSSODescriptor/{{{MD}}}Extensions/"
+            f"{{urn:saml-glovebox:metadata:profiles:1}}ConformsTo"
+        )
+        self.assertIsNotNone(claim)
+        self.assertEqual(claim.get("version"), "1")
+        values = [
+            item.text
+            for item in claim.findall(
+                "{urn:saml-glovebox:metadata:profiles:1}Profile"
+            )
+        ]
+        self.assertEqual(values, ["saml2int"])
+
+    def test_conformance_claim_replaces_an_old_claim(self):
+        workspace = Workspace()
+        verified = self.verify_feed(
+            workspace, signed(feed([entity("https://idp.example.org/idp")]))
+        )
+        descriptor = self.descriptor_path(workspace, verified)
+        with open(descriptor) as file:
+            text = file.read()
+        old = (
+            '<md:Extensions><sg:ConformsTo xmlns:sg="urn:saml-glovebox:metadata:profiles:1"'
+            ' version="1"><sg:Profile>eidas</sg:Profile></sg:ConformsTo></md:Extensions>'
+        )
+        text = text.replace("</md:IDPSSODescriptor>", old + "</md:IDPSSODescriptor>")
+        with open(descriptor, "w") as file:
+            file.write(text)
+        params = self.sign_params(workspace, descriptor)
+        code, responses, log = rpc(
+            publish_command(workspace.publisher), [request("descriptor.sign", params)]
+        )
+        self.assertEqual(code, 0, log)
+        result = responses[0]["result"]
+        with open(os.path.join(workspace.cas, result["out"], "signed.xml")) as file:
+            xml = file.read()
+        self.assertEqual(xml.count("<sg:ConformsTo"), 1)
+        self.assertNotIn(">eidas<", xml)
 
     def test_valid_until_is_capped_at_certificate_end(self):
         workspace = Workspace()

@@ -404,6 +404,9 @@
               "entity": {
                 "entity_id": "https://proxy.example.org/sp",
                 "role": "sp",
+                "conforms_to": [
+                  "web_sso"
+                ],
                 "descriptor_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
                 "signing": [
                   {
@@ -1640,6 +1643,9 @@
               },
               "role": "sp",
               "entity_id": "https://sp.example.org/sp",
+              "conforms_to": [
+                "web_sso"
+              ],
               "authn_requests_signed": false,
               "want_assertions_signed": true,
               "assertion_consumer_services": {
@@ -3760,6 +3766,20 @@
             ],
             "description": "The role of the local entity. A peer always has the other role."
           },
+          "conforms_to": {
+            "type": "array",
+            "description": "The profile list of the local descriptor `conforms_to`, in the order of the descriptor.",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "enum": [
+                "web_sso",
+                "saml2int",
+                "eidas"
+              ]
+            }
+          },
           "descriptor_sha256": {
             "type": "string",
             "description": "The SHA-256 of the bytes of the descriptor file, 64 hexadecimal digits. The caller serves the descriptor as the metadata of the entity, and can check with this value that it serves the file that the process uses.",
@@ -3795,6 +3815,7 @@
         "required": [
           "entity_id",
           "role",
+          "conforms_to",
           "descriptor_sha256",
           "signing",
           "decryption",
@@ -3825,7 +3846,7 @@
       },
       "MetadataDescription": {
         "type": "object",
-        "description": "The content of the metadata file of a peer for one role, with the names and the forms of the descriptor (`descriptor.schema.json`), and the facts of the file. It has no `keys` and no `conforms_to`. The method refuses no file that the other methods accept: a value that does not have its form in the descriptor schema is not in the result, an object that then has no necessary member is not in the result, and a list with no item is not in the result. A text has no white space at its start and its end. The schemas `Descriptor...` are the definitions of the descriptor schema with their descriptions; the rules with a code of the descriptor (for example two items with one index) are not applied to the result.",
+        "description": "The content of the metadata file of a peer for one role, with the names and the forms of the descriptor (`descriptor.schema.json`), and the facts of the file. It has no `keys`. `conforms_to` is the peer metadata conformance claim of the selected role, computed by the process. The method refuses no file that the other methods accept: a value that does not have its form in the descriptor schema is not in the result, an object that then has no necessary member is not in the result, and a list with no item is not in the result. A text has no white space at its start and its end. The schemas `Descriptor...` are the definitions of the descriptor schema with their descriptions; the rules with a code of the descriptor (for example two items with one index) are not applied to the result.",
         "additionalProperties": false,
         "properties": {
           "metadata": {
@@ -3841,6 +3862,20 @@
           },
           "entity_id": {
             "$ref": "#/components/schemas/EntityId"
+          },
+          "conforms_to": {
+            "type": "array",
+            "description": "The peer metadata profiles that the selected role conforms to, computed by the process from the rules.",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "type": "string",
+              "enum": [
+                "web_sso",
+                "saml2int",
+                "eidas"
+              ]
+            }
           },
           "authn_requests_signed": {
             "type": "boolean",
@@ -4005,7 +4040,8 @@
         "required": [
           "metadata",
           "role",
-          "entity_id"
+          "entity_id",
+          "conforms_to"
         ],
         "if": {
           "properties": {

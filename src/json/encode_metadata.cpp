@@ -22,6 +22,11 @@ std::string encode_metadata_description(const std::string &id,
     MutDoc doc = new_document();
     yyjson_mut_val *result = yyjson_mut_obj(doc.get());
     put_value(doc.get(), result, "metadata", metadata_use_value(doc.get(), description.metadata));
+    yyjson_mut_val *conforms_to = yyjson_mut_arr(doc.get());
+    for (profiles::Profile profile : description.conforms_to) {
+        yyjson_mut_arr_append(conforms_to, text_value(doc.get(), profiles::name(profile)));
+    }
+    put_value(doc.get(), result, "conforms_to", conforms_to);
     const SamlForm &form = description.descriptor.form;
     switch (role_of(form)) {
     case SpDescriptor::role: {

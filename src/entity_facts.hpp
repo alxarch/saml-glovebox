@@ -27,6 +27,8 @@ struct OtherEndpoint {
 // members of the entity level are the same for the two roles of an entity.
 struct PublishedRole {
     SamlDescriptor descriptor;
+    // The conformance claim of the role, from the peer metadata rules.
+    std::vector<profiles::Profile> conforms_to;
     std::vector<OtherEndpoint> other_endpoints;
 };
 

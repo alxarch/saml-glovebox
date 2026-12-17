@@ -1324,8 +1324,10 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   `single_sign_on_services`, `single_logout_services`), `name_id_formats`, `ui_info`,
   `attribute_consuming_services`, `discovery_responses`, `eidas`, `attributes`, `scopes`,
   `disco_hints`, `organization`, `contacts`, `registration`, `entity_attributes` and
-  `algorithm_support`. It does not have `keys` and `conforms_to`. It also has `metadata`,
-  the facts of the file (`MetadataUse`), which the descriptor does not have.
+  `algorithm_support`. It does not have `keys`. It has `conforms_to`, the canonical peer
+  metadata conformance list of the selected role, computed by `check_peer_metadata` rules
+  (13.5.2). It also has `metadata`, the facts of the file (`MetadataUse`), which the
+  descriptor does not have.
 - An endpoint list has the endpoints with the bindings of the descriptor, in document
   order. An endpoint with another binding is not in it, and an assertion consumer service
   is in it only with the binding HTTP-POST and an `index`. `default_index` of an indexed
@@ -1418,7 +1420,8 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   have the path, on stderr. The log line `start` does not have it.
 - The content of a message in a log.
 
-`process.describe` gives the names of the keys and their certificates.
+`process.describe` gives the names of the keys and their certificates. For `sp` and `idp`
+it also reports `conforms_to`, the profile list of the local descriptor.
 
 ### 10.3 Permitted algorithms
 
@@ -1702,7 +1705,9 @@ and no profile two times.
 - **The `eidas` member and the list agree.** The `eidas` member is necessary with `eidas`
   in the list, and it is not permitted without it.
 - **The list only checks.** The XML has each member of the descriptor with each list. The
-  list leaves no member out, adds none and gives no default, and it is not in the XML.
+  list leaves no member out, adds none and gives no default, and it is not in the local
+  descriptor XML. A published descriptor has the separate peer conformance claim of section
+  13.5.2.
 - **The settings decide the behaviour.** The setting `profile` (13.3) names the default
   profile and the profile of each peer. At the start, each profile that the settings name
   must be in `conforms_to` (`descriptor-CONFORM-01`); `web_sso` is in each list. The start
@@ -2125,9 +2130,11 @@ It writes the bundle `out_dir/feeds/<body_sha256>/<verify_key>/` with:
 
 The logo source text is also stored one time at `out_dir/logos/<logo_path>.source`. The
 result is the small summary with `body_sha256`, `verify_key`, `out`, `descriptor_count`,
-`descriptors_sha256`, `verified_sha256` and `feed_valid_until`. The method checks the
-expiry, `max_validity_seconds` and `max_stale_seconds` of the host not at all: the host
-does that with its clock.
+`descriptors_sha256`, `verified_sha256` and `feed_valid_until`. Each fact object in
+`descriptors/<descriptor_sha256>.json` has the computed `conforms_to` list of its role (the
+same peer metadata rules, before publication changes). The method checks the expiry,
+`max_validity_seconds` and `max_stale_seconds` of the host not at all: the host does that
+with its clock.
 
 #### 13.5.2 `descriptor.sign` in the `publish` mode
 
@@ -2140,11 +2147,31 @@ arguments and never request parameters.
 The effective `validUntil` is the earlier of `max_valid_until` and the certificate end. The
 method adds or updates the MDRPI publication, removes the old publication that
 `feed_publication` names and changes each logo with a path to `assets_base_url` plus the
-logo path. It signs the root with the publisher key, checks the signed metadata before it
-writes, and writes `out_dir/signatures/<descriptor_sha256>/<sign_inputs_key>/` with
-`signed.xml` and `result.json`. `result.json` has the signed hash, `validUntil`, certificate
-hash and end, the removed publication, the facts and the logos. The result is the small
-summary with the paths and hashes.
+logo path.
+
+The method then removes every existing saml-glovebox conformance claim from each SAML 2.0
+role descriptor. It computes the claim for each role with the peer metadata rules: `web_sso`
+alone, `saml2int`, `eidas`, or `saml2int` then `eidas`. The claim is a dedicated element in
+the role `md:Extensions`:
+
+- namespace `urn:saml-glovebox:metadata:profiles:1`, prefix `sg`;
+- element `sg:ConformsTo` with the only attribute `version="1"`;
+- one or two child elements `sg:Profile`, in canonical order: `web_sso` alone, or
+  `saml2int`, `eidas`, or `saml2int` then `eidas`;
+- no other attributes, elements, mixed text or duplicates.
+
+The closed shape and the versioned namespace make the claim deterministic and independent
+of caller input. The process removes an old or malformed claim before it adds the computed
+claim, so a stale claim cannot survive re-signing.
+
+It signs the root with the publisher key, checks the signed metadata before it writes, and
+writes `out_dir/signatures/<descriptor_sha256>/<sign_inputs_key>/` with `signed.xml` and
+`result.json`. `result.json` has the signed hash, `validUntil`, certificate hash and end,
+the removed publication, the facts and the logos. The facts JSON (`entity.schema.json`,
+version 3) has the same `conforms_to` list in each role object (`idp` and `sp`). The result
+is the small summary with the paths and hashes. No request parameter and no process flag
+changes the claim; the claim is a function of the final signed descriptor and the peer
+metadata rules.
 
 `sign_inputs_key` is the SHA-256 of the canonical signing inputs: the rules version, the
 descriptor hash, the publisher certificate hash, the signature method, the effective

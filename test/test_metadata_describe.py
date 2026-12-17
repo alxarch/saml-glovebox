@@ -357,11 +357,11 @@ class FieldsTest(DescribeTestCase):
                 }
             ],
         )
-        # The result has no keys and no profiles. An extension element that the caller
-        # does not name is not in it.
+        # The result has no keys, and the conformance list is computed by the process.
+        # An extension element that the caller does not name is not in it.
+        self.assertEqual(result["conforms_to"], ["web_sso"])
         for member in [
             "keys",
-            "conforms_to",
             "endpoints",
             "entity_extensions",
             "role_extensions",

@@ -39,8 +39,16 @@ start, each profile named in the settings must be in the descriptor `conforms_to
 (`descriptor-CONFORM-01`). `web_sso` is in each list. A profile in `conforms_to`
 that no setting uses is permitted.
 
-`process.describe` reports the default profile, the peer map and the rule IDs of
-each profile in use.
+`process.describe` reports the default profile, the peer map, the rule IDs of each
+profile in use and the `conforms_to` list of the local descriptor. `metadata.describe`
+reports the computed `conforms_to` list of the selected role of a peer metadata file.
+
+Publication adds a peer metadata conformance claim to each signed role descriptor and to
+each role object of the published entity JSON. The claim uses the peer metadata rules, not
+the local descriptor rules. The XML claim is the element `sg:ConformsTo` in the role
+`md:Extensions`, namespace `urn:saml-glovebox:metadata:profiles:1`, with `version="1"` and
+one or two `sg:Profile` children in canonical order. A discovery service can filter on the
+claim; a runtime still enforces its own profile rules.
 
 ## What the process enforces
 
