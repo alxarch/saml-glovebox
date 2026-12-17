@@ -4,7 +4,6 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -103,21 +102,26 @@ bool path_exists(const std::string &path) {
 }
 
 std::optional<std::string> read_limited(const std::string &path, size_t max_bytes) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file.is_open()) {
+    FileDescriptor file(open(path.c_str(), O_RDONLY));
+    if (file.value < 0) {
         return std::nullopt;
     }
     std::string bytes;
     std::string buffer(65536, '\0');
     for (;;) {
-        file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        std::streamsize count = file.gcount();
-        bytes.append(buffer.data(), static_cast<size_t>(count));
-        if (bytes.size() > max_bytes || file.bad()) {
+        ssize_t count = 0;
+        do {
+            count = ::read(file.value, buffer.data(), buffer.size());
+        } while (count < 0 && errno == EINTR);
+        if (count < 0) {
             return std::nullopt;
         }
-        if (file.eof()) {
+        if (count == 0) {
             return bytes;
+        }
+        bytes.append(buffer.data(), static_cast<size_t>(count));
+        if (bytes.size() > max_bytes) {
+            return std::nullopt;
         }
     }
 }

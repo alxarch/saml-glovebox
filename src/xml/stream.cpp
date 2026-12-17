@@ -1,16 +1,19 @@
 #include "stream.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <string>
 #include <string_view>
 
+#include <fcntl.h>
 #include <libxml/parser.h>
 #include <libxml/tree.h>
 #include <libxml/xmlerror.h>
 #include <libxml/xmlreader.h>
 #include <openssl/evp.h>
+#include <unistd.h>
 #include <xmlsec/parser.h>
 
 #include "../limits.hpp"
@@ -120,27 +123,32 @@ static int32_t read_part(void *context, char *buffer, int32_t size) {
     if (read->failure_detail.has_value()) {
         return -1;
     }
-    read->file.read(buffer, size);
-    size_t count = static_cast<size_t>(read->file.gcount());
-    if (count == 0) {
-        if (read->file.bad()) {
-            fail(*read, ErrorDetail::READ, "the feed file cannot be read");
-            return -1;
-        }
+    if (size <= 0) {
         return 0;
     }
-    if (!examine_part(*read, std::string_view(buffer, count))) {
+    ssize_t got = 0;
+    do {
+        got = ::read(read->file.value, buffer, static_cast<size_t>(size));
+    } while (got < 0 && errno == EINTR);
+    if (got < 0) {
+        fail(*read, ErrorDetail::READ, "the feed file cannot be read");
         return -1;
     }
-    return static_cast<int32_t>(count);
+    if (got == 0) {
+        return 0;
+    }
+    if (!examine_part(*read, std::string_view(buffer, static_cast<size_t>(got)))) {
+        return -1;
+    }
+    return static_cast<int32_t>(got);
 }
 
 // Opens the file at `path` for a read with these limits. Throws an internal error if the
 // file cannot be opened.
 static std::unique_ptr<StreamRead> open_read(const std::string &path, const StreamLimits &limits) {
     std::unique_ptr<StreamRead> read = std::make_unique<StreamRead>();
-    read->file.open(path, std::ios::binary);
-    if (!read->file.is_open()) {
+    read->file = FileDescriptor(open(path.c_str(), O_RDONLY));
+    if (read->file.value < 0) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
             .detail = ErrorDetail::READ,
@@ -167,19 +175,21 @@ static void drain(StreamRead &read) {
         if (read.failure_detail.has_value()) {
             throw_failure(read);
         }
-        read.file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        size_t count = static_cast<size_t>(read.file.gcount());
-        if (count == 0) {
-            if (read.file.bad()) {
-                throw Refusal{
-                    .reason = ErrorReason::INTERNAL_ERROR,
-                    .detail = ErrorDetail::READ,
-                    .message = "the feed file cannot be read",
-                };
-            }
+        ssize_t got = 0;
+        do {
+            got = ::read(read.file.value, buffer.data(), buffer.size());
+        } while (got < 0 && errno == EINTR);
+        if (got < 0) {
+            throw Refusal{
+                .reason = ErrorReason::INTERNAL_ERROR,
+                .detail = ErrorDetail::READ,
+                .message = "the feed file cannot be read",
+            };
+        }
+        if (got == 0) {
             return;
         }
-        examine_part(read, std::string_view(buffer.data(), count));
+        examine_part(read, std::string_view(buffer.data(), static_cast<size_t>(got)));
     }
 }
 
