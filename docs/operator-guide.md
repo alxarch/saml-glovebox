@@ -1,0 +1,182 @@
+# Operator guide
+
+This guide covers deployment of `saml-glovebox`. The process is one static
+executable. It needs no network and opens no socket in any mode.
+
+`docs/assumptions-of-use.md` lists the caller obligations and the verification of
+each one.
+
+## Process model
+
+Each mode has a fixed context:
+
+- `sp` and `idp`: local descriptor, local private keys, settings and metadata
+  directory. The process reads these files at start. It reads no configuration file
+  again after start.
+- `metadata`: metadata directory, trust settings and limits. No private key.
+- `publish`: publisher key and certificate.
+
+The `jsonrpc` subcommand reads one JSON-RPC request per line from stdin and writes
+one response per line to stdout. It handles one request at a time and writes no
+request state between calls.
+
+Two deployment forms are supported:
+
+1. **One process for each request.** Start the process, write one request line,
+   close stdin, read one response line and wait for exit. This is the recommended
+   form. Start takes about 10 ms and 25 MB, plus key loading. A hostile message stops
+   only its own process.
+2. **A process that stays.** Send one request at a time to each process. Replace a
+   process that exits. Set `process.max_requests` to a finite value (for example
+   10000) to bound memory growth.
+
+The caller limits the number of processes that run at the same time. For one
+process for each request, a slot pool with `flock` across threads and workers is
+simple. A useful value is the number of CPU cores available to the service.
+
+All processes that use one metadata directory share it. A caller writes a file one
+time for all of them.
+
+## Time limit and process failures
+
+The process has no time limit of its own. The `limits.request_ms` setting (default
+500 ms, range 50 to 5000) is the limit that the caller must enforce. The process
+reports it in `process.describe` and in the `start` log line.
+
+For each request:
+
+- Start the timer when the request line is sent.
+- If no complete response arrives before the timer ends, send SIGKILL to the
+  process group and report the request as failed.
+- Report a process exit with status 1 (I/O failure) or status 133 (Fil-C safety stop
+  or uncaught exception) as a failed request, then start a new process.
+- Do not parse a partial stdout line as a response.
+- A response with an ID that is not the request ID is a protocol error. Stop the
+  process.
+
+A request that waits for a process slot is not in the request timer. Limit the wait
+for a slot separately and refuse the login when the wait ends.
+
+The process does not resend requests. A caller must not send a message again after
+a dead process. A create retry must use a new message ID.
+
+## stderr and logs
+
+stderr has one JSON object per line. The caller must read stderr continuously, send
+it to a file, or log it. A pipe that no one reads fills and blocks the process.
+
+Log events:
+
+| Event | Level | Fields |
+| --- | --- | --- |
+| `start` | `info` | `version`, `request_ms`, `metadata_trust`, `metadata_trust_certificates` |
+| `request` | `info`, or `warning` for an error response | `id`, `method`, `code`, `ms` |
+| `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
+| `stop` | `info` | `cause`: `end of stdin`, `stdin error` or `stdout is closed` |
+| `max_requests` | `info` | `requests`; emitted before exit with status 0 |
+| `metadata_sign` | `info` | `sha256`, `conforms_to`, `valid_until` |
+
+Private key bytes, decrypted session keys and key file paths do not appear in
+results or in logs. An error at start and a `key_permissions` warning can show a
+key file path on stderr.
+
+Show the same page to the user for every refusal of a SAML message. Send
+`error.message` and the error detail to the operator log only.
+
+## Memory and sandbox
+
+The process cannot limit its own memory. Fil-C reserves about 1.25 GB of address
+space at start, and `RLIMIT_AS` and `RLIMIT_DATA` do not work with the Fil-C
+runtime.
+
+Give each process an outside memory limit:
+
+- a container memory limit, or
+- `systemd-run --property=MemoryMax=...` or a similar supervisor.
+
+A useful starting value is N times 150 MB plus the caller memory. The message size
+and count limits of `SPECIFICATION.md`, section 11, bound the work before a library
+allocates memory. The caller time limit bounds the CPU time.
+
+A program in front of the process must keep stdin, stdout and stderr unchanged.
+It must return the process exit status and stop the process when the caller stops.
+
+## Files, permissions and trust
+
+- **Descriptor and settings**: configuration files, owned by the operator or the
+  process user. Keep them out of writable directories of other users.
+- **Key files**: give them to the process user only, mode `0400` or `0600`. The
+  process continues with a `key_permissions` warning when group or other users have
+  permission, because a Kubernetes Secret has mode `0644` by default. In Kubernetes,
+  give the Secret `defaultMode: 0440` and an `fsGroup` for the process user, and
+  ignore the warning. Verify that the log has no `key_permissions` event on hosts
+  that can enforce `0400`.
+- **Metadata directory**: must be writable only by the caller and the process user.
+  The process refuses a directory that group or other users can write. With no
+  `metadata.dir`, the process uses `saml-glovebox-UID/metadata` under `$TMPDIR` or
+  `/tmp` and creates it with mode `0700` when it is missing. It refuses the default
+  directory if it is a symlink, owned by another user or writable by others.
+- **Trust decision**: set `metadata.trust` to `signed` with one or more
+  `metadata.trust_certificate` entries, or to `source` with no certificate. The
+  process refuses an implicit decision at start. Check `process.describe` and the
+  `start` log line: `metadata_trust` must be the intended mode.
+- **Swap and process memory**: the process sets `PR_SET_DUMPABLE` to 0 before it
+  reads a private key. This blocks core dumps and reads by other processes of the
+  same user. The kernel can still swap process memory. Use no swap or encrypted
+  swap. Do not give a nearby process `CAP_SYS_PTRACE`.
+
+## Health checks
+
+Use these offline subcommands at deployment and in health checks:
+
+```sh
+saml-glovebox sp check --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox metadata check --metadata-trust-certificate feed.crt
+saml-glovebox publish check --publisher-key publisher.key --certificate publisher.crt
+```
+
+`check` validates the context, keys, certificates and settings and stops.
+`self-test` also signs and verifies a fixed document. Both exit with status 2 on a
+refusal and read no stdin.
+
+A long-lived process writes the `start` log event after its startup checks. Use
+`process.describe` in the caller to confirm the effective limits, metadata trust,
+metadata directory and method set.
+
+## Logging and monitoring
+
+- Alert on process exits with status 133. A hostile message can cause it.
+  Repeated values indicate an attack or a defect.
+- Track `code` in `request` events. Message faults (`-32001` to `-32007`) are
+  callers or attacks. `-32603` is a library failure.
+- Track `max_requests` if you use long-lived processes.
+- Never log decrypted message content or private keys. The process does not put
+  them in logs, and the caller must not add them.
+
+## Replay database
+
+Install the replay SQL from the executable:
+
+```sh
+saml-glovebox sql migrations
+saml-glovebox sql schema-version
+saml-glovebox schema settings
+```
+
+The process never runs SQL. The gate owns the PostgreSQL connection, the
+transaction that accepts the login and reserves the entries, and the fail-closed
+decision. See `docs/integration-guide.md` and `docs/assumptions-of-use.md`.
+
+## Upgrades and rotation
+
+- The process reads the descriptor, keys and settings only at start. Start new
+  processes and stop old ones to apply a change.
+- **Signing key rotation**: add the new certificate as the second signing
+  certificate and deploy its key. Publish the new metadata. Wait until peers have
+  the new metadata. Move the new certificate to the first position. Wait. Remove
+  the old certificate and its key.
+- **Encryption key rotation**: after an encryption certificate leaves the
+  descriptor, keep its key with `--retired-key` while peers can still use old
+  metadata. Remove `--retired-key` when that period ends.
+- Check `saml-glovebox version` and the log `start` fields after an upgrade.

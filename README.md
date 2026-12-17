@@ -13,13 +13,20 @@ them work on input that anyone can send. `saml-glovebox` contains that work, and
 keys it needs, in a process of its own. The application exchanges JSON-RPC with it over stdin
 and stdout, and needs no XML or SAML library.
 
+`saml-glovebox` is a component, not a complete SAML service. It verifies, decodes, creates,
+signs and encrypts SAML messages and metadata. The caller owns the HTTP transport, the
+metadata source, replay protection, request rate, memory limits, the user interface and the
+decision to log in. [docs/assumptions-of-use.md](docs/assumptions-of-use.md) lists these
+obligations.
+
 - **Statically linked.** One file for Linux on x86_64 or arm64, with xmlsec, libxml2 and
   OpenSSL in it.
 - **Memory-safe.** All the C and C++ code, also the libraries, is compiled with
   [Fil-C](https://fil-c.org/). A memory error stops the process.
 - **No network.** No mode opens a socket. The `sp` and `idp` modes read peer metadata from
   a directory that the application fills. The `metadata` and `publish` modes write only
-  fixed content-addressed paths under `out_dir`.
+  fixed content-addressed paths under `out_dir`. The process creates the default metadata
+  directory if it is missing.
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 
@@ -27,6 +34,8 @@ It has four fixed role modes: `sp` and `idp` for local entities, `metadata` for 
 peer metadata and feed verification, and `publish` for descriptor signing. The required
 subcommand selects `jsonrpc` or an offline operation. [openrpc.json](openrpc.json)
 describes each method, and [python/](python/README.md) has a typed Python client.
+[DEVELOPMENT.md](DEVELOPMENT.md) has the build instructions. The `docker build --output
+type=local,dest=dist .` command makes the executable.
 
 ```sh
 saml-glovebox help
@@ -41,7 +50,7 @@ error is `metadata`, `error.data.path` is the file where the caller writes the m
 the issuer before it sends the request again.
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"response.verify","params":{"message":{"binding":"post","encoded":"PHNhbWxwOl..."},"require":{"mode":"solicited","request_id":"_3f...","issuer":"https://idp.example.edu/idp"}}}
+{"jsonrpc":"2.0","id":1,"method":"response.verify","params":{"message":{"binding":"post","encoded":"PHNhbWxwOl..."},"require":{"mode":"solicited","request_id":"_3f...","issuer":"https://idp.example.edu/idp","recipient":"https://sp.example.org/acs"}}}
 ```
 
 `metadata.describe` gives the facts of the metadata file of a peer that the verification
@@ -49,11 +58,12 @@ does not return: the endpoints, the name ID formats, the requested attributes, t
 organization, the contacts, and the elements of `md:Extensions` that the caller names. The
 caller does not parse the XML of the metadata.
 
-The process starts with the descriptor of its entity (`--descriptor`, a JSON file of
-[descriptor.schema.json](descriptor.schema.json)) and the private keys of the certificates
-in it (`--key`). It refuses to start if a key and the
-descriptor do not agree. Each other setting is an option, and `--settings FILE` can give
-the same settings as JSON ([settings.schema.json](settings.schema.json)).
+For the `sp` and `idp` modes, the process starts with the descriptor of its entity
+(`--descriptor`, a JSON file of [descriptor.schema.json](descriptor.schema.json)) and the
+private keys of the certificates in it (`--key`). It refuses to start if a key and the
+descriptor do not agree. Each setting is an option, and `--settings FILE` can give the same
+settings as JSON ([settings.schema.json](settings.schema.json)). The `metadata` and
+`publish` modes take their own options and no descriptor.
 
 The metadata trust decision is explicit. `--metadata-trust signed` with one or more
 `--metadata-trust-certificate` files checks every peer document against those
@@ -62,15 +72,46 @@ does not sign. With certificates and no setting the mode is `signed`;
 with neither the process refuses to start. `process.describe` gives the effective
 `metadata_trust` and the certificate count, and the start log line has the same fields.
 
+## Documentation
+
+### Start here
+
 | File | Content |
 | --- | --- |
-| [SPECIFICATION.md](SPECIFICATION.md) | What the executable does, each security rule and limit, the threat model, the test plan and the implementation steps |
+| [docs/getting-started.md](docs/getting-started.md) | Descriptor, keys, metadata trust, first process and first verified response |
+| [docs/integration-guide.md](docs/integration-guide.md) | Login and logout flow, metadata reconciliation, errors and replay protection |
+| [docs/operator-guide.md](docs/operator-guide.md) | Process pools, timeouts, stderr, memory limits, file permissions, logs and upgrades |
+| [docs/cli-reference.md](docs/cli-reference.md) | Modes, subcommands, options, settings and limits |
+| [docs/publication-guide.md](docs/publication-guide.md) | `feed.verify`, `descriptor.sign`, the CAS layout and the host workflow |
+| [docs/profiles.md](docs/profiles.md) | `web_sso`, `saml2int` and `eidas` configuration, rules and caller duties |
 | [docs/assumptions-of-use.md](docs/assumptions-of-use.md) | What the caller must do (stderr, memory, rate, replay, UI, trust) and how each obligation is verified |
-| [docs/traceability.md](docs/traceability.md) | Each rule and limit of the specification, and the tests that exercise it |
+
+### Interface and reference
+
+| File | Content |
+| --- | --- |
 | [openrpc.json](openrpc.json) | The JSON-RPC interface as an [OpenRPC](https://spec.open-rpc.org/) document: each method, its parameters, its result and its errors as JSON Schema, with descriptions |
+| [descriptor.schema.json](descriptor.schema.json) | The JSON Schema of the local entity descriptor (`--descriptor`) |
 | [settings.schema.json](settings.schema.json) | The JSON Schema of the settings file. The executable has the file as bytes, `saml-glovebox schema settings` writes it, and a test checks that it states the table of the settings |
-| [docs/feasibility.md](docs/feasibility.md) | The measurements that show that C++ with Fil-C can do this work |
-| [docs/code-style.md](docs/code-style.md) | The rules that keep the C++ plain for a reader who does not write C++ |
+| [python/README.md](python/README.md) | The typed Python client, the replay-protected client, the PostgreSQL replay guard, the publication module and the host publish scripts |
+| [SPECIFICATION.md](SPECIFICATION.md) | The reference for what the executable does, each security rule and limit, the threat model, the test plan and the implementation steps |
+
+### Assurance
+
+| File | Content |
+| --- | --- |
+| [docs/assurance/conformance-web-sso.md](docs/assurance/conformance-web-sso.md) | The SAML V2.0 Web Browser SSO and Single Logout baseline, and where `saml-glovebox` is stricter |
+| [docs/assurance/conformance-saml2int.md](docs/assurance/conformance-saml2int.md) | The `saml2int` profile rules and their tests |
+| [docs/assurance/conformance-eidas.md](docs/assurance/conformance-eidas.md) | The `eidas` profile rules, the reduced profile and their tests |
+| [docs/assurance/advisories.md](docs/assurance/advisories.md) | The published security advisories that the tests reproduce, and the test for each one |
+| [docs/assurance/traceability.md](docs/assurance/traceability.md) | Each rule and limit of the specification, and the tests that exercise it |
+
+### Design and development
+
+| File | Content |
+| --- | --- |
+| [docs/design/code-style.md](docs/design/code-style.md) | The rules that keep the C++ plain for a reader who does not write C++ |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | The development environment, build, test, source-check, editor, CI and release instructions |
 | [docs/check-schema.py](docs/check-schema.py) | Checks `openrpc.json`: references, and each example against its schema |
 | [docs/render-docs.py](docs/render-docs.py) | Writes one HTML page that shows `openrpc.json` for a person to read, from `docs/docs-template.html` |
 
@@ -93,7 +134,7 @@ python3 docs/render-docs.py /tmp/saml-glovebox-interface.html
 | `src/testing/` | none | The C++ unit tests of the executable's functions and their private test fixtures |
 | `test/` | | The tests, in Python. They start the executable and speak JSON-RPC with it |
 
-[docs/code-style.md](docs/code-style.md) has the rules for the C++. Their purpose is code that
+[docs/design/code-style.md](docs/design/code-style.md) has the rules for the C++. Their purpose is code that
 a reviewer who writes Go, Python or JavaScript can read: plain structs, `std::optional`
 chains, an `enum class` for each list of fixed words and permitted algorithms, and a
 namespace for each directory with its prefix at each use.
@@ -102,7 +143,8 @@ namespace for each directory with its prefix at each use.
 
 [python/](python/README.md) has the Python package `saml_glovebox`: a typed client of the JSON-RPC
 interface, the publication artifact module, and three host scripts. The client needs only
-pydantic; the publication scripts also use `httpx`.
+pydantic; the publication scripts also use `httpx`. The optional `postgres` extra adds the
+replay guard. `saml-glovebox sql migrations` writes the SQL for the replay function.
 
 ## Development
 

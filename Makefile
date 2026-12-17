@@ -46,7 +46,7 @@ LIBS := -lyyjson $(shell $(PKG_CONFIG) --static --libs $(PACKAGES))
 # The unit-test executable uses a yyjson library that has JSON Pointer and JSON Patch.
 TEST_LIBS := -lyyjson_test $(filter-out -lyyjson,$(LIBS))
 
-# Each directory of src/ with code of a namespace (docs/code-style.md, "Namespaces").
+# Each directory of src/ with code of a namespace (docs/design/code-style.md, "Namespaces").
 NAMESPACES := xml json rpc profiles
 SOURCES := $(sort $(wildcard src/*.cpp $(NAMESPACES:%=src/%/*.cpp)))
 OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES))

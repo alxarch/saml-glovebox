@@ -1,5 +1,5 @@
 // The agnostic publication methods: feed.verify in the metadata mode and descriptor.sign
-// in the publish mode. docs/agnostic-publish-plan.md.
+// in the publish mode. SPECIFICATION.md, section 13.5.
 #pragma once
 
 #include <cstdint>

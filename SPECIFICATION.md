@@ -1,8 +1,7 @@
 # saml-glovebox: specification
 
-State: each implementation step of section 17 is done, and the executable has each method
-of [openrpc.json](openrpc.json), the interface. This document tells what the executable
-does behind that interface, and why.
+This document specifies what the executable does behind the interface in
+[openrpc.json](openrpc.json), and why.
 
 ## 1. Purpose
 
@@ -54,11 +53,11 @@ smaller part are memory errors in C libraries.
 | Option | Good | Bad |
 | --- | --- | --- |
 | C++ with Fil-C and xmlsec, libxml2, OpenSSL (this project) | The most used XML security library, with canonicalization and algorithms that work with all identity providers. Memory errors in all the code, also in the libraries, stop the process. One static file | Fil-C is young and has one main developer. It supports only Linux on x86_64 and aarch64. The code is slower than normal C (a small response takes 8 ms) and uses more memory (25 MB at start). The executable is 55 to 62 MB. Fil-C does not find logic errors: the rules of this document are for them. xmlsec has many functions that SAML does not need, and each one needs a rule that closes it |
-| Go with pure Go libraries (`crewjam/saml`, `russellhaering/gosaml2` with `goxmldsig`) | Memory safe. Static executable. Fast | The libraries have their own XML Signature and canonicalization code, which fewer people examine. Known defects: `encoding/xml` did not keep namespace prefixes and attributes stable when a document was parsed and written again, which permitted signature bypass in all Go SAML libraries (CVE-2020-29509, CVE-2020-29510, CVE-2020-29511). `goxmldsig` had a signature validation bypass (CVE-2020-15216) and a process stop on a bad signature (CVE-2020-7711). `crewjam/saml` had authentication bypasses (CVE-2020-27846, CVE-2022-41912) and a decompression problem in the redirect binding (CVE-2023-28119). `goxmldsig` has no XML Encryption. The list is from the knowledge of the author of this document: examine the current advisories before a decision |
+| Go with pure Go libraries (`crewjam/saml`, `russellhaering/gosaml2` with `goxmldsig`) | Memory safe. Static executable. Fast | The libraries have their own XML Signature and canonicalization code, which fewer people examine. Known defects: `encoding/xml` did not keep namespace prefixes and attributes stable when a document was parsed and written again, which permitted signature bypass in all Go SAML libraries (CVE-2020-29509, CVE-2020-29510, CVE-2020-29511). `goxmldsig` had a signature validation bypass (CVE-2020-15216) and a process stop on a bad signature (CVE-2020-7711). `crewjam/saml` had authentication bypasses (CVE-2020-27846, CVE-2022-41912) and a decompression problem in the redirect binding (CVE-2023-28119). `goxmldsig` has no XML Encryption. Examine the current advisories before a decision |
 | Rust (`samael`) | Memory safe Rust code | For signatures, `samael` calls libxml2 and xmlsec through unsafe bindings. The C code stays unsafe, in the same process. Pure Rust XML Signature libraries are new and little used |
 | Zig, Rust or Go that binds to xmlsec | Good language for the new code | The libraries stay normal C. The memory risk is in the libraries, so this does not remove it |
 | Java with OpenSAML and Apache Santuario | The reference implementation of SAML. Memory safe. The most complete | A Java virtual machine for each pod: more than 200 MB and a slow start. Not one static file. It has its own history of XML defects (external entities, signature wrapping). A different language to maintain |
-| Python with pysaml2 and the `xmlsec1` command (the present state) | It exists | XML is parsed in the service process. One process for each operation. The checks are in many places |
+| Python with pysaml2 and the `xmlsec1` command | It exists today in many deployments | XML is parsed in the service process. One process for each operation. The checks are in many places |
 | A sandbox for normal C code (seccomp, a separate container) | Limits what a memory error can do | Does not stop the error. It is an addition to this project, not a replacement: see section 16 |
 
 Conclusion: C++ with Fil-C is the only option that keeps the proven libraries and makes
@@ -69,9 +68,8 @@ small JSON interface, rules before each library call, and a test for each rule.
 
 C++ is used for readability: handles of the C libraries are objects that release themselves,
 text is `std::string`, and a refusal is one exception type that the request loop changes
-into a JSON-RPC error. The code uses C++23 with exceptions
-([docs/feasibility.md](docs/feasibility.md)). The code must be plain for a reader who knows
-Go, Python and JavaScript and does not write C++: [docs/code-style.md](docs/code-style.md)
+into a JSON-RPC error. The code uses C++23 with exceptions. The code must be plain for a reader who knows
+Go, Python and JavaScript and does not write C++: [docs/design/code-style.md](docs/design/code-style.md)
 has the rules.
 
 ## 4. Process model
@@ -99,6 +97,8 @@ saml-glovebox publish jsonrpc --publisher-key FILE --certificate FILE
 saml-glovebox publish check --publisher-key FILE --certificate FILE
 saml-glovebox publish self-test --publisher-key FILE --certificate FILE
 saml-glovebox schema openrpc|settings|descriptor|metadata-methods|publish-methods
+saml-glovebox sql migrations [--format sql|json]
+saml-glovebox sql schema-version
 saml-glovebox version
 saml-glovebox help [COMMAND]
 saml-glovebox COMMAND --help
@@ -124,7 +124,6 @@ The command line is a list of commands, and each command has its own words and o
   `metadata check` validates its settings and stops. `publish` takes only the publisher key
   and certificate. `publish check` validates them and `publish self-test` also signs and
   verifies a fixed document.
-- The old `jsonrpc`, `feed verify`, `publish` and `metadata sign` commands are removed.
 - **One table.** One table in the code has the words, the argument and the options of each
   command. The parser and the help use that table, so the help cannot be different from what
   the parser accepts. The options of the commands that use settings come from the table of
@@ -304,7 +303,7 @@ memory are:
    a container. The memory limit of the container is the last bound. A process that goes
    over a limit from outside is stopped by the kernel, and the caller starts a new one.
    A good value is N times 150 MB plus the memory of the caller. The worst accepted
-   message of the earlier work used 11 MB.
+   message uses 11 MB.
 
 A program in front of the process must give stdin, stdout and stderr to it with no change,
 stop with its exit status (section 4.4), and stop it when the caller stops the program.
@@ -492,8 +491,8 @@ A failure in steps 1 to 6 and 9 to 11 refuses the message.
 
 ### 6.3 Rules for the XML
 
-Each rule has the measured attack that it stops. The measurements are from the earlier
-`xmlsec1 --verify-message` work, with the same libraries.
+Each rule has the measured attack that it stops. The measurements use the same
+libraries.
 
 | Rule | Stops |
 | --- | --- |
@@ -616,9 +615,8 @@ transform, such as the enveloped-signature transform, is refused (section 6.3.1)
 | An `Assertion` that is not in another assertion | The message is refused with `signature` |
 | Other elements with a signature (for example in an extension or in advice) | The element is removed. `removed` gets a record with the name, the ID and the reason: `not_verified`, `wrong_reference`, `no_id`, `two_signatures`, `not_permitted` |
 
-This is stricter than the earlier command, which removed an assertion with a bad signature
-and gave the rest. A bad signature on an assertion is tampering or a wrong certificate. In
-the two cases the caller must not continue with the other content.
+A bad signature on an assertion is tampering or a wrong certificate. In the two cases
+the caller must not continue with the other content.
 
 After this step, each element in the result has a verified signature of its own, or has no
 signature of its own.
@@ -651,7 +649,7 @@ a local `sp`: `WantAssertionsSigned="true"` gives `assertions`, and if not, the 
   kept for interoperability with identity providers that sign only the response. `saml-glovebox`'s
   own output always signs each assertion, because `response.signing=response` is not
   permitted. A strict profile (`saml2int`, `eidas`) can require the assertion signature.
-- The owner's rule: an assertion with no signature in a signed response is acceptable under
+- An assertion with no signature in a signed response is acceptable under
   `either`, as the named relaxation above. An assertion with no signature in the advice of
   an assertion that has no verified signature and is not in a signed root must never be in
   the result. The process enforces it this
@@ -669,8 +667,7 @@ a local `sp`: `WantAssertionsSigned="true"` gives `assertions`, and if not, the 
 
 ### 6.5 Issuer
 
-This closes a gap of the earlier work: nothing checked that the issuer of an assertion is
-the entity whose certificates verified it.
+The issuer of each assertion must be the entity whose certificates verified it.
 
 - The issuer of the message is the text of the `saml:Issuer` child of the root. If the root
   has none, it is the issuer of the first assertion of the root that is not encrypted. A
@@ -683,8 +680,7 @@ the entity whose certificates verified it.
   necessary: the caller gives the peer that its request went to. This stops a response of a
   different identity provider for the same request.
 - All signatures of the message are verified with the certificates of that one issuer, for
-  the role that is not the role of the local entity. There is no "any" role:
-  this closes the gap that pysaml2 uses the certificates of each role.
+  the role that is not the role of the local entity. There is no "any" role.
 - The issuer of an assertion in the advice of another assertion can be a different entity.
   Such an assertion is covered by the signature of the assertion around it. If it has its
   own signature, that signature cannot be verified with the certificates of the message
@@ -776,9 +772,9 @@ Replay detection: the process reports, the gate reserves.
   `saml_glovebox.replay`, and `EXECUTE` on the function.
 - The process has no PostgreSQL client, no libpq, no child process and no network. The SQL
   is inert embedded data.
-- Redis (future): the same `replay` array with a dialect-specific `replay_contract`
-  (`script_version`, `script_sha256`) and a Lua script plus CLI later. It is not
-  implemented in this version.
+- A Redis backend is not in this version. The replay contract has a `dialect` field and
+  slots for `script_version` and `script_sha256` for a future Redis backend. The
+  executable has no Redis code, no Lua artifact and no hiredis.
 
 ### 6.7 Encrypted elements
 
@@ -791,11 +787,11 @@ The elements that can be decrypted are `EncryptedAssertion`, `EncryptedID`,
 | `RetrievalMethod`, `DataReference` and `KeyReference` have a URI that is `#` and an ID of letters, digits, `_`, `-`, `.`, and no children. The ID must be the ID of an `EncryptedKey` (for `DataReference`: of the `EncryptedData`) in the same encrypted element. The process then puts each encrypted key in the `KeyInfo` of the encrypted data and removes the `RetrievalMethod`, so xmlsec follows no reference | References that make xmlsec look in other parts of the document or outside it |
 | The `KeyInfo` of the `EncryptedData` has only `EncryptedKey` elements or one `RetrievalMethod` to one. The encrypted element has one `EncryptedData`, encrypted keys, and no other child: a direct `ds:Signature` is not part of the SAML shape. Encrypted data with no encrypted key is not decrypted. The content of the `KeyInfo` of an `EncryptedKey` is not used to select a key | This closes the gap "KeyInfo of encrypted data is not restricted to an encrypted key for our key", and content beside the encrypted data is not read |
 | Not more than 8 `EncryptedKey` elements in one encrypted element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s |
-| Not more than 64 private key operations for one message. Each key that is tried counts one operation for each encrypted key of the element. The count is for each try, not for each element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s. One operation takes 2 to 3 ms with Fil-C, so 64 operations take 0.2 s. The earlier limit of 512 gave 1.1 s. The earlier work also had a defect here: the count was repeated in a wrong way and hid the ninth key |
+| Not more than 64 private key operations for one message. Each key that is tried counts one operation for each encrypted key of the element. The count is for each try, not for each element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s. One operation takes 2 to 3 ms with Fil-C, so 64 operations take 0.2 s |
 | The algorithms of the data and of the key transport are in the permitted lists | Weak algorithms |
 | Not more than 4 levels of encrypted elements in encrypted elements. Not more than 8 encrypted elements in one child of the root | Many decryptions |
 | The decrypted data goes to a buffer. The `<` and `=` counts apply to it. Then the parser reads it in the context of the encrypted element, and the process examines the result before it is in the tree. Only data that obeys each rule of this table replaces the encrypted data | Decrypted data that is larger than the limits. A decryption that fails does not change the document |
-| The decrypted data must be the one element that the encrypted element is for (`Assertion` in `EncryptedAssertion`, `NameID` in `EncryptedID`, `Attribute` in `EncryptedAttribute`). All structure rules apply again, with the levels and namespaces of the elements around it. An ID in it must not be in the document | A depth limit that starts again in decrypted data (a defect of the earlier work) |
+| The decrypted data must be the one element that the encrypted element is for (`Assertion` in `EncryptedAssertion`, `NameID` in `EncryptedID`, `Attribute` in `EncryptedAttribute`). All structure rules apply again, with the levels and namespaces of the elements around it. An ID in it must not be in the document | A depth limit that starts again in decrypted data |
 | Only the content of an encrypted element that the process decrypted is read. An element that is beside encrypted data in an encrypted element that stays encrypted is never in the result | Signature wrapping: a plain assertion in a `saml:EncryptedAssertion`, beside data that the process cannot decrypt |
 | Each decryption key of the local entity is tried. The key that decrypted the last element is tried first | Key rotation |
 | An element that no key decrypts stays encrypted. It is not in the JSON result. `not_decrypted` counts it. Decrypted data that breaks a rule of this table has the same result | It can be for a different recipient |
@@ -1185,7 +1181,7 @@ fills the directory.
   caller must give one document for one entity, as an MDQ service
   does.
 
-### 9.3 Missing and old files: the caller reconciles
+### 9.3 Missing, stale and expired files: the caller reconciles
 
 When a method needs the metadata of a peer and the directory has no usable file, the
 answer is the error `metadata` (-32004) with:
@@ -1502,8 +1498,7 @@ The defaults are for the time limit of 500 ms: the tests measure the worst messa
 | Names in `extension_names` of `metadata.describe` | 64, each text 2048 bytes | Fixed |
 | Depth of the JSON of a request | 64 | Fixed |
 
-The earlier command had `--huge` (no parser limits) and `--id-attr`. They are not here:
-the ID attribute of SAML is `ID`, and no deployment needs a parser without limits.
+There is no option to disable the parser limits. The ID attribute of SAML is `ID`.
 
 ## 12. Errors and logs
 
@@ -1580,7 +1575,7 @@ The process uses these members:
 | Member | Use |
 | --- | --- |
 | `conforms_to` | The profiles whose rules the descriptor must obey (13.1.3) |
-| `role` | The role of the entity: `sp` or `idp`. The setting `role` is removed |
+| `role` | The role of the entity: `sp` or `idp`. The mode must agree with it |
 | `entity_id` | The issuer of outgoing messages. The audience that an assertion must have |
 | `assertion_consumer_services`, `single_sign_on_services`, `single_logout_services` | `Destination` and `Recipient` of an incoming message must be one of them. The assertion consumer service of an outgoing `AuthnRequest` |
 | `keys` | Paired with the private keys (13.2) |
@@ -1718,7 +1713,7 @@ and no profile two times.
   correct descriptor for fewer. The rules of the profiles are nested but for one: an RSA
   signing key. saml2int needs RSA-SHA256 and eIDAS needs RSA-PSS, so a descriptor with an
   RSA signing key names one of the two. A descriptor with an EC signing key can name the
-  two (`design.md`, section 4.3).
+  two.
 
 #### 13.1.4 Extension elements with no type
 
@@ -1773,11 +1768,10 @@ The rules:
    between different kinds of elements where the XML schema gives it no meaning.
 3. Read refuses what the descriptor cannot hold. It drops nothing. The reader marks each
    element, attribute and text that it uses, and a node with no mark refuses the document
-   (`descriptor-XML-01`). The other causes have the codes `descriptor-XML-02` to `-16`
-   (`design.md`, section 5.4).
+   (`descriptor-XML-01`). The other causes have the codes `descriptor-XML-02` to `-16`.
 
-The reader of the metadata of a peer (sections 9.4 and 9.6) is not this reader and does
-not change: it reads what the process uses and ignores the remainder.
+The reader of the metadata of a peer (sections 9.4 and 9.6) is a different reader. It
+reads what the process uses and ignores the remainder.
 
 #### 13.1.6 `metadata.sign`
 
@@ -1822,8 +1816,8 @@ no profile, as for each other method.
   internal error.
 
 `process.describe` gives `descriptor_sha256`, the SHA-256 of the bytes of the descriptor
-file, and the certificates, as before. It does not identify the XML, which is different
-for each call.
+file, and the certificates. It does not identify the XML, which is different for each
+call.
 
 ### 13.2 Keys and certificates must agree
 
@@ -1933,13 +1927,13 @@ encryption algorithm and the key transport). The `sp` mode refuses a `response` 
 at start.
 
 The baseline that every profile adds to, and the tests that prove it, is
-[docs/conformance-web-sso.md](docs/conformance-web-sso.md).
+[docs/assurance/conformance-web-sso.md](docs/assurance/conformance-web-sso.md).
 
 [settings.schema.json](settings.schema.json) is the JSON Schema of the file.
 The executable has the file as bytes, and `saml-glovebox schema settings` writes them. A test
 checks that the schema states the table of the settings: each setting with its type, its
-description, its limits, its default and its words. A setting is added to the table in the
-step that first uses it: the table has no setting that does nothing.
+description, its limits, its default and its words. The table has no setting that does
+nothing.
 
 A deployment that makes entities at run time (for example one virtual identity provider
 for each community) writes one descriptor for each entity and starts a pool for it. No
@@ -2104,8 +2098,8 @@ mode with the publisher key and certificate and signs one descriptor. The host d
 network, download cache, selection, channel, manifest, release, logo and image work.
 saml-glovebox does all XML parsing, signature checks, XML changes, signed output checks and
 descriptor fact extraction. A separate packager can package the artifact directories under
-`out` into OCI artifacts; registry state and push stay outside saml-glovebox. The detailed
-contract is in [docs/agnostic-publish-plan.md](docs/agnostic-publish-plan.md).
+`out` into OCI artifacts; registry state and push stay outside saml-glovebox. This section
+is the contract for the two methods.
 
 ```sh
 saml-glovebox metadata jsonrpc --metadata-trust-certificate feed.crt
@@ -2230,11 +2224,11 @@ No mode opens a socket. No input can make the executable use the network.
 
 ## 15. Tests and checks
 
-### 15.1 The owner's rule for checks
+### 15.1 Checks that need a second build
 
 Checks that work on the sources with no second build of the libraries by a different
-compiler are the default. A check that needs such a build is not added without a decision
-of the owner. Section 15.6 has the question.
+compiler are the default. A check that needs such a build needs a decision before it is
+added. Section 15.6 states the policy.
 
 ### 15.2 Tests, in the Docker build, with the Fil-C executable
 
@@ -2251,11 +2245,11 @@ the release build the `test` target, and take the executable only after it passe
 | Test set | Content |
 | --- | --- |
 | Unit tests | The functions with no library state (time values, base64 and query string decoding, the SHA-1 file name, the markup count) have tests through the methods that use them and through the C++ tests of `src/testing/`, which call the functions directly. The C++ tests also cover the signature examination rules, the verification of the signed fixture messages, and the content parser rules for identifiers, attributes and child elements. Their message, metadata and key fixtures are files under `src/testing/fixtures/` embedded with `#embed`; table cases have a name |
-| Protocol tests | Python sends lines to the process: each JSON-RPC error, a line of 4 MiB and one byte more, a line at each buffer boundary (the earlier work had a defect there), a field that the schema does not have, deep JSON, text that is not UTF-8, end of stdin in a line, a closed stdout, and a stdin read error |
+| Protocol tests | Python sends lines to the process: each JSON-RPC error, a line of 4 MiB and one byte more, a line at each buffer boundary, a field that the schema does not have, deep JSON, text that is not UTF-8, end of stdin in a line, a closed stdout, and a stdin read error |
 | Rule tests | One test at least for each row of the tables in sections 6, 8 and 9 and each limit in section 11: a message at the limit passes, a message one over the limit is refused with the correct `detail` |
-| Worst messages | The 42 messages of `test/verify-message.sh` of the earlier work, as JSON-RPC requests, each with a limit for time (500 ms) and for resident memory. New ones for inflate, the redirect signature, metadata and the JSON result |
+| Worst messages | Hostile messages in `test/test_worst.py`, as JSON-RPC requests, each with a limit for time (500 ms) and for resident memory. The set includes inflate, the redirect signature, metadata and the JSON result |
 | Signature wrapping | The eight known wrapping forms (a copy of the signed assertion with a changed sibling, in the response, in an extension, in the advice, in an attribute value), duplicate IDs, a comment in a name ID, a signature moved to a different element |
-| Advisories | `test/test_advisories.py`: the hostile message of each published security advisory for the SAML implementations of other languages that has a message (signature wrapping, parser, canonicalization, keys, transforms, encryption, redirect binding, SAML checks, metadata). [docs/advisories.md](docs/advisories.md) has the table with the links |
+| Advisories | `test/test_advisories.py`: the hostile message of each published security advisory for the SAML implementations of other languages that has a message (signature wrapping, parser, canonicalization, keys, transforms, encryption, redirect binding, SAML checks, metadata). [docs/assurance/advisories.md](docs/assurance/advisories.md) has the table with the links |
 | Independence | Messages that the Debian `xmlsec1` signs and encrypts are verified and decrypted by the process. Messages that the process makes are verified and decrypted by the Debian `xmlsec1`; an encrypted element is decrypted out of its message, as a service provider does, so it declares each namespace that is in scope at it. Thus the process and a different build must agree |
 | Round trip | The JSON of a verified assertion, given to `response.create`, and verified again, gives the same JSON |
 | Metadata | Files in a test directory: no file, an old file, an expired document, a document for a different entity, a file of more than 1 MiB, a file that breaks each XML rule, a file with no certificate for the role, more than 8 certificates, a name that is not the SHA-1. Each `metadata` error has the correct `cause` and `path`. A file that the test writes after a `missing` answer is used by the same request, sent again. With `metadata.trust: signed` and a trust certificate: a good and a bad signature. The start refuses no trust decision, signed with no certificate, and source with a certificate; certificates without the setting mean signed; `process.describe` and the start log give the effective mode and count. With no `metadata.dir`: two processes give the same directory in `process.describe`, and the process refuses a default directory that is a symbolic link, that a different user owns, or that other users can write. The directory is the same after the tests: the process wrote nothing |
@@ -2269,7 +2263,7 @@ the release build the `test` target, and take the executable only after it passe
 
 ### 15.3 Traceability, mutation and the self-test
 
-`docs/traceability.md` maps each rule and limit to the tests that exercise it. This is the
+`docs/assurance/traceability.md` maps each rule and limit to the tests that exercise it. This is the
 answer to "which rule has no test?"; a normal-build coverage report is not, because it
 does not speak for the Fil-C artifact.
 
@@ -2308,30 +2302,30 @@ The workflows are in `.github/workflows/`.
 | `tag` | After `test` passes on `main` | The tag of the next patch version and the start of `release`, if the version of one of these libraries is not the one of the last release |
 | `release` | A `v*` tag, or the workflow `tag` | The executable for amd64 and arm64, each with its tests, and a SHA-256 file |
 
-### 15.6 Decision: checks that need a second build
+### 15.6 Checks that need a second build
 
 Fil-C stops a memory error only when a test or a real message goes through the code with
-the error. The earlier project built all libraries a second time with normal clang for
-three more checks. For this project:
+the error. The build compiles the libraries only with Fil-C. The checks below are not
+part of the build:
 
-| Check | What it adds to Fil-C | Recommendation |
+| Check | What it adds to Fil-C | Policy |
 | --- | --- | --- |
-| AddressSanitizer | Almost nothing: Fil-C finds the same errors, and more | Do not add |
-| UndefinedBehaviorSanitizer | Integer overflow and wrong shifts in our code, which Fil-C does not report. Fil-C cannot link it | Do not add as a build. Use `-ftrapv`-like checks only if a review finds arithmetic on hostile values; the code uses checked helper functions for such arithmetic |
-| LeakSanitizer | Memory that is not released. With Fil-C the collector releases it, so a leak is not a defect in production | Do not add |
-| Coverage with a minimum (80 % of lines) | The try: `-fprofile-instr-generate` and `--coverage` compile with Fil-C 0.687, and the link fails, because the Fil-C distribution has no profile runtime library (`libclang_rt.profile.a`). A normal-build coverage report measures the test inputs, not the Fil-C artifact. | Not added. `docs/traceability.md` maps each rule to its tests instead; this answers the question that coverage would answer, without pretending a different compiler speaks for this one. |
-| libFuzzer (coverage-guided) | Finds source-level inputs that the black-box mutation does not, because it sees which code an input reaches. It needs the sanitizer runtime and a second build of all libraries; it does not run the Fil-C artifact. | Not added now. The job `fuzz` runs the black-box mutation against the actual Fil-C executable. A libFuzzer build remains a possible source-level check, not evidence for the production binary. |
+| AddressSanitizer | Almost nothing: Fil-C finds the same errors, and more | Not used |
+| UndefinedBehaviorSanitizer | Integer overflow and wrong shifts in our code, which Fil-C does not report. Fil-C cannot link it | Not used. Use `-ftrapv`-like checks only if a review finds arithmetic on hostile values; the code uses checked helper functions for such arithmetic |
+| LeakSanitizer | Memory that is not released. With Fil-C the collector releases it, so a leak is not a defect in production | Not used |
+| Coverage with a minimum (80 % of lines) | `-fprofile-instr-generate` and `--coverage` compile with Fil-C 0.687, and the link fails because the Fil-C distribution has no profile runtime library (`libclang_rt.profile.a`). A normal-build coverage report measures the test inputs, not the Fil-C artifact | Not used. `docs/assurance/traceability.md` maps each rule to its tests instead; this answers the question that coverage would answer, without pretending a different compiler speaks for this one |
+| libFuzzer (coverage-guided) | Finds source-level inputs that the black-box mutation does not, because it sees which code an input reaches. It needs the sanitizer runtime and a second build of all libraries; it does not run the Fil-C artifact | Not used. The job `fuzz` runs the black-box mutation against the Fil-C executable. A libFuzzer build is a possible source-level check, not evidence for the production binary |
 
-The owner accepts this baseline for the artifact: the exclusions above are deliberate, and
-the arm64 executable has the same tests as the amd64 executable.
+The exclusions are deliberate, and the arm64 executable has the same tests as the amd64
+executable.
 
 ## 16. Not in this project
 
-- The change of pysaml2 and SATOSA to use the executable. It is a later step: a new
-  pysaml2 crypto backend is not sufficient, because pysaml2 parses XML itself. The
-  integration replaces the parts of pysaml2 that read and write messages (`response.py`,
-  `request.py`, `entity.py`, `sigver.py`, `mdstore.py`) with calls to this interface, or
-  SATOSA front ends and back ends call the interface directly.
+- The change of pysaml2 and SATOSA to use the executable. The change is outside this
+  project: a new pysaml2 crypto backend is not sufficient, because pysaml2 parses XML
+  itself. The integration replaces the parts of pysaml2 that read and write messages
+  (`response.py`, `request.py`, `entity.py`, `sigver.py`, `mdstore.py`) with calls to this
+  interface, or SATOSA front ends and back ends call the interface directly.
 - A sandbox for the process (seccomp, Landlock, no network, a read-only file system). No
   mode needs network access. `sp` and `idp` write no file, `metadata` and `publish` write
   only their fixed CAS paths under `out_dir`, and `sign-metadata` writes only stdout, so a
@@ -2344,48 +2338,5 @@ the arm64 executable has the same tests as the amd64 executable.
   and reserves the keys together, the migration run, and the fail-closed decision. There is
   no database client in the process.
 - The Redis replay backend. The contract has a `dialect` field and the slots for a script
-  version and checksum, but this version has no Redis code, no Lua artifact and no
+  version and checksum. The executable has no Redis code, no Lua artifact and no
   hiredis.
-
-## 17. Implementation steps
-
-The steps are the sequence of the work. Each step builds and has its tests. One merge
-request has all the steps.
-
-| Step | Content |
-| --- | --- |
-| 1 | This specification and `openrpc.json`. Review of the interface |
-| 2 | The build: Dockerfile with the Fil-C toolchain, the libraries with checksums (and zlib), an executable with `--version`, the `test` stage, the CI job `test` |
-| 3 | The request loop: lines, limits, JSON-RPC errors, the log, `rpc.discover`. Protocol tests, time limit tests and the mutation test for requests |
-| 4 | The start: the descriptor, the pairing of keys and certificates, the settings as options and as a file, with the schema of the file, `--check`, `process.describe` |
-| 5 | The verification of a `Response`, first part: decoding, the XML rules, the signature rules and the policy, the issuer rules, with the certificates from the metadata directory and the `metadata` error with `path`. The method `response.verify` is not in the executable until step 7, because a result with no SAML checks must not be given to a caller: the C++ tests call the verification functions directly. Rule tests, worst messages, wrapping tests |
-| 6 | Decryption with its rules and tests |
-| 7 | The JSON shape of the content, the SAML checks, and the method `response.verify` |
-| 8 | `authn_request.decode` and the logout `verify` methods: inflate and the query signature |
-| 9 | The rest of the metadata rules: the maximum age, `validUntil`, endpoints and flags, the optional metadata signature |
-| 10 | `authn_request.create` and the signature of outgoing messages |
-| 11 | `response.create` with encryption, the logout methods |
-| 12 | The CI job `lint`, the traceability and self-test, the arm64 tests, the fuzz job, the release job |
-| 13 (done) | The offline `sign-metadata` subcommand of section 13.4: the descriptor of section 13.1, the signature method of the key, `conforms_to`, stdout output and the tests |
-| 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.describe`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
-| 15 (done) | The role modes and subcommands of sections 4 and 5: `sp`, `idp`, `metadata` and `publish` with fixed contexts and allowlists; `feed.verify` and `descriptor.sign` with closed schemas and CAS bundles; the Python artifact SDK and three host scripts |
-| 16 (done) | The modal JSON-RPC cleanup: removed `jsonrpc`, `feed verify`, `publish` and `metadata sign` commands; `metadata-methods` and `publish-methods` schemas; mode-filtered `rpc.discover`; `publish-request.schema.json` removed |
-| Later | Redis replay (section 6.6), a Lua script and CLI with the same entries and a different contract |
-| Later | Integration in pysaml2 and SATOSA (section 16) |
-
-## 18. Rules of the earlier work that changed
-
-Each rule of the hand-over notes is in this document. These are different, with the cause:
-
-| Earlier | Here | Cause |
-| --- | --- | --- |
-| An assertion with a bad signature is removed, the rest is given | The message is refused | Section 6.4.3 |
-| The result has the XML document and a document for each removed element | JSON data only. `removed` has names and reasons | The caller must not parse XML |
-| `--metadata-role any` is the default | The role of the peer is always the role that the local entity does not have | Closes a known gap |
-| Certificates are command options (`--cert`) | Certificates come only from the metadata directory | One source of trust. A request cannot give a certificate |
-| One process can serve each entity | An `sp` or `idp` process serves one local entity in one role; `metadata` and `publish` modes have their own fixed contexts | The methods need no entity, endpoint, audience or policy parameter |
-| `--id-attr`, `--huge`, `--decrypt NAME` | Not present | Not necessary for SAML 2.0. Fewer options, fewer wrong settings |
-| Limits are command options | Limits are settings, with ranges: command line options that a JSON file can also give | A request must not change a limit |
-| The caller writes the metadata file for `missing`, `stale` and `expired` | The same, and the error has the absolute path of the file | The caller handles the file as bytes and does not parse it. The process uses no network |
-| Environment variables for limits in the Python backend | Settings | One place. The process names the field for a bad value |
-| The certificates of the local side are command options | The descriptor of the local entity is the configuration | The process and the published metadata cannot be different |

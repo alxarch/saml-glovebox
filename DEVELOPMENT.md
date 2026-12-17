@@ -142,7 +142,7 @@ after the others; an argument names a group or a module. The tests are for:
 - the facts of a metadata file that `metadata.describe` gives, and its selection of
   extensions;
 - signature wrapping, and the hostile messages of the published security advisories for
-  other SAML implementations ([docs/advisories.md](docs/advisories.md) has the table with
+  other SAML implementations ([docs/assurance/advisories.md](docs/assurance/advisories.md) has the table with
   the links);
 - the worst message of each shape, with a limit for its time and memory.
 
