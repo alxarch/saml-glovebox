@@ -136,9 +136,9 @@ class ModeTest(unittest.TestCase):
         main = key("main")
         descriptor = default_options()[1]
         options = mode_options(descriptor, main.path)
-        for flag in ["--check", "--self-test"]:
+        for subcommand in ["check", "self-test"]:
             result = subprocess.run(
-                [EXECUTABLE, *SP_MODE, flag, *options],
+                [EXECUTABLE, "sp", subcommand, *options],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -148,16 +148,12 @@ class ModeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stderr, "")
             self.assertNotEqual(result.stdout, "")
-        result = subprocess.run(
-            [EXECUTABLE, *SP_MODE, "--check", "--self-test", *options],
-            capture_output=True,
-            text=True,
-            check=False,
-            stdin=subprocess.DEVNULL,
-            timeout=10,
-        )
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("the option is given two times", result.stderr)
+        status, error, output = start("sp")
+        self.assertEqual((status, output), (2, ""))
+        self.assertIn("sp needs one of the commands", error)
+        status, error, output = start("sp", "check", "--self-test", *options)
+        self.assertEqual((status, output), (2, ""))
+        self.assertIn("the option is not known: --self-test", error)
 
     def test_strict_json_rules_apply_in_a_mode(self):
         with Process(command=SP_MODE) as process:

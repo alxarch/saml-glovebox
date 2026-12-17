@@ -173,20 +173,17 @@ class MetadataSelfTest(unittest.TestCase):
         self.assertEqual(
             result["sha256"], hashlib.sha256(result["xml"].encode()).hexdigest()
         )
-        written_path = os.path.join(DIRECTORY, "self-written.xml")
         written = subprocess.run(
             [
                 EXECUTABLE,
-                "metadata",
-                "sign",
+                "sp",
+                "sign-metadata",
                 "--descriptor",
                 options[1],
                 "--key",
                 self.main.path,
                 "--valid-until",
                 result["valid_until"],
-                "--out",
-                written_path,
             ],
             capture_output=True,
             text=True,
@@ -194,8 +191,7 @@ class MetadataSelfTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual(written.returncode, 0, written.stderr)
-        with open(written_path) as file:
-            written_xml = file.read()
+        written_xml = written.stdout
         self.assertEqual(
             without_signature(result["xml"]), without_signature(written_xml)
         )
@@ -349,9 +345,7 @@ class MetadataSelfTest(unittest.TestCase):
         result = self.result(*self.options(value))
         root = ElementTree.fromstring(result["xml"].encode())
         self.assertIsNone(root.get("ID"))
-        reference = root.find(
-            DS + "Signature/" + DS + "SignedInfo/" + DS + "Reference"
-        )
+        reference = root.find(DS + "Signature/" + DS + "SignedInfo/" + DS + "Reference")
         self.assertEqual(reference.get("URI"), "")
         saml.clear_metadata()
         self.addCleanup(saml.clear_metadata)
@@ -364,9 +358,7 @@ class MetadataSelfTest(unittest.TestCase):
         ) as process:
             response = process.request("metadata.describe", {"entity": entity_id})
         self.assertIn("result", response, response)
-        self.assertEqual(
-            response["result"]["entity_attributes"][0]["values"], [typed]
-        )
+        self.assertEqual(response["result"]["entity_attributes"][0]["values"], [typed])
 
 
 class SigningMethodRuleTest(unittest.TestCase):

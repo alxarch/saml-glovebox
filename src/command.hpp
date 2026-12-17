@@ -12,16 +12,22 @@
 #include <variant>
 #include <vector>
 
+#include "mode.hpp"
 #include "settings.hpp"
 
 enum class CommandName : uint8_t {
     JSONRPC_SERVE,
     JSONRPC_CHECK,
     JSONRPC_SELF_TEST,
-    SP_MODE,
-    IDP_MODE,
+    SP_JSONRPC,
+    SP_CHECK,
+    SP_SELF_TEST,
+    SP_SIGN_METADATA,
+    IDP_JSONRPC,
+    IDP_CHECK,
+    IDP_SELF_TEST,
+    IDP_SIGN_METADATA,
     SCHEMA,
-    METADATA_SIGN,
     FEED_VERIFY,
     PUBLISH,
     SQL_MIGRATIONS,
@@ -38,14 +44,6 @@ enum class SchemaName : uint8_t {
     PUBLISH_REQUEST,
     METADATA_METHODS,
     PUBLISH_METHODS,
-};
-
-// What `saml-glovebox metadata sign` does with an output file that exists.
-enum class ExistingOutput : uint8_t {
-    // The command stops with a start error, and the file stays as it was.
-    REFUSE,
-    // The command replaces the file atomically. It does not skip a check.
-    REPLACE,
 };
 
 // The forms of the output of `saml-glovebox sql migrations`.
@@ -91,37 +89,29 @@ enum class ModeAction : uint8_t {
     SELF_TEST,
 };
 
-// saml-glovebox sp: the local service provider mode.
-struct SpMode {
-    static constexpr CommandName name = CommandName::SP_MODE;
-    Settings settings;
+// saml-glovebox MODE jsonrpc|check|self-test: one key-bearing mode subcommand.
+struct ModeRun {
+    CommandName name = CommandName::SP_JSONRPC;
+    Mode mode = Mode::SP;
     ModeAction action = ModeAction::SERVE;
+    Settings settings;
 };
 
-// saml-glovebox idp: the local identity provider mode.
-struct IdpMode {
-    static constexpr CommandName name = CommandName::IDP_MODE;
-    Settings settings;
-    ModeAction action = ModeAction::SERVE;
+// saml-glovebox MODE sign-metadata: signs the local descriptor with the mode key and writes
+// the XML to stdout.
+struct ModeSignMetadata {
+    CommandName name = CommandName::SP_SIGN_METADATA;
+    Mode mode = Mode::SP;
+    std::string descriptor;
+    std::string key;
+    int64_t valid_until = 0;
+    int64_t now = 0;
 };
 
 // saml-glovebox schema NAME: writes one JSON Schema to stdout.
 struct PrintSchema {
     static constexpr CommandName name = CommandName::SCHEMA;
     SchemaName schema;
-};
-
-// saml-glovebox metadata sign: the signed metadata of the descriptor, in a file (SPECIFICATION.md,
-// section 13.4).
-struct MetadataSign {
-    static constexpr CommandName name = CommandName::METADATA_SIGN;
-    std::string descriptor;
-    std::string key;
-    // validUntil, in seconds since 1970 (UTC): in the future, and at most 366 days after the
-    // start.
-    int64_t valid_until = 0;
-    std::string out;
-    ExistingOutput existing;
 };
 
 // saml-glovebox feed verify: stage A of the publication, one body of one feed (SPECIFICATION.md,
@@ -176,8 +166,8 @@ struct PrintHelp {
     std::optional<CommandName> command;
 };
 
-using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, SpMode, IdpMode,
-                             PrintSchema, MetadataSign, FeedVerify, Publish, PrintMigrations,
+using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, ModeRun, ModeSignMetadata,
+                             PrintSchema, FeedVerify, Publish, PrintMigrations,
                              PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
 inline CommandName name_of(const Command &command) {
     return std::visit([](const auto &form) { return form.name; }, command);

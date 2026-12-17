@@ -1,4 +1,4 @@
-"""Tests of the offline command `saml-glovebox metadata sign`: SPECIFICATION.md, section 13.4.
+"""Tests of the offline command `saml-glovebox sp|idp sign-metadata`: SPECIFICATION.md, section 13.4.
 
 The command reads the descriptor of section 13.1, the file that the process reads. The
 tests take the valid examples of test/descriptor/valid, give each one new keys, and sign
@@ -123,22 +123,24 @@ class Signed:
             }
         return value
 
-    def sign(self, key_item=None, valid_until=None, existing=None, out=None):
+    def sign(self, key_item=None, valid_until=None, out=None, now=None):
         options = [
-            "metadata",
-            "sign",
+            self.value["role"],
+            "sign-metadata",
             "--descriptor",
             self.path,
             "--key",
             (key_item or self.keys[0]).path,
             "--valid-until",
             valid_until or until(7),
-            "--out",
-            out or self.out,
         ]
-        if existing is not None:
-            options += ["--existing", existing]
-        return run(*options)
+        if now is not None:
+            options += ["--now", now]
+        result = run(*options)
+        if result.returncode == 0:
+            with open(out or self.out, "w") as file:
+                file.write(result.stdout)
+        return result
 
     def xml(self, out=None):
         with open(out or self.out) as file:
@@ -243,12 +245,11 @@ class SchemaTest(unittest.TestCase):
         with open(SCHEMA_PATH) as file:
             self.assertEqual(result.stdout, file.read())
 
-    def test_metadata_schema_is_not_a_command(self):
-        """The descriptor schema has one command: `saml-glovebox schema descriptor`."""
-        result = run("metadata", "schema")
+    def test_mode_needs_one_of_its_subcommands(self):
+        result = run("sp")
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(result.stdout, "")
-        self.assertIn("metadata needs one of the commands: sign", result.stderr)
+        self.assertIn("sp needs one of the commands", result.stderr)
 
 
 class SignTest(unittest.TestCase):
@@ -263,7 +264,7 @@ class SignTest(unittest.TestCase):
                 valid_until = until(7)
                 result = signed.sign(valid_until=valid_until)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, "")
+                self.assertTrue(result.stdout.startswith("<?xml"))
                 checked = check(signed)
                 self.assertEqual(checked.returncode, 0, checked.stderr)
 
@@ -347,7 +348,7 @@ class SignTest(unittest.TestCase):
         valid_until = until(7)
         result = signed.sign(valid_until=valid_until)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, "")
+        self.assertTrue(result.stdout.startswith("<?xml"))
         with open(signed.keys[0].path) as file:
             private = file.read().strip()
         self.assertNotIn(private, result.stderr)
@@ -355,11 +356,11 @@ class SignTest(unittest.TestCase):
         self.assertEqual(len(lines), 1, result.stderr)
         line = json.loads(lines[0])
         self.assertEqual(line["event"], "metadata_sign")
-        self.assertEqual(line["output"], signed.out)
         self.assertEqual(line["conforms_to"], ["saml2int", "eidas"])
         self.assertEqual(line["valid_until"], valid_until)
-        with open(signed.out, "rb") as file:
-            self.assertEqual(line["sha256"], hashlib.sha256(file.read()).hexdigest())
+        self.assertEqual(
+            line["sha256"], hashlib.sha256(result.stdout.encode()).hexdigest()
+        )
 
 
 class RefusalTest(unittest.TestCase):
@@ -368,7 +369,6 @@ class RefusalTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn(code, result.stderr)
         self.assertEqual(result.stdout, "")
-        self.assertFalse(os.path.exists(options.get("out", signed.out)))
         return result
 
     def test_pair05(self):
@@ -461,40 +461,24 @@ class RefusalTest(unittest.TestCase):
                 key_item = KeyFile(os.path.join(FIXTURES, name + ".key"))
                 self.refused(signed, "descriptor-CERT-03", key_item=key_item)
 
-    def test_output(self):
+    def test_now_option(self):
         signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
-        with open(signed.out, "w") as file:
-            file.write("old output\n")
-        result = signed.sign()
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("--existing replace", result.stderr)
-        with open(signed.out) as file:
-            self.assertEqual(file.read(), "old output\n")
-        # refuse is the default.
-        result = signed.sign(existing="refuse")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        with open(signed.out) as file:
-            self.assertEqual(file.read(), "old output\n")
-        result = signed.sign(existing="keep")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("--existing must be one of: refuse, replace", result.stderr)
-        result = signed.sign(existing="replace")
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        now_text = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        valid_until = (now + datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        result = signed.sign(now=now_text, valid_until=valid_until)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(signed.xml().startswith("<?xml"))
-        # --existing replace does not skip a check.
-        result = signed.sign(existing="replace", valid_until="2030-01-01")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        # The output is not an input file, and its directory exists.
-        for out in [
-            signed.path,
-            os.path.join(signed.directory, "certs/key-0.pem"),
-            os.path.join(signed.directory, "missing", "metadata.xml"),
-        ]:
-            with self.subTest(out=out):
-                result = signed.sign(existing="replace", out=out)
-                self.assertEqual(result.returncode, 2, result.stderr)
-        with open(signed.path) as file:
-            self.assertEqual(json.load(file), signed.value)
+        self.assertTrue(result.stdout.startswith("<?xml"))
+        for value in ["2030-01-01", "tomorrow", "2030-01-01T00:00:00+01:00"]:
+            with self.subTest(now=value):
+                self.refused(signed, "--now", now=value)
+        # A time before the certificate start is refused.
+        self.refused(
+            signed,
+            "descriptor-CERT-03",
+            now="2000-01-01T00:00:00Z",
+            valid_until="2000-01-02T00:00:00Z",
+        )
 
     def test_options(self):
         signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
@@ -507,22 +491,46 @@ class RefusalTest(unittest.TestCase):
         ]:
             with self.subTest(options=options):
                 result = run(
-                    "metadata",
-                    "sign",
+                    "sp",
+                    "sign-metadata",
                     *options,
                     "--key",
                     signed.keys[0].path,
                     "--valid-until",
                     until(7),
-                    "--out",
-                    signed.out,
                 )
                 self.assertEqual(result.returncode, 2, result.stderr)
-                self.assertFalse(os.path.exists(signed.out))
-        result = run("metadata", "sign", "--help")
+                self.assertEqual(result.stdout, "")
+        result = run("sp", "sign-metadata", "--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--descriptor FILE", result.stdout)
         self.assertNotIn("--descriptor-json", result.stdout)
+        # The mode refuses a descriptor of the other role.
+        other = Signed(example("web_sso", "idp"), ["ec:P-256"])
+        result = run(
+            "idp",
+            "sign-metadata",
+            "--descriptor",
+            signed.path,
+            "--key",
+            signed.keys[0].path,
+            "--valid-until",
+            until(7),
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("needs a descriptor with the role idp", result.stderr)
+        result = run(
+            "sp",
+            "sign-metadata",
+            "--descriptor",
+            other.path,
+            "--key",
+            other.keys[0].path,
+            "--valid-until",
+            until(7),
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("needs a descriptor with the role sp", result.stderr)
 
     def test_files_that_cannot_be_read(self):
         signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
@@ -533,36 +541,6 @@ class RefusalTest(unittest.TestCase):
         # The key file must be a regular file.
         signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
         self.refused(signed, "not a regular file", key_item=KeyFile(signed.directory))
-
-    def test_failed_write_keeps_the_old_output(self):
-        signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
-        with open(signed.out, "w") as file:
-            file.write("old output\n")
-
-        def limit_file_size():
-            resource.setrlimit(resource.RLIMIT_FSIZE, (256, 256))
-            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-
-        result = run(
-            "metadata",
-            "sign",
-            "--descriptor",
-            signed.path,
-            "--key",
-            signed.keys[0].path,
-            "--valid-until",
-            until(7),
-            "--out",
-            signed.out,
-            "--existing",
-            "replace",
-            preexec_fn=limit_file_size,
-        )
-        self.assertEqual(result.returncode, 1, result.stderr)
-        with open(signed.out) as file:
-            self.assertEqual(file.read(), "old output\n")
-        leftovers = [name for name in os.listdir(signed.directory) if ".tmp." in name]
-        self.assertEqual(leftovers, [])
 
     def test_truncated_descriptor(self):
         randomizer = random.Random(1234)

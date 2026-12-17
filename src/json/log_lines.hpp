@@ -41,9 +41,9 @@ struct MaxRequestsLog {
     int64_t requests = 0;
 };
 
-// `saml-glovebox metadata sign` wrote a file. The line has no key material.
+// `saml-glovebox sp|idp sign-metadata` wrote signed XML to stdout. The line has no key
+// material.
 struct MetadataSignLog {
-    std::string output;
     std::string sha256;
     std::vector<std::string> conforms_to;
     std::string valid_until;

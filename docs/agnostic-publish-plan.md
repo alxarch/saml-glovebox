@@ -14,13 +14,14 @@ This plan replaces `jsonrpc serve` with four role modes:
 - `metadata`: peer metadata lookup and feed verification.
 - `publish`: descriptor signing for a metadata publisher.
 
-The `sp` and `idp` modes also have `metadata.sign` for the local descriptor JSON. The
-signer needs the local entity key, and only these modes have it. The `metadata sign`
-command is removed, and `metadata.sign` replaces it.
+Each mode word selects a fixed capability context. A required subcommand selects the
+operation. The `jsonrpc` subcommand handles multiple JSON-RPC 2.0 requests on stdin and
+stdout; its closed method allowlist selects each service operation. Other subcommands are
+offline operations that read no stdin and do not duplicate a JSON-RPC method.
 
-Each mode has a fixed process context, a fixed CLI flag set and a closed method allowlist.
-Each mode handles multiple JSON-RPC 2.0 requests on stdin and stdout. The mode selects the
-role and the capabilities. The JSON-RPC `method` selects the operation.
+The `sp` and `idp` modes have a `sign-metadata` subcommand for the local descriptor JSON.
+The signer needs the local entity key, and only these modes have it. It writes signed XML
+to stdout and no file. The `metadata sign` command is removed.
 
 The host program owns transport, cache layout, time policy, selection, channels, release
 layout, manifests, image work and registry state. saml-glovebox owns all XML parsing,
@@ -31,26 +32,32 @@ extraction. The host program does not parse or build XML.
 
 The rule is:
 
-> **CLI subcommand selects the role mode and capability context. The JSON-RPC method
-> selects the operation inside that mode.**
+> **The mode word selects the capability context. The subcommand selects the offline
+> operation or the JSON-RPC service. Inside `jsonrpc`, the JSON-RPC method selects the
+> service operation.**
 
 This removes the earlier conflicts:
 
-- No operation subcommand duplicates a JSON-RPC method.
+- No subcommand and JSON-RPC method are two interfaces for one operation.
+- `jsonrpc` is required, so a mode call has one form.
 - No CLI flag depends on the JSON payload.
 - No mode exposes a method from another role.
 - Key capabilities stay with the mode that needs them.
-- One process can handle multiple requests with one loaded context.
+- One `jsonrpc` process handles multiple requests with one loaded context.
 - `rpc.discover` and `process.info.methods` report the method set of the current mode.
 
 ## 3. Mode summary
 
-| Mode | Process context | CLI flags | Allowed methods | Unavailable methods |
-| --- | --- | --- | --- | --- |
-| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `--descriptor`, `--key`, settings options | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, `logout_request.create`, `logout_response.verify`, `metadata.describe`, `metadata.sign`, `metadata.self` when configured | All IdP methods |
-| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `--descriptor`, `--key`, settings options | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, `logout_request.verify`, `logout_response.create`, `metadata.describe`, `metadata.sign`, `metadata.self` when configured | All SP methods |
-| `metadata` | Metadata directory, trust settings, limits. No local entity key. | Metadata directory and trust options | `rpc.discover`, `process.info`, `metadata.describe`, `feed.verify` | Entity message methods, `metadata.self`, signing |
-| `publish` | Publisher key and certificate, output settings | `--key`, `--certificate` | `rpc.discover`, `process.info`, `descriptor.sign` | Entity message methods, feed verification, signing of local entity JSON |
+| Mode | Process context | Subcommands | Allowed methods in `jsonrpc` |
+| --- | --- | --- | --- |
+| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, `logout_request.create`, `logout_response.verify`, `metadata.describe`, `metadata.self` when configured |
+| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, `logout_request.verify`, `logout_response.create`, `metadata.describe`, `metadata.self` when configured |
+| `metadata` | Metadata directory, trust settings, limits. No local entity key. | `jsonrpc`, `check` | `rpc.discover`, `process.info`, `metadata.describe`, `feed.verify` |
+| `publish` | Publisher key and certificate, output settings | `jsonrpc`, `check`, `self-test` | `rpc.discover`, `process.info`, `descriptor.sign` |
+
+The `jsonrpc` subcommand has the mode CLI options and the closed method allowlist. The
+other subcommands have fixed options for their offline operation. No offline subcommand is
+a JSON-RPC method.
 
 The global utility commands stay outside the role modes:
 
@@ -62,8 +69,8 @@ sql schema-version
 help
 ```
 
-The `metadata sign` command is removed. Callers use `metadata.sign` in the `sp` or `idp`
-mode.
+The `metadata sign` command is removed. Callers use `sp sign-metadata` or
+`idp sign-metadata`.
 
 ## 4. SATOSA plugin fit
 
@@ -85,20 +92,23 @@ budget and the deadline for each process.
 
 ## 5. Process lifecycle and CLI contract
 
-Each mode reads JSON-RPC 2.0 requests from stdin, one request for each line. It writes one
-JSON-RPC 2.0 response for each line to stdout. It stays alive until the end of stdin or
-until a fatal error. stderr contains bounded JSON log lines only.
+A mode invocation names its subcommand. The `jsonrpc` subcommand reads JSON-RPC 2.0
+requests from stdin, one request for each line. It writes one JSON-RPC 2.0 response for
+each line to stdout. It stays alive until the end of stdin or until a fatal error. stderr
+contains bounded JSON log lines only.
 
 ```sh
-saml-glovebox sp --descriptor sp.json --key sp.key --metadata-dir /run/metadata
-saml-glovebox idp --descriptor idp.json --key idp.key --metadata-dir /run/metadata
-saml-glovebox metadata --metadata-dir /run/metadata --metadata-trust-certificate feed.crt
-saml-glovebox publish --key publisher.key --certificate publisher.crt
+saml-glovebox sp jsonrpc --descriptor sp.json --key sp.key --metadata-dir /run/metadata
+saml-glovebox idp jsonrpc --descriptor idp.json --key idp.key --metadata-dir /run/metadata
+saml-glovebox metadata jsonrpc --metadata-dir /run/metadata --metadata-trust-certificate feed.crt
+saml-glovebox publish jsonrpc --key publisher.key --certificate publisher.crt
+saml-glovebox sp sign-metadata --descriptor sp.json --key sp.key --valid-until TIME [--now TIME]
 ```
 
 Rules:
 
-- The mode fixes the process context at start.
+- The mode and subcommand fix the process context at start.
+- `jsonrpc` is necessary. There is no default subcommand.
 - A mode does not change context from a request.
 - A request cannot add a key, descriptor, settings file or metadata directory.
 - The method allowlist is fixed for the mode.
@@ -118,25 +128,41 @@ method-specific CLI flags.
 
 ## 6. Startup checks
 
-The current `jsonrpc check` and `jsonrpc self-test` commands become mode options or
-utility flags:
+The current `jsonrpc check` and `jsonrpc self-test` commands become mode subcommands:
 
 ```sh
-saml-glovebox sp --check --descriptor sp.json --key sp.key
-saml-glovebox sp --self-test --descriptor sp.json --key sp.key
-saml-glovebox idp --check --descriptor idp.json --key idp.key
-saml-glovebox metadata --check --metadata-dir /run/metadata
-saml-glovebox publish --check --key publisher.key --certificate publisher.crt
-saml-glovebox publish --self-test --key publisher.key --certificate publisher.crt
+saml-glovebox sp check --descriptor sp.json --key sp.key
+saml-glovebox sp self-test --descriptor sp.json --key sp.key
+saml-glovebox idp check --descriptor idp.json --key idp.key
+saml-glovebox metadata check --metadata-dir /run/metadata
+saml-glovebox publish check --key publisher.key --certificate publisher.crt
+saml-glovebox publish self-test --key publisher.key --certificate publisher.crt
 ```
 
-- `--check` validates the context, keys, certificates and settings and exits.
-- `--self-test` runs the same validation and a fixed known-answer signature check and
+- `check` validates the context, keys, certificates and settings and exits.
+- `self-test` runs the same validation and a fixed known-answer signature check and
   exits.
-- `metadata` has no `--self-test` because it has no signing key.
-- A mode with `--check` or `--self-test` reads no request.
+- `metadata` has no `self-test` because it has no signing key.
+- `check` and `self-test` read no request.
 
-This removes the separate `jsonrpc` command family.
+### 6.1 `sign-metadata`
+
+```sh
+saml-glovebox sp sign-metadata --descriptor FILE --key FILE --valid-until TIME [--now TIME]
+saml-glovebox idp sign-metadata --descriptor FILE --key FILE --valid-until TIME [--now TIME]
+```
+
+- The subcommand writes the signed XML to stdout and no file. It has no `--out` option.
+- It reads no settings and no metadata directory. It reads the descriptor, the key and
+  each certificate file of the descriptor.
+- The descriptor role must match the mode.
+- `--now` is an absolute UTC time for the certificate and validity checks. Without it,
+  the process uses its system clock. `--valid-until` must be after `--now` and at most 366
+  days after `--now`.
+- It writes one `metadata_sign` log line on stderr with the SHA-256, `conforms_to` and
+  `validUntil`. The line has no output path and no key material.
+- Other offline commands with a time decision take optional `--now` too. JSON-RPC
+  publication methods take explicit `now` parameters in the request.
 
 ## 7. Method and parameter schemas
 
@@ -153,7 +179,6 @@ The method name is one namespace. Existing names stay unchanged:
 - `logout_response.create`
 - `logout_response.verify`
 - `metadata.describe`
-- `metadata.sign`
 - `metadata.self`
 - `feed.verify`
 - `descriptor.sign`
@@ -375,6 +400,9 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
 ## 10. Security and safety properties
 
 - Each mode has one fixed capability context.
+- Each subcommand has fixed options and does not read stdin unless it is `jsonrpc`.
+- The JSON-RPC `sp` and `idp` modes have no file-write path. `sign-metadata` writes only
+  signed XML to stdout.
 - The method allowlist is part of the mode.
 - A wrong-role method fails before parameter decoding.
 - The `metadata` mode has no private key option and no signing code path in its method
@@ -439,13 +467,14 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
 - Write the CAS bundle with create-once semantics.
 - Return the small summary and sidecar hashes.
 - Remove the `publish` command. `descriptor.sign` replaces it.
-- Add `metadata.sign` to the `sp` and `idp` modes and use the same signer core.
-- Remove the `metadata sign` command. `metadata.sign` replaces it.
+- Add the `sign-metadata` subcommand to the `sp` and `idp` modes and use the shared
+  signer core. It writes signed XML to stdout.
+- Remove the `metadata sign` command. `sign-metadata` replaces it.
 
 ### Step 5: Add startup checks and retire old commands
 
-- Add `--check` and `--self-test` to the key-bearing modes.
-- Add `--check` to `metadata`.
+- Add `check` and `self-test` subcommands to the key-bearing modes.
+- Add the `check` subcommand to `metadata`.
 - Remove the `jsonrpc serve|check|self-test` commands.
 - Remove `publish-request.schema.json`.
 - Do not add `descriptor.inspect`. The host reads the JSON from `feed.verify` and
@@ -468,9 +497,8 @@ The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` an
 ## 12. Open decisions
 
 - The exact mode option names for metadata trust and limits.
-- Whether `--check` and `--self-test` are flags of each mode or remain small utilities.
 - Whether `metadata.self` stays in `sp` and `idp` only, or also has a metadata context
   with a local entity key.
-- The parameter object and result of `metadata.sign`.
-- Whether `publish` later gets `metadata.sign` for publisher-signed local metadata.
+- Whether `publish` later gets a local metadata signing subcommand for publisher-signed
+  metadata.
 - The split of the OpenRPC document by mode.

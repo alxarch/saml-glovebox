@@ -1,7 +1,7 @@
 """Tests of the descriptor through the production executable.
 
 The schema and the reference rules are in descriptor_reference.py and schema.py. The
-production command `metadata sign` reads a descriptor as the start reads it: it refuses a
+production `sign-metadata` subcommand reads a descriptor as the start reads it: it refuses a
 value that does not have the form of the schema or that breaks a rule with a code. The
 valid examples are signed with new keys, as `test_metadata_sign.py` does. The internal
 decoder/encoder and XML reader/writer laws are in src/testing/descriptor_json_tests.cpp
@@ -30,9 +30,7 @@ EARLY_CODES = {
 CODE_IN_NAME = re.compile(
     r"^(descriptor-[A-Z]+-[0-9]+|saml2int-SDP-[A-Z0-9]+|eidas-[A-Z]+-[0-9]+)"
 )
-ALL_CODES = re.compile(
-    r"(?:descriptor|eidas|saml2int)-[A-Z][A-Z0-9]*-[A-Z0-9]+"
-)
+ALL_CODES = re.compile(r"(?:descriptor|eidas|saml2int)-[A-Z][A-Z0-9]*-[A-Z0-9]+")
 
 
 def read_example(path):
@@ -68,19 +66,24 @@ class DescriptorTest(unittest.TestCase):
 
     def sign_invalid_file(self, path):
         """Runs the production signer for an invalid descriptor example."""
-        self.count = self.count + 1
-        out = os.path.join(DIRECTORY, f"descriptor-check-{self.count}.xml")
+        full_path = os.path.join(reference.EXAMPLES, path)
+        role = "sp"
+        try:
+            with open(full_path) as file:
+                value = json.load(file)
+            if value.get("role") in ("sp", "idp"):
+                role = value["role"]
+        except (OSError, ValueError):
+            pass
         return run(
-            "metadata",
-            "sign",
+            role,
+            "sign-metadata",
             "--descriptor",
-            os.path.join(reference.EXAMPLES, path),
+            full_path,
             "--key",
             self.key.path,
             "--valid-until",
             until(7),
-            "--out",
-            out,
         )
 
     def sign_text(self, signed, text):
@@ -137,9 +140,7 @@ class DescriptorTest(unittest.TestCase):
     def test_a_problem_has_the_place_of_the_value(self):
         result = self.sign_invalid_file("invalid-schema/unknown-member.json")
         self.assertNotEqual(result.returncode, 0)
-        self.assertRegex(
-            result.stderr, r"descriptor-JSON-02: at /[^:]+: .+"
-        )
+        self.assertRegex(result.stderr, r"descriptor-JSON-02: at /[^:]+: .+")
 
     def test_strict_json(self):
         signed = self.valid_signed()

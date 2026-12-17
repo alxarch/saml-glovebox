@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -36,6 +37,7 @@
 #include "profiles/profiles.hpp"
 #include "refusal.hpp"
 #include "times.hpp"
+#include "words.hpp"
 #include "xml/xml.hpp"
 
 // A failure of a file operation: the command exits with status 1.
@@ -92,173 +94,11 @@ static std::string read_input_file(const std::string &path, size_t max_bytes,
     return bytes;
 }
 
-static std::string parent_directory(const std::string &path) {
-    size_t slash = path.rfind('/');
-    if (slash == std::string::npos) {
-        return ".";
-    }
-    if (slash == 0) {
-        return "/";
-    }
-    return path.substr(0, slash);
-}
-
-static std::string base_name(const std::string &path) {
-    size_t slash = path.rfind('/');
-    if (slash == std::string::npos) {
-        return path;
-    }
-    return path.substr(slash + 1);
-}
-
-static std::string real_path(const std::string &path) {
-    char *resolved = realpath(path.c_str(), nullptr);
-    if (resolved == nullptr) {
-        return "";
-    }
-    std::string text(resolved);
-    std::free(resolved);
-    return text;
-}
-
-static bool same_file(dev_t device_a, ino_t inode_a, dev_t device_b, ino_t inode_b) {
-    return device_a == device_b && inode_a == inode_b;
-}
-
-static void write_all(int32_t handle, const std::string &bytes) {
-    size_t written = 0;
-    while (written < bytes.size()) {
-        ssize_t count = write(handle, bytes.data() + written, bytes.size() - written);
-        if (count < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            throw io_error("the output file cannot be written");
-        }
-        if (count == 0) {
-            throw io_error("the output file cannot be written");
-        }
-        written += static_cast<size_t>(count);
-    }
-}
-
-// Writes `bytes` to `out`, atomically: a temporary file in the same directory, fsync, then
-// rename (or link, when the file must not exist). On an error the temporary file is
-// removed and the old output stays as it was.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static void write_atomic(const std::string &out, const std::string &bytes, ExistingOutput existing,
-                         const std::vector<std::string> &inputs) {
-    std::string directory = parent_directory(out);
-    struct stat directory_status;
-    if (stat(directory.c_str(), &directory_status) != 0 || !S_ISDIR(directory_status.st_mode)) {
-        throw StartError{"the directory of the output file does not exist: " + directory};
-    }
-    struct stat out_status;
-    bool exists = lstat(out.c_str(), &out_status) == 0;
-    if (exists && S_ISLNK(out_status.st_mode)) {
-        throw StartError{"the output file is a symbolic link: " + out};
-    }
-    if (exists && !S_ISREG(out_status.st_mode)) {
-        throw StartError{"the output file is not a regular file: " + out};
-    }
-    if (exists && existing == ExistingOutput::REFUSE) {
-        throw StartError{"the output file exists (give --existing replace to replace it): " + out};
-    }
-    std::string out_resolved;
-    if (exists) {
-        for (const std::string &input : inputs) {
-            struct stat input_status;
-            if (stat(input.c_str(), &input_status) == 0 &&
-                same_file(out_status.st_dev, out_status.st_ino, input_status.st_dev,
-                          input_status.st_ino)) {
-                throw StartError{"the output file is an input file: " + out};
-            }
-        }
-    } else {
-        std::string resolved_directory = real_path(directory);
-        if (resolved_directory.empty()) {
-            throw StartError{"the directory of the output file cannot be resolved: " + directory};
-        }
-        out_resolved = resolved_directory + "/" + base_name(out);
-        for (const std::string &input : inputs) {
-            std::string input_resolved = real_path(input);
-            if (!input_resolved.empty() && input_resolved == out_resolved) {
-                throw StartError{"the output file is an input file: " + out};
-            }
-        }
-    }
-
-    std::string pattern = directory + "/.saml-glovebox-metadata.tmp.XXXXXX";
-    std::vector<char> name(pattern.begin(), pattern.end());
-    name.push_back('\0');
-    int32_t handle = mkstemp(name.data());
-    if (handle < 0) {
-        throw io_error("the temporary output file cannot be made in " + directory);
-    }
-    std::string temporary(name.data());
-    try {
-        if (fchmod(handle, 0644) != 0) {
-            throw io_error("the temporary output file cannot have its mode");
-        }
-        write_all(handle, bytes);
-        if (fsync(handle) != 0) {
-            throw io_error("the temporary output file cannot be flushed");
-        }
-        if (close(handle) != 0) {
-            handle = -1;
-            throw io_error("the temporary output file cannot be closed");
-        }
-        handle = -1;
-        switch (existing) {
-        case ExistingOutput::REPLACE:
-            if (rename(temporary.c_str(), out.c_str()) != 0) {
-                throw io_error("the output file cannot be replaced");
-            }
-            break;
-        case ExistingOutput::REFUSE:
-            if (link(temporary.c_str(), out.c_str()) != 0) {
-                if (errno == EEXIST) {
-                    throw StartError{"the output file exists (give --existing replace to replace "
-                                     "it): " +
-                                     out};
-                }
-                throw io_error("the output file cannot be made");
-            }
-            if (unlink(temporary.c_str()) != 0) {
-                throw io_error("the temporary output file cannot be removed");
-            }
-            break;
-        }
-        int32_t directory_handle = open(directory.c_str(), O_RDONLY | O_DIRECTORY);
-        if (directory_handle < 0) {
-            throw io_error("the directory of the output file cannot be opened");
-        }
-        if (fsync(directory_handle) != 0) {
-            close(directory_handle);
-            throw io_error("the directory of the output file cannot be flushed");
-        }
-        if (close(directory_handle) != 0) {
-            throw io_error("the directory of the output file cannot be closed");
-        }
-    } catch (...) {
-        if (handle >= 0) {
-            close(handle);
-        }
-        unlink(temporary.c_str());
-        throw;
-    }
-}
-
 // ---- The descriptor and the key ----
 
 // The inline certificate of a descriptor certificate, or nullptr for a certificate file.
 static const CertificateInline *inline_certificate(const DescriptorCertificate &certificate) {
     return std::get_if<CertificateInline>(&certificate);
-}
-
-// The certificate file of a descriptor certificate, or nullptr for an inline certificate.
-static const CertificateFile *file_certificate(const DescriptorCertificate &certificate) {
-    return std::get_if<CertificateFile>(&certificate);
 }
 
 // The certificates of the keys of a resolved descriptor, in the order of `keys`, with the
@@ -283,31 +123,11 @@ static std::vector<Certificate> descriptor_certificates(const SamlDescriptor &re
     return certificates;
 }
 
-// The paths of the certificate files of `descriptor`, the decoded descriptor of the file
-// `path`, as resolve_descriptor opens them.
-static std::vector<std::string> certificate_paths(const std::string &path,
-                                                  const SamlDescriptor &descriptor) {
-    std::vector<std::string> paths;
-    for (const DescriptorKey &key : keys_of(descriptor.form)) {
-        const CertificateFile *file = file_certificate(key_certificate(key));
-        if (file == nullptr) {
-            continue;
-        }
-        if (file->path.text.starts_with("/")) {
-            paths.push_back(file->path.text);
-        } else {
-            paths.push_back(directory_of(path) + "/" + file->path.text);
-        }
-    }
-    return paths;
-}
-
-// descriptor-CERT-03: each certificate is valid at the present time, and its end is not
-// before `valid_until`. Metadata must not publish a key whose certificate is not valid.
+// descriptor-CERT-03: each certificate is valid at `now`, and its end is not before
+// `valid_until`. Metadata must not publish a key whose certificate is not valid.
 // Throws StartError.
 static void expect_valid_certificates(const std::vector<Certificate> &certificates,
-                                      int64_t valid_until) {
-    int64_t now = now_seconds();
+                                      int64_t valid_until, int64_t now) {
     for (const Certificate &certificate : certificates) {
         std::optional<int64_t> start = parse_utc_time(certificate.not_before);
         std::optional<int64_t> end = parse_utc_time(certificate.not_after);
@@ -395,9 +215,16 @@ static std::vector<std::string> profile_words(const SamlDescriptor &descriptor) 
 
 // ---- The command ----
 
-// The work of run_metadata_sign. Throws MetadataIoError for a failure of a file operation,
-// and KeyFileError if the key file cannot be read.
-static void sign_metadata(const MetadataSign &sign) {
+struct SignedMetadata {
+    std::string xml;
+    std::string sha256;
+    std::string valid_until;
+    std::vector<std::string> profiles;
+};
+
+// The signed metadata of the descriptor. Throws MetadataIoError for a failure of a file
+// operation, and KeyFileError if the key file cannot be read.
+static SignedMetadata sign_metadata(const ModeSignMetadata &sign) {
     int64_t valid_until = sign.valid_until;
 
     // The descriptor, with the code that the start uses. One byte more than the decoder
@@ -405,8 +232,14 @@ static void sign_metadata(const MetadataSign &sign) {
     std::string text = read_input_file(sign.descriptor, MAX_METADATA_BYTES, "the descriptor");
     SamlDescriptor descriptor = checked_descriptor(sign.descriptor, text);
     SamlDescriptor resolved = resolved_descriptor(sign.descriptor, descriptor);
+    Role expected_role = sign.mode == Mode::SP ? Role::SP : Role::IDP;
+    if (role_of(resolved.form) != expected_role) {
+        throw StartError{"the " + std::string(mode_text(sign.mode)) +
+                         " mode needs a descriptor with the role " +
+                         std::string(role_text(expected_role))};
+    }
     std::vector<Certificate> certificates = descriptor_certificates(resolved);
-    expect_valid_certificates(certificates, valid_until);
+    expect_valid_certificates(certificates, valid_until, sign.now);
 
     PrivateKey key = load_private_key(sign.key);
     Certificate signing = paired_signing_certificate(certificates, key);
@@ -439,19 +272,23 @@ static void sign_metadata(const MetadataSign &sign) {
         // An internal error: the executable has a defect.
         throw std::logic_error(refusal.message);
     }
-
-    std::vector<std::string> inputs = {sign.descriptor, sign.key};
-    for (const std::string &path : certificate_paths(sign.descriptor, descriptor)) {
-        inputs.push_back(path);
-    }
-    write_atomic(sign.out, xml, sign.existing, inputs);
-    log_metadata_sign(sign.out, sha256_hex(xml), profile_words(resolved),
-                      issuance.valid_until.value_or(""));
+    std::string sha256 = sha256_hex(xml);
+    return {
+        .xml = std::move(xml),
+        .sha256 = std::move(sha256),
+        .valid_until = issuance.valid_until.value_or(""),
+        .profiles = profile_words(resolved),
+    };
 }
 
-int32_t run_metadata_sign(const MetadataSign &sign) {
+int32_t run_sign_metadata(const ModeSignMetadata &sign) {
     try {
-        sign_metadata(sign);
+        SignedMetadata result = sign_metadata(sign);
+        size_t written = std::fwrite(result.xml.data(), 1, result.xml.size(), stdout);
+        if (written != result.xml.size() || std::fflush(stdout) != 0) {
+            return 1;
+        }
+        log_metadata_sign(result.sha256, result.profiles, result.valid_until);
     } catch (const MetadataIoError &error) {
         std::fprintf(stderr, "saml-glovebox: %s\n", error.message.c_str());
         return 1;

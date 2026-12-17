@@ -160,15 +160,13 @@ void log_max_requests(int64_t requests) {
     write_log(json::max_requests_log_line(head("info"), {.requests = requests}));
 }
 
-void log_metadata_sign(const std::string &output, const std::string &sha256,
-                       const std::vector<std::string> &conforms_to,
+void log_metadata_sign(const std::string &sha256, const std::vector<std::string> &conforms_to,
                        const std::string &valid_until) {
     std::vector<std::string> valid_conforms_to;
     for (const std::string &profile : conforms_to) {
         valid_conforms_to.push_back(valid_utf8(profile));
     }
     write_log(json::metadata_sign_log_line(head("info"), {
-                                                             .output = valid_utf8(output),
                                                              .sha256 = valid_utf8(sha256),
                                                              .conforms_to = valid_conforms_to,
                                                              .valid_until = valid_utf8(valid_until),
