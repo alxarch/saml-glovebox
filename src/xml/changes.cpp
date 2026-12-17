@@ -221,14 +221,14 @@ void put_root_signature(xmlDoc *document, xmlNode *signature) {
     xmlAddChild(root.raw, signature);
 }
 
-
 // The SAML 2.0 role element of `role` in `document`, or MISSING.
 static Node role_element_for(xmlDoc *document, Role role) {
-    const Name wanted =
-        role == Role::IDP ? MD.IDPSSODescriptor : MD.SPSSODescriptor;
+    const Name wanted = role == Role::IDP ? MD.IDPSSODescriptor : MD.SPSSODescriptor;
     for (Node child : root_of(document).children(wanted)) {
-        std::string protocols =
-            child.attr("protocolSupportEnumeration").transform(trim).transform(copy_text).value_or("");
+        std::string protocols = child.attr("protocolSupportEnumeration")
+                                    .transform(trim)
+                                    .transform(copy_text)
+                                    .value_or("");
         for (const std::string &word : split_words(protocols)) {
             if (word == NS_SAMLP) {
                 return child;
@@ -245,8 +245,7 @@ static xmlNode *ensure_role_extensions(xmlDoc *document, Node parent) {
     if (existing.has_value()) {
         return existing.value().raw;
     }
-    xmlNode *extensions =
-        xmlNewDocNode(document, parent.raw->ns, BAD_CAST "Extensions", nullptr);
+    xmlNode *extensions = xmlNewDocNode(document, parent.raw->ns, BAD_CAST "Extensions", nullptr);
     if (extensions == nullptr) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
@@ -307,8 +306,7 @@ void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::s
         };
     }
     xmlNode *extensions = ensure_role_extensions(document, role_element);
-    XmlNodeOwner claim_owner(
-        xmlNewDocNode(document, nullptr, BAD_CAST "ConformsTo", nullptr));
+    XmlNodeOwner claim_owner(xmlNewDocNode(document, nullptr, BAD_CAST "ConformsTo", nullptr));
     if (claim_owner == nullptr) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,

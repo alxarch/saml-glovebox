@@ -577,7 +577,6 @@ std::vector<Profile> peer_metadata_conformance(xml::Node root, const RoleDescrip
     return {Profile::WEB_SSO};
 }
 
-
 // The force_authn_since requirement of a solicited request, or nullptr for an unsolicited
 // request.
 static const std::optional<std::string> *force_authn_since_of(const Requirement &requirement) {
