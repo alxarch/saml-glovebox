@@ -486,6 +486,11 @@ modes. It keeps long-running processes for each mode and sends one request for e
 - Complete the Python PoC as the reference host for the whole host boundary. It does
   conditional downloads, parallel feed verification, selection, channel releases,
   manifests, logo normalization, retention and pruning.
+- Split the host into three `uv` scripts by capability. `prepare.py` does fetch and
+  verify with `httpx` and no publisher key setting. `publish.py` reads verified CAS
+  bodies and starts only `publish` mode processes. `images.py` downloads or decodes
+  local sources, uses a command or local-filesystem `imgproxy`, and writes the logos
+  artifact. The common artifact contract is in `saml_glovebox.publication`.
 - Do not port the flow to `projects/mdx/publish`. The PoC is the reference host.
 - End the PoC at the artifact directory. It writes immutable channel releases, normalized
   logos and index files under `out`. A separate process packages those directories into

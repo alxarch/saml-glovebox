@@ -12,12 +12,16 @@ dependencies = [
 postgres = [
     "psycopg[binary]>=3.2,<4",
 ]
+publish = [
+    "httpx>=0.28,<1",
+]
 
 [dependency-groups]
 dev = [
     "pytest>=8.4.1",
     "black>=25.1.0",
     "isort>=6.0.1",
+    "httpx>=0.28,<1",
 ]
 
 [build-system]
