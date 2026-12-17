@@ -128,21 +128,21 @@ std::string signature_fragment(const std::string &reference_id, const std::strin
     if (transforms.has_value() && !transforms.value().empty()) {
         mutations.push_back({
             .action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = "//ds:Reference/ds:Transforms",
+            .xpath = {"//ds:Reference/ds:Transforms"},
             .fragment = transforms.value(),
         });
     }
     if (!more_references.empty()) {
         mutations.push_back({
             .action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = "//ds:Signature/ds:SignedInfo",
+            .xpath = {"//ds:Signature/ds:SignedInfo"},
             .fragment = more_references,
         });
     }
     if (!more.empty()) {
         mutations.push_back({
             .action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = "//ds:Signature",
+            .xpath = {"//ds:Signature"},
             .fragment = more,
         });
     }
@@ -176,7 +176,7 @@ std::string signed_element(const std::string &id, const std::vector<std::string>
         if (!signature.empty()) {
             mutations.push_back({
                 .action = XmlMutation::Action::APPEND_FRAGMENT,
-                .xpath = "//Signed",
+                .xpath = {"//Signed"},
                 .fragment = signature,
             });
         }
@@ -184,7 +184,7 @@ std::string signed_element(const std::string &id, const std::vector<std::string>
     if (!text.empty()) {
         mutations.push_back({
             .action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = "//Signed",
+            .xpath = {"//Signed"},
             .fragment = text,
         });
     }
@@ -198,7 +198,7 @@ std::string signed_extensions(const std::vector<std::string> &elements) {
     for (const std::string &element : elements) {
         mutations.push_back({
             .action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = "//samlp:Extensions",
+            .xpath = {"//samlp:Extensions"},
             .fragment = element,
         });
     }
@@ -361,7 +361,7 @@ std::string padded_message(size_t size) {
     const size_t comment_size = size - document.size() - 7;
     const XmlMutation mutation = {
         .action = XmlMutation::Action::INSERT_COMMENT_BEFORE,
-        .xpath = "/samlp:Response/samlp:Status",
+        .xpath = {"/samlp:Response/samlp:Status"},
         .value = std::string(comment_size, 'x'),
     };
     apply_xml_mutations(padded.get(), {mutation});

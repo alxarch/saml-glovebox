@@ -67,15 +67,14 @@ void register_namespaces(xmlXPathContext *context) {
 }
 
 std::vector<xmlNode *> evaluate(xmlDoc *document, const XPath &xpath) {
-    const std::string expression(xpath.expression);
     XPathContext context(xmlXPathNewContext(document));
     if (context == nullptr) {
         throw std::runtime_error("cannot make an XPath context");
     }
     register_namespaces(context.get());
-    XPathObject object(xmlXPathEvalExpression(BAD_CAST expression.c_str(), context.get()));
+    XPathObject object(xmlXPathEvalExpression(BAD_CAST xpath.expression.c_str(), context.get()));
     if (object == nullptr) {
-        throw std::runtime_error("the XPath is not valid: " + expression);
+        throw std::runtime_error("the XPath is not valid: " + xpath.expression);
     }
     if (object->nodesetval == nullptr) {
         return {};
@@ -85,7 +84,7 @@ std::vector<xmlNode *> evaluate(xmlDoc *document, const XPath &xpath) {
         xmlNode *node = object->nodesetval->nodeTab[static_cast<size_t>(index)];
         if (node == nullptr || node->type != XML_ELEMENT_NODE) {
             throw std::runtime_error("the XPath selects a node that is not an element: " +
-                                     expression);
+                                     xpath.expression);
         }
         nodes.push_back(node);
     }
@@ -93,9 +92,9 @@ std::vector<xmlNode *> evaluate(xmlDoc *document, const XPath &xpath) {
 }
 
 xmlNode *only_node(xmlDoc *document, const XmlMutation &mutation) {
-    const std::vector<xmlNode *> nodes = evaluate(document, XPath{.expression = mutation.xpath});
+    const std::vector<xmlNode *> nodes = evaluate(document, mutation.xpath);
     if (nodes.size() != 1) {
-        throw std::runtime_error("the XPath \"" + mutation.xpath + "\" matched " +
+        throw std::runtime_error("the XPath \"" + mutation.xpath.expression + "\" matched " +
                                  std::to_string(nodes.size()) + " elements, expected 1");
     }
     return nodes.front();

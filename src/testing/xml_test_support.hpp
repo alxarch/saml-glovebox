@@ -12,9 +12,9 @@
 #include "../xml/doc.hpp"
 #include "../xml/writer.hpp"
 
-// An XPath expression for an XML test helper. It is a view of the expression.
+// An XPath expression for an XML test helper.
 struct XPath {
-    std::string_view expression;
+    std::string expression;
 };
 
 // One change of an XML test document. The fields that an action does not use are empty.
@@ -38,7 +38,7 @@ struct XmlMutation {
         INSERT_PROCESSING_INSTRUCTION_BEFORE,
     };
     Action action;
-    std::string xpath;
+    XPath xpath;
     std::string name;
     std::string value;
     // The XML fragment of an insertion or replacement. Use the XML raw string delimiter:

@@ -23,7 +23,7 @@ static std::string append_response_content(const std::string &response,
                                            const std::string &content) {
     const XmlMutation mutation = {
         .action = XmlMutation::Action::APPEND_FRAGMENT,
-        .xpath = "/samlp:Response",
+        .xpath = {"/samlp:Response"},
         .fragment = content,
     };
     return mutate_test_xml(response, {mutation});
@@ -178,13 +178,13 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signed element removal reasons") {
         {"signed element with a long ID",
          {{
               .action = Action::SET_ATTRIBUTE,
-              .xpath = "//Signed",
+              .xpath = {"//Signed"},
               .name = "ID",
               .value = long_id,
           },
           {
               .action = Action::SET_ATTRIBUTE,
-              .xpath = "//ds:Reference",
+              .xpath = {"//ds:Reference"},
               .name = "URI",
               .value = "#" + long_id,
           }},
@@ -193,7 +193,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signed element removal reasons") {
         {"XPointer expression",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "//ds:Reference",
+             .xpath = {"//ds:Reference"},
              .name = "URI",
              .value = "#xpointer(//*[count(//*)&gt;0])",
          }},
@@ -202,7 +202,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signed element removal reasons") {
         {"200 transforms",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "//ds:Transforms",
+             .xpath = {"//ds:Transforms"},
              .fragment = two_hundred_transforms,
          }},
          SignatureReason::NOT_PERMITTED,
@@ -210,7 +210,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signed element removal reasons") {
         {"manifest with 200 references",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "//ds:Signature",
+             .xpath = {"//ds:Signature"},
              .fragment = manifest,
          }},
          SignatureReason::NOT_PERMITTED,
@@ -218,7 +218,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signed element removal reasons") {
         {"200 references in a signature",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "//ds:Signature/ds:SignedInfo",
+             .xpath = {"//ds:Signature/ds:SignedInfo"},
              .fragment = one_hundred_ninety_nine_references,
          }},
          SignatureReason::WRONG_REFERENCE,

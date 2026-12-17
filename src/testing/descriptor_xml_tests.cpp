@@ -108,7 +108,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::INSERT_BEFORE_FRAGMENT,
-             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat",
+             .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat"},
              .fragment = R"XML(
              <md:ManageNameIDService
                  Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
@@ -120,7 +120,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
+             .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor"},
              .name = "errorURL",
              .value = "https://e/",
          }},
@@ -129,7 +129,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::APPEND_TEXT,
-             .xpath = "/md:EntityDescriptor/md:Organization",
+             .xpath = {"/md:EntityDescriptor/md:Organization"},
              .value = "text",
          }},
          {.error = "descriptor-XML-01"}},
@@ -137,7 +137,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_LOCAL_NAME,
-             .xpath = "/md:EntityDescriptor",
+             .xpath = {"/md:EntityDescriptor"},
              .name = "EntitiesDescriptor",
          }},
          {.error = "descriptor-XML-02"}},
@@ -145,14 +145,14 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::DUPLICATE,
-             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
+             .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor"},
          }},
          {.error = "descriptor-XML-03"}},
         {"SP with all members / another role descriptor",
          descriptor_sp_all_members,
          {{
              .action = Action::INSERT_AFTER_FRAGMENT,
-             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
+             .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor"},
              .fragment = R"XML(
              <md:AttributeAuthorityDescriptor
                  protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"/>
@@ -163,7 +163,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
+             .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor"},
              .name = "protocolSupportEnumeration",
              .value = "urn:oasis:names:tc:SAML:2.0:protocol "
                       "urn:oasis:names:tc:SAML:1.1:protocol",
@@ -173,7 +173,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "(//md:SingleLogoutService)[1]",
+             .xpath = {"(//md:SingleLogoutService)[1]"},
              .name = "Binding",
              .value = "urn:oasis:names:tc:SAML:2.0:bindings:SOAP",
          }},
@@ -182,7 +182,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "//md:KeyDescriptor/ds:KeyInfo",
+             .xpath = {"//md:KeyDescriptor/ds:KeyInfo"},
              .fragment = R"XML(<ds:KeyName>a</ds:KeyName>)XML",
          }},
          {.error = "descriptor-XML-05"}},
@@ -190,7 +190,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_TEXT,
-             .xpath = R"(//md:ServiceName[@xml:lang='en'])",
+             .xpath = {R"(//md:ServiceName[@xml:lang='en'])"},
              .value = " Example service",
          }},
          {.error = "descriptor-XML-06"}},
@@ -198,7 +198,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
+             .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor"},
              .name = "AuthnRequestsSigned",
              .value = "yes",
          }},
@@ -207,7 +207,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "(//md:AssertionConsumerService)[2]",
+             .xpath = {"(//md:AssertionConsumerService)[2]"},
              .name = "index",
              .value = "+1",
          }},
@@ -216,7 +216,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/md:EntityDescriptor",
+             .xpath = {"/md:EntityDescriptor"},
              .name = "validUntil",
              .value = "2030-01-01T00:00:00.5Z",
          }},
@@ -225,7 +225,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::REMOVE_ATTRIBUTE,
-             .xpath = "//md:ServiceName",
+             .xpath = {"//md:ServiceName"},
              .name = "xml:lang",
          }},
          {.error = "descriptor-XML-08"}},
@@ -233,7 +233,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/md:EntityDescriptor/md:Organization",
+             .xpath = {"/md:EntityDescriptor/md:Organization"},
              .name = "xml:space",
              .value = "preserve",
          }},
@@ -242,7 +242,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "(//md:AssertionConsumerService)[2]",
+             .xpath = {"(//md:AssertionConsumerService)[2]"},
              .name = "isDefault",
              .value = "true",
          }},
@@ -251,7 +251,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_TEXT,
-             .xpath = "(//ext:L4Text)[1]",
+             .xpath = {"(//ext:L4Text)[1]"},
              .value = "md:Name",
          }},
          {.error = "descriptor-XML-12"}},
@@ -259,28 +259,28 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::CLEAR_CHILDREN,
-             .xpath = "/md:EntityDescriptor/md:Extensions",
+             .xpath = {"/md:EntityDescriptor/md:Extensions"},
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / an empty md:Extensions of the role",
          descriptor_sp_all_members,
          {{
              .action = Action::CLEAR_CHILDREN,
-             .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:Extensions",
+             .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor/md:Extensions"},
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / an empty mdattr:EntityAttributes",
          descriptor_sp_all_members,
          {{
              .action = Action::CLEAR_CHILDREN,
-             .xpath = "//mdattr:EntityAttributes",
+             .xpath = {"//mdattr:EntityAttributes"},
          }},
          {.error = "descriptor-XML-01"}},
         {"SP with all members / a processing instruction",
          descriptor_sp_all_members,
          {{
              .action = Action::INSERT_PROCESSING_INSTRUCTION_BEFORE,
-             .xpath = "/md:EntityDescriptor/md:Organization/md:OrganizationName",
+             .xpath = {"/md:EntityDescriptor/md:Organization/md:OrganizationName"},
              .name = "target",
              .value = "data",
          }},
@@ -289,7 +289,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "(//saml:AttributeValue)[1]",
+             .xpath = {"(//saml:AttributeValue)[1]"},
              .name = "xsi:nil",
              .value = "true",
          }},
@@ -298,7 +298,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "(//md:AssertionConsumerService)[2]",
+             .xpath = {"(//md:AssertionConsumerService)[2]"},
              .name = "index",
              .value = "0",
          }},
@@ -307,19 +307,19 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
               .action = Action::SET_ATTRIBUTE,
-              .xpath = "/md:EntityDescriptor/md:SPSSODescriptor",
+              .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor"},
               .name = "AuthnRequestsSigned",
               .value = " 1 ",
           },
           {
               .action = Action::SET_ATTRIBUTE,
-              .xpath = "(//md:AssertionConsumerService)[2]",
+              .xpath = {"(//md:AssertionConsumerService)[2]"},
               .name = "index",
               .value = " 1 ",
           },
           {
               .action = Action::SET_ATTRIBUTE,
-              .xpath = "(//md:AssertionConsumerService)[2]",
+              .xpath = {"(//md:AssertionConsumerService)[2]"},
               .name = "Location",
               .value = " https://sp.example.org/acs/2 ",
           }},
@@ -328,7 +328,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "(//md:AssertionConsumerService)[2]",
+             .xpath = {"(//md:AssertionConsumerService)[2]"},
              .name = "isDefault",
              .value = "false",
          }},
@@ -337,7 +337,7 @@ TEST_CASE("descriptor XML cases") {
          descriptor_sp_all_members,
          {{
              .action = Action::SET_TEXT,
-             .xpath = R"(//mdui:Keywords[@xml:lang='en'])",
+             .xpath = {R"(//mdui:Keywords[@xml:lang='en'])"},
              .value = " example\n\tresearch+data ",
          }},
          {}},
@@ -377,7 +377,7 @@ TEST_CASE("descriptor XML errors keep the XML path and the wrapped rule") {
 
     const XmlMutation unknown_element = {
         .action = Action::INSERT_BEFORE_FRAGMENT,
-        .xpath = "/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat",
+        .xpath = {"/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat"},
         .fragment = R"XML(
             <md:ManageNameIDService
                 Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
@@ -401,7 +401,7 @@ TEST_CASE("descriptor XML errors keep the XML path and the wrapped rule") {
 
     const XmlMutation duplicate_index = {
         .action = Action::SET_ATTRIBUTE,
-        .xpath = "(//md:AssertionConsumerService)[2]",
+        .xpath = {"(//md:AssertionConsumerService)[2]"},
         .name = "index",
         .value = "0",
     };
