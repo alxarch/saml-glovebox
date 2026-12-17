@@ -1086,7 +1086,7 @@
           "required": false,
           "schema": {
             "type": "string",
-            "description": "Opaque text that the peer sends back.",
+            "description": "Opaque text that the peer sends back. The process limits it to 80 UTF-8 bytes; `maxLength` is a character bound.",
             "maxLength": 80
           }
         },
@@ -1201,7 +1201,8 @@
             "description": "The assertions.",
             "items": {
               "$ref": "#/components/schemas/AssertionInput"
-            }
+            },
+            "maxItems": 256
           }
         },
         {
@@ -1213,7 +1214,8 @@
             "description": "Elements.",
             "items": {
               "$ref": "#/components/schemas/Element"
-            }
+            },
+            "maxItems": 256
           }
         }
       ],
@@ -1344,8 +1346,11 @@
             "type": "array",
             "description": "`SessionIndex` values.",
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "maxItems": 256
           }
         },
         {
@@ -1354,7 +1359,9 @@
           "required": false,
           "schema": {
             "type": "string",
-            "description": "`Reason` URI."
+            "description": "`Reason` URI.",
+            "minLength": 1,
+            "maxLength": 2048
           }
         },
         {
@@ -1371,7 +1378,7 @@
           "required": false,
           "schema": {
             "type": "string",
-            "description": "Opaque text that the peer sends back.",
+            "description": "Opaque text that the peer sends back. The process limits it to 80 UTF-8 bytes; `maxLength` is a character bound.",
             "maxLength": 80
           }
         }
@@ -1485,7 +1492,7 @@
           "required": false,
           "schema": {
             "type": "string",
-            "description": "Opaque text that the peer sends back.",
+            "description": "Opaque text that the peer sends back. The process limits it to 80 UTF-8 bytes; `maxLength` is a character bound.",
             "maxLength": 80
           }
         }
@@ -2226,7 +2233,8 @@
                 "name",
                 "value"
               ]
-            }
+            },
+            "maxItems": 256
           },
           "children": {
             "type": "array",
@@ -2241,7 +2249,8 @@
                   "$ref": "#/components/schemas/Element"
                 }
               ]
-            }
+            },
+            "maxItems": 100000
           }
         },
         "required": [
@@ -2257,23 +2266,32 @@
           "value": {
             "type": "string",
             "description": "The identifier. White space at the start and the end is removed. A comment in the XML text cannot split it.",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 2048
           },
           "format": {
             "type": "string",
-            "description": "The `Format` URI, for example `urn:oasis:names:tc:SAML:2.0:nameid-format:persistent`."
+            "description": "The `Format` URI, for example `urn:oasis:names:tc:SAML:2.0:nameid-format:persistent`.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "name_qualifier": {
             "type": "string",
-            "description": "`NameQualifier`: usually the entity ID of the identity provider."
+            "description": "`NameQualifier`: usually the entity ID of the identity provider.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "sp_name_qualifier": {
             "type": "string",
-            "description": "`SPNameQualifier`: usually the entity ID of the service provider."
+            "description": "`SPNameQualifier`: usually the entity ID of the service provider.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "sp_provided_id": {
             "type": "string",
-            "description": "`SPProvidedID`."
+            "description": "`SPProvidedID`.",
+            "minLength": 1,
+            "maxLength": 2048
           }
         },
         "required": [
@@ -2361,22 +2379,28 @@
           "name": {
             "type": "string",
             "description": "`Name`, for example `urn:oid:1.3.6.1.4.1.5923.1.1.1.6`.",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 2048
           },
           "name_format": {
             "type": "string",
-            "description": "`NameFormat`."
+            "description": "`NameFormat`.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "friendly_name": {
             "type": "string",
-            "description": "`FriendlyName`. It is a hint for a person. Do not use it to select an attribute."
+            "description": "`FriendlyName`. It is a hint for a person. Do not use it to select an attribute.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "values": {
             "type": "array",
             "description": "The values in document order.",
             "items": {
               "$ref": "#/components/schemas/AttributeValue"
-            }
+            },
+            "maxItems": 100000
           }
         },
         "required": [
@@ -2391,25 +2415,33 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "The top-level status code URI. `urn:oasis:names:tc:SAML:2.0:status:Success` is success."
+            "description": "The top-level status code URI. `urn:oasis:names:tc:SAML:2.0:status:Success` is success.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "sub_codes": {
             "type": "array",
             "description": "The status codes in the top-level code, from the outer one to the inner one.",
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 100000
           },
           "message": {
             "type": "string",
-            "description": "`StatusMessage`: text from the peer. It is not safe to show as HTML."
+            "description": "`StatusMessage`: text from the peer. It is not safe to show as HTML.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "detail": {
             "type": "array",
             "description": "The content of `StatusDetail`.",
             "items": {
               "$ref": "#/components/schemas/Element"
-            }
+            },
+            "maxItems": 100000
           }
         },
         "required": [
@@ -2513,18 +2545,23 @@
         "properties": {
           "class_ref": {
             "type": "string",
-            "description": "`AuthnContextClassRef`."
+            "description": "`AuthnContextClassRef`.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "decl_ref": {
             "type": "string",
-            "description": "`AuthnContextDeclRef`."
+            "description": "`AuthnContextDeclRef`.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "authenticating_authorities": {
             "type": "array",
             "description": "`AuthenticatingAuthority`: the identity providers before this one, for a proxy.",
             "items": {
               "$ref": "#/components/schemas/EntityId"
-            }
+            },
+            "maxItems": 100000
           }
         }
       },
@@ -2683,11 +2720,15 @@
         "properties": {
           "format": {
             "type": "string",
-            "description": "The name ID format that the requester wants."
+            "description": "The name ID format that the requester wants.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "sp_name_qualifier": {
             "type": "string",
-            "description": "`SPNameQualifier`."
+            "description": "`SPNameQualifier`.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "allow_create": {
             "type": "boolean",
@@ -2714,15 +2755,21 @@
             "type": "array",
             "description": "`AuthnContextClassRef` values.",
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 100000
           },
           "decl_refs": {
             "type": "array",
             "description": "`AuthnContextDeclRef` values.",
             "items": {
-              "type": "string"
-            }
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 100000
           }
         }
       },
@@ -2734,7 +2781,8 @@
           "proxy_count": {
             "type": "integer",
             "description": "`ProxyCount`.",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 1000
           },
           "idp_list": {
             "type": "array",
@@ -2749,7 +2797,9 @@
                 },
                 "name": {
                   "type": "string",
-                  "description": "`Name`."
+                  "description": "`Name`.",
+                  "minLength": 1,
+                  "maxLength": 2048
                 },
                 "loc": {
                   "description": "`Loc`.",
@@ -2765,14 +2815,16 @@
               "required": [
                 "provider_id"
               ]
-            }
+            },
+            "maxItems": 100000
           },
           "requester_ids": {
             "type": "array",
             "description": "`RequesterID` values.",
             "items": {
               "$ref": "#/components/schemas/EntityId"
-            }
+            },
+            "maxItems": 100000
           }
         }
       },
@@ -3051,7 +3103,9 @@
                   },
                   "address": {
                     "type": "string",
-                    "description": "`Address`."
+                    "description": "`Address`.",
+                    "minLength": 1,
+                    "maxLength": 256
                   }
                 }
               }
@@ -3085,8 +3139,11 @@
                   "description": "One `AudienceRestriction`.",
                   "items": {
                     "$ref": "#/components/schemas/EntityId"
-                  }
-                }
+                  },
+                  "maxItems": 256,
+                  "minItems": 1
+                },
+                "maxItems": 256
               },
               "one_time_use": {
                 "type": "boolean",
@@ -3100,14 +3157,16 @@
                   "count": {
                     "type": "integer",
                     "description": "`Count`.",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 1000
                   },
                   "audiences": {
                     "type": "array",
                     "description": "Audiences.",
                     "items": {
                       "$ref": "#/components/schemas/EntityId"
-                    }
+                    },
+                    "maxItems": 256
                   }
                 }
               }
@@ -3126,12 +3185,15 @@
                 },
                 "session_index": {
                   "type": "string",
-                  "description": "`SessionIndex`. Default: a new random value."
+                  "description": "`SessionIndex`. Default: a new random value.",
+                  "minLength": 1,
+                  "maxLength": 256
                 },
                 "session_lifetime_seconds": {
                   "type": "integer",
                   "description": "`SessionNotOnOrAfter` is the present time plus this value. Default: absent.",
-                  "minimum": 1
+                  "minimum": 1,
+                  "maximum": 31536000
                 },
                 "context": {
                   "description": "`AuthnContext`. With no `class_ref` and no `decl_ref` the class is `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified`. `class_ref` and `decl_ref` cannot both be given.",
@@ -3148,11 +3210,15 @@
                   "properties": {
                     "address": {
                       "type": "string",
-                      "description": "`Address`."
+                      "description": "`Address`.",
+                      "minLength": 1,
+                      "maxLength": 256
                     },
                     "dns_name": {
                       "type": "string",
-                      "description": "`DNSName`."
+                      "description": "`DNSName`.",
+                      "minLength": 1,
+                      "maxLength": 256
                     }
                   }
                 }
@@ -3160,14 +3226,16 @@
               "required": [
                 "authn_instant"
               ]
-            }
+            },
+            "maxItems": 256
           },
           "attributes": {
             "type": "array",
             "description": "The attributes, in one `AttributeStatement`.",
             "items": {
               "$ref": "#/components/schemas/Attribute"
-            }
+            },
+            "maxItems": 256
           }
         },
         "required": [
@@ -3306,7 +3374,9 @@
           },
           "provider_name": {
             "type": "string",
-            "description": "`ProviderName`."
+            "description": "`ProviderName`.",
+            "minLength": 1,
+            "maxLength": 2048
           },
           "name_id_policy": {
             "$ref": "#/components/schemas/NameIdPolicy"
@@ -3328,19 +3398,22 @@
           "attribute_consuming_service_index": {
             "type": "integer",
             "description": "`AttributeConsumingServiceIndex`.",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 65535
           },
           "assertion_consumer_service_index": {
             "type": "integer",
             "description": "The index of the assertion consumer service of the settings that gets the response. Default: the default one.",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 65535
           },
           "extensions": {
             "type": "array",
             "description": "The content of `Extensions`. Elements of the XML Signature and XML Encryption namespaces are refused. An element of the eIDAS namespace is refused: use `eidas`.",
             "items": {
               "$ref": "#/components/schemas/Element"
-            }
+            },
+            "maxItems": 256
           },
           "eidas": {
             "description": "The eIDAS extension of the request. It is necessary for an eIDAS peer and refused for another profile. The process writes `eidas:SPType` from this member or from the SP metadata, and `eidas:RequestedAttributes` from `requested_attributes`.",
@@ -3370,7 +3443,8 @@
             "minItems": 1,
             "items": {
               "$ref": "#/components/schemas/EidasRequestedAttribute"
-            }
+            },
+            "maxItems": 256
           }
         }
       },
@@ -5398,10 +5472,12 @@
             "maxLength": 2048
           },
           "force_authn_since": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "description": "A time in UTC. Each AuthnInstant of the response must be at or after it (saml2int SDP-IDP07). The caller takes the value from the `issue_instant` member of the JSON result of its `authn_request.create` call. The caller does not read the SAML XML. Omit the member when the caller did not ask for `force_authn`: then there is no freshness check."
+            "description": "A time in UTC. Each AuthnInstant of the response must be at or after it (saml2int SDP-IDP07). The caller takes the value from the `issue_instant` member of the JSON result of its `authn_request.create` call. The caller does not read the SAML XML. Omit the member when the caller did not ask for `force_authn`: then there is no freshness check.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              }
+            ]
           },
           "authn_context": {
             "$ref": "#/components/schemas/AuthnContextRequirement"
@@ -5414,7 +5490,8 @@
               "minLength": 1,
               "maxLength": 2048
             },
-            "description": "Each attribute name must be present in an assertion (`eidas-2.4.2-required-attribute`)."
+            "description": "Each attribute name must be present in an assertion (`eidas-2.4.2-required-attribute`).",
+            "maxItems": 256
           }
         }
       },
@@ -5454,7 +5531,8 @@
               "minLength": 1,
               "maxLength": 2048
             },
-            "description": "Each attribute name must be present in an assertion (`eidas-2.4.2-required-attribute`)."
+            "description": "Each attribute name must be present in an assertion (`eidas-2.4.2-required-attribute`).",
+            "maxItems": 256
           }
         }
       },
@@ -5482,7 +5560,8 @@
               "maxLength": 2048
             },
             "minItems": 1,
-            "description": "The authentication context classes that the response can prove."
+            "description": "The authentication context classes that the response can prove.",
+            "maxItems": 256
           }
         }
       },

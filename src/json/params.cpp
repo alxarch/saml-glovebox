@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "../limits.hpp"
+
 namespace json {
 
 // ---- The refusals ----
@@ -145,7 +147,11 @@ std::vector<yyjson_val *> expect_items(yyjson_val *value, std::string_view name)
     if (!yyjson_is_arr(value)) {
         throw wrong_type("a list", name);
     }
-    return items_of(value);
+    std::vector<yyjson_val *> items = items_of(value);
+    if (items.size() > MAX_PARAM_ITEMS) {
+        throw too_many_items(name);
+    }
+    return items;
 }
 
 std::vector<std::string> expect_texts(yyjson_val *value, std::string_view name, size_t max_bytes) {

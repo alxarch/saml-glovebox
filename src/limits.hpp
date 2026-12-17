@@ -86,6 +86,8 @@ const size_t MAX_ENTITY_ID_BYTES = 1024;
 const size_t MAX_RELAY_STATE_BYTES = 80;
 // The bytes that a URI or a name in a request can have.
 const size_t MAX_PARAM_TEXT_BYTES = 2048;
+// The items that one list parameter can have.
+const size_t MAX_PARAM_ITEMS = 256;
 // The element names that one metadata.describe request can give. The selection compares
 // each element of md:Extensions with each name.
 const size_t MAX_EXTENSION_NAMES = 64;
