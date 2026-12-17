@@ -134,7 +134,7 @@ The method:
 
 The method also removes an existing conformance claim and writes the computed peer
 metadata conformance claim for each SAML 2.0 role. The claim is `sg:ConformsTo` in the role
-`md:Extensions` (namespace `urn:saml-glovebox:metadata:profiles:1`, `version="1"`, one or
+`md:Extensions` (namespace `urn:saml-glovebox:metadata:1`, `version="1"`, one or
 two `sg:Profile` children: `web_sso`, `saml2int`, `eidas`, or `saml2int` then `eidas`).
 The same list is in each role object of the facts JSON `conforms_to`.
 

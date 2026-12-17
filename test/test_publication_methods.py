@@ -191,7 +191,7 @@ class MetadataModeTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(descriptor_json))
         with open(descriptor_json) as file:
             facts = json.load(file)
-        self.assertEqual(facts["version"], 3)
+        self.assertEqual(facts["version"], 2)
         self.assertEqual(facts["protocol"], "saml")
         self.assertEqual(facts["entity_id"], line["entity_id"])
         with open(os.path.join(bundle, "verified.json")) as file:
@@ -476,14 +476,14 @@ class PublishModeTest(unittest.TestCase):
         self.assertIsNotNone(xml.find(f"{{{DS}}}Signature"))
         claim = xml.find(
             f".//{{{MD}}}IDPSSODescriptor/{{{MD}}}Extensions/"
-            f"{{urn:saml-glovebox:metadata:profiles:1}}ConformsTo"
+            f"{{urn:saml-glovebox:metadata:1}}ConformsTo"
         )
         self.assertIsNotNone(claim)
         self.assertEqual(claim.get("version"), "1")
         values = [
             item.text
             for item in claim.findall(
-                "{urn:saml-glovebox:metadata:profiles:1}Profile"
+                "{urn:saml-glovebox:metadata:1}Profile"
             )
         ]
         self.assertEqual(values, ["saml2int"])
@@ -497,7 +497,7 @@ class PublishModeTest(unittest.TestCase):
         with open(descriptor) as file:
             text = file.read()
         old = (
-            '<md:Extensions><sg:ConformsTo xmlns:sg="urn:saml-glovebox:metadata:profiles:1"'
+            '<md:Extensions><sg:ConformsTo xmlns:sg="urn:saml-glovebox:metadata:1"'
             ' version="1"><sg:Profile>eidas</sg:Profile></sg:ConformsTo></md:Extensions>'
         )
         text = text.replace("</md:IDPSSODescriptor>", old + "</md:IDPSSODescriptor>")

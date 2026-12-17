@@ -99,8 +99,8 @@ both roles, compute the value for each role. A single entity-level value is the
 intersection of the roles.
 
 Changing `entity.schema.json` and `entities/<sha1>.json` changes the entity file
-shape. `entity_file.hpp` has `ENTITY_FILE_VERSION = 2`; the new shape needs version
-3 and a store path or migration for the new files.
+shape. The change can be made in entity file version 2: this repository makes no
+backwards-compatibility promise for the entity file shape.
 
 ### XML representation
 
@@ -152,7 +152,7 @@ Put a custom element in `md:Extensions` of each role descriptor:
 
 ```xml
 <md:Extensions>
-  <sg:Profiles xmlns:sg="urn:saml-glovebox:metadata:profiles:1">
+  <sg:Profiles xmlns:sg="urn:saml-glovebox:metadata:1">
     <sg:Profile>saml2int</sg:Profile>
     <sg:Profile>eidas</sg:Profile>
   </sg:Profiles>
@@ -361,11 +361,11 @@ It means each descriptor passes both peer rule sets after signing.
 
 ## Concrete descriptor claim examples
 
-JSON role object in `entities/<sha1>.json` (entity schema version 3):
+JSON role object in `entities/<sha1>.json` (entity schema version 2):
 
 ```json
 {
-  "version": 3,
+  "version": 2,
   "protocol": "saml",
   "entity_id": "https://idp.example.eu/idp",
   "idp": {
@@ -416,8 +416,7 @@ a re-sign.
 ## Recommendation
 
 1. Encode conformance in the published descriptor itself:
-   - add `conforms_to` to the JSON entity facts (with an entity schema version
-     change);
+   - add `conforms_to` to the JSON entity facts in entity schema version 2;
    - add a signed XML claim in each role's `md:Extensions`, using
      `mdattr:EntityAttributes` with a dedicated attribute URI or a dedicated
      extension element.

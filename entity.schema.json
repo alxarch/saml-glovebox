@@ -24,8 +24,8 @@
   ],
   "properties": {
     "version": {
-      "description": "The version of this shape. It is also the number in the name of the file in the store (entity-3.json).",
-      "const": 3
+      "description": "The version of this shape. It is also the number in the name of the file in the store (entity-2.json).",
+      "const": 2
     },
     "protocol": {
       "description": "The protocol of the entity, the word of `protocol` of the descriptor. A file of another protocol has another word and its own members.",
