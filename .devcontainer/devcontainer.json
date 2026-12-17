@@ -8,6 +8,10 @@
   "workspaceMount": "source=${localWorkspaceFolder},target=/project,type=bind",
   "workspaceFolder": "/project",
   "remoteUser": "vscode",
+  "runArgs": [
+    "--cap-add=SYS_PTRACE",
+    "--cap-add=PERFMON"
+  ],
   "remoteEnv": {
     "PYTHONPATH": "/project/python",
     "SAML_GLOVEBOX": "/project/build/saml-glovebox",
