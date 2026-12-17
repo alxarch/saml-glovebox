@@ -137,13 +137,34 @@ A channel is a host publication group. The PoC verifies each unique source one t
 uses the result in each channel that names the source. This gives verify-once reuse in
 multiple publications.
 
+The host writes all artifact files under the configured `out` directory. A separate
+process can package each current channel release and the normalized logos into OCI
+artifacts. The PoC does not push to a registry, and it keeps no registry state.
+
+```text
+<out>/
+  channels/<channel>/manifests/<manifest_id>/...
+  channels/<channel>/current -> manifests/<manifest_id>
+  channels.json
+  logos/                 normalized PNG files
+  logos.json
+```
+
+`channels.json` is the packaging index of the current channel releases. It gives the
+manifest path, ID, digest, validity and entity count of each channel. `logos.json` gives
+each normalized logo path with its source and PNG hashes.
+
+The host keeps only the last `keep_manifests` manifests of each channel. The `prune`
+command removes unreferenced feed bundles, signature bundles and logo sources from the
+CAS. The `publish` and `run` commands do the pruning after they write the channels index.
+
 The PoC also has a separate `images` command for logo work. It reads `logos.jsonl` from
 each current channel release, merges the paths, decodes a data URL or downloads a public
 URL, and calls a configured normalizer command with `{input}` and `{output}` paths. It
-checks the PNG signature and size, writes the PNGs to a separate logos directory and
-keeps image state in `state.json`. A failed image never changes a signed descriptor and
-never blocks a release. The image phase runs outside feed verification and descriptor
-signing.
+checks the PNG signature and size and writes the PNGs to the logos directory. It keeps
+the image state in `images.work/state.json`, not in the logos directory. A failed image
+never changes a signed descriptor and never blocks a release. The image phase runs
+outside feed verification and descriptor signing.
 
 ```sh
 cd python
@@ -152,10 +173,14 @@ uv run python -m saml_glovebox.publish_host images --config publish.toml
 ```
 
 The optional `[images]` table has `work`, `logos`, `normalize`, `max_source_bytes` and
-`max_png_bytes`. The `normalize` command must contain the `{input}` and `{output}` paths.
+`max_png_bytes`. `work` defaults to `images-work` beside the publish file. `logos`
+defaults to `out/logos`. The `normalize` command must contain the `{input}` and
+`{output}` paths.
 
-`python/saml_glovebox/publish_host.py` is a PoC. It stops before the OCI push of the
-release and logos artifacts. It shows the command shapes in
+The PoC does conditional HTTP downloads, parallel feed verification and parallel
+descriptor signing with the `workers` number of processes. It skips a channel when its
+current manifest still has the same selection, signing inputs, source bodies and validity.
+It shows the command shapes and the boundary in
 [docs/agnostic-publish-plan.md](../docs/agnostic-publish-plan.md).
 
 ## Tests
