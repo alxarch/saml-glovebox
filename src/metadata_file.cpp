@@ -135,10 +135,13 @@ MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
     // ..data is a link to the directory of the present version: both are beneath it.
     // RESOLVE_NO_MAGICLINKS: a link of /proc, such as /proc/self/fd/N, is not followed.
     how.resolve = static_cast<std::uint64_t>(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS);
+    errno = 0;
     long opened = syscall(SYS_openat2, directory, name.c_str(), &how, sizeof(how));
     FileDescriptor file;
-    if (opened < 0) {
-        if (errno == ENOSYS) {
+    if (opened < 0 || opened > std::numeric_limits<std::int32_t>::max()) {
+        // Fil-C returns the error value as an unsigned 32-bit value, not -1.
+        int error = errno;
+        if (error == ENOSYS) {
             MetadataFileStatus fallback = open_contained(directory, name, file);
             if (fallback != MetadataFileStatus::OK) {
                 result.status = fallback;
@@ -146,12 +149,9 @@ MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
             }
         } else {
             result.status =
-                errno == ENOENT ? MetadataFileStatus::MISSING : MetadataFileStatus::UNREADABLE;
+                error == ENOENT ? MetadataFileStatus::MISSING : MetadataFileStatus::UNREADABLE;
             return result;
         }
-    } else if (opened > std::numeric_limits<std::int32_t>::max()) {
-        result.status = MetadataFileStatus::UNREADABLE;
-        return result;
     } else {
         file = FileDescriptor(static_cast<std::int32_t>(opened));
     }
