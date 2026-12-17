@@ -34,8 +34,8 @@ from typing import Any
 import httpx
 
 from saml_glovebox.publication import (
-    HostError,
     LOGO_PATH_RE,
+    HostError,
     LogoIndexEntry,
     LogosIndex,
     atomic_write_bytes,
