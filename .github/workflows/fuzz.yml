@@ -31,4 +31,3 @@ jobs:
           build-args: |
             MUTATION_ROUNDS=100000
             MESSAGE_MUTATION_ROUNDS=20000
-          cache-from: type=gha,scope=amd64

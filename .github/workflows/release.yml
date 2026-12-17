@@ -73,7 +73,6 @@ jobs:
           provenance: false
           build-args: VERSION=${{ env.VERSION }}
           outputs: type=local,dest=out
-          cache-from: type=gha,scope=${{ matrix.arch }}
       - name: Name the executable
         run: |
           mkdir dist

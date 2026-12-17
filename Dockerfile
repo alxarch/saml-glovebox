@@ -352,8 +352,8 @@ FROM scratch AS untested
 COPY --from=build /project/build/saml-glovebox /saml-glovebox
 
 # The checks of the sources: `make lint`. They read the code with the headers of the
-# libraries and compile nothing that runs. The build does not need this stage: the CI job
-# `lint` builds it.
+# libraries and compile nothing that runs. The build does not need this stage: run it
+# locally in the dev container.
 #
 # The stage has the compiler and only the headers of the libraries, not the libraries: a
 # machine that has the layers of this stage in a cache does not get the layers of
@@ -378,7 +378,7 @@ COPY src /project/src
 COPY sql /project/sql
 
 # The analyzer on all the files, with the analysis of the code of the templates and with no
-# records (Makefile, `analyze`). The workflow `analyze` builds this stage each night.
+# records (Makefile, `analyze`).
 FROM lint-sources AS analyze
 RUN --network=none make analyze && touch /analyze-passed
 
