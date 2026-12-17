@@ -26,6 +26,7 @@ from harness import (
     key,
     key_descriptor,
     metadata_dir,
+    mode_word,
     signing_and_encryption_key,
     signing_key,
     sp_role,
@@ -89,7 +90,7 @@ def start(*options):
 
 def check(*options):
     return start(
-        "jsonrpc",
+        mode_word(*options),
         "check",
         "--metadata-dir",
         metadata_dir(),

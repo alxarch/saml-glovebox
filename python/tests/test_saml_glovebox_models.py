@@ -186,6 +186,8 @@ CLIENT_FUNCTIONS = {
     "logout_response.create": "create_logout_response",
     "metadata.self": "get_self_metadata",
     "metadata.describe": "describe_metadata",
+    "feed.verify": "verify_feed",
+    "descriptor.sign": "sign_descriptor",
 }
 
 

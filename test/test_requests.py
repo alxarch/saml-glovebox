@@ -315,9 +315,7 @@ class AuthnRequestPostTest(RequestTestCase):
 
     def test_unsigned_encrypted_subject_is_refused(self):
         encrypted = saml.encrypt_bytes("<saml:NameID>alice</saml:NameID>", self.main)
-        subject = (
-            f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
-        )
+        subject = f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
         check_error(
             self,
             self.post(authn_request(content=subject)),
@@ -342,24 +340,18 @@ class AuthnRequestPostTest(RequestTestCase):
 
     def test_signed_encrypted_subject_has_the_identity(self):
         encrypted = saml.encrypt_bytes("<saml:NameID>alice</saml:NameID>", self.main)
-        subject = (
-            f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
-        )
+        subject = f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
         document = sign(
             authn_request(content=subject, signature=signature_template("_q1")),
             self.sp,
             "_q1",
         )
         result = self.result(self.post(document), "authn_request.decode")
-        self.assertEqual(
-            result["signed_request"]["subject_name_id"]["value"], "alice"
-        )
+        self.assertEqual(result["signed_request"]["subject_name_id"]["value"], "alice")
 
     def test_signed_encrypted_subject_that_no_key_decrypts_is_refused(self):
         encrypted = saml.encrypt_bytes("<saml:NameID>alice</saml:NameID>", key("other"))
-        subject = (
-            f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
-        )
+        subject = f"<saml:Subject><saml:EncryptedID>{encrypted}</saml:EncryptedID></saml:Subject>"
         document = sign(
             authn_request(content=subject, signature=signature_template("_q1")),
             self.sp,
@@ -659,7 +651,7 @@ class AuthnRequestPostTest(RequestTestCase):
                     {"message": {"binding": "post", "encoded": "AAAA"}},
                 ),
                 -32601,
-                "role",
+                "method_not_found",
                 1,
             )
             check_error(
@@ -669,7 +661,7 @@ class AuthnRequestPostTest(RequestTestCase):
                     {"message": {"binding": "redirect", "query": "x"}},
                 ),
                 -32601,
-                "role",
+                "method_not_found",
                 1,
             )
 
@@ -1149,7 +1141,10 @@ class LogoutTest(unittest.TestCase):
             answer = process.request(
                 "logout_response.verify",
                 {
-                    "message": {"binding": "post", "encoded": encode(response_document)},
+                    "message": {
+                        "binding": "post",
+                        "encoded": encode(response_document),
+                    },
                     "issuer": IDP,
                     "request_id": "_out1",
                 },

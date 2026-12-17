@@ -638,7 +638,7 @@ class ContentTest(ResponseTestCase):
             (
                 {
                     "conditions": (
-                        f'<saml:Conditions><saml:AudienceRestriction><saml:Audience>{SP}</saml:Audience>'
+                        f"<saml:Conditions><saml:AudienceRestriction><saml:Audience>{SP}</saml:Audience>"
                         "</saml:AudienceRestriction><saml:ProxyRestriction>"
                         "<saml:Audience/></saml:ProxyRestriction></saml:Conditions>"
                     )
@@ -1414,7 +1414,7 @@ class PolicyAndRoleTest(ResponseTestCase):
                     },
                 ),
                 -32601,
-                "role",
+                "method_not_found",
                 1,
             )
         with Process() as process:
@@ -1499,9 +1499,9 @@ class InputRulesTest(ResponseTestCase):
 
     def test_message_type_and_version_are_refused(self):
         document = login_response(login_assertion())
-        logout = document.replace(
-            "<samlp:Response", "<samlp:LogoutResponse"
-        ).replace("</samlp:Response>", "</samlp:LogoutResponse>")
+        logout = document.replace("<samlp:Response", "<samlp:LogoutResponse").replace(
+            "</samlp:Response>", "</samlp:LogoutResponse>"
+        )
         check_error(self, self.verify(logout), -32007, "message_type", 1)
         other_namespace = document.replace(
             "urn:oasis:names:tc:SAML:2.0:protocol", "urn:other"
@@ -1530,17 +1530,13 @@ class InputRulesTest(ResponseTestCase):
             ),
             (
                 "undeclared element prefix",
-                login_response(
-                    login_assertion(), extensions="<undeclared:a/>"
-                ),
+                login_response(login_assertion(), extensions="<undeclared:a/>"),
                 -32002,
                 "not_xml",
             ),
             (
                 "undeclared attribute prefix",
-                login_response(
-                    login_assertion(), extensions='<a undeclared:b="c"/>'
-                ),
+                login_response(login_assertion(), extensions='<a undeclared:b="c"/>'),
                 -32002,
                 "not_xml",
             ),
@@ -1571,29 +1567,21 @@ class MetadataFileTest(ResponseTestCase):
         check_error(self, self.verify(self.signed()), -32004, "stale", 1)
 
     def test_expired_valid_until(self):
-        saml.write_metadata(
-            [self.idp], attributes=' validUntil="2020-01-01T00:00:00Z"'
-        )
+        saml.write_metadata([self.idp], attributes=' validUntil="2020-01-01T00:00:00Z"')
         check_error(self, self.verify(self.signed()), -32004, "expired", 1)
 
     def test_require_valid_until(self):
         check_error(
             self,
-            self.verify(
-                self.signed(), "--metadata-require-valid-until", "true"
-            ),
+            self.verify(self.signed(), "--metadata-require-valid-until", "true"),
             -32004,
             "invalid",
             1,
         )
-        saml.write_metadata(
-            [self.idp], attributes=' validUntil="2099-01-01T00:00:00Z"'
-        )
+        saml.write_metadata([self.idp], attributes=' validUntil="2099-01-01T00:00:00Z"')
         self.assertIn(
             "result",
-            self.verify(
-                self.signed(), "--metadata-require-valid-until", "true"
-            ),
+            self.verify(self.signed(), "--metadata-require-valid-until", "true"),
         )
 
     def test_no_signing_certificate(self):
@@ -1601,9 +1589,7 @@ class MetadataFileTest(ResponseTestCase):
             [],
             role=idp_role(key_descriptor(self.idp.certificate, "encryption")),
         )
-        check_error(
-            self, self.verify(self.signed()), -32004, "no_certificate", 1
-        )
+        check_error(self, self.verify(self.signed()), -32004, "no_certificate", 1)
 
 
 class SignatureRulesTest(ResponseTestCase):
@@ -1627,7 +1613,10 @@ class SignatureRulesTest(ResponseTestCase):
                 )
                 result = self.result(document)
                 self.assertEqual(
-                    (result["signatures"][0]["algorithm"], result["signatures"][0]["digest"]),
+                    (
+                        result["signatures"][0]["algorithm"],
+                        result["signatures"][0]["digest"],
+                    ),
                     (method, digest),
                 )
 
@@ -1645,9 +1634,7 @@ class SignatureRulesTest(ResponseTestCase):
         document = self.signed_root(signature_template("_r1"), signer=signer)
         document = saml.sign_pss(document, signer)
         result = self.result(document)
-        self.assertEqual(
-            result["signatures"][0]["algorithm"], saml.RSA_PSS_SHA256
-        )
+        self.assertEqual(result["signatures"][0]["algorithm"], saml.RSA_PSS_SHA256)
 
     def test_rsa_pss_parameters(self):
         signer = key("pss-parameter-signer", "rsa:3072")
@@ -1672,21 +1659,15 @@ class SignatureRulesTest(ResponseTestCase):
             ("trailer field", saml.pss_params(trailer=2)),
             (
                 "MGF1-SHA1",
-                saml.pss_params(
-                    mgf="http://www.w3.org/2009/xmlenc11#mgf1sha1"
-                ),
+                saml.pss_params(mgf="http://www.w3.org/2009/xmlenc11#mgf1sha1"),
             ),
             (
                 "SHA-512 digest",
-                saml.pss_params(
-                    digest="http://www.w3.org/2001/04/xmlenc#sha512"
-                ),
+                saml.pss_params(digest="http://www.w3.org/2001/04/xmlenc#sha512"),
             ),
             (
                 "explicit MGF1-SHA256",
-                saml.pss_params(
-                    mgf="http://www.w3.org/2009/xmlenc11#mgf1sha256"
-                ),
+                saml.pss_params(mgf="http://www.w3.org/2009/xmlenc11#mgf1sha256"),
             ),
             (
                 "unknown mask generation function",
@@ -1750,9 +1731,7 @@ class SignatureRulesTest(ResponseTestCase):
         ]
         for name, signature, detail in cases:
             with self.subTest(name=name):
-                document = login_response(
-                    login_assertion(), signature=signature
-                )
+                document = login_response(login_assertion(), signature=signature)
                 check_error(self, self.verify(document), -32003, detail, 1)
 
     def test_canonicalization_of_signed_info(self):
@@ -1830,27 +1809,24 @@ class WrappingRulesTest(ResponseTestCase):
         document = self.signed()
         evil = login_assertion("_evil", name_id="evil@example.org")
         for name, wrapped in [
-            ("before", document.replace("<saml:Assertion", evil + "<saml:Assertion", 1)),
+            (
+                "before",
+                document.replace("<saml:Assertion", evil + "<saml:Assertion", 1),
+            ),
             (
                 "after",
-                document.replace(
-                    "</samlp:Response>", evil + "</samlp:Response>", 1
-                ),
+                document.replace("</samlp:Response>", evil + "</samlp:Response>", 1),
             ),
         ]:
             with self.subTest(name=name):
                 result = self.result(wrapped)
-                self.assertEqual(
-                    [item["id"] for item in result["assertions"]], ["_a1"]
-                )
+                self.assertEqual([item["id"] for item in result["assertions"]], ["_a1"])
                 self.assertNotIn("evil@example.org", json.dumps(result))
 
     def test_evil_assertion_with_the_id_of_the_signed_assertion(self):
         document = self.signed()
         evil = login_assertion("_a1", name_id="evil@example.org")
-        wrapped = document.replace(
-            "<saml:Assertion", evil + "<saml:Assertion", 1
-        )
+        wrapped = document.replace("<saml:Assertion", evil + "<saml:Assertion", 1)
         check_error(self, self.verify(wrapped), -32002, "duplicate_id", 1)
 
     def test_evil_assertion_inserted_into_a_signed_assertion(self):
@@ -1927,9 +1903,7 @@ class SignedMetadataTest(ResponseTestCase):
         )
 
     def test_signed_metadata_without_id_is_trusted(self):
-        self.write_metadata(
-            self.signed_metadata(self.federation, with_id=False)
-        )
+        self.write_metadata(self.signed_metadata(self.federation, with_id=False))
         self.assertIn(
             "result",
             self.verify(self.signed(), *self.trust(self.federation)),

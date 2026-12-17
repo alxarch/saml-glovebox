@@ -73,6 +73,9 @@ ProcessInfo process_info() {
         .name = "saml-glovebox",
         .version = saml_glovebox_version(),
         .interface = "1",
+        .mode = state.mode == Mode::LEGACY ? std::string(role_text(state.entity.role))
+                                           : std::string(mode_text(state.mode)),
+        .has_entity = state.mode != Mode::METADATA && state.mode != Mode::PUBLISH,
     };
     for (const Library &library : library_versions()) {
         LibraryInfo entry = {

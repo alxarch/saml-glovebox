@@ -8,10 +8,12 @@
 #include "../embedded.hpp"
 #include "../json/decode.hpp"
 #include "../json/encode.hpp"
+#include "../json/publication.hpp"
 #include "../metadata_description.hpp"
 #include "../methods.hpp"
 #include "../mode.hpp"
 #include "../process.hpp"
+#include "../publication.hpp"
 #include "../refusal.hpp"
 #include "../times.hpp"
 
@@ -90,6 +92,14 @@ std::string call_method(const json::Request &request, const std::string &line, M
     if (name == "metadata.self") {
         json::decode_no_params(line);
         return json::encode_self_metadata(id, metadata_self());
+    }
+    if (name == "feed.verify") {
+        FeedVerifyParams decoded = json::decode_feed_verify_params(line);
+        return json::encode_feed_verify_result(id, feed_verify_method(decoded));
+    }
+    if (name == "descriptor.sign") {
+        DescriptorSignParams decoded = json::decode_descriptor_sign_params(line);
+        return json::encode_descriptor_sign_result(id, descriptor_sign_method(decoded));
     }
     std::optional<std::string> test_response = call_test_method(name, line, id);
     if (test_response.has_value()) {

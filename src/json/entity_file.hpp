@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <string>
 
+#include <yyjson.h>
+
 // The facts of entity_facts.hpp. Only the file that makes the facts includes that header.
 struct EntityFacts;
 
@@ -17,5 +19,8 @@ inline constexpr int64_t ENTITY_FILE_VERSION = 2;
 
 // The facts of one entity as one line of JSON, with a line feed.
 std::string encode_entity_file(const EntityFacts &facts);
+
+// The facts object of the entity, for the sidecar result.json of descriptor.sign.
+yyjson_mut_val *entity_file_value(yyjson_mut_doc *doc, const EntityFacts &facts);
 
 } // namespace json

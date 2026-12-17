@@ -25,6 +25,7 @@ from harness import (
     key,
     key_descriptor,
     metadata_dir,
+    mode_word,
     signing_and_encryption_key,
     signing_key,
     sp_role,
@@ -78,7 +79,7 @@ def start(*options):
 
 def check(*options):
     return start(
-        "jsonrpc",
+        mode_word(*options),
         "check",
         "--metadata-dir",
         metadata_dir(),
@@ -512,9 +513,7 @@ class ResponseRulesTest(unittest.TestCase):
             f' NotOnOrAfter="{saml.utc(300)}" InResponseTo="_request1"/>'
             "</saml:SubjectConfirmation></saml:Subject>"
         )
-        return self.pss_response(
-            saml.login_assertion(subject=subject, attributes="")
-        )
+        return self.pss_response(saml.login_assertion(subject=subject, attributes=""))
 
     def assert_ok(self, response):
         self.assertIn("result", response, response)

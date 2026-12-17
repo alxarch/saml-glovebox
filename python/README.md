@@ -12,7 +12,7 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 | `saml_glovebox.models` | The parameters and the results of the methods as pydantic models. A test compares them with `openrpc.json` |
 | `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in a PostgreSQL transaction |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
-| `saml_glovebox.publish_host` | Proof of concept for a host publisher that calls the agnostic `feed verify` and `descriptor sign` commands |
+| `saml_glovebox.publish_host` | Proof of concept for a host publisher that calls `feed.verify` and `descriptor.sign` in the metadata and publish modes |
 
 ## Methods
 
@@ -120,18 +120,18 @@ sent. A `GloveboxRefusal` is different: it is an error reply from saml-glovebox.
 
 ## Host publish proof of concept
 
-`saml_glovebox.publish_host` shows the work that a host program does with the agnostic
-the one-shot JSON-RPC calls of the `saml-glovebox publish` command. The host reads its
-TOML files, downloads feeds, keeps the download cache, selects entities, writes release
-files and keeps OCI state. saml-glovebox verifies feeds, changes XML and signs
-descriptors. The host script does not parse or build XML.
+`saml_glovebox.publish_host` shows the work that a host program does with the `metadata`
+and `publish` modes. The host reads its TOML files, downloads feeds, keeps the download
+cache, selects entities, writes release files and keeps OCI state. saml-glovebox verifies
+feeds, changes XML and signs descriptors. The host script does not parse or build XML.
 
-Each call sends one JSON-RPC 2.0 request on stdin and reads one JSON-RPC 2.0 reply from
-stdout. The `method` member selects `feed.verify` or `descriptor.sign`. The
-`feed.verify` call has no key options. The `descriptor.sign` call takes `--key FILE` and
-`--certificate FILE` as process arguments. The host config has a `cas` directory for the
-content-addressed feed and signature outputs. It sets `signature_method` to
-`rsa-sha256`, `rsa-pss-sha256` or `ecdsa-sha256`.
+The host starts one long-running `metadata jsonrpc` process for `feed.verify` and a pool
+of `publish jsonrpc` processes for `descriptor.sign`. Each request is one JSON-RPC 2.0
+line on stdin and each reply is one line on stdout. The `feed.verify` mode has no key
+options. The `descriptor.sign` mode takes `--key FILE` and `--certificate FILE` as process
+arguments. The host config has a `cas` directory for the content-addressed feed and
+signature outputs and a `workers` number. It sets `signature_method` to `rsa-sha256`,
+`rsa-pss-sha256` or `ecdsa-sha256`.
 
 A channel is a host publication group. The PoC verifies each unique source one time and
 uses the result in each channel that names the source. This gives verify-once reuse in

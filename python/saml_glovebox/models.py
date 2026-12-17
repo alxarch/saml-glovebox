@@ -587,9 +587,10 @@ class ProcessInfo(Closed):
     name: str
     version: str
     interface: str
+    mode: Literal["sp", "idp", "metadata", "publish"]
     libraries: Optional[dict[str, str]] = None
     limits: Limits
-    entity: LocalEntity
+    entity: Optional[LocalEntity] = None
     metadata_dir: str
     metadata_max_age_seconds: int
     metadata_trust: Literal["signed", "source"]
@@ -1040,6 +1041,93 @@ class LogoutResponseCreateParams(Closed):
     relay_state: Optional[str] = None
 
 
+class SignatureTrust(Closed):
+    """The root of the feed must have a signature that verifies with one of the pinned certificates."""
+
+    mode: Literal["signature"]
+    certificates: list[str]
+    require_valid_until: bool
+
+
+class ConfiguredTrust(Closed):
+    """The operator vouches for the source. The executable examines no feed signature."""
+
+    mode: Literal["configured"]
+    require_valid_until: bool
+
+
+class FeedSource(Closed):
+    """The source metadata and its trust decision."""
+
+    url: str
+    trust: Union[SignatureTrust, ConfiguredTrust]
+
+
+class FeedVerifyParams(Closed):
+    """The parameters of `feed.verify`."""
+
+    version: Literal[1]
+    input: str
+    out_dir: str
+    source: FeedSource
+
+
+class FeedVerifyResult(Closed):
+    """The result of `feed.verify`."""
+
+    version: Literal[1]
+    body_sha256: str
+    verify_key: str
+    out: str
+    descriptor_count: int
+    descriptors_sha256: str
+    verified_sha256: str
+    feed_valid_until: Optional[str]
+
+
+class Mdrpi(Closed):
+    """The MDRPI publication data that the publisher adds to each descriptor."""
+
+    publisher: str
+    creation_instant: str
+    publication_id: str
+
+
+class PublicationInfo(Closed):
+    """The mdrpi:PublicationInfo that the executable read from the root of the feed."""
+
+    publisher: str
+    creation_instant: Optional[str]
+    publication_id: Optional[str]
+
+
+class DescriptorSignParams(Closed):
+    """The parameters of `descriptor.sign`."""
+
+    version: Literal[1]
+    input: str
+    out_dir: str
+    now: str
+    max_valid_until: str
+    signature_method: Literal["rsa-sha256", "rsa-pss-sha256", "ecdsa-sha256"]
+    mdrpi: Optional[Mdrpi]
+    feed_publication: Optional[PublicationInfo]
+    assets_base_url: Optional[str]
+
+
+class DescriptorSignResult(Closed):
+    """The result of `descriptor.sign`."""
+
+    version: Literal[1]
+    descriptor_sha256: str
+    certificate_sha256: str
+    sign_inputs_key: str
+    out: str
+    signed_sha256: str
+    valid_until: str
+    result_sha256: str
+
+
 class MetadataDescribeParams(Closed):
     entity: str
     role: Optional[Role] = None
@@ -1061,6 +1149,8 @@ METHODS: dict[str, tuple[type[BaseModel], Optional[type[BaseModel]]]] = {
     "logout_response.create": (LogoutResponseCreateParams, EncodedMessage),
     "metadata.self": (NoParams, SelfMetadata),
     "metadata.describe": (MetadataDescribeParams, MetadataDescription),
+    "feed.verify": (FeedVerifyParams, FeedVerifyResult),
+    "descriptor.sign": (DescriptorSignParams, DescriptorSignResult),
 }
 
 for _model in (Element, Advice, Assertion, DescriptorElementsExtension):

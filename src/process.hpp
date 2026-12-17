@@ -46,6 +46,9 @@ struct ProcessState {
     // The key managers for the keys that can decrypt a message. They belong to this process
     // state and are not shared by another state.
     DecryptionKeys decryption;
+    // The publisher key and certificate of the publish mode.
+    std::optional<PrivateKey> publisher_key;
+    std::optional<Certificate> publisher_certificate;
 };
 
 // Does all the work of the start with the settings of the command line: reads the
@@ -54,6 +57,16 @@ struct ProcessState {
 // process_state() gives the result. A mode with a role refuses a descriptor of another
 // role.
 void start_process(const Settings &settings, Mode mode = Mode::LEGACY);
+
+// Starts the keyless metadata mode with its settings and metadata directory.
+void start_metadata_process(const Settings &settings);
+
+// Starts the publisher mode with the publisher key and its certificate.
+void start_publish_process(const std::string &key_path, const std::string &certificate_path);
+
+// The publisher key and certificate of the publish mode.
+const PrivateKey &publisher_key();
+const Certificate &publisher_certificate();
 
 // The state that start_process made.
 const ProcessState &process_state();

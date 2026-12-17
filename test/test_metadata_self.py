@@ -136,7 +136,7 @@ class MetadataSelfTest(unittest.TestCase):
             result = subprocess.run(
                 [
                     EXECUTABLE,
-                    "jsonrpc",
+                    "sp",
                     "check",
                     *self.options(period=None),
                     "--metadata-trust",
@@ -374,7 +374,7 @@ class SigningMethodRuleTest(unittest.TestCase):
         return subprocess.run(
             [
                 EXECUTABLE,
-                "jsonrpc",
+                "sp",
                 "check",
                 "--descriptor",
                 descriptor_file("alg.json", value),

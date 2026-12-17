@@ -56,7 +56,7 @@ GROUPS = {
         "test_metadata_describe.py",
         "test_metadata_self.py",
         "test_metadata_sign.py",
-        "test_publish.py",
+        "test_publication_methods.py",
     ],
     "limits": ["test_time_limit.py", "test_worst.py"],
     "mutation": ["test_mutation.py"],

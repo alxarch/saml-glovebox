@@ -12,6 +12,13 @@
 
 MetadataDescription metadata_describe(const MetadataDescribeParams &params) {
     const ProcessState &state = process_state();
+    if (state.mode == Mode::METADATA && !params.role.has_value()) {
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::MISSING_MEMBER,
+            .message = "metadata.describe in the metadata mode needs the role",
+        };
+    }
     Role role = params.role.value_or(peer_role(state.entity.role));
     PeerDocument peer =
         load_peer_document(params.entity, role, make_metadata_policy(now_seconds()));

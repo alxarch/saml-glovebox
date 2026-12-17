@@ -32,8 +32,15 @@ class RequestTest(unittest.TestCase):
             response = process.request("rpc.discover")
         check_response(self, response)
         self.assertEqual(response["id"], 1)
-        with open(schema_path("openrpc.json"), "rb") as file:
-            self.assertEqual(response["result"], json.load(file))
+        with open(schema_path("openrpc.json")) as file:
+            document = json.load(file)
+        document["methods"] = [
+            method
+            for method in document["methods"]
+            if method["name"] != "metadata.self"
+            and any(tag["name"] == "sp" for tag in method.get("tags", []))
+        ]
+        self.assertEqual(response["result"], document)
 
     def test_empty_params_object_is_accepted(self):
         with Process() as process:
@@ -240,6 +247,7 @@ class LimitTest(unittest.TestCase):
                 + b'","method":"rpc.discover"}'
             )
             self.assertIn("result", process.exchange(line))
+
 
 class IoFaultTest(unittest.TestCase):
     def start(self):

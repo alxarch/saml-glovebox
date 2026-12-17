@@ -34,6 +34,7 @@ PROCESS_HEADER_FILES = {
     "src/methods_metadata.cpp",
     "src/process.cpp",
     "src/process.hpp",
+    "src/publication_methods.cpp",
     "src/rpc/dispatch.cpp",
     "src/selftest.cpp",
 }
@@ -57,6 +58,7 @@ JSON_FILES = {
     "src/feed_verify.cpp",
     "src/log.cpp",
     "src/migrations.cpp",
+    "src/publication_methods.cpp",
     "src/publish.cpp",
     "src/publish_common.cpp",
     "src/settings.cpp",

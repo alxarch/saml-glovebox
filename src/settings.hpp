@@ -92,6 +92,9 @@ struct Settings {
 // option or a field that is not known, a value of a wrong type, and a value out of range.
 Settings read_settings(const std::vector<std::string> &options);
 
+// The settings of the metadata mode: the same parser, without the descriptor and key.
+Settings read_metadata_settings(const std::vector<std::string> &options);
+
 // The options of the help of the jsonrpc commands: --settings, and one entry for each
 // setting.
 std::string settings_help_text();

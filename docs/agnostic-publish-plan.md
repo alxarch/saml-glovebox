@@ -50,8 +50,8 @@ This removes the earlier conflicts:
 
 | Mode | Process context | Subcommands | Allowed methods in `jsonrpc` |
 | --- | --- | --- | --- |
-| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, `logout_request.create`, `logout_response.verify`, `metadata.describe`, `metadata.self` when configured |
-| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, `logout_request.verify`, `logout_response.create`, `metadata.describe`, `metadata.self` when configured |
+| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
+| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
 | `metadata` | Metadata directory, trust settings, limits. No local entity key. | `jsonrpc`, `check` | `rpc.discover`, `process.info`, `metadata.describe`, `feed.verify` |
 | `publish` | Publisher key and certificate, output settings | `jsonrpc`, `check`, `self-test` | `rpc.discover`, `process.info`, `descriptor.sign` |
 
@@ -394,8 +394,8 @@ The host can run several `metadata` processes in parallel for large feeds. It ca
 several `publish` processes in parallel for signing. The CAS paths make concurrent writes
 safe. The host controls the memory budget and the process count.
 
-The PoC script `python/saml_glovebox/publish_host.py` will use the `metadata` and
-`publish` modes in its next update. It currently uses one-shot publication calls.
+The PoC script `python/saml_glovebox/publish_host.py` uses the `metadata` and `publish`
+modes. It keeps long-running processes for each mode and sends one request for each line.
 
 ## 10. Security and safety properties
 

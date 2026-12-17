@@ -16,20 +16,20 @@
 #include "settings.hpp"
 
 enum class CommandName : uint8_t {
-    JSONRPC_SERVE,
-    JSONRPC_CHECK,
-    JSONRPC_SELF_TEST,
     SP_JSONRPC,
     SP_CHECK,
     SP_SELF_TEST,
     SP_SIGN_METADATA,
+    METADATA_JSONRPC,
+    METADATA_CHECK,
+    PUBLISH_JSONRPC,
+    PUBLISH_CHECK,
+    PUBLISH_SELF_TEST,
     IDP_JSONRPC,
     IDP_CHECK,
     IDP_SELF_TEST,
     IDP_SIGN_METADATA,
     SCHEMA,
-    FEED_VERIFY,
-    PUBLISH,
     SQL_MIGRATIONS,
     SQL_SCHEMA_VERSION,
     VERSION,
@@ -41,7 +41,6 @@ enum class SchemaName : uint8_t {
     OPENRPC,
     SETTINGS,
     DESCRIPTOR,
-    PUBLISH_REQUEST,
     METADATA_METHODS,
     PUBLISH_METHODS,
 };
@@ -62,25 +61,6 @@ std::string_view schema_name_text(SchemaName name);
 
 // ---- The forms of a command ----
 
-// saml-glovebox jsonrpc serve: the request loop on stdin and stdout.
-struct JsonrpcServe {
-    static constexpr CommandName name = CommandName::JSONRPC_SERVE;
-    Settings settings;
-};
-
-// saml-glovebox jsonrpc check: the start of the request loop, and no request.
-struct JsonrpcCheck {
-    static constexpr CommandName name = CommandName::JSONRPC_CHECK;
-    Settings settings;
-};
-
-// saml-glovebox jsonrpc self-test: the start of the request loop, and the known-answer check of
-// the build.
-struct JsonrpcSelfTest {
-    static constexpr CommandName name = CommandName::JSONRPC_SELF_TEST;
-    Settings settings;
-};
-
 // What a role mode does at start: serve the request loop, check the context, or check it and
 // run the known-answer signature test.
 enum class ModeAction : uint8_t {
@@ -95,6 +75,21 @@ struct ModeRun {
     Mode mode = Mode::SP;
     ModeAction action = ModeAction::SERVE;
     Settings settings;
+};
+
+// saml-glovebox metadata jsonrpc|check: the keyless metadata mode.
+struct MetadataRun {
+    CommandName name = CommandName::METADATA_JSONRPC;
+    ModeAction action = ModeAction::SERVE;
+    Settings settings;
+};
+
+// saml-glovebox publish jsonrpc|check: the publisher mode with its key and certificate.
+struct PublishRun {
+    CommandName name = CommandName::PUBLISH_JSONRPC;
+    ModeAction action = ModeAction::SERVE;
+    std::string key;
+    std::string certificate;
 };
 
 // saml-glovebox MODE sign-metadata: signs the local descriptor with the mode key and writes
@@ -112,35 +107,6 @@ struct ModeSignMetadata {
 struct PrintSchema {
     static constexpr CommandName name = CommandName::SCHEMA;
     SchemaName schema;
-};
-
-// saml-glovebox feed verify: stage A of the publication, one body of one feed (SPECIFICATION.md,
-// section 13.5).
-struct FeedVerify {
-    static constexpr CommandName name = CommandName::FEED_VERIFY;
-    std::string request;
-    // The URL of a source of the request.
-    std::string url;
-    std::string body;
-    std::string verified;
-    // The time of the run: the clock.
-    std::chrono::sys_seconds now;
-};
-
-// saml-glovebox publish: stage B of the publication, the manifests of the channels
-// (SPECIFICATION.md, section 13.5).
-struct Publish {
-    static constexpr CommandName name = CommandName::PUBLISH;
-    std::string request;
-    std::string downloads;
-    std::string verified;
-    std::string key;
-    std::string certificate;
-    std::string out;
-    // The names of the channels to publish. Empty: each channel of the request.
-    std::vector<std::string> channels;
-    // The time of the run: the clock.
-    std::chrono::sys_seconds now;
 };
 
 // saml-glovebox sql migrations: the SQL that the gate installs (SPECIFICATION.md, section 6.6).
@@ -166,9 +132,8 @@ struct PrintHelp {
     std::optional<CommandName> command;
 };
 
-using Command = std::variant<JsonrpcServe, JsonrpcCheck, JsonrpcSelfTest, ModeRun, ModeSignMetadata,
-                             PrintSchema, FeedVerify, Publish, PrintMigrations,
-                             PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
+using Command = std::variant<ModeRun, MetadataRun, PublishRun, ModeSignMetadata, PrintSchema,
+                             PrintMigrations, PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
 inline CommandName name_of(const Command &command) {
     return std::visit([](const auto &form) { return form.name; }, command);
 }
@@ -181,6 +146,8 @@ enum class OptionSource : uint8_t {
     LISTED,
     // The table of the settings (settings.hpp): the options and the settings file.
     SETTINGS,
+    // The table of the settings without the descriptor and key.
+    METADATA_SETTINGS,
 };
 
 // How many times an option can be given.

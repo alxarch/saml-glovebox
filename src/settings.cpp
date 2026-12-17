@@ -505,7 +505,7 @@ static std::vector<std::string> list_of(const std::string &path, const GivenValu
     return {};
 }
 
-Settings read_settings(const std::vector<std::string> &options) {
+static Settings read_settings_impl(const std::vector<std::string> &options, bool require_entity) {
     GivenValues from_options;
     GivenValues from_file;
     profiles::Selection from_profile;
@@ -626,11 +626,15 @@ Settings read_settings(const std::vector<std::string> &options) {
     settings.profile = from_profile;
     check_profile_selection(settings.profile);
 
-    if (settings.descriptor.empty()) {
+    if (require_entity && settings.descriptor.empty()) {
         throw StartError{"--descriptor is necessary"};
     }
-    if (settings.keys.empty()) {
+    if (require_entity && settings.keys.empty()) {
         throw StartError{"one --key at least is necessary"};
+    }
+    if (!require_entity && (!settings.descriptor.empty() || !settings.keys.empty() ||
+                            !settings.retired_keys.empty())) {
+        throw StartError{"the metadata mode has no descriptor or key option"};
     }
 
     const bool has_trust_certificates = !settings.metadata_trust_certificates.empty();
@@ -649,6 +653,14 @@ Settings read_settings(const std::vector<std::string> &options) {
             "set metadata.trust to signed or source: there is no metadata.trust_certificate"};
     }
     return settings;
+}
+
+Settings read_settings(const std::vector<std::string> &options) {
+    return read_settings_impl(options, true);
+}
+
+Settings read_metadata_settings(const std::vector<std::string> &options) {
+    return read_settings_impl(options, false);
 }
 
 std::string settings_help_text() {

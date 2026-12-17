@@ -67,7 +67,7 @@ This deployment is an eIDAS **Connector/SP only**. Two deliberate reductions app
 
 The `alg:` algorithm-support extension, UIInfo, organization and contact details are
 members of the descriptor (`SPECIFICATION.md` section 13.1). `metadata.self` and the
-offline command `saml-glovebox metadata sign` (section 13.4) write them in the signed metadata.
+offline command `saml-glovebox sp|idp sign-metadata` (section 13.4) write them in the signed metadata.
 The descriptor rules refuse an algorithm that the eIDAS rules do not permit
 (`eidas-ALG-01`). `eidas:SPType` and `eidas:NodeCountry` come from the `eidas` member;
 `NodeCountry` is checked as ISO 3166-1 alpha-2.

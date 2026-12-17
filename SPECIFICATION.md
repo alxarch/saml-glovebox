@@ -80,22 +80,21 @@ saml-glovebox sp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
                      [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox sp check --descriptor FILE --key FILE --metadata-trust signed|source ...
 saml-glovebox sp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox sp sign-metadata --descriptor FILE --key FILE
+                     --valid-until TIME [--now TIME]
 saml-glovebox idp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
                      [--retired-key FILE ...]
                      [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox idp check --descriptor FILE --key FILE --metadata-trust signed|source ...
 saml-glovebox idp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox sp|idp sign-metadata --descriptor FILE --key FILE
+saml-glovebox idp sign-metadata --descriptor FILE --key FILE
                      --valid-until TIME [--now TIME]
-saml-glovebox jsonrpc serve --descriptor FILE --key FILE [--key FILE ...]
-                     [--retired-key FILE ...]
-                     [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox jsonrpc check --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox jsonrpc self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox feed verify --request FILE --url URL --body FILE --verified DIR
-saml-glovebox publish --request FILE --downloads DIR --verified DIR --key FILE
-               --certificate FILE --out DIR [--channel NAME ...]
-saml-glovebox schema openrpc|settings|descriptor|publish-request|metadata-methods|publish-methods
+saml-glovebox metadata jsonrpc [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox metadata check [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox publish jsonrpc --key FILE --certificate FILE
+saml-glovebox publish check --key FILE --certificate FILE
+saml-glovebox publish self-test --key FILE --certificate FILE
+saml-glovebox schema openrpc|settings|descriptor|metadata-methods|publish-methods
 saml-glovebox version
 saml-glovebox help [COMMAND]
 saml-glovebox COMMAND --help
@@ -105,15 +104,15 @@ The command line is a list of commands, and each command has its own words and o
 
 - **One command, one form.** Each command is one form of a union of typed structs in the
   code (`src/command.hpp`). A command has exactly one name: there is no alias, and no flag
-  that changes a command into a different command. `jsonrpc check` and `jsonrpc self-test`
-  are commands, not options of `jsonrpc serve`, so the process cannot get two of them. The
-  `sp` and `idp` modes have the required subcommands `jsonrpc`, `check`, `self-test` and
+  that changes a command into a different command. Subcommands are words of the command, so
+  the process cannot get two actions in one invocation. Each mode has required subcommands:
+  `jsonrpc` for the request loop, and offline operations such as `check`, `self-test` and
   `sign-metadata`.
 - **Role modes.** `sp` and `idp` select one fixed role. `jsonrpc` selects the service
   method allowlist. `check` does the start checks and stops; `self-test` also runs the
   known-answer signature test; `sign-metadata` signs the local descriptor and writes XML
-  to stdout. The descriptor role must agree with the mode. The `jsonrpc` commands are the
-  temporary compatibility wrappers of the earlier interface.
+  to stdout. The descriptor role must agree with the mode. The old `jsonrpc`, `feed verify`,
+  `publish` and `metadata sign` commands are removed.
 - **One table.** One table in the code has the words, the argument and the options of each
   command. The parser and the help use that table, so the help cannot be different from what
   the parser accepts. The options of the `jsonrpc` commands come from the table of the
@@ -143,7 +142,7 @@ and a caller cannot give a wrong audience or a wrong endpoint.
 [openrpc.json](openrpc.json), and stops. The build puts the file in the executable, so an
 executable always has the schema of its own interface. The method `rpc.discover`, the
 service discovery method of OpenRPC, gives the document with only the methods of the current
-role mode. The legacy `jsonrpc serve` wrapper gives the full document.
+role mode.
 
 The process reads the files at start. An error stops the process with status 2 and one
 line on stderr that names the file and the cause. The `check` subcommand does the same
@@ -1337,8 +1336,9 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 - Keys are files that are named at start. A request cannot give a private key or a path.
   Reason: a path in a request would let a caller with a defect read any file, and a key in
   a request would put key bytes in the request line, in buffers and maybe in logs.
-- Each command that reads a private key (`jsonrpc serve`, `check` and `self-test`,
-  `sign-metadata`, `publish`) has the same rules for the key file. It is a regular file of
+- Each command that reads a private key (`sp` and `idp` in the `jsonrpc`, `check`,
+  `self-test` and `sign-metadata` subcommands, and the `publish` subcommands) has the same
+  rules for the key file. It is a regular file of
   64 KiB at most, with one PEM private key with no password. A symbolic link to such a file
   is permitted: each file of a Kubernetes secret is a symbolic link.
 - If the group or other users have a permission for the key file, the log has the warning
@@ -2036,706 +2036,76 @@ request loop. It starts the crypto libraries, checks, signs and stops.
 
 ### 13.5 Publication of a signed metadata directory
 
-`src/publish.cpp`, `src/xml/stream.cpp`, `src/xml/changes.cpp` and `src/json/publish.cpp`
-implement this section; `test/test_publish.py` has its tests. The *host* is the program
-that gets the feeds, writes the request and starts the two commands. It is not in this
-repository.
+Publication has two JSON-RPC methods in two separate role modes. `feed.verify` runs in the
+keyless `metadata` mode and verifies one feed body. `descriptor.sign` runs in the `publish`
+mode with the publisher key and certificate and signs one descriptor. The host does the
+network, download cache, selection, channel, manifest, release, logo and registry work.
+saml-glovebox does all XML parsing, signature checks, XML changes, signed output checks and
+descriptor fact extraction. The detailed contract is in
+[docs/agnostic-publish-plan.md](docs/agnostic-publish-plan.md).
 
-#### 13.5.1 The decision: the host gets the feeds, saml-glovebox verifies and signs
-
-An MDQ service that does not verify the signatures of the federation feeds, or does not
-sign what it serves, makes the process run with `metadata.trust: source`. Then the MDQ
-service is in the trusted computing base (section 9.5).
-
-`saml-glovebox publish` makes a directory of signed descriptors from the feeds:
-
-1. It verifies each feed with xmlsec and the certificates that the operator pins for it.
-2. It selects one descriptor for each entity of each channel, with the priorities and the
-   omit lists of the request.
-3. It signs each selected descriptor with the publisher key.
-4. It writes a new manifest for each channel and makes it current with one rename.
-
-The host pushes each channel as a release to an OCI registry, and a server
-serves it with MDQ paths. The process then runs with `metadata.trust: signed`
-and the publisher certificate: a writer of the metadata directory, or a false MDQ server,
-cannot add a peer, and the `validUntil` of each descriptor is a limit that no host can
-extend.
-
-The rule of the split is the rule of the SATOSA modules: the host does the network, saml-glovebox
-does the XML and the cryptography. The host downloads
-the feeds to a directory and writes the request; `saml-glovebox publish` reads files only. It has
-no network code and no HTTP library. A second executable with curl in it was rejected: it
-puts an HTTP and TLS stack in the process that has the publisher key, and it needs a second
-build.
-
-xmlsec does each signature verification and each signature. saml-glovebox has no
-canonicalisation, digest or signature code of its own (section 6.4).
-
-#### 13.5.2 The two commands
-
-The publication has two stages, each a command:
-
-- **Stage A, `saml-glovebox feed verify`**: one body of one feed. It verifies the body (pass 1)
-  and extracts its descriptors (pass 2) into a verified directory (13.5.4). It is the
-  stage that needs memory (13.5.11). The host runs one process for each source, several
-  at a time within a memory budget. A body is verified one time: a second run for the
-  same body and the same trust settings reads only `verified.json` and stops.
-- **Stage B, `saml-glovebox publish`**: the manifests of the channels, from verified bodies only.
-  It reads no feed. The host runs one process for each channel, several at a time; each
-  channel has its own lock, and the signature of one descriptor is made under the lock
-  of its place in the store (13.5.9), so that two processes do not sign it two times.
-
-```
-saml-glovebox feed verify --request FILE --url URL --body FILE --verified DIR
-saml-glovebox publish --request FILE --downloads DIR --verified DIR --key FILE
-               --certificate FILE --out DIR [--channel NAME ...]
-saml-glovebox schema publish-request
+```sh
+saml-glovebox metadata jsonrpc --metadata-trust-certificate feed.crt
+saml-glovebox publish jsonrpc --key publisher.key --certificate publisher.crt
 ```
 
-| Option | Meaning |
-| --- | --- |
-| `--request FILE` | The JSON request (13.5.3). The two commands read the same request |
-| `--url URL` | Stage A: the source of the body, an entry of `sources` |
-| `--body FILE` | Stage A: the body, a file of the downloads (13.5.4) |
-| `--verified DIR` | The verified directory: stage A writes it, stage B reads it |
-| `--downloads DIR` | Stage B: the downloads of the host, for `confirmed_at`. Read only |
-| `--key FILE` | Stage B: the publisher private key, PEM. Read one time, with the rules of section 10.1 |
-| `--certificate FILE` | Stage B: the publisher certificate, PEM. It must agree with `--key` (section 13.2), and it must be valid at the time of the run: not before `notBefore`, and before `notAfter` |
-| `--out DIR` | Stage B: the output directory (13.5.9) |
-| `--channel NAME` | Stage B: only these channels. Repeatable. Default: each channel of the request |
-
-Each option but `--channel` can be given one time; a second time is refused, as is an
-option that the command does not know. The command has no option for the time: the clock
-of the process is the time of the run.
-
-Stage B refuses the start when the publisher certificate is not valid at the time of the
-run. A run time before `notBefore`, or at or after `notAfter`, is an input error. The
-validity of each published descriptor is limited by `notAfter` (13.5.8), so a certificate
-with no positive remaining validity would otherwise remove every selected descriptor and
-leave an empty channel.
-
-`saml-glovebox schema publish-request` writes the bytes of
-[publish-request.schema.json](publish-request.schema.json), which the build puts in the
-executable with `#embed`, as `openrpc.json`, and stops.
-
-The commands read no stdin and write no stdout. Their log is the log of section 12.3 on
-stderr, one JSON object on each line. The last line has the result and the peak memory of
-the run (`getrusage`). No log line has key bytes or a body of a feed.
-
-| Exit status | `ExitStatus` | Meaning |
-| --- | --- | --- |
-| 0 | `OK` | The work is done |
-| 1 | `IO` | A file cannot be read or written |
-| 2 | `INPUT` | The request, an option, the key or the certificate is not correct |
-| 3 | `LOCKED` | Stage B: a different run holds the lock of a channel |
-| 4 | `PARTIAL` | Stage B: one channel or more is not published (13.5.10); the others are |
-| 5 | `REFUSED` | Stage A: the body is refused (13.5.5) |
-| 133 | | An unexpected error, as at start (section 4.1) |
-
-The code has the statuses as an `enum class` and gives the numbers in one `switch` with a
-`case` for each value, so that a new status cannot be without its number. The commands do
-not call the start path of section 4.1: they read no descriptor and no settings.
-
-#### 13.5.3 The request
-
-The request is strict JSON (13.4.3), at most 16 MiB, with `"version": 1`. The schema
-[publish-request.schema.json](publish-request.schema.json) has its shape. In summary:
-
-- `settings`: `valid_for_seconds` and `republish_before_seconds` (1 hour to 30 days each),
-  `keep_manifests`, and `mdrpi` (null, or an object with `publisher`).
-- `sources`: each feed URL one time, with `trust`, `max_validity_seconds` and
-  `max_stale_seconds` (1 hour to 366 days each). A duration under one hour is refused: it
-  would refuse each body, with no error that tells why.
-- `trust` is one of two shapes, by `mode`:
-  `{"mode": "signature", "certificates": [PEM, ...], "require_valid_until": b}` with 1 to 16
-  pinned certificates, or `{"mode": "configured", "require_valid_until": b}`. A member of
-  the other shape is an unknown member and is refused. Thus a configured source with
-  certificates, or a signature source with none, cannot be written. The code has the same
-  two shapes: `Trust` is a `std::variant` of `SignatureTrust` and `ConfiguredTrust`.
-- `channels`: each channel with its name, its sources (`url`, `priority`, a finite
-  number from -10^9 to 10^9, and `omit`) and `assets_base_url`: null, or the URL under
-  which the server of the release serves the logos of the channel (13.5.14).
-
-Each member is required. The host sets the defaults (the TOML files); the executable has no
-default. The decoder makes typed structures, and the executable checks again each rule that
-matters for safety, also when the host checked it:
-
-- the URLs of `sources` are different, and the names of `channels` are different;
-- each `url` of a channel is the `url` of an entry of `sources`;
-- each certificate is one X.509 certificate that OpenSSL can read, with a public key that
-  section 10.3 permits for a signature;
-- `republish_before_seconds` is smaller than `valid_for_seconds`;
-- each name of `--channel` is the name of a channel of the request, and `--url` is the URL
-  of an entry of `sources`.
-
-The request has no path. The download directory of a source is a function of its URL, the
-verified directory of a body a function of its SHA-256 (13.5.4), and the output directory of
-a channel a function of its name (13.5.9).
-
-#### 13.5.4 The downloads and the verified directory
-
-```
-<downloads>/<sha256 of the url>/
-  source.json                     {"url": ...}
-  bodies/<sha256 of the body>.xml
-  bodies/<sha256 of the body>.json
-
-<verified>/<sha256 of the body>/
-  verified.json                   the URL, the trust record, verified_at, the feed
-                                  validUntil, the root mdrpi:PublicationInfo, skipped
-                                  counts, and the SHA-256 of entities.jsonl
-  entities.jsonl                  one line for each descriptor: [entity ID, descriptor
-                                  hash, validity limit or null, [logo text, ...]]
-  descriptors/<descriptor hash>.xml
-<verified>/<sha256 of the body>.refused.json
-```
-
-- The directory of a source is the SHA-256 of the bytes of `url`. The `url` of
-  `source.json` must be equal to the `url` of the request, byte for byte.
-- A body is the bytes that the source served, with no change. Its JSON has `size`,
-  `fetched_at` and `confirmed_at`: UTC times, whole seconds. `confirmed_at` is the last
-  time that the source served exactly these bytes.
-- The executable writes nothing in `--downloads`. The host owns the directory: it adds
-  bodies, updates `confirmed_at`, and removes old bodies, but never a body that a current
-  manifest names (13.5.9).
-- Stage A writes a verified directory under a temporary name and renames it in its place:
-  a reader sees all of it or nothing. It is named by the SHA-256 of the bytes that the two
-  passes read, which must be equal to the name of the body file.
-- `verified.json` has the **trust record**: the mode, the SHA-256 of each pinned
-  certificate, `require_valid_until` and `max_validity_seconds`. Stage A does not read a
-  body again when its record is equal to the record of the request; stage B uses a
-  verified directory only when its record is equal. A change of a pinned certificate
-  therefore makes a new verification.
-- A refused body gets `refused.json` with the record and the reason. Stage A does not
-  read it again with the same record, and stops with the status 5.
-- A line of a `.jsonl` file is a JSON array, so that no text of a descriptor (an entity ID
-  with a tab or a line feed) can break the line.
-- The host removes the verified directories and refused files of bodies that its
-  downloads no longer have.
-- **A chain of hashes.** `verified.json` has the SHA-256 of `entities.jsonl`, and the name
-  of each descriptor file is the SHA-256 of its bytes. Stage B reads `entities.jsonl` only if
-  its bytes have that hash (else the channel is not published), and signs a descriptor only
-  if its bytes have the hash of its name (else the descriptor is skipped). A file that
-  changed after stage A, or that a stopped write left in part, is therefore not used.
-
-**Trust of the files between the stages.** The verified directory, the downloads, the store
-and `--out` are in the trusted computing base, as the Secret of the publisher key is: the
-chain of hashes finds a changed or broken file, but not a file that an attacker wrote with
-its hashes. The deployment keeps them in that base: the emptyDir of the publisher pod, and
-the registry storage and its write credential, from which the publisher restores them;
-no server mounts them. Both stages run in the
-publisher pod.
-
-A signature of stage A over `verified.json`, with a key of its own that stage B verifies, is
-the design for a deployment in which the stages are not in one trust domain: different pods,
-users, volumes or nodes, or a publisher key in an HSM. Stage A would have only that key, and
-stage B only its public key and the publisher key; a compromise of stage A, which parses data
-from the network, would then not give the signature of stage B. It is not in this version:
-with both stages in one Job, a process that can write the volume can also read the Secrets
-of the Job.
-
-#### 13.5.5 Stage A: read and verify a body
-
-A body is read in two passes. Neither pass keeps the body in memory: each reads the file in
-chunks through the I/O callbacks of libxml2 (`xmlCtxtReadIO`, `xmlReaderForIO`).
-
-**The read callback** counts, for each chunk, before it gives the chunk to libxml2: the
-bytes, the `<` characters and the `=` characters. It refuses a NUL byte and `<!DOCTYPE`
-(also across two chunks), and it computes the SHA-256 of the bytes. When a limit of the
-table below is passed, it returns an error, and libxml2 stops. These are the rules of
-`check_bytes` and `count_markup` (`src/xml/xml.cpp`) for a stream.
-
-| Limit | Value |
-| --- | --- |
-| Size of a body | 160 MiB |
-| `<` in a body | 1300000 |
-| `=` in a body | 1300000 |
-| One descriptor after the changes of 13.5.7 | 1 MiB (section 11) |
-| Depth, names, text | The defaults of libxml2. `XML_PARSE_HUGE` is not set |
-
-Under Fil-C, the memory follows the number of nodes, not the size: about 1.1 KB of peak for
-each `<`, and 1.5 bytes for each byte of text. With these limits, the peak of the worst body
-is about 1.7 GB. The job has a memory limit of 2 GiB (13.5.11). A larger limit needs the
-counts and the memory to change together.
-
-**Pass 1, verify.** Parse the body to a DOM, with the parser options of section 6.3,
-except that the document has a dictionary and `XML_PARSE_COMPACT` (one dictionary for each
-body, freed with it; the messages of the RPC keep `XML_PARSE_NODICT`). Then:
-
-1. The root is `md:EntitiesDescriptor` or `md:EntityDescriptor`.
-2. `trust: signature`: the root has one `ds:Signature` child, with one reference to the
-   root, the transforms and the algorithms of section 6.4. xmlsec verifies it with one of
-   the pinned certificates. The key of a certificate is used; `KeyInfo` of the feed is not
-   used to find a key, and no chain is built. A signature of a child descriptor does not
-   replace the signature of the root.
-3. `validUntil` of the root: present if `require_valid_until`; in the future; not more
-   than `max_validity_seconds` after the time of the run. A nested
-   `md:EntitiesDescriptor` can have its own `validUntil`; the earliest one on the path to
-   a descriptor applies to it.
-4. Free the DOM and its dictionary. Force a collection of the Fil-C runtime
-   (`zgc_request_and_wait`, then `zscavenge_synchronously`).
-
-**Pass 2, extract.** Read the body again with the libxml2 reader. For each
-`md:EntityDescriptor`: expand it, copy it to a new document with no dictionary, apply
-13.5.6 and 13.5.7, and free the copy before the next one. After the last byte, the SHA-256
-of pass 2 must be equal to the SHA-256 of pass 1 and to the name of the body. If not, the
-body changed between the passes: it is refused, and the work of pass 2 for it is not used.
-Nothing that the signature does not cover is published.
-
-A URL that more than one channel uses is read and verified one time in a run.
-
-#### 13.5.6 Which body, and which descriptors
-
-**The body of a source (stage B).** Stage B uses the newest body (by `confirmed_at`) that has
-a verified directory with the trust record of the request (13.5.4), for which
-`confirmed_at + max_stale_seconds` is in the future, and whose feed `validUntil`, if it has
-one, is in the future. These limits are examined again in each run of stage B; the
-verification is not. A source with no such body has failed (13.5.10). The host runs stage A
-on the newest body first, and on the next older body when a body is refused.
-
-**A descriptor is skipped**, with a WARNING, if it has no `entityID`, an `entityID` over
-1024 bytes, no `md:IDPSSODescriptor` and no `md:SPSSODescriptor`, or if the check of
-13.5.8 refuses it. A skipped descriptor does not fail its feed.
-
-**Omit.** An entity is not in a channel if the `omit` list of each source of the channel
-that gives the entity names it. The host puts the omit list of the channel into the `omit`
-list of each of its sources.
-
-**Selection.** For each channel and entity: the descriptor of the source with the highest
-`priority`; with equal priorities, the lowest SHA-256 of the descriptor after step 2 of
-13.5.7; then the first source in the order of the channel.
-
-The *descriptor hash* is the SHA-256 of the serialised copy after steps 1 and 2 of 13.5.7,
-before the other changes. It identifies the content that a federation published, and it
-does not change when only the publication data of the feed changes.
-
-#### 13.5.7 The changes of a descriptor
-
-The rules are fixed in the code. The request cannot add a rule; there is no XPath and no
-XSLT. Each change is made on the copy, never on the DOM of the feed.
-
-1. **A document of its own.** Declare on the copy the namespaces that it uses
-   (`xmlReconciliateNs`). If a prefix must change, skip the descriptor with a WARNING.
-2. **Inherited registration data.** `mdrpi:RegistrationInfo` and `mdrpi:PublicationPath`
-   of an ancestor apply to the descriptor (MDRPI 2.1, 2.3). If the descriptor has none of
-   its own, copy the one of the nearest ancestor into its `md:Extensions`, and make the
-   `md:Extensions` if necessary. `mdrpi:PublicationInfo` is not inherited (MDRPI 2.2) and is
-   not copied.
-3. **Signatures.** Remove each `ds:Signature` child of the descriptor.
-4. **Validity.** Remove `cacheDuration`. Set `validUntil` (13.5.8).
-5. **Comments and processing instructions.** Remove them: the publisher signature does not
-   cover comments.
-6. **MDRPI of the publisher**, only when `settings.mdrpi` is not null:
-   - `mdrpi:PublicationInfo` with `publisher` = `settings.mdrpi.publisher`,
-     `creationInstant` = the time of the run, `publicationId` = the manifest ID. An
-     `mdrpi:PublicationInfo` of the descriptor is removed first (there can be one only);
-     `manifest.json` keeps its values.
-   - `mdrpi:PublicationPath`: first an `mdrpi:Publication` from the `mdrpi:PublicationInfo`
-     of the root of the body, then the `mdrpi:Publication` elements of the path that the
-     descriptor has or inherits. With no `mdrpi:PublicationInfo` on the root and no path,
-     no path is added.
-   - The prose of MDRPI 2.3.2 names the attribute of `mdrpi:Publication` `publisher`, its
-     XSD `publisherID`. **TODO:** use the name that OpenSAML and pyFF read; check both
-     before the code is written.
-7. **Logos**, only when the channel has `assets_base_url`: the text of each `mdui:Logo`
-   that has a path becomes `assets_base_url` + path, a fixed URL on the server of the
-   release (13.5.14). Its attributes do not change.
-8. Everything else stays as libxml2 parsed it: white space, `xsi:type`, the other role
-   descriptors, the `ID` attribute, the descriptor's own MDRPI elements, and extensions
-   that the code does not know.
-
-Without `settings.mdrpi`, the provenance is only in `manifest.json` (13.5.9).
-
-#### 13.5.8 `validUntil`, the signature and the reuse of a signature
-
-**`validUntil`** of a published descriptor is the earliest of:
-
-- the time of the run + `valid_for_seconds`;
-- the `validUntil` that applies to the descriptor in its body (13.5.5, step 3);
-- `confirmed_at` of its body + `max_stale_seconds`;
-- the `notAfter` of the publisher certificate.
-
-Thus the publisher never extends a validity that a federation signed, and the data of a
-source that cannot be reached expires on its own time.
-
-**The signature** is the function of `sign-metadata` (13.4.5): enveloped on the root
-`md:EntityDescriptor` as its first child, one reference with an empty URI, the transforms
-enveloped and exclusive canonicalisation, SHA-256, `KeyInfo` with the publisher
-certificate. The signature method follows the key: RSA-SHA256 for an RSA key, ECDSA-SHA256
-for an EC key.
-
-**The check before a write.** The signed document is parsed again with the parser, the
-XML rules (section 6.3), the metadata rules (sections 9.4 and 9.6) and the default limits
-(section 11) of the RPC, with the code of the RPC, not a copy, and its signature is
-verified with the publisher certificate. A document that fails is skipped with a WARNING.
-The command never publishes a file that the process would refuse.
-
-**Reuse.** A descriptor gets no new signature, and a signed file of its place in the store
-(13.5.9) is used again, if all of these are true:
-
-- the place is that of the same descriptor hash and the same signing inputs: the SHA-256 of
-  the publisher certificate, `settings.mdrpi`, and the version of the rules of 13.5.7 in
-  the code;
-- the `validUntil` of the file is more than `republish_before_seconds` after the time of the
-  run, and not after the limits above, computed now;
-- the `validUntil` in the file is equal to the one in its name. The name is only where to
-  look; the reader of libxml2 reads the root of the file to compare, so that a name cannot
-  disagree with the content.
-
-A federation that makes its validity shorter therefore gets a new signature, and a
-descriptor is signed again when its own validity becomes short, not at the same time as
-all others. A descriptor is signed one time for all channels that select it, also by
-processes that run at the same time (13.5.9). With `settings.mdrpi`, a file that is used
-again keeps the `creationInstant`, `publicationId` and path of the run that signed it.
-
-When no file of the place can be used again, the new signed document is written atomically
-to the name of its `validUntil`, and replaces a file with that name if it exists. The file
-of an earlier manifest is a hard link (13.5.9), so the earlier manifest keeps the bytes that
-it published. A run reports a new signature only for a file that it wrote, and the manifest
-references that file. An existing file with the selected name that the reuse rules do not
-accept is never used, and a new signature is never discarded because of it.
-
-Each new body is verified (13.5.5) also when its descriptors did not change: nothing is
-taken from a body that is not verified.
-
-#### 13.5.9 The output directory
-
-```
-<out>/
-  .store.lock
-  store/<descriptor hash>-<signing inputs hash 16>[-<logos key 16>]/
-    .lock
-    <validUntil, 20261209T120000Z>.xml
-    entity-2.json                         the JSON file of the entity, version 2
-  <channel>/
-    .lock
-    manifests/<manifest ID>/
-      entities/<sha1 of entityID>.xml       a hard link to a file of store/
-      entities/<sha1 of entityID>.json      a hard link to entity-2.json of the same place
-      manifest.json
-      entities.jsonl
-      logos.jsonl                           the images manifest: [path, text] (13.5.14)
-    current -> manifests/<manifest ID>
-```
-
-- `--out` is on one file system: the entity files are hard links to `store/`. With
-  Kubernetes it is the emptyDir of the publisher pod: the processes of stage B are in one
-  pod, where `flock` holds between them.
-- The manifest ID is `<time of the run, 20261205T120000Z>-<first 12 digits of the
-  digest>-<first 8 digits of the signing inputs key>`, and `-2`, `-3` and so on if a
-  manifest with that ID exists, so that a new manifest never has the ID of an existing one.
-  The digest is the SHA-256 of the sorted list of (entity ID, descriptor hash, logos key
-  if the descriptor has one: 13.5.14).
-- **The locks.**
-  - A channel: an exclusive `flock` of `<channel>/.lock`, without waiting. A channel whose
-    lock a different process holds is not changed, and the status is 3.
-  - A place of the store: an exclusive `flock` of its `.lock` while the process looks for
-    a file to use again and, if there is none, signs and writes one. A second process
-    waits, then finds the file and uses it. A file of the place that cannot be used again
-    is replaced under the lock, by a temporary file and a rename, even if it has the name
-    of the new file.
-  - The store: each process holds a shared `flock` of `.store.lock` while it works. The
-    clean-up of the store takes the exclusive lock without waiting, so it runs only when no
-    other process of stage B works, and no file that a process is about to link is
-    removed.
-- **A run with no work for a channel.** Stage B compares the channel with its current
-  `manifest.json` before it reads an `entities.jsonl`. If each source uses the body that the
-  manifest used, no limit of a body (its feed `validUntil`, `confirmed_at +
-  max_stale_seconds`) comes before the time of the run + `republish_before_seconds`, the
-  earliest `validUntil` of the manifest is more than `republish_before_seconds` away, the
-  signing inputs are the same, and `entities/` of the manifest has as many JSON files as
-  XML files, the channel does not change.
-- **A new manifest.** When the digest is equal to the current one and no descriptor needs
-  a new signature, the channel does not change. Otherwise the command writes the new
-  manifest under a temporary name: each file with `O_CREAT|O_EXCL`, `fsync`, then `fsync`
-  of the directory, then a rename to its name. It makes a symbolic link with a temporary
-  name and renames it over `current`, then `fsync` of the channel directory.
-- **Clean-up.** It removes the manifests of a channel that are older than the last
-  `keep_manifests`, never the current one. Under the exclusive lock of the store, it
-  removes the signed files with a link count of 1, and the places with no signed file.
-- A failure before the rename of `current` leaves the current manifest as it was and
-  removes the temporary files.
-
-**`manifest.json`** is small: the no-op check of each run reads it, and nothing else.
-
-| Member | Content |
-| --- | --- |
-| `channel`, `manifest_id`, `published_at`, `digest` | The channel and the manifest |
-| `valid_until` | The earliest `validUntil` of the manifest: the time left before the channel stops working |
-| `signing_inputs` | The SHA-256 of the publisher certificate, `mdrpi_publisher`, `rules_version` |
-| `sources` | For each source: `url`, `body_sha256`, `confirmed_at`, `newest`, `feed_valid_until`, and `publication`: the `mdrpi:PublicationInfo` of the root of the body |
-| `entities` | The number of entities |
-| `skipped` | The number of skipped descriptors, by reason |
-| `logos` | null, or `base_url` (the `assets_base_url` of the channel) and `count` (the lines of `logos.jsonl`) |
-
-**`entities.jsonl`** has the provenance of each entity: one JSON array for each line,
-`[entity ID, index of its source in sources, descriptor hash, validUntil, removed
-mdrpi:PublicationInfo or null, logos key or null]`. About 150 bytes for each entity; no run reads it but
-for `settings.mdrpi`.
-
-**`entities/<sha1>.json`** has the facts of the descriptor of the entity for discovery
-and display, so that a server of a release reads no XML. The
-command makes it from the signed file of the place, under the lock of the place, when the
-place has no `entity-2.json`: the file has the facts of the XML that the release serves. The
-facts do not depend on the signature, on `validUntil` or on `mdrpi:PublicationInfo`, so one
-file serves each signed file of the place. The number in the name is the `version` of the
-file: a new version has a new name, and the clean-up of `store/` removes the files of an
-earlier version that no manifest uses. The command refuses only a document that is not the
-descriptor of the entity, or that has no SAML 2.0 role: it does not publish that
-descriptor. The JSON is not signed: the digest of the release covers it, and no trust
-decision uses it. `entity.schema.json` is the schema of the file.
-
-**The file is a projection of the descriptor (13.1).** Each member has the name and the
-form of the member of the descriptor, and a definition of `entity.schema.json` with the
-name of a definition of `descriptor.schema.json` is that definition. The reader is the
-lenient reader of `metadata.describe` (9.8), one time for each role, with no extension
-name: a value that does not have the form of the descriptor schema is not in the file, an
-object that then has no necessary member is not in the file, and a list with no item is
-not in the file. A text with a language always has a language: a text with no `xml:lang`
-is not in the file. The file has no keys, no flags of a role (`authn_requests_signed` and
-the others), no extension element with no type and no `conforms_to`.
-
-| Member | Content |
-| --- | --- |
-| `version` | `2` |
-| `protocol` | `saml`: the word of `protocol` of the descriptor. A file of another protocol has another word and its own members |
-| `entity_id` | The `entityID` |
-| `organization`, `contacts`, `registration`, `entity_attributes`, `algorithm_support` | The members of the entity level of the descriptor, as in `metadata.describe` |
-| `idp`, `sp` | The first SAML 2.0 `md:IDPSSODescriptor` and `md:SPSSODescriptor` (the protocol in `protocolSupportEnumeration`). Absent for a role that the entity does not have. One of the two at least is present |
-
-`idp` and `sp` are members, and not the tag `role` of the descriptor, because a published
-entity can have the two roles. Each one has the members of the role level of the
-descriptor for its role, with the same names and forms:
-
-| Role | Members |
-| --- | --- |
-| `idp` | `single_sign_on_services`, `single_logout_services`, `name_id_formats`, `ui_info`, `attributes`, `scopes`, `disco_hints`, `eidas`, `other_endpoints` |
-| `sp` | `assertion_consumer_services`, `single_logout_services`, `name_id_formats`, `ui_info`, `attribute_consuming_services`, `discovery_responses`, `eidas`, `other_endpoints` |
-
-- **The endpoint lists** have the bindings of the descriptor: `post` and `redirect`, and
-  `post` only for `assertion_consumer_services`. An endpoint of
-  `assertion_consumer_services` with no `index` is not in the file.
-- **`default_index`** of an indexed list is the index of the endpoint or service that the
-  process uses as the default: the function of SAML Metadata 2.2.3 of the request loop
-  (`default_position`), on the items of the list. It is not a second reading of
-  `isDefault`.
-- **`other_endpoints`** has each endpoint of the role with a binding that the list of its
-  kind does not have, for example `HTTP-Artifact`, or `HTTP-Redirect` for an assertion
-  consumer service: `kind` (`single_sign_on_service`, `assertion_consumer_service`,
-  `single_logout_service`), `binding_uri` (the URI of the binding) and `location` (an
-  http or https URL). The descriptor has no such endpoint, so the name is not a name of
-  the descriptor. The first kind of the role comes first, then `single_logout_service`,
-  each kind in the order of the document; 64 endpoints at most. An endpoint with no
-  `Binding`, or whose `Location` is not an http or https URL, is not in it. It has no
-  default: an endpoint of another binding is never the default of the process.
-
-An example, for an identity provider with no other member:
-
-```json
-{
-  "version": 2,
-  "protocol": "saml",
-  "entity_id": "https://idp.example.org/idp",
-  "organization": {
-    "names": [{"lang": "en", "text": "Example University"}],
-    "display_names": [{"lang": "en", "text": "Example"}],
-    "urls": [{"lang": "en", "url": "https://www.example.org/"}]
-  },
-  "registration": {"authority": "https://ra.example.org/"},
-  "entity_attributes": [
-    {
-      "name": "http://macedir.org/entity-category",
-      "values": [{"type": "text", "text": "http://refeds.org/category/research-and-scholarship"}]
-    }
-  ],
-  "idp": {
-    "single_sign_on_services": [
-      {"binding": "redirect", "location": "https://idp.example.org/sso"}
-    ],
-    "ui_info": {
-      "display_names": [{"lang": "en", "text": "Example University"}],
-      "logos": [{"url": "https://idp.example.org/logo.png", "width_pixels": 80, "height_pixels": 60}]
-    },
-    "scopes": [{"match": "literal", "value": "example.org"}],
-    "other_endpoints": [
-      {
-        "kind": "single_sign_on_service",
-        "binding_uri": "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact",
-        "location": "https://idp.example.org/artifact"
-      }
-    ]
-  }
-}
-```
-
-A manifest whose `entities/` does not have as many JSON files as XML files is not current
-(a run with no work, above): the next run writes a new manifest.
-
-A server of the releases can serve the entities of each channel for
-`GET /channel/<channel>/entities/%7Bsha1%7D<hex>`, and for the URL-encoded entity ID in the
-path.
-
-#### 13.5.10 Failures
-
-- **A failed source**: it has no usable body (13.5.6) — no download, each body refused,
-  or each body past its limits. Each channel that uses it is not published: it keeps its
-  current manifest, whose descriptors expire on their own. The other channels publish. A
-  channel is not published without one of its sources, because an entity of that source
-  would then come from a source of lower priority with no sign of it.
-- **A refused descriptor** is skipped (13.5.6); it does not fail its source.
-- The log has a WARNING for each source that uses a body that is not its newest, with its
-  `confirmed_at` and the time left, and an ERROR for each channel that is not published,
-  with the cause.
-
-#### 13.5.11 Memory and time
-
-Measured with eduGAIN (95 MB, 10790 descriptors) under Fil-C:
-
-| Work | Time with 2 CPUs | Peak |
-| --- | --- | --- |
-| Pass 1 and pass 2, no signature | 8 s | 0.99 GB |
-| One RSA-2048 signature for each descriptor | 25 s more | |
-| One ECDSA P-256 signature for each descriptor | 17 s more | |
-
-- The host starts the commands with `FUGC_THRESHOLD_MULTIPLIER=1.05`. The collector of
-  Fil-C starts a cycle when the heap grows by this factor; the default lets garbage of the
-  canonicalisation in xmlsec raise the peak to 1.7 GB.
-- **Stage A in parallel, within a memory budget.** One process of stage A reads one body.
-  The host estimates its memory as 50 MiB + 11.5 bytes for each byte of the body (eduGAIN:
-  about 1.1 GB), or 50 MiB for a body that has a verified directory, and starts a process
-  only when the estimates of the processes that run fit in its budget (`verify_memory_mib`,
-  default 1600 MiB). A body whose estimate is more than the budget runs alone. Thus a large
-  feed runs alone, and small feeds run together around it.
-- **Stage B in parallel, one process for each channel** (`channel_workers`, default 2). A
-  process of stage B needs the memory of signing, about 150 to 250 MB.
-- The job has a memory limit of 2 GiB and 2 CPUs. The memory limit is the cgroup limit of
-  the container: the last protection, not the mechanism; the limits of 13.5.5 are the
-  mechanism. `RLIMIT_AS` and `RLIMIT_DATA` are not used with the Fil-C runtime.
-- With the reuse of 13.5.8, a run signs only the descriptors that changed or must be
-  renewed: 39 for one hour of eduGAIN on 2026-12-05.
-
-#### 13.5.12 Tests
-
-`test/test_publish.py`, with feeds that the test makes and signs with test keys:
-
-- The schema: `saml-glovebox schema publish-request` gives the bytes of the file; the examples of the
-  schema agree with it; unknown members, a duplicate member, a channel source with no
-  source, `signature` without a certificate, `configured` with one, a duration under one
-  hour, and `republish_before_seconds` not smaller than `valid_for_seconds` give status 2.
-- The command line: no option for the time; an option two times; an unknown option; a URL
-  that is not a source.
-- Stage A: a body is verified one time and refused one time; a new pinned certificate
-  verifies again; stage B does not publish a body that stage A did not verify.
-- Parallel runs: two processes of stage B for two channels with the same descriptors sign
-  each descriptor one time; a held channel lock gives the status 3.
-- Verification: a valid feed; a bad signature; a signature with a certificate that is not
-  pinned; a signature of a child only; two references; an expired `validUntil`; a missing
-  `validUntil` with `require_valid_until`; a too long validity; a nested group with an
-  earlier `validUntil`. Each refusal fails the channels of the source.
-- Limits: a body over each limit of 13.5.5, a NUL byte, a DOCTYPE across two chunks; a
-  body whose bytes differ from its name; a body that changes between the passes.
-- Selection: priorities, ties, omit lists, the omit list of a channel, a URL in two
-  channels read one time.
-- Changes: inherited `RegistrationInfo` and `PublicationPath`, removed signatures,
-  comments and `cacheDuration`, `validUntil` from each of the four limits, `mdrpi` on and
-  off, a descriptor over 1 MiB, a prefix that must change.
-- Every published file passes `metadata.describe` and `response.verify` of a process with
-  `metadata.trust: signed` and the publisher certificate.
-- Failures: a source with no usable body keeps its channel; an older body is used when the
-  newest is refused; `max_stale_seconds` ends the use of an old body.
-- The JSON file of each entity: an IdP with each member, an SP with a discovery response,
-  an entity with the two roles, an entity with no extension, values that do not have
-  their form, the default index and the endpoints of other bindings, the definitions of
-  `entity.schema.json` that are those of the descriptor schema, a manifest with no JSON
-  file that the next run replaces, and the reuse of `entity-2.json` of a place.
-- Output: the swap; a failure before the swap; the lock; the clean-up of manifests and of
-  `store/`; a run with no XML work; the reuse of signed files, and a new signature when a
-  limit becomes earlier or the signing inputs change.
-- The key bytes are never on stderr.
-
-#### 13.5.13 Not in the first version
-
-- The fetcher, the TOML files and the deployment (CronJob, server, volume, alerts). They
-  are in the host and in its configuration.
-- An aggregate output (`md:EntitiesDescriptor`).
-- A key in an HSM or an agent, as in 13.4.10.
-- A search or a list endpoint. `manifest.json` lists the entities of a channel.
-
-#### 13.5.14 Logos
-
-A page that shows an identity provider shows its `mdui:Logo`: a URL on the host of the
-entity, or the image itself as a base64 data URL (727 logos of eduGAIN on 2026-12-06). A
-sample of 200 logo URLs of eduGAIN (2026-12-06) gave an error or no answer for 39 of them,
-and a page would need a Content-Security-Policy that permits images of about 3800 hosts.
-Thus the published descriptor names each logo by a **fixed URL on the server of the
-release**, and a separate job of the host gets the image later.
-Publication never waits for a logo, a logo never makes a new signature, and a logo that the host does not have yet is a placeholder. saml-glovebox fetches no
-image and decodes no image, also no base64.
-
-**The text of a logo** is the text of an `mdui:Logo` of `mdui:UIInfo` in `md:Extensions`
-of an `md:IDPSSODescriptor` or `md:SPSSODescriptor`, with the white space at its two ends
-removed. A logo has a **path** if its text is:
-
-- an http or https URL with no white space, of at most 2048 bytes; or
-- a data URL `data:<type>;base64,<data>` with the type `image/png`, `image/jpeg`,
-  `image/gif`, `image/webp`, `image/svg+xml`, `image/x-icon` or
-  `image/vnd.microsoft.icon` (in these lowercase letters, and `;base64` too), whose data is
-  not empty and has only base64 characters (`A`–`Z`, `a`–`z`, `0`–`9`, `+`, `/`, `=`) and
-  white space, of at most 1.5 MiB (the text with the white space at its two ends removed).
-  Its text is taken with each white space character removed. The limit of one descriptor
-  (1 MiB, 13.5.5) applies to the descriptor before change 7 too: a descriptor that a large
-  data URL makes larger than 1 MiB is skipped.
-
-The path is `<SHA-256 of the text, 64 hex>.png`. The same text gives the same path in each
-descriptor, channel and release. A logo with another text has no path and does not change.
-
-**Stage A** writes the texts of the logos of each descriptor that have a path in its line of
-`entities.jsonl` (13.5.4), each text one time, in the order of the document.
-`verified.json` has `"version": 3`; a verified directory of an earlier version is read
-again.
-
-**`assets_base_url`** of a channel is null, or an http or https URL of at most 1024 bytes
-that ends with `/` and has no `?` and no `#`: the URL under which the server of the channel
-answers `<path>` (for example
-`https://mdq.example.org/channel/default/logos/9f2c…e1.png`).
-
-**Stage B**, for a channel with `assets_base_url`:
-
-- Change 7 (13.5.7) sets the text of each `mdui:Logo` that has a path to
-  `assets_base_url` + path. Its attributes do not change. A data URL thus leaves the
-  descriptor.
-- **The place in the store.** A descriptor with at least one logo that has a path has the
-  place `<descriptor hash>-<inputs key>-<logos key>`. The logos key is the first 16 digits
-  of the SHA-256 of `assets_base_url`. A descriptor with no such logo keeps the place of
-  13.5.9. Thus a channel with no `assets_base_url`, and a descriptor with no logo, sign what
-  they signed before.
-- **The digest of a selection** has the logos key after the descriptor hash, for a
-  descriptor that has one.
-- **A run with no work** (13.5.9) also needs `logos.base_url` of the current manifest equal
-  to the `assets_base_url` of the channel, and so does the second check (an equal digest
-  and no new signature): a channel whose base URL changes, also with no descriptor with a
-  logo, gets a new manifest.
-- **`logos.jsonl`** of a manifest has a line `[path, text]` for each logo with a path of the
-  descriptors of the manifest, in the byte order of the paths, each path one time: the
-  images manifest of the job that gets the images. A data URL is in it with its data.
-- The entity file (13.5.9) is made from the signed file: its `logos` have the fixed URLs.
-- The line of the entity in the `entities.jsonl` of a manifest has the logos key, so that
-  the host can link a restored signed file into its place.
-
-A channel with no `assets_base_url` has no change 7, no logos key and an empty
-`logos.jsonl`.
-
-Tests (`test/test_publish.py`): the texts of stage A (an IdP and an SP, two roles, a URL
-with white space at its ends, a `javascript:` URL, a URL over 2048 bytes, a data URL of
-each type, a data URL with white space in its base64, a data URL with a character that is
-not base64, a data URL over 1.5 MiB, `data:image/png,` with no base64); a verified directory
-of version 2 is verified again; `assets_base_url` with `?`, with no `/` at its end, or not
-http(s) gives status 2; the rewrite of a URL and of a data URL to `assets_base_url` + path,
-with the path the SHA-256 of the text; a logo with no path keeps its text; the signed file
-verifies with the publisher certificate and the entity file has the fixed URL; a channel
-with no `assets_base_url` has the places and the digest of a run without logos; a second
-run with the same feed and base URL is current; a new `assets_base_url` signs again only
-the descriptors with logos; `logos.jsonl` and `logos` of `manifest.json`.
+#### 13.5.1 `feed.verify` in the `metadata` mode
+
+The method takes `version` 1, the absolute `input` path of a feed body, the absolute
+`out_dir` path of the content-addressed store and the `source` object with its `url` and
+trust decision. The trust is either `signature` with one to 16 pinned PEM certificates and
+`require_valid_until`, or `configured` with `require_valid_until`. The method has no
+clock. It writes no bundle and changes no existing output on a refusal.
+
+It writes the bundle `out_dir/feeds/<body_sha256>/<verify_key>/` with:
+
+- `verified.json`: the URL, trust record, `feed_valid_until`, root publication, skip
+  counts and the hash of `descriptors.jsonl`.
+- `descriptors.jsonl`: one line for each descriptor with `entity_id`, `sha256`,
+  `valid_until`, `roles` and `logos`.
+- `descriptors/<descriptor_sha256>.xml` and `.json`: the descriptor XML and its facts.
+- `logos.jsonl`: the logo path and source text of the body.
+
+The logo source text is also stored one time at `out_dir/logos/<logo_path>.source`. The
+result is the small summary with `body_sha256`, `verify_key`, `out`, `descriptor_count`,
+`descriptors_sha256`, `verified_sha256` and `feed_valid_until`. The method checks the
+expiry, `max_validity_seconds` and `max_stale_seconds` of the host not at all: the host
+does that with its clock.
+
+#### 13.5.2 `descriptor.sign` in the `publish` mode
+
+The method takes `version` 1, the absolute `input` path of one descriptor XML, the absolute
+`out_dir`, the explicit `now` and `max_valid_until` UTC times, `signature_method`
+(`rsa-sha256`, `rsa-pss-sha256` or `ecdsa-sha256`), `mdrpi` or null, `feed_publication` or
+null, and `assets_base_url` or null. The publisher key and certificate are process
+arguments and never request parameters.
+
+The effective `validUntil` is the earlier of `max_valid_until` and the certificate end. The
+method adds or updates the MDRPI publication, removes the old publication that
+`feed_publication` names and changes each logo with a path to `assets_base_url` plus the
+logo path. It signs the root with the publisher key, checks the signed metadata before it
+writes, and writes `out_dir/signatures/<descriptor_sha256>/<sign_inputs_key>/` with
+`signed.xml` and `result.json`. `result.json` has the signed hash, `validUntil`, certificate
+hash and end, the removed publication, the facts and the logos. The result is the small
+summary with the paths and hashes.
+
+`sign_inputs_key` is the SHA-256 of the canonical signing inputs: the rules version, the
+descriptor hash, the publisher certificate hash, the signature method, the effective
+`valid_until`, `mdrpi`, `feed_publication` and `assets_base_url`. A later request at the
+same key reuses the existing bundle. Different signing inputs have a different key.
+
+#### 13.5.3 Boundaries and tests
+
+The parameter and result schemas are in `openrpc.json`, and `saml-glovebox schema
+metadata-methods` and `saml-glovebox schema publish-methods` give the closed parameter
+objects. All file paths are absolute. Unknown members, missing members, a wrong version, a
+duplicate member and a path with `..` are refused before any file is read or written.
+Private key bytes are never in a request, response or log.
+
+`test/test_publication_methods.py` covers the two modes, the method allowlists and discovery,
+the CAS layout, the refusal rules, the signature and result checks, the certificate cap,
+the MDRPI and logo changes, the signing input address and the reuse of a bundle. The host
+reference implementation is `python/saml_glovebox/publish_host.py`.
 
 ## 14. Threat model
 
@@ -2835,7 +2205,8 @@ does not speak for the Fil-C artifact.
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
 `fuzz` CI job runs it with many more rounds on a schedule or by hand.
 The job `test` runs all the tests on amd64 and on arm64, each on a machine of that
-architecture. `saml-glovebox jsonrpc self-test` is the known-answer check of the Fil-C build.
+architecture. `saml-glovebox sp self-test`, `idp self-test` and `publish self-test` are the
+known-answer checks of the Fil-C build and the key.
 
 ### 15.4 Checks on the sources, with no second build
 
@@ -2923,7 +2294,7 @@ request has all the steps.
 | 12 | The CI job `lint`, the traceability and self-test, the arm64 tests, the fuzz job, the release job |
 | 13 | The offline `sign-metadata` subcommand of section 13.4: the descriptor of section 13.1, the signature method of the key, `conforms_to`, stdout output and the tests |
 | 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.info`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
-| 15 (done) | `saml-glovebox feed verify` and `saml-glovebox publish` of section 13.5: the request and its embedded schema, the two passes with the limits of the read callback, the verified directories, the locks for parallel runs, the selection, the changes, the signature and its reuse, the output directory, `manifest.json`, and the tests |
+| 15 (done) | The `metadata` and `publish` modes of section 13.5: `feed.verify`, `descriptor.sign`, their closed parameters and results in `openrpc.json`, the CAS bundles, the signature check and reuse, the logs and the tests |
 | Later | Redis replay (section 6.6), a Lua script and CLI with the same entries and a different contract |
 | Later | Integration in pysaml2 and SATOSA (section 16) |
 

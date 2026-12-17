@@ -20,18 +20,20 @@ std::string_view mode_text(Mode mode) {
 
 static const std::vector<std::string> &sp_methods() {
     static const std::vector<std::string> names = {
-        "rpc.discover",         "process.info",          "response.verify",
-        "authn_request.create", "logout_request.create", "logout_response.verify",
-        "metadata.describe",    "metadata.self",
+        "rpc.discover",          "process.info",           "response.verify",
+        "authn_request.create",  "logout_request.verify",  "logout_response.verify",
+        "logout_request.create", "logout_response.create", "metadata.describe",
+        "metadata.self",
     };
     return names;
 }
 
 static const std::vector<std::string> &idp_methods() {
     static const std::vector<std::string> names = {
-        "rpc.discover",      "process.info",          "authn_request.decode",
-        "response.create",   "logout_request.verify", "logout_response.create",
-        "metadata.describe", "metadata.self",
+        "rpc.discover",          "process.info",           "authn_request.decode",
+        "response.create",       "logout_request.verify",  "logout_response.verify",
+        "logout_request.create", "logout_response.create", "metadata.describe",
+        "metadata.self",
     };
     return names;
 }

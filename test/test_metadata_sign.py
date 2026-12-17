@@ -177,7 +177,7 @@ def check(signed):
     """`saml-glovebox jsonrpc check` with the descriptor and the signing key of `signed`. The key of
     each certificate that encrypts is a key of the process too (descriptor-PAIR-02)."""
     options = [
-        "jsonrpc",
+        signed.value["role"],
         "check",
         "--descriptor",
         signed.path,
