@@ -404,6 +404,28 @@ class RoleTest(unittest.TestCase):
         status, _, output = start("schema", "settings")
         self.assertNotIn("role", json.loads(output)["properties"])
 
+    def test_response_settings_are_only_for_idp_mode(self):
+        sp = descriptor_file("settings-role-sp.json", sp_descriptor(self.keys))
+        idp = descriptor_file("settings-role-idp.json", idp_descriptor(self.keys))
+        result = check(
+            "--descriptor", sp, "--key", self.main.path, "--response-signing", "both"
+        )
+        self.assertEqual(result[0], 2, result[1])
+        self.assertIn("response.signing is only for the idp mode", result[1])
+        path = write_file(
+            "response-settings.json",
+            json.dumps({"response": {"encryption": "if_supported"}}),
+        )
+        result = check(
+            "--descriptor", sp, "--key", self.main.path, "--settings", path
+        )
+        self.assertEqual(result[0], 2, result[1])
+        self.assertIn("response.encryption is only for the idp mode", result[1])
+        result = check(
+            "--descriptor", idp, "--key", self.main.path, "--response-signing", "both"
+        )
+        self.assertEqual(result[0], 0, result[1])
+
 
 class KeyPairingTest(unittest.TestCase):
     """SPECIFICATION.md, section 13.2: the codes descriptor-PAIR-01 to -04 and
@@ -1055,8 +1077,15 @@ class SettingsTest(unittest.TestCase):
         )
 
     def test_option(self):
+        idp = descriptor_file(
+            "settings-idp.json",
+            idp_descriptor([signing_and_encryption_key(self.main.certificate)]),
+        )
         result = info(
-            *self.base,
+            "--descriptor",
+            idp,
+            "--key",
+            self.main.path,
             "--limits-request-ms",
             "250",
             "--limits-elements",

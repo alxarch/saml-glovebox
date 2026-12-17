@@ -1907,8 +1907,9 @@ A full file:
 }
 ```
 
-For the role `idp`, the settings also have `response` (`signing`, `encryption`, the
-encryption algorithm and the default lifetimes).
+For the `idp` mode, the settings also have `response` (`signing`, `encryption`, the
+encryption algorithm and the key transport). The `sp` mode refuses a `response` setting
+at start.
 
 The baseline that every profile adds to, and the tests that prove it, is
 [docs/conformance-web-sso.md](docs/conformance-web-sso.md).

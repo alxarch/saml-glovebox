@@ -59,7 +59,19 @@ def rule(*ids):
 
 
 def settings(**changes):
-    """A saml2int settings file. The local role adds what the role needs."""
+    """A saml2int settings file for the sp mode."""
+    value = {
+        "profile": {"default": {"name": "saml2int"}},
+        "checks": {"clock_skew_seconds": 180},
+        "metadata": {"require_valid_until": True},
+        "signature": {"rsa_padding": "pkcs1"},
+    }
+    value.update(changes)
+    return write_file(f"saml2int-{next(_ids)}.json", json.dumps(value))
+
+
+def idp_settings(**changes):
+    """A saml2int settings file for the idp mode."""
     value = {
         "profile": {"default": {"name": "saml2int"}},
         "checks": {"clock_skew_seconds": 180},
@@ -283,7 +295,7 @@ class StartRulesTest(unittest.TestCase):
                 "--key",
                 self.idp.path,
                 "--settings",
-                settings(),
+                idp_settings(),
             )
             self.assertEqual(status, expected, error)
             if expected:
@@ -292,7 +304,7 @@ class StartRulesTest(unittest.TestCase):
             self.idp, scopes=[{"match": "regexp", "pattern": "^example\\.org$"}]
         )
         status, error, _ = check(
-            "--descriptor", descriptor, "--key", self.idp.path, "--settings", settings()
+            "--descriptor", descriptor, "--key", self.idp.path, "--settings", idp_settings()
         )
         self.assertEqual(status, 2, error)
         self.assertIn("saml2int-SDP-IDP14", error)
@@ -325,7 +337,7 @@ class StartRulesTest(unittest.TestCase):
                 "--key",
                 self.idp.path,
                 "--settings",
-                settings(**changes),
+                idp_settings(**changes),
             )
             self.assertEqual(status, 2, error)
             self.assertIn("saml2int-SDP-ALG01", error)
@@ -333,7 +345,7 @@ class StartRulesTest(unittest.TestCase):
     @rule("saml2int-SDP-IDP09")
     def test_idp09_start(self):
         descriptor = idp_descriptor(self.idp)
-        value = json.loads(open(settings()).read())
+        value = json.loads(open(idp_settings()).read())
         value["response"]["signing"] = "assertions"
         path = write_file("saml2int-idp09.json", json.dumps(value))
         status, error, _ = check(
@@ -345,7 +357,7 @@ class StartRulesTest(unittest.TestCase):
     @rule("saml2int-SDP-IDP11")
     def test_idp11_start(self):
         descriptor = idp_descriptor(self.idp)
-        value = json.loads(open(settings()).read())
+        value = json.loads(open(idp_settings()).read())
         value["response"]["encryption"] = "never"
         path = write_file("saml2int-idp11.json", json.dumps(value))
         status, error, _ = check(
@@ -666,7 +678,7 @@ class RequestRulesTest(unittest.TestCase):
         self.sp = key("sp")
         saml.clear_metadata()
         self.idp_descriptor = idp_descriptor(self.main)
-        self.settings = settings()
+        self.settings = idp_settings()
         self.options = [
             "--descriptor",
             self.idp_descriptor,
@@ -782,7 +794,7 @@ class CreateRulesTest(unittest.TestCase):
             "--key",
             self.idp.path,
             "--settings",
-            settings(),
+            idp_settings(),
             "--metadata-dir",
             metadata_dir(),
             "--metadata-trust",

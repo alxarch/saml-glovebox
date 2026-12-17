@@ -147,7 +147,7 @@ class Signed:
             return file.read()
 
 
-def check_settings(conforms_to, key_item):
+def check_settings(conforms_to, role, key_item):
     """A settings file of a process whose default profile is the last profile of
     conforms_to, with the settings that its start rules need."""
     profile = conforms_to[-1]
@@ -155,21 +155,24 @@ def check_settings(conforms_to, key_item):
     if profile == "web_sso":
         return write_file(unique("metadata-settings") + ".json", json.dumps(value))
     value["metadata"] = {"require_valid_until": True}
-    value["response"] = {
-        "signing": "both",
-        "encryption": "required",
-        "encryption_algorithm": "aes256-gcm",
-    }
+    if role == "idp":
+        value["response"] = {
+            "signing": "both",
+            "encryption": "required",
+            "encryption_algorithm": "aes256-gcm",
+        }
     if profile == "saml2int":
         value["checks"] = {"clock_skew_seconds": 180}
         value["signature"] = {"rsa_padding": "pkcs1"}
-        value["response"]["key_transport"] = "rsa-oaep-mgf1p"
+        if role == "idp":
+            value["response"]["key_transport"] = "rsa-oaep-mgf1p"
     else:
         padding = "pkcs1"
         if not key_item.algorithm.startswith("ec:"):
             padding = "pss"
         value["signature"] = {"rsa_padding": padding}
-        value["response"]["key_transport"] = "rsa-oaep-sha256"
+        if role == "idp":
+            value["response"]["key_transport"] = "rsa-oaep-sha256"
     return write_file(unique("metadata-settings") + ".json", json.dumps(value))
 
 
@@ -188,7 +191,9 @@ def check(signed):
         "--metadata-trust",
         "source",
         "--settings",
-        check_settings(signed.value["conforms_to"], signed.keys[0]),
+        check_settings(
+            signed.value["conforms_to"], signed.value["role"], signed.keys[0]
+        ),
     ]
     for index, item in enumerate(signed.keys):
         if index > 0 and signed.value["keys"][index]["use"] != "signing":

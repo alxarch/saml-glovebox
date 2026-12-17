@@ -51,6 +51,16 @@ def settings(**changes):
     value = {
         "profile": {"default": {"name": "eidas"}},
         "signature": {"rsa_padding": "pss"},
+        "metadata": {"require_valid_until": True},
+    }
+    value.update(changes)
+    return write_file(f"eidas-{next(_ids)}.json", json.dumps(value))
+
+
+def idp_settings(**changes):
+    value = {
+        "profile": {"default": {"name": "eidas"}},
+        "signature": {"rsa_padding": "pss"},
         "response": {
             "signing": "both",
             "encryption": "required",
@@ -185,7 +195,10 @@ class StartRulesTest(unittest.TestCase):
         options = ["--descriptor", descriptor, "--key", key_item.path]
         if encryption_key is not None:
             options += ["--key", encryption_key.path]
-        options += ["--settings", settings(**changes)]
+        with open(descriptor) as file:
+            role = json.load(file)["role"]
+        make_settings = idp_settings if role == "idp" else settings
+        options += ["--settings", make_settings(**changes)]
         return check(*options)
 
     @rule("eidas-MD-01")
@@ -482,7 +495,7 @@ class ResponseRulesTest(unittest.TestCase):
             "--key",
             self.idp_key.path,
             "--settings",
-            settings_override or settings(),
+            settings_override or idp_settings(),
             "--metadata-dir",
             metadata_dir(),
             "--metadata-trust",
@@ -598,7 +611,7 @@ class ResponseRulesTest(unittest.TestCase):
     def test_loa01_response_class_is_an_eidas_loa(self):
         document = self.create_response(
             class_ref=saml.PASSWORD,
-            settings_override=settings(profile={"default": {"name": "web_sso"}}),
+            settings_override=idp_settings(profile={"default": {"name": "web_sso"}}),
         )
         error = assert_error(
             self, self.verify(document), -32005, "eidas-LOA-01", "authn_context"
@@ -1012,7 +1025,7 @@ class ResponseCreateRulesTest(unittest.TestCase):
             attributes=' validUntil="2099-01-01T00:00:00Z"',
             role=sp_role(key_descriptor(self.sp_key.certificate)),
         )
-        self.settings = settings()
+        self.settings = idp_settings()
         self.idp_descriptor = idp_descriptor(self.idp_key)
 
     def assertion(self, **changes):
