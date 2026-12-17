@@ -1054,10 +1054,10 @@ def test_real_refusals(real_client):
     assert missing.value.path.startswith(str(metadata_dir))
     with pytest.raises(MetadataUnusable):
         client.describe_metadata(entity="https://idp.example.org/idp")
-    # A method that is not for the role of the process is a fault of the deployment.
+    # A method outside the mode allowlist is a fault of the deployment.
     with pytest.raises(InvalidRequest) as wrong_role:
         client.decode_authn_request(message=PostMessage(binding="post", encoded="PHg+"))
-    assert (wrong_role.value.code, wrong_role.value.detail) == (-32601, "role")
+    assert (wrong_role.value.code, wrong_role.value.detail) == (-32601, "method_not_found")
     # A refusal is a reply: each call had its own process, which stopped with status 0.
 
 
