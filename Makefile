@@ -2,6 +2,7 @@
 # It uses the Fil-C C++ compiler (CXX) and the static libraries that pkg-config finds.
 VERSION ?= 0.0.0
 CXX ?= fil++
+OBJCOPY ?= objcopy
 PKG_CONFIG ?= pkg-config
 PYTHON ?= python3
 PACKAGES := xmlsec1-openssl zlib
@@ -65,20 +66,26 @@ build/saml-glovebox: build/saml-glovebox.unstripped
 	strip $@
 
 # A separate build with debug information and frame pointers for profilers and debuggers.
-# It stays optimized and is not stripped. The objects live in build/profile, so the
-# release build and its cache stay small.
+# It stays optimized and keeps its symbol table. The full debug information is in the
+# separate .debug file next to the executable. gdb reads that file through the
+# .gnu_debuglink section of the executable. The objects and the debug file live in
+# build/profile, so the release build and its cache stay small.
 PROFILE_DIR := build/profile
 PROFILE_OPT ?= -O2
+PROFILE_BINARY := $(PROFILE_DIR)/saml-glovebox
+PROFILE_DEBUG := $(PROFILE_BINARY).debug
 PROFILE_CXXFLAGS := $(patsubst -O2,$(PROFILE_OPT),$(patsubst -g0,-g,$(CXXFLAGS))) \
   -fno-omit-frame-pointer
 PROFILE_OBJECTS := $(patsubst src/%.cpp,$(PROFILE_DIR)/%.o,$(SOURCES))
 PROFILE_DIRECTORIES := $(PROFILE_DIR) $(PROFILE_DIR)/testing \
   $(NAMESPACES:%=$(PROFILE_DIR)/%)
 
-$(PROFILE_DIR)/saml-glovebox: $(PROFILE_OBJECTS) $(PROFILE_DIR)/testing/no_test_methods.o
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+$(PROFILE_BINARY) $(PROFILE_DEBUG) &: $(PROFILE_OBJECTS) $(PROFILE_DIR)/testing/no_test_methods.o
+	$(CXX) $(LDFLAGS) -o $(PROFILE_BINARY) $^ $(LIBS)
+	$(OBJCOPY) --only-keep-debug $(PROFILE_BINARY) $(PROFILE_DEBUG)
+	$(OBJCOPY) --strip-debug --add-gnu-debuglink=$(PROFILE_DEBUG) $(PROFILE_BINARY)
 
-profile: $(PROFILE_DIR)/saml-glovebox
+profile: $(PROFILE_BINARY) $(PROFILE_DEBUG)
 
 $(PROFILE_DIR)/%.o: src/%.cpp | $(PROFILE_DIRECTORIES)
 	$(COMPILER_LAUNCHER) $(CXX) $(PROFILE_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@

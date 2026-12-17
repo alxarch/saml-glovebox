@@ -99,7 +99,7 @@ RUN --mount=type=cache,target=/var/cache/filc,sharing=locked \
 FROM toolchain AS library-base
 ENV CC=/usr/local/bin/filcc CXX=/usr/local/bin/fil++ CFLAGS="-O2 -g0" \
     PKG_CONFIG_LIBDIR=/static/lib/pkgconfig
-RUN for tool in ar nm ranlib strip ld; do \
+RUN for tool in ar nm objcopy ranlib strip ld; do \
       ln -s "/usr/bin/$(cat /etc/filc-triple)-${tool}" "/usr/local/bin/${tool}"; \
     done
 # fetch NAME URL SHA256: downloads a source archive, checks it, and extracts it to /src/NAME.

@@ -112,3 +112,9 @@ provider descriptor fixture.
 
 The large JSON result write is about 4.9 times faster. The `process.info` write is about
 16% faster. The two nested parameter workloads are within 10% of the previous build.
+
+The profile binary measurements use inline debug information. After the change to a separate
+debug file, the profile executable with `-Oz -g` is 84,300,408 B. The file
+`build/profile/saml-glovebox.debug` holds the full debug information and is 71,933,248 B.
+The executable keeps its symbol table for `perf`. `gdb` reads the debug file through the
+`.gnu_debuglink` section.
