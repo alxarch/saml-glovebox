@@ -665,7 +665,7 @@ struct EncodedMessage {
     std::optional<bool> encrypted;
 };
 
-// The result of metadata.self: the shape `SelfMetadata`.
+// The result of metadata.sign: the shape `SelfMetadata`.
 struct SelfMetadata {
     // The signed md:EntityDescriptor as text.
     std::string xml;
@@ -675,7 +675,7 @@ struct SelfMetadata {
     std::string sha256;
 };
 
-// ---- The result of process.info ----
+// ---- The result of process.describe ----
 
 struct LibraryInfo {
     std::string name;
@@ -688,7 +688,7 @@ struct CertificateInfo {
     std::string not_after;
     bool has_key = false;
 
-    // What process.info gives for one certificate of the local entity.
+    // What process.describe gives for one certificate of the local entity.
     static CertificateInfo from_certificate(const Certificate &certificate);
 };
 

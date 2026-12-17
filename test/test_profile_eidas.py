@@ -1,7 +1,7 @@
 """The proof of the eidas profile at the JSON-RPC boundary.
 
 Each test names the rule IDs that it proves. `CoverageTest` compares those IDs with the
-rule table of the profile in `process.info`.
+rule table of the profile in `process.describe`.
 """
 
 import base64
@@ -91,7 +91,7 @@ def check(*options):
 
 def info(*options):
     with Process("--metadata-dir", metadata_dir(), *options, entity=False) as process:
-        return process.request("process.info")["result"]
+        return process.request("process.describe")["result"]
 
 
 def eidas_sp():

@@ -52,7 +52,7 @@ static std::vector<OptionDefinition> sign_metadata_options() {
             .description = "The descriptor JSON of the local entity.",
         },
         {
-            .name = "--key",
+            .name = "--signing-key",
             .value = "FILE",
             .count = OptionCount::REQUIRED,
             .choices = {},
@@ -174,7 +174,7 @@ const std::vector<CommandDefinition> &command_definitions() {
             .options =
                 {
                     {
-                        .name = "--key",
+                        .name = "--publisher-key",
                         .value = "FILE",
                         .count = OptionCount::REQUIRED,
                         .choices = {},
@@ -200,7 +200,7 @@ const std::vector<CommandDefinition> &command_definitions() {
             .options =
                 {
                     {
-                        .name = "--key",
+                        .name = "--publisher-key",
                         .value = "FILE",
                         .count = OptionCount::REQUIRED,
                         .choices = {},
@@ -225,7 +225,7 @@ const std::vector<CommandDefinition> &command_definitions() {
             .options =
                 {
                     {
-                        .name = "--key",
+                        .name = "--publisher-key",
                         .value = "FILE",
                         .count = OptionCount::REQUIRED,
                         .choices = {},
@@ -598,7 +598,7 @@ Command parse_command(const std::vector<std::string> &arguments) {
         return PublishRun{
             .name = definition.name,
             .action = action,
-            .key = one_value(options, "--key"),
+            .key = one_value(options, "--publisher-key"),
             .certificate = one_value(options, "--certificate"),
         };
     }
@@ -634,7 +634,7 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .name = definition.name,
             .mode = definition.name == CommandName::SP_SIGN_METADATA ? Mode::SP : Mode::IDP,
             .descriptor = one_value(options, "--descriptor"),
-            .key = one_value(options, "--key"),
+            .key = one_value(options, "--signing-key"),
             .valid_until = valid_until_seconds(one_value(options, "--valid-until"), now),
             .now = now,
         };

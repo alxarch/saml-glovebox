@@ -2,7 +2,7 @@
 
 The proof suite is `test/test_profile_saml2int.py`. Each test names the rule IDs that it
 proves in the `@rule(...)` marker. `CoverageTest.test_every_rule_has_a_test` compares
-those IDs with the rule table of the profile in `process.info`: a rule with no test fails
+those IDs with the rule table of the profile in `process.describe`: a rule with no test fails
 the suite, and a test of a rule that the process does not list fails it too.
 
 The tags are the D3 tags: `security` rules refuse an incoming message; `interop` rules

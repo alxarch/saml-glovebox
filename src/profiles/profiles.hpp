@@ -28,7 +28,7 @@ inline constexpr Profile WEB_SSO = Profile::WEB_SSO;
 inline constexpr Profile SAML2INT = Profile::SAML2INT;
 inline constexpr Profile EIDAS = Profile::EIDAS;
 
-// The name of a profile in the settings and in process.info: "web_sso", "saml2int" or
+// The name of a profile in the settings and in process.describe: "web_sso", "saml2int" or
 // "eidas".
 std::string_view name(Profile profile);
 

@@ -37,7 +37,7 @@ void load_openrpc();
 
 // The response line of rpc.discover: the OpenRPC document of this interface, with only the
 // methods of `mode`. The LEGACY mode keeps the full document. `self_metadata` controls
-// metadata.self in the sp and idp modes.
+// metadata.sign in the sp and idp modes.
 std::string write_openrpc_response(const std::string &id, Mode mode, bool self_metadata);
 
 } // namespace json

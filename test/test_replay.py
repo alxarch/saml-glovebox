@@ -1,4 +1,4 @@
-"""Tests of the replay contract of response.verify and process.info.
+"""Tests of the replay contract of response.verify and process.describe.
 
 SPECIFICATION.md, section 6.6. The process reports one entry for each accepted assertion
 and the contract that the gate needs for its fixed PostgreSQL function. The process has no
@@ -135,10 +135,10 @@ class ReplayResultTest(ResponseTestCase):
 
     def test_process_info_reports_the_reporting_contract(self):
         with Process() as process:
-            response = process.request("process.info")
+            response = process.request("process.describe")
         self.assertIn("result", response, response)
         self.assertEqual(
-            schema.problems(response["result"], schema.result_schema("process.info")),
+            schema.problems(response["result"], schema.result_schema("process.describe")),
             [],
         )
         self.assertEqual(
@@ -177,7 +177,7 @@ class SchemaTest(unittest.TestCase):
         info = next(
             item
             for item in schema.DOCUMENT["methods"]
-            if item["name"] == "process.info"
+            if item["name"] == "process.describe"
         )
         self.assertIn("replay", info["result"]["schema"]["required"])
         self.assertEqual(

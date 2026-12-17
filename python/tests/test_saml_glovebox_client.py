@@ -223,7 +223,7 @@ PROCESS_INFO = {
         "schema_version": 1,
         "function_version": 1,
     },
-    "methods": ["process.info"],
+    "methods": ["process.describe"],
 }
 
 DESCRIPTION = {
@@ -344,12 +344,12 @@ UNSOLICITED = UnsolicitedRequirement(
 POST = PostMessage(binding="post", encoded="PHI=")
 
 CALLS = [
-    ("get_process_info", {}, "process.info", None, PROCESS_INFO, ProcessInfo),
+    ("get_process_info", {}, "process.describe", None, PROCESS_INFO, ProcessInfo),
     ("discover_rpc", {}, "rpc.discover", None, {"openrpc": "1.3.2"}, dict),
     (
         "get_self_metadata",
         {},
-        "metadata.self",
+        "metadata.sign",
         None,
         {
             "xml": "<md:EntityDescriptor/>",
@@ -1033,7 +1033,7 @@ def test_real_process_info(real_client, caplog):
     assert client.discover_rpc()["openrpc"]
     # The stderr lines of the process are in the log when the call returns.
     assert any(
-        getattr(record, "saml_glovebox_method", None) == "process.info"
+        getattr(record, "saml_glovebox_method", None) == "process.describe"
         for record in caplog.records
     )
 
@@ -1054,10 +1054,10 @@ def test_real_refusals(real_client):
     assert missing.value.path.startswith(str(metadata_dir))
     with pytest.raises(MetadataUnusable):
         client.describe_metadata(entity="https://idp.example.org/idp")
-    # A method that is not for the role of the process is a fault of the deployment.
+    # A method outside the mode allowlist is a fault of the deployment.
     with pytest.raises(InvalidRequest) as wrong_role:
         client.decode_authn_request(message=PostMessage(binding="post", encoded="PHg+"))
-    assert (wrong_role.value.code, wrong_role.value.detail) == (-32601, "role")
+    assert (wrong_role.value.code, wrong_role.value.detail) == (-32601, "method_not_found")
     # A refusal is a reply: each call had its own process, which stopped with status 0.
 
 

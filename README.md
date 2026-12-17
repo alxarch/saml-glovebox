@@ -32,7 +32,7 @@ describes each method, and [python/](python/README.md) has a typed Python client
 saml-glovebox help
 saml-glovebox sp check --descriptor sp.json --key sp.key --metadata-trust source
 saml-glovebox sp self-test --descriptor sp.json --key sp.key --metadata-trust source
-echo '{"jsonrpc":"2.0","id":1,"method":"process.info"}' | saml-glovebox sp jsonrpc --descriptor sp.json --key sp.key --metadata-trust source
+echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --key sp.key --metadata-trust source
 ```
 
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
@@ -59,7 +59,7 @@ The metadata trust decision is explicit. `--metadata-trust signed` with one or m
 `--metadata-trust-certificate` files checks every peer document against those
 certificates. `--metadata-trust source` trusts the caller's source and is for a source that
 does not sign. With certificates and no setting the mode is `signed`;
-with neither the process refuses to start. `process.info` gives the effective
+with neither the process refuses to start. `process.describe` gives the effective
 `metadata_trust` and the certificate count, and the start log line has the same fields.
 
 | File | Content |

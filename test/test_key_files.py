@@ -80,7 +80,7 @@ def metadata_sign(path):
         "sign-metadata",
         "--descriptor",
         descriptor,
-        "--key",
+        "--signing-key",
         path,
         "--valid-until",
         until(7),
@@ -92,7 +92,7 @@ def publish(path):
     return [
         "publish",
         "check",
-        "--key",
+        "--publisher-key",
         path,
         "--certificate",
         key("main").path.replace(".key", ".crt"),
@@ -291,7 +291,7 @@ class MemoryTest(unittest.TestCase):
                 peers,
             ]
             with Process(*options, entity=False, user=NOBODY) as process:
-                self.assertIn("result", process.request("process.info"))
+                self.assertIn("result", process.request("process.describe"))
                 self.assertFalse(can_open_memory(process.process.pid))
                 # The kernel makes no core dump of a process whose memory is private, and
                 # gives the files of the process in /proc to root.

@@ -51,7 +51,7 @@ def publish_command(key_item):
     return [
         "publish",
         "jsonrpc",
-        "--key",
+        "--publisher-key",
         key_item.path,
         "--certificate",
         key_item.path.replace(".key", ".crt"),
@@ -110,7 +110,7 @@ class MetadataModeTest(unittest.TestCase):
             ]
             code, responses, log = rpc(
                 command,
-                [request("process.info", None), request("rpc.discover", None)],
+                [request("process.describe", None), request("rpc.discover", None)],
             )
         self.assertEqual(code, 0, log)
         info = responses[0]["result"]
@@ -118,12 +118,12 @@ class MetadataModeTest(unittest.TestCase):
         self.assertNotIn("entity", info)
         self.assertEqual(
             set(info["methods"]),
-            {"rpc.discover", "process.info", "metadata.describe", "feed.verify"},
+            {"rpc.discover", "process.describe", "metadata.describe", "feed.verify"},
         )
         names = {method["name"] for method in responses[1]["result"]["methods"]}
-        self.assertEqual(names, {"process.info", "metadata.describe", "feed.verify"})
+        self.assertEqual(names, {"process.describe", "metadata.describe", "feed.verify"})
         self.assertEqual(
-            schema.problems(info, schema.result_schema("process.info")), []
+            schema.problems(info, schema.result_schema("process.describe")), []
         )
 
     def test_metadata_mode_has_no_key_option(self):
@@ -366,7 +366,7 @@ class PublishModeTest(unittest.TestCase):
         workspace = Workspace()
         code, responses, log = rpc(
             publish_command(workspace.publisher),
-            [request("process.info", None), request("rpc.discover", None)],
+            [request("process.describe", None), request("rpc.discover", None)],
         )
         self.assertEqual(code, 0, log)
         info = responses[0]["result"]
@@ -374,12 +374,12 @@ class PublishModeTest(unittest.TestCase):
         self.assertNotIn("entity", info)
         self.assertEqual(
             set(info["methods"]),
-            {"rpc.discover", "process.info", "descriptor.sign"},
+            {"rpc.discover", "process.describe", "descriptor.sign"},
         )
         names = {method["name"] for method in responses[1]["result"]["methods"]}
-        self.assertEqual(names, {"process.info", "descriptor.sign"})
+        self.assertEqual(names, {"process.describe", "descriptor.sign"})
         self.assertEqual(
-            schema.problems(info, schema.result_schema("process.info")), []
+            schema.problems(info, schema.result_schema("process.describe")), []
         )
 
     def test_publish_check(self):
@@ -389,7 +389,7 @@ class PublishModeTest(unittest.TestCase):
                 EXECUTABLE,
                 "publish",
                 "check",
-                "--key",
+                "--publisher-key",
                 workspace.publisher.path,
                 "--certificate",
                 workspace.publisher.path.replace(".key", ".crt"),
@@ -406,7 +406,7 @@ class PublishModeTest(unittest.TestCase):
                 EXECUTABLE,
                 "publish",
                 "check",
-                "--key",
+                "--publisher-key",
                 workspace.publisher.path,
                 "--certificate",
                 other.path.replace(".key", ".crt"),
@@ -423,7 +423,7 @@ class PublishModeTest(unittest.TestCase):
                 EXECUTABLE,
                 "publish",
                 "self-test",
-                "--key",
+                "--publisher-key",
                 workspace.publisher.path,
                 "--certificate",
                 workspace.publisher.path.replace(".key", ".crt"),

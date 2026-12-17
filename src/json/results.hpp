@@ -53,7 +53,7 @@ void put_verification(yyjson_mut_doc *doc, yyjson_mut_val *object,
                       const Verification &verification);
 
 // Adds the fields of the replay contract at the end of `object`. The contract is flat in
-// `process.info.replay`, and an object in `response.verify.replay_contract`.
+// `process.describe.replay`, and an object in `response.verify.replay_contract`.
 void put_replay_contract(yyjson_mut_doc *doc, yyjson_mut_val *object,
                          const ReplayContract &contract);
 

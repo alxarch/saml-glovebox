@@ -66,12 +66,12 @@ class ModeTest(unittest.TestCase):
     def test_sp_mode_has_only_sp_methods(self):
         with Process(command=SP_MODE) as process:
             discover = process.request("rpc.discover")
-            info = process.request("process.info")["result"]
+            info = process.request("process.describe")["result"]
         names = openrpc_method_names(discover["result"])
         self.assertEqual(
             names,
             {
-                "process.info",
+                "process.describe",
                 "response.verify",
                 "authn_request.create",
                 "logout_request.verify",
@@ -91,12 +91,12 @@ class ModeTest(unittest.TestCase):
             *idp_options(), command=IDP_MODE, entity=False, request_ms=None
         ) as process:
             discover = process.request("rpc.discover")
-            info = process.request("process.info")["result"]
+            info = process.request("process.describe")["result"]
         names = openrpc_method_names(discover["result"])
         self.assertEqual(
             names,
             {
-                "process.info",
+                "process.describe",
                 "authn_request.decode",
                 "response.create",
                 "logout_request.verify",
@@ -173,7 +173,7 @@ class ModeTest(unittest.TestCase):
                 b'{"jsonrpc":"2.0","id":1,"method":"rpc.discover","extra":1}'
             )
             check_error(self, response, -32600, "unknown_member", 1)
-            response = process.request("process.info", {"extra": 1})
+            response = process.request("process.describe", {"extra": 1})
             check_error(self, response, -32602, "unknown_parameter", 1)
 
     def test_oversized_request_is_refused_in_a_mode(self):

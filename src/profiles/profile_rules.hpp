@@ -22,7 +22,7 @@ namespace profiles {
 // not implement refuses the start: a profile must never be a silent no-op.
 bool is_implemented(Profile profile);
 
-// The stable rule IDs of a profile, for process.info and the proof tests. The list is empty
+// The stable rule IDs of a profile, for process.describe and the proof tests. The list is empty
 // for a profile that this version does not implement.
 std::vector<ErrorRule> rule_ids(Profile profile);
 

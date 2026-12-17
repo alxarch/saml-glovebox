@@ -27,5 +27,5 @@ std::string_view mode_text(Mode mode);
 bool mode_has_method(Mode mode, std::string_view method);
 
 // The methods of the mode, in the order of the mode table. `self_metadata` adds
-// metadata.self to the sp and idp modes.
+// metadata.sign to the sp and idp modes.
 std::vector<std::string> mode_method_names(Mode mode, bool self_metadata);

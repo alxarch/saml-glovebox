@@ -80,7 +80,7 @@ class DescriptorTest(unittest.TestCase):
             "sign-metadata",
             "--descriptor",
             full_path,
-            "--key",
+            "--signing-key",
             self.key.path,
             "--valid-until",
             until(7),

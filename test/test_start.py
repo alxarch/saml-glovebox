@@ -84,7 +84,7 @@ def check(*options):
 
 
 def info(*options):
-    """Starts the process with these options and returns the result of process.info.
+    """Starts the process with these options and returns the result of process.describe.
 
     The time limit of a request is the one of the options or the settings file, and
     else the default of saml-glovebox.
@@ -92,7 +92,7 @@ def info(*options):
     with Process(
         "--metadata-dir", metadata_dir(), *options, entity=False, request_ms=None
     ) as process:
-        response = process.request("process.info")
+        response = process.request("process.describe")
     return response["result"]
 
 
@@ -197,7 +197,7 @@ class StartTest(unittest.TestCase):
             sorted(result["libraries"]),
             ["libxml2", "openssl", "xmlsec", "yyjson", "zlib"],
         )
-        self.assertIn("process.info", result["methods"])
+        self.assertIn("process.describe", result["methods"])
 
     def test_info_agrees_with_the_schema(self):
         main = key("main")
@@ -217,14 +217,14 @@ class StartTest(unittest.TestCase):
             )
             self.assertEqual(result["entity"]["role"], role)
             self.assertEqual(
-                schema.problems(result, schema.result_schema("process.info")), []
+                schema.problems(result, schema.result_schema("process.describe")), []
             )
         # The checker finds a result that is not correct.
         result["entity"]["role"] = "other"
         del result["version"]
         result["extra"] = 1
         self.assertEqual(
-            len(schema.problems(result, schema.result_schema("process.info"))), 3
+            len(schema.problems(result, schema.result_schema("process.describe"))), 3
         )
 
     def test_info_has_no_key_and_no_path_of_a_key(self):
@@ -1293,7 +1293,7 @@ class SettingsTest(unittest.TestCase):
         path = write_file("settings.json", json.dumps(settings))
         # The paths of the file are relative to the directory of the file.
         with Process("--settings", path, entity=False, request_ms=None) as process:
-            result = process.request("process.info")["result"]
+            result = process.request("process.describe")["result"]
         self.assertEqual(result["limits"]["request_ms"], 300)
         self.assertEqual(result["metadata_max_age_seconds"], 60)
         self.assertEqual(result["metadata_dir"], os.path.realpath(metadata_dir()))
@@ -1443,7 +1443,8 @@ class SettingsTest(unittest.TestCase):
                        "--response-encryption", "--response-encryption-algorithm",
                        "--response-key-transport", "--signature-rsa-padding",
                        "--decryption-signed-only", "--checks-enforce-audience",
-                       "--settings", "sp check"]:  # fmt: skip
+                       "--settings", "--signing-key", "--publisher-key",
+                       "sp check"]:  # fmt: skip
             self.assertIn(option, output)
 
     def test_settings_schema_is_the_file_of_the_repository(self):
@@ -1547,7 +1548,7 @@ class MetadataDirectoryTest(unittest.TestCase):
 
     def default_info(self):
         with Process(*self.base, entity=False, environment=self.environment) as process:
-            return process.request("process.info")["result"]
+            return process.request("process.describe")["result"]
 
     def test_directory_that_does_not_exist(self):
         status, error, _ = start(
@@ -1674,7 +1675,7 @@ class MetadataTrustTest(unittest.TestCase):
 
     def test_source_is_explicit_and_reported(self):
         with Process(*self.base, entity=False) as process:
-            result = process.request("process.info")["result"]
+            result = process.request("process.describe")["result"]
         self.assertEqual(result["metadata_trust"], "source")
         self.assertEqual(result["metadata_trust_certificates"], 0)
 
@@ -1685,7 +1686,7 @@ class MetadataTrustTest(unittest.TestCase):
             self.certificate,
             entity=False,
         ) as process:
-            result = process.request("process.info")["result"]
+            result = process.request("process.describe")["result"]
         self.assertEqual(result["metadata_trust"], "signed")
         self.assertEqual(result["metadata_trust_certificates"], 1)
 

@@ -84,20 +84,20 @@ saml-glovebox sp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
                      [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox sp check --descriptor FILE --key FILE --metadata-trust signed|source ...
 saml-glovebox sp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox sp sign-metadata --descriptor FILE --key FILE
+saml-glovebox sp sign-metadata --descriptor FILE --signing-key FILE
                      --valid-until TIME [--now TIME]
 saml-glovebox idp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
                      [--retired-key FILE ...]
                      [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox idp check --descriptor FILE --key FILE --metadata-trust signed|source ...
 saml-glovebox idp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox idp sign-metadata --descriptor FILE --key FILE
+saml-glovebox idp sign-metadata --descriptor FILE --signing-key FILE
                      --valid-until TIME [--now TIME]
 saml-glovebox metadata jsonrpc [--settings FILE] [--SETTING VALUE ...]
 saml-glovebox metadata check [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox publish jsonrpc --key FILE --certificate FILE
-saml-glovebox publish check --key FILE --certificate FILE
-saml-glovebox publish self-test --key FILE --certificate FILE
+saml-glovebox publish jsonrpc --publisher-key FILE --certificate FILE
+saml-glovebox publish check --publisher-key FILE --certificate FILE
+saml-glovebox publish self-test --publisher-key FILE --certificate FILE
 saml-glovebox schema openrpc|settings|descriptor|metadata-methods|publish-methods
 saml-glovebox version
 saml-glovebox help [COMMAND]
@@ -143,18 +143,18 @@ Each `jsonrpc` process has one fixed context:
 
 | Mode | Context | Allowed methods |
 | --- | --- | --- |
-| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `rpc.discover`, `process.info`, `response.verify`, `authn_request.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
-| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `rpc.discover`, `process.info`, `authn_request.decode`, `response.create`, all four logout methods, `metadata.describe`, `metadata.self` when configured |
-| `metadata` | Metadata directory, trust settings and limits. No local entity key | `rpc.discover`, `process.info`, `metadata.describe`, `feed.verify` |
-| `publish` | Publisher key and certificate | `rpc.discover`, `process.info`, `descriptor.sign` |
+| `sp` | Local SP descriptor, SP keys, settings, metadata directory | `rpc.discover`, `process.describe`, `response.verify`, `authn_request.create`, all four logout methods, `metadata.describe`, `metadata.sign` when configured |
+| `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `rpc.discover`, `process.describe`, `authn_request.decode`, `response.create`, all four logout methods, `metadata.describe`, `metadata.sign` when configured |
+| `metadata` | Metadata directory, trust settings and limits. No local entity key | `rpc.discover`, `process.describe`, `metadata.describe`, `feed.verify` |
+| `publish` | Publisher key and certificate | `rpc.discover`, `process.describe`, `descriptor.sign` |
 
 In `metadata` mode, `metadata.describe` requires the explicit `role` argument because the
-mode has no local entity role. The other role modes report `mode` in `process.info`; the
+mode has no local entity role. The other role modes report `mode` in `process.describe`; the
 `entity` member is present only for `sp` and `idp`.
 
 An `sp` or `idp` process serves one local entity in one role. The descriptor of that entity
 is the configuration of the process. The metadata that the operator publishes is the XML of the
-same descriptor: `metadata.self` (section 13.1.6) or `saml-glovebox sp|idp sign-metadata` (section 13.4)
+same descriptor: `metadata.sign` (section 13.1.6) or `saml-glovebox sp|idp sign-metadata` (section 13.4)
 writes it. The process reads from the descriptor the entity ID, the role, the endpoints, the
 certificates and the signature flags. Thus the process and the published metadata cannot
 be different. Section 13 has the rules.
@@ -227,7 +227,7 @@ request as failed. The process does not check or enforce its own time limit and 
 thread for it: a check of the clock does not run while the process waits in a blocking
 write or in a loop of a library, and the caller must stop it in those cases too.
 
-The process reports the configured time limit as `limits.request_ms` in `process.info` and
+The process reports the configured time limit as `limits.request_ms` in `process.describe` and
 in the start log. The caller uses that value for its timer. The time waiting for the next
 request line is not in the timer: an idle process is not a slow request, and the caller
 starts the timer of a request when it sends the request line.
@@ -247,7 +247,7 @@ their time values in the request and keep no hidden clock.
   request in progress and starts a new process. The caller does not send the same message
   again automatically.
 - Stuck: the caller has a timer for each request, from `limits.request_ms` in
-  `process.info` or from its own setting (section 4.3). When the timer is over, the caller
+  `process.describe` or from its own setting (section 4.3). When the timer is over, the caller
   sends SIGKILL to the process group, reports an error for the request and starts a new
   process. The process has no time limit of its own.
 - A response with an ID that is not the ID of the request is a protocol error: the caller
@@ -320,7 +320,7 @@ outside the allowlist is refused with `method_not_found` before parameter decodi
 | Method | Modes | Parameters (`*` is necessary) | Purpose |
 | --- | --- | --- | --- |
 | `rpc.discover` | all | | The OpenRPC document of this interface, with only the methods of the current mode |
-| `process.info` | all | | Version, the mode, the effective limits, the local entity for `sp` and `idp`, and the `replay` mode and contract (section 6.6) |
+| `process.describe` | all | | Version, the mode, the effective limits, the local entity for `sp` and `idp`, and the `replay` mode and contract (section 6.6) |
 | `response.verify` | `sp` | `message`* (only HTTP-POST), `require`* | Verify and decrypt a `Response`. Do the SAML checks. Give the verified content as JSON |
 | `authn_request.decode` | `idp` | `message`* | Decode an `AuthnRequest` |
 | `logout_request.verify` | `sp`, `idp` | `message`*, `issuer`* | Verify the `LogoutRequest` of a peer |
@@ -330,9 +330,27 @@ outside the allowlist is refused with `method_not_found` before parameter decodi
 | `logout_request.create` | `sp`, `idp` | `peer`*, `name_id`*, `session_indexes`, `reason`, `binding`, `relay_state` | Build, sign and encode a `LogoutRequest` |
 | `logout_response.create` | `sp`, `idp` | `peer`*, `in_response_to`*, `status`, `binding`, `relay_state` | Build, sign and encode a `LogoutResponse` |
 | `metadata.describe` | `sp`, `idp`, `metadata` | `entity`*, `role`, `extension_names` | The facts of the metadata file of a peer that the verification does not return, as JSON (section 9.8). `role` is necessary in `metadata` mode |
-| `metadata.self` | `sp`, `idp` | | The signed `md:EntityDescriptor` of the local entity, made from its descriptor. Only with the setting `self_metadata.valid_for_seconds` (section 13.1.6) |
+| `metadata.sign` | `sp`, `idp` | | The signed `md:EntityDescriptor` of the local entity, made from its descriptor. Only with the setting `self_metadata.valid_for_seconds` (section 13.1.6) |
 | `feed.verify` | `metadata` | `version`*, `input`*, `out_dir`*, `source`* | Verify one feed body and write its content-addressed bundle (section 13.5.1) |
 | `descriptor.sign` | `publish` | `version`*, `input`*, `out_dir`*, `now`*, `max_valid_until`*, `signature_method`*, `mdrpi`*, `feed_publication`*, `assets_base_url`* | Change and sign one descriptor and write its content-addressed bundle (section 13.5.2) |
+
+Each method name has the form `<resource>.<action>`. The action is one of:
+
+- `create`: build, sign and encode an outgoing SAML message.
+- `verify`: process an incoming SAML message that needs a verified signature.
+- `decode`: process an incoming SAML message that can be unsigned. The result gives the signature state.
+- `describe`: return read-only facts.
+- `sign`: return or write a signed artifact.
+- `discover`: the OpenRPC standard method `rpc.discover`.
+
+The binding is not in the method name: `message.binding` or the `binding` parameter gives it.
+The mode is not in the method name: each method has mode tags (`sp`, `idp`, `metadata`,
+`publish`), and `rpc.discover` gives only the methods of the current mode.
+`process.describe` gives the effective method list of the running process.
+
+Target entity parameters use a role when the method belongs to that role: `idp` in
+`authn_request.create` and `sp` in `response.create`. They use `peer` when either role is
+valid, as in the logout create methods, and `entity` for metadata lookup.
 
 There is one method for each kind of message, and the binding is in the parameter
 `message`, a tagged union:
@@ -396,7 +414,10 @@ and `issuer` as necessary parameters. Thus a missing value, for example an ID
 that the caller lost, cannot select the weaker check: it is `invalid_params`. A request for
 the weaker check names it. The process cannot know if a `request_id` is one that the caller
 sent: the caller keeps it, for example in the state of the session. A new mode can be added
-later without a change to the two modes.
+later without a change to the two modes. `response.verify` has a tagged relationship because it
+has two modes. Each logout method has one fixed mode, so its necessary expectation fields are
+direct parameters. For a local `idp`, a logout request from an `sp` has at least one
+`session_index`; for a local `sp`, a logout request from an `idp` can omit it.
 
 Not in this version (the caller cannot ask for them, and a method for an incoming message
 refuses them with
@@ -723,7 +744,7 @@ Replay detection: the process reports, the gate reserves.
 - A response whose status is not `Success` has no assertions and therefore `replay: []`.
 - `replay_contract` for PostgreSQL is
   `{"authority":"gate","dialect":"postgres","contract_version":1,"schema_version":1,"function_version":1}`.
-  `process.info.replay` has `mode: "report"` and the same contract. It is the startup
+  `process.describe.replay` has `mode: "report"` and the same contract. It is the startup
   interlock of the gate: the gate refuses to start with an unknown dialect or version.
 - The gate maps `function_version` through a fixed allowlist to `saml_glovebox.lock_replay_v1`.
   The RPC carries no SQL text, no function name and no executable code.
@@ -749,7 +770,7 @@ Replay detection: the process reports, the gate reserves.
   `saml-glovebox sql migrations --format json` writes the version, name, SHA-256 and SQL, and
   `saml-glovebox sql schema-version` writes the schema version. The DDL records the schema version in
   `saml_glovebox.schema_version` (`component = 'replay'`), so the gate can compare it with
-  `process.info.replay.schema_version` and refuse to start on a mismatch. The gate installs
+  `process.describe.replay.schema_version` and refuse to start on a mismatch. The gate installs
   the DDL before it starts the process and grants the runtime role `USAGE` on the schema,
   `SELECT` on `saml_glovebox.schema_version`, `SELECT`, `INSERT` and `DELETE` on
   `saml_glovebox.replay`, and `EXECUTE` on the function.
@@ -1110,7 +1131,7 @@ Deliberately not representable:
 ### 8.4 The metadata of the local entity
 
 The process makes the metadata of the local entity from its descriptor (section 13.1).
-The method `metadata.self` gives it as a signed `md:EntityDescriptor` (section 13.1.6).
+The method `metadata.sign` gives it as a signed `md:EntityDescriptor` (section 13.1.6).
 The caller serves those bytes. The operator writes no XML.
 
 ## 9. Metadata of peers
@@ -1137,7 +1158,7 @@ fills the directory.
   the default directory, with status 2, if it or `saml-glovebox-UID` is a symbolic link, is
   not a directory, has a different owner than the user of the process, or can be written by
   other users. A different user cannot prepare the directory with files of its own.
-- `process.info` gives the absolute path of the directory.
+- `process.describe` gives the absolute path of the directory.
 - The directory starts empty. The caller adds a file when the process asks for it
   (section 9.3). The caller can also add files before the first login.
 
@@ -1241,7 +1262,7 @@ source.
   the publisher certificate replace `source` mode.
 
 A process with neither setting is refused at start, and `metadata.trust: source` with a
-trust certificate is refused as contradictory. `process.info` gives the effective
+trust certificate is refused as contradictory. `process.describe` gives the effective
 `metadata_trust` and `metadata_trust_certificates`, and the start log line has the same two
 fields. An operator therefore sees whether the signature check is active.
 
@@ -1401,7 +1422,7 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   have the path, on stderr. The log line `start` does not have it.
 - The content of a message in a log.
 
-`process.info` gives the names of the keys and their certificates.
+`process.describe` gives the names of the keys and their certificates.
 
 ### 10.3 Permitted algorithms
 
@@ -1741,7 +1762,7 @@ The rules:
 
 1. Read of write gives the same descriptor, with each `file` certificate as an `inline`
    certificate. The process does this check on its descriptor at each start and for each
-   `metadata.self`. If the result is different, the executable has a defect: the start
+   `metadata.sign`. If the result is different, the executable has a defect: the start
    stops with status 133, and the method gives an internal error (`descriptor-SELF-01`).
 2. Write of read gives XML that is equal to the document as an XML infoset. Only these
    things can be different: prefixes and the place of namespace declarations; the order of
@@ -1758,7 +1779,7 @@ The rules:
 The reader of the metadata of a peer (sections 9.4 and 9.6) is not this reader and does
 not change: it reads what the process uses and ignores the remainder.
 
-#### 13.1.6 `metadata.self`
+#### 13.1.6 `metadata.sign`
 
 The method gives the metadata of the local entity. It has no parameter: the caller selects
 no profile, as for each other method.
@@ -1774,7 +1795,7 @@ no profile, as for each other method.
   method checks no profile rule.
 - **`validUntil`** is the present time and the setting `self_metadata.valid_for_seconds`
   (3600 to 31622400). The setting has no default. With no value, the process does not have
-  the method, and `process.info` does not list it. `validUntil` is not after the end of a
+  the method, and `process.describe` does not list it. `validUntil` is not after the end of a
   certificate of the descriptor: the earlier time is used. If a certificate is not valid
   at the time of the call, the method refuses (`descriptor-CERT-03`): metadata must not
   publish a key whose certificate is not valid.
@@ -1800,7 +1821,7 @@ no profile, as for each other method.
 - The method needs no metadata directory and no peer. Its errors are `limit` and the
   internal error.
 
-`process.info` gives `descriptor_sha256`, the SHA-256 of the bytes of the descriptor
+`process.describe` gives `descriptor_sha256`, the SHA-256 of the bytes of the descriptor
 file, and the certificates, as before. It does not identify the XML, which is different
 for each call.
 
@@ -1830,7 +1851,7 @@ rows have these codes:
 | A `--retired-key` whose public key is in a certificate of the descriptor | `descriptor-PAIR-04` |
 | A certificate two times in keys that have a use in common | `descriptor-CERT-02` |
 
-`saml-glovebox sp|idp sign-metadata` (section 13.4) has one more code: `descriptor-PAIR-05`, a `--key`
+`saml-glovebox sp|idp sign-metadata` (section 13.4) has one more code: `descriptor-PAIR-05`, a `--signing-key`
 whose public key is in no certificate, or in more than one certificate, of the keys that
 sign.
 
@@ -1864,7 +1885,7 @@ and `_`:
   process can start with no file.
 - `sp` and `idp` read the full settings. `metadata jsonrpc` and `metadata check` read the
   same table without `descriptor`, `key` and `retired_key`; those options and fields are
-  refused. `publish` reads only `--key` and `--certificate`; it reads no settings file.
+  refused. `publish` reads only `--publisher-key` and `--certificate`; it reads no settings file.
   `sign-metadata` reads no settings.
 - The trust decision is not implicit: `metadata.trust` is `signed` or `source`. A trust
   certificate without the setting means `signed`; no certificate and no setting is a start
@@ -1885,7 +1906,7 @@ and `_`:
   {"https://idp.example.org/metadata": {"name": "web_sso"}}}}`. The `default` and `peers`
   members are optional. A peer is an exact entity ID; there are no patterns. The caller
   never selects a profile. A profile that the process cannot enforce refuses the start with
-  the profile name in the error. `process.info` gives the default, the peer map and the
+  the profile name in the error. `process.describe` gives the default, the peer map and the
   rule IDs of each profile in use.
 
 A full file:
@@ -1931,14 +1952,14 @@ release job or an operator uses it where no process runs, or to publish a docume
 key that the process does not have. The mode word names the role; the descriptor role must
 agree with it.
 
-The command and `metadata.self` (section 13.1.6) use the same write (13.1.5), the same
+The command and `metadata.sign` (section 13.1.6) use the same write (13.1.5), the same
 signature and the same check. They are different only in the source of the key, of
 `validUntil` and of the signature method.
 
 #### 13.4.1 The command line
 
 ```
-saml-glovebox sp|idp sign-metadata --descriptor FILE --key FILE
+saml-glovebox sp|idp sign-metadata --descriptor FILE --signing-key FILE
                      --valid-until TIME [--now TIME]
 saml-glovebox sp|idp sign-metadata --help
 ```
@@ -1946,7 +1967,7 @@ saml-glovebox sp|idp sign-metadata --help
 | Option | Meaning |
 | --- | --- |
 | `--descriptor FILE` | The descriptor of section 13.1. One file, necessary |
-| `--key FILE` | The private key that signs the metadata. One file, necessary |
+| `--signing-key FILE` | The private key that signs the metadata. One file, necessary |
 | `--valid-until TIME` | The `validUntil` attribute, as an absolute UTC time. Necessary |
 | `--now TIME` | The present time for the certificate and validity checks, as an absolute UTC time. Optional: the default is the system clock |
 
@@ -2003,7 +2024,7 @@ deployment applies them.
 
 #### 13.4.3 The signature
 
-The signature is the signature of `metadata.self`: enveloped, the first child of the root
+The signature is the signature of `metadata.sign`: enveloped, the first child of the root
 `md:EntityDescriptor`, one reference with an empty URI, exclusive canonicalization with
 `xs` in the `PrefixList`, a SHA-256 digest, and the signing certificate in `ds:KeyInfo`.
 xmlsec makes it (`signature_template` and `sign_template` in `src/build.cpp`).
@@ -2039,7 +2060,7 @@ ECDSA signature have a random part. The two documents are the same but for
    - `eidas:SPType` in `md:Extensions` of the entity descriptor, and `eidas:NodeCountry` in
      `md:Extensions` of the role descriptor.
 2. Sign the root (13.4.3).
-3. Check the result as `metadata.self` does: the strict reader gives the descriptor, with
+3. Check the result as `metadata.sign` does: the strict reader gives the descriptor, with
    each certificate inline, and `validUntil` again (`descriptor-SELF-01`), and the
    signature verifies with the signing certificate. A failure is a defect of the
    executable: status 133.
@@ -2087,7 +2108,7 @@ contract is in [docs/agnostic-publish-plan.md](docs/agnostic-publish-plan.md).
 
 ```sh
 saml-glovebox metadata jsonrpc --metadata-trust-certificate feed.crt
-saml-glovebox publish jsonrpc --key publisher.key --certificate publisher.crt
+saml-glovebox publish jsonrpc --publisher-key publisher.key --certificate publisher.crt
 ```
 
 #### 13.5.1 `feed.verify` in the `metadata` mode
@@ -2236,8 +2257,8 @@ the release build the `test` target, and take the executable only after it passe
 | Advisories | `test/test_advisories.py`: the hostile message of each published security advisory for the SAML implementations of other languages that has a message (signature wrapping, parser, canonicalization, keys, transforms, encryption, redirect binding, SAML checks, metadata). [docs/advisories.md](docs/advisories.md) has the table with the links |
 | Independence | Messages that the Debian `xmlsec1` signs and encrypts are verified and decrypted by the process. Messages that the process makes are verified and decrypted by the Debian `xmlsec1`; an encrypted element is decrypted out of its message, as a service provider does, so it declares each namespace that is in scope at it. Thus the process and a different build must agree |
 | Round trip | The JSON of a verified assertion, given to `response.create`, and verified again, gives the same JSON |
-| Metadata | Files in a test directory: no file, an old file, an expired document, a document for a different entity, a file of more than 1 MiB, a file that breaks each XML rule, a file with no certificate for the role, more than 8 certificates, a name that is not the SHA-1. Each `metadata` error has the correct `cause` and `path`. A file that the test writes after a `missing` answer is used by the same request, sent again. With `metadata.trust: signed` and a trust certificate: a good and a bad signature. The start refuses no trust decision, signed with no certificate, and source with a certificate; certificates without the setting mean signed; `process.info` and the start log give the effective mode and count. With no `metadata.dir`: two processes give the same directory in `process.info`, and the process refuses a default directory that is a symbolic link, that a different user owns, or that other users can write. The directory is the same after the tests: the process wrote nothing |
-| Start | Each code of the descriptor (section 13.1) at start: the form, the version, the protocol, the profiles of `conforms_to`, the certificates and law 1 of section 13.1.5. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.info` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
+| Metadata | Files in a test directory: no file, an old file, an expired document, a document for a different entity, a file of more than 1 MiB, a file that breaks each XML rule, a file with no certificate for the role, more than 8 certificates, a name that is not the SHA-1. Each `metadata` error has the correct `cause` and `path`. A file that the test writes after a `missing` answer is used by the same request, sent again. With `metadata.trust: signed` and a trust certificate: a good and a bad signature. The start refuses no trust decision, signed with no certificate, and source with a certificate; certificates without the setting mean signed; `process.describe` and the start log give the effective mode and count. With no `metadata.dir`: two processes give the same directory in `process.describe`, and the process refuses a default directory that is a symbolic link, that a different user owns, or that other users can write. The directory is the same after the tests: the process wrote nothing |
+| Start | Each code of the descriptor (section 13.1) at start: the form, the version, the protocol, the profiles of `conforms_to`, the certificates and law 1 of section 13.1.5. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.describe` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
 | Key files and memory | `test/test_key_files.py`, for each command that reads a private key: the permissions that give the warning, the symbolic links of a Kubernetes secret, a pipe, a directory, a file that does not exist, the maximum size, and no bytes of a key in the output of a correct run or of an error. A different process of the same user cannot open the memory of the process |
 | Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for the setting and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
@@ -2335,7 +2356,7 @@ request has all the steps.
 | 1 | This specification and `openrpc.json`. Review of the interface |
 | 2 | The build: Dockerfile with the Fil-C toolchain, the libraries with checksums (and zlib), an executable with `--version`, the `test` stage, the CI job `test` |
 | 3 | The request loop: lines, limits, JSON-RPC errors, the log, `rpc.discover`. Protocol tests, time limit tests and the mutation test for requests |
-| 4 | The start: the descriptor, the pairing of keys and certificates, the settings as options and as a file, with the schema of the file, `--check`, `process.info` |
+| 4 | The start: the descriptor, the pairing of keys and certificates, the settings as options and as a file, with the schema of the file, `--check`, `process.describe` |
 | 5 | The verification of a `Response`, first part: decoding, the XML rules, the signature rules and the policy, the issuer rules, with the certificates from the metadata directory and the `metadata` error with `path`. The method `response.verify` is not in the executable until step 7, because a result with no SAML checks must not be given to a caller: the C++ tests call the verification functions directly. Rule tests, worst messages, wrapping tests |
 | 6 | Decryption with its rules and tests |
 | 7 | The JSON shape of the content, the SAML checks, and the method `response.verify` |
@@ -2345,7 +2366,7 @@ request has all the steps.
 | 11 | `response.create` with encryption, the logout methods |
 | 12 | The CI job `lint`, the traceability and self-test, the arm64 tests, the fuzz job, the release job |
 | 13 (done) | The offline `sign-metadata` subcommand of section 13.4: the descriptor of section 13.1, the signature method of the key, `conforms_to`, stdout output and the tests |
-| 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.info`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
+| 14 (done) | The PostgreSQL replay contract of section 6.6: `replay` and `replay_contract` in `response.verify`, `replay` in `process.describe`, the immutable embedded DDL with `saml-glovebox sql migrations` and `saml-glovebox sql schema-version`, and the contract tests. The DDL and function are tested against PostgreSQL 16, 17 and 18, including concurrent separate processes. The gate's login transaction and connection-failure integration remain acceptance gates of the deployment |
 | 15 (done) | The role modes and subcommands of sections 4 and 5: `sp`, `idp`, `metadata` and `publish` with fixed contexts and allowlists; `feed.verify` and `descriptor.sign` with closed schemas and CAS bundles; the Python artifact SDK and three host scripts |
 | 16 (done) | The modal JSON-RPC cleanup: removed `jsonrpc`, `feed verify`, `publish` and `metadata sign` commands; `metadata-methods` and `publish-methods` schemas; mode-filtered `rpc.discover`; `publish-request.schema.json` removed |
 | Later | Redis replay (section 6.6), a Lua script and CLI with the same entries and a different contract |

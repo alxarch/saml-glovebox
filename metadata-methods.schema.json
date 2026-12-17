@@ -57,7 +57,8 @@
       ],
       "properties": {
         "mode": {
-          "const": "signature"
+          "const": "signature",
+          "description": "The root of the feed must have a signature from one of the pinned certificates."
         },
         "certificates": {
           "type": "array",
@@ -65,7 +66,8 @@
           "maxItems": 16,
           "items": {
             "$ref": "#/definitions/PemCertificate"
-          }
+          },
+          "description": "The pinned certificates that can sign the feed root."
         },
         "require_valid_until": {
           "description": "Refuse a feed whose root has no validUntil attribute.",
@@ -83,7 +85,8 @@
       ],
       "properties": {
         "mode": {
-          "const": "configured"
+          "const": "configured",
+          "description": "The source is configured. The executable examines no feed signature."
         },
         "require_valid_until": {
           "description": "Refuse a feed whose root has no validUntil attribute.",
@@ -111,7 +114,8 @@
             {
               "$ref": "#/definitions/ConfiguredTrust"
             }
-          ]
+          ],
+          "description": "The trust decision of the source."
         }
       }
     },
@@ -127,7 +131,8 @@
       ],
       "properties": {
         "version": {
-          "const": 1
+          "const": 1,
+          "description": "The version of the parameters."
         },
         "input": {
           "$ref": "#/definitions/AbsolutePath",

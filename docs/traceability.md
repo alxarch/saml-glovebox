@@ -17,7 +17,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Closed stdout and stdin read error give status 1; a blocked stdout write waits for the caller to stop the process | `test_protocol.py`, `IoFaultTest`; `test_time_limit.py`, `test_blocked_stdout_waits_for_the_caller` |
 | `process.max_requests` and the stop after the last response | `test_max_requests.py` |
 | An exception that is not a `Refusal` stops with status 133 | `test_protocol.py`, `UnexpectedExceptionTest` |
-| Descriptor, role, endpoints, settings file, `process.info` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
+| Descriptor, role, endpoints, settings file, `process.describe` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
 | Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |
 | The rules of a key file in each command, the warning `key_permissions`, no bytes of a key in the output | `test_key_files.py`, `KeyFileTest` |
@@ -115,7 +115,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | One open file for type, age and bytes; a Kubernetes link inside the directory is used; a link outside, an unreadable file and a read error are `invalid` | `test_metadata_describe.py`, `MetadataFileTest`, `MetadataFilePermissionTest` |
 | Signed metadata with `trust_certificate`, including a whole-document signature without ID | `test_signatures.py`, `MetadataSignatureTest.test_signed_metadata_without_id`, `test_signed_metadata` |
 | Signed metadata `xsi:type`: only the effective `PrefixList` of the verified root signature covers a prefix, otherwise the value is text; `#default`; source trust unchanged; `InclusiveNamespaces` on the enveloped transform is refused | `test_metadata_describe.py`, `SignedMetadataTypeTest`; `test_metadata_self.py`, `MetadataSelfTest.test_metadata_self_is_described_with_the_types_its_signature_covers` |
-| Explicit trust decision: no implicit mode, signed needs a certificate, source refuses one, `process.info` and the start log report it | `test_start.py`, `MetadataTrustTest`; `test_protocol.py`, `LogTest` |
+| Explicit trust decision: no implicit mode, signed needs a certificate, source refuses one, `process.describe` and the start log report it | `test_start.py`, `MetadataTrustTest`; `test_protocol.py`, `LogTest` |
 | `metadata.describe` facts and extension selection | `test_metadata_describe.py` |
 
 ## Publication (§13.5)

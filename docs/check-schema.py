@@ -17,6 +17,7 @@ Run it with the jsonschema package:
 
 import json
 import pathlib
+import re
 import sys
 
 import jsonschema
@@ -113,8 +114,19 @@ def main():
             {**schema, "components": document["components"]}
         )
 
+    method_name = re.compile(r"^[a-z][a-z0-9_]*\.([a-z][a-z0-9_]*)$")
+    actions = {"create", "verify", "decode", "describe", "sign", "discover"}
+    modes = {"sp", "idp", "metadata", "publish"}
     for method in document["methods"]:
         name = method["name"]
+        match = method_name.match(name)
+        if match is None or match.group(1) not in actions:
+            problems.append(f"{name}: the method name does not use resource.action")
+        tags = [tag.get("name") for tag in method.get("tags", [])]
+        if len(set(tags)) != len(tags):
+            problems.append(f"{name}: tags must not repeat")
+        if not any(tag in modes for tag in tags):
+            problems.append(f"{name}: the method has no mode tag")
         for field in ("summary", "description"):
             if not method.get(field):
                 problems.append(f"{name}: no {field}")
