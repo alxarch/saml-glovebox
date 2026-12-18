@@ -1,55 +1,622 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "saml-glovebox settings",
-  "description": "The file of `--settings FILE` for a command that uses settings, for example `saml-glovebox sp jsonrpc --settings FILE`. Most fields are also a command line option: `limits.request_ms` is `--limits-request-ms`. The `profile` field has no command line option. An option overrides the file. A relative path is relative to the directory of the file.",
-  "type": "object",
-  "additionalProperties": false,
-  "properties": {
-    "descriptor": {
-      "description": "The descriptor of the local entity: a JSON file of descriptor.schema.json (saml-glovebox schema descriptor). A relative path in it is relative to its directory. Necessary.",
-      "type": "string",
-      "minLength": 1
+  "description": "The file of `--settings FILE` for a command that uses settings, for example `saml-glovebox sp jsonrpc --settings FILE`. The `mode` field names the mode of the file, and each mode has its own settings: definitions/modes has one schema for each mode, and definitions/settings has each setting. Most fields are also a command line option: `limits.request_ms` is `--limits-request-ms`. The `mode`, `profile` and `feed.sources` fields have no command line option. An option overrides the file. A relative path is relative to the directory of the file.",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/modes/sp"
     },
-    "active_keys": {
-      "description": "The directory of the private keys of the certificates of the descriptor. Each file is spki-sha256-HASH.pem with one PEM private key with no password; HASH is the SHA-256 of the DER SubjectPublicKeyInfo of its public key, as 64 lowercase hexadecimal digits. One key at least. Necessary.",
-      "type": "string",
-      "minLength": 1
+    {
+      "$ref": "#/definitions/modes/idp"
     },
-    "retired_keys": {
-      "description": "The directory of the private keys that only decrypt, with the files of active_keys. No certificate of the descriptor has them, and no one is an active key.",
-      "type": "string",
-      "minLength": 1
+    {
+      "$ref": "#/definitions/modes/peers"
     },
-    "profile": {
-      "description": "The interoperability profile of each peer: `web_sso` (default), `saml2int` or `eidas`. The value is an object with an optional `default` profile and an exact peer map: {\"default\": {\"name\": \"saml2int\"}, \"peers\": {\"https://idp.example.org/metadata\": {\"name\": \"web_sso\"}}}. The caller never selects a profile. A profile that the process cannot enforce refuses the start. The setting is only in the settings file; it has no command line option.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "default": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "The profile of a peer that the peers map does not name.",
-          "properties": {
-            "name": {
-              "type": "string",
-              "enum": [
-                "web_sso",
-                "saml2int",
-                "eidas"
-              ]
-            }
+    {
+      "$ref": "#/definitions/modes/feed"
+    },
+    {
+      "$ref": "#/definitions/modes/publish"
+    }
+  ],
+  "definitions": {
+    "modes": {
+      "sp": {
+        "description": "The settings of the sp mode: the local service provider.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "sp",
+            "description": "The mode of the file: `saml-glovebox sp ...` reads it. A command refuses a file of another mode."
           },
-          "required": [
-            "name"
-          ]
-        },
-        "peers": {
-          "type": "object",
-          "description": "The profile of one peer, by exact entity ID.",
-          "additionalProperties": {
+          "descriptor": {
+            "$ref": "#/definitions/settings/descriptor"
+          },
+          "active_keys": {
+            "$ref": "#/definitions/settings/active_keys"
+          },
+          "retired_keys": {
+            "$ref": "#/definitions/settings/retired_keys"
+          },
+          "profile": {
+            "$ref": "#/definitions/settings/profile"
+          },
+          "limits": {
+            "description": "The limits of the input and of the process.",
             "type": "object",
             "additionalProperties": false,
-            "description": "The profile of the peer.",
+            "properties": {
+              "request_ms": {
+                "$ref": "#/definitions/settings/limits.request_ms"
+              },
+              "elements": {
+                "$ref": "#/definitions/settings/limits.elements"
+              },
+              "attributes": {
+                "$ref": "#/definitions/settings/limits.attributes"
+              },
+              "namespaces": {
+                "$ref": "#/definitions/settings/limits.namespaces"
+              },
+              "namespace_uri_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_uri_bytes"
+              },
+              "namespace_prefix_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_prefix_bytes"
+              },
+              "inclusive_prefixes": {
+                "$ref": "#/definitions/settings/limits.inclusive_prefixes"
+              },
+              "signatures": {
+                "$ref": "#/definitions/settings/limits.signatures"
+              },
+              "nested_levels": {
+                "$ref": "#/definitions/settings/limits.nested_levels"
+              },
+              "encrypted_in_child": {
+                "$ref": "#/definitions/settings/limits.encrypted_in_child"
+              },
+              "certificates": {
+                "$ref": "#/definitions/settings/limits.certificates"
+              }
+            }
+          },
+          "process": {
+            "description": "The life of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max_requests": {
+                "$ref": "#/definitions/settings/process.max_requests"
+              }
+            }
+          },
+          "metadata": {
+            "description": "The metadata folder of the peers and its trust.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dir": {
+                "$ref": "#/definitions/settings/metadata.dir"
+              },
+              "max_age_seconds": {
+                "$ref": "#/definitions/settings/metadata.max_age_seconds"
+              },
+              "require_valid_until": {
+                "$ref": "#/definitions/settings/metadata.require_valid_until"
+              },
+              "trust": {
+                "$ref": "#/definitions/settings/metadata.trust"
+              },
+              "trust_certificate": {
+                "$ref": "#/definitions/settings/metadata.trust_certificate"
+              }
+            }
+          },
+          "checks": {
+            "description": "The checks of the messages.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "clock_skew_seconds": {
+                "$ref": "#/definitions/settings/checks.clock_skew_seconds"
+              },
+              "max_message_age_seconds": {
+                "$ref": "#/definitions/settings/checks.max_message_age_seconds"
+              },
+              "allow_unsolicited": {
+                "$ref": "#/definitions/settings/checks.allow_unsolicited"
+              },
+              "enforce_audience": {
+                "$ref": "#/definitions/settings/checks.enforce_audience"
+              },
+              "enforce_destination_when_signed": {
+                "$ref": "#/definitions/settings/checks.enforce_destination_when_signed"
+              },
+              "enforce_authn_statement": {
+                "$ref": "#/definitions/settings/checks.enforce_authn_statement"
+              }
+            }
+          },
+          "verification": {
+            "description": "The signature verification of a response.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signature_policy": {
+                "$ref": "#/definitions/settings/verification.signature_policy"
+              }
+            }
+          },
+          "signature": {
+            "description": "The signatures that the process makes.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "rsa_padding": {
+                "$ref": "#/definitions/settings/signature.rsa_padding"
+              }
+            }
+          },
+          "self_metadata": {
+            "description": "The metadata of the local entity that metadata.sign signs.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "valid_for_seconds": {
+                "$ref": "#/definitions/settings/self_metadata.valid_for_seconds"
+              }
+            }
+          },
+          "decryption": {
+            "description": "The decryption of encrypted elements.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signed_only": {
+                "$ref": "#/definitions/settings/decryption.signed_only"
+              }
+            }
+          }
+        }
+      },
+      "idp": {
+        "description": "The settings of the idp mode: the local identity provider.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "idp",
+            "description": "The mode of the file: `saml-glovebox idp ...` reads it. A command refuses a file of another mode."
+          },
+          "descriptor": {
+            "$ref": "#/definitions/settings/descriptor"
+          },
+          "active_keys": {
+            "$ref": "#/definitions/settings/active_keys"
+          },
+          "retired_keys": {
+            "$ref": "#/definitions/settings/retired_keys"
+          },
+          "profile": {
+            "$ref": "#/definitions/settings/profile"
+          },
+          "limits": {
+            "description": "The limits of the input and of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "request_ms": {
+                "$ref": "#/definitions/settings/limits.request_ms"
+              },
+              "elements": {
+                "$ref": "#/definitions/settings/limits.elements"
+              },
+              "attributes": {
+                "$ref": "#/definitions/settings/limits.attributes"
+              },
+              "namespaces": {
+                "$ref": "#/definitions/settings/limits.namespaces"
+              },
+              "namespace_uri_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_uri_bytes"
+              },
+              "namespace_prefix_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_prefix_bytes"
+              },
+              "inclusive_prefixes": {
+                "$ref": "#/definitions/settings/limits.inclusive_prefixes"
+              },
+              "signatures": {
+                "$ref": "#/definitions/settings/limits.signatures"
+              },
+              "nested_levels": {
+                "$ref": "#/definitions/settings/limits.nested_levels"
+              },
+              "encrypted_in_child": {
+                "$ref": "#/definitions/settings/limits.encrypted_in_child"
+              },
+              "certificates": {
+                "$ref": "#/definitions/settings/limits.certificates"
+              }
+            }
+          },
+          "process": {
+            "description": "The life of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max_requests": {
+                "$ref": "#/definitions/settings/process.max_requests"
+              }
+            }
+          },
+          "metadata": {
+            "description": "The metadata folder of the peers and its trust.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dir": {
+                "$ref": "#/definitions/settings/metadata.dir"
+              },
+              "max_age_seconds": {
+                "$ref": "#/definitions/settings/metadata.max_age_seconds"
+              },
+              "require_valid_until": {
+                "$ref": "#/definitions/settings/metadata.require_valid_until"
+              },
+              "trust": {
+                "$ref": "#/definitions/settings/metadata.trust"
+              },
+              "trust_certificate": {
+                "$ref": "#/definitions/settings/metadata.trust_certificate"
+              }
+            }
+          },
+          "checks": {
+            "description": "The checks of the messages.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "clock_skew_seconds": {
+                "$ref": "#/definitions/settings/checks.clock_skew_seconds"
+              },
+              "max_message_age_seconds": {
+                "$ref": "#/definitions/settings/checks.max_message_age_seconds"
+              },
+              "enforce_destination_when_signed": {
+                "$ref": "#/definitions/settings/checks.enforce_destination_when_signed"
+              }
+            }
+          },
+          "signature": {
+            "description": "The signatures that the process makes.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "rsa_padding": {
+                "$ref": "#/definitions/settings/signature.rsa_padding"
+              }
+            }
+          },
+          "response": {
+            "description": "The responses that the identity provider makes.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signing": {
+                "$ref": "#/definitions/settings/response.signing"
+              },
+              "encryption": {
+                "$ref": "#/definitions/settings/response.encryption"
+              },
+              "encryption_algorithm": {
+                "$ref": "#/definitions/settings/response.encryption_algorithm"
+              },
+              "key_transport": {
+                "$ref": "#/definitions/settings/response.key_transport"
+              }
+            }
+          },
+          "self_metadata": {
+            "description": "The metadata of the local entity that metadata.sign signs.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "valid_for_seconds": {
+                "$ref": "#/definitions/settings/self_metadata.valid_for_seconds"
+              }
+            }
+          },
+          "decryption": {
+            "description": "The decryption of encrypted elements.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signed_only": {
+                "$ref": "#/definitions/settings/decryption.signed_only"
+              }
+            }
+          }
+        }
+      },
+      "peers": {
+        "description": "The settings of the peers mode: peer metadata lookup.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "peers",
+            "description": "The mode of the file: `saml-glovebox peers ...` reads it. A command refuses a file of another mode."
+          },
+          "profile": {
+            "$ref": "#/definitions/settings/profile"
+          },
+          "limits": {
+            "description": "The limits of the input and of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "request_ms": {
+                "$ref": "#/definitions/settings/limits.request_ms"
+              },
+              "elements": {
+                "$ref": "#/definitions/settings/limits.elements"
+              },
+              "attributes": {
+                "$ref": "#/definitions/settings/limits.attributes"
+              },
+              "namespaces": {
+                "$ref": "#/definitions/settings/limits.namespaces"
+              },
+              "namespace_uri_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_uri_bytes"
+              },
+              "namespace_prefix_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_prefix_bytes"
+              },
+              "inclusive_prefixes": {
+                "$ref": "#/definitions/settings/limits.inclusive_prefixes"
+              },
+              "certificates": {
+                "$ref": "#/definitions/settings/limits.certificates"
+              }
+            }
+          },
+          "process": {
+            "description": "The life of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max_requests": {
+                "$ref": "#/definitions/settings/process.max_requests"
+              }
+            }
+          },
+          "metadata": {
+            "description": "The metadata folder of the peers and its trust.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dir": {
+                "$ref": "#/definitions/settings/metadata.dir"
+              },
+              "max_age_seconds": {
+                "$ref": "#/definitions/settings/metadata.max_age_seconds"
+              },
+              "require_valid_until": {
+                "$ref": "#/definitions/settings/metadata.require_valid_until"
+              },
+              "trust": {
+                "$ref": "#/definitions/settings/metadata.trust"
+              },
+              "trust_certificate": {
+                "$ref": "#/definitions/settings/metadata.trust_certificate"
+              }
+            }
+          }
+        }
+      },
+      "feed": {
+        "description": "The settings of the feed mode: feed verification.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "feed",
+            "description": "The mode of the file: `saml-glovebox feed ...` reads it. A command refuses a file of another mode."
+          },
+          "limits": {
+            "description": "The limits of the input and of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "request_ms": {
+                "$ref": "#/definitions/settings/limits.request_ms"
+              },
+              "namespace_uri_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_uri_bytes"
+              },
+              "namespace_prefix_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_prefix_bytes"
+              },
+              "inclusive_prefixes": {
+                "$ref": "#/definitions/settings/limits.inclusive_prefixes"
+              }
+            }
+          },
+          "process": {
+            "description": "The life of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max_requests": {
+                "$ref": "#/definitions/settings/process.max_requests"
+              }
+            }
+          },
+          "feed": {
+            "description": "The feed input folder and the feed sources.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "input_dir": {
+                "$ref": "#/definitions/settings/feed.input_dir"
+              },
+              "sources": {
+                "$ref": "#/definitions/settings/feed.sources"
+              }
+            }
+          },
+          "store": {
+            "description": "The store of the feeds and of the signatures.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dir": {
+                "$ref": "#/definitions/settings/store.dir"
+              }
+            }
+          }
+        }
+      },
+      "publish": {
+        "description": "The settings of the publish mode: descriptor signing.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "const": "publish",
+            "description": "The mode of the file: `saml-glovebox publish ...` reads it. A command refuses a file of another mode."
+          },
+          "limits": {
+            "description": "The limits of the input and of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "request_ms": {
+                "$ref": "#/definitions/settings/limits.request_ms"
+              },
+              "elements": {
+                "$ref": "#/definitions/settings/limits.elements"
+              },
+              "attributes": {
+                "$ref": "#/definitions/settings/limits.attributes"
+              },
+              "namespaces": {
+                "$ref": "#/definitions/settings/limits.namespaces"
+              },
+              "namespace_uri_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_uri_bytes"
+              },
+              "namespace_prefix_bytes": {
+                "$ref": "#/definitions/settings/limits.namespace_prefix_bytes"
+              },
+              "inclusive_prefixes": {
+                "$ref": "#/definitions/settings/limits.inclusive_prefixes"
+              }
+            }
+          },
+          "process": {
+            "description": "The life of the process.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max_requests": {
+                "$ref": "#/definitions/settings/process.max_requests"
+              }
+            }
+          },
+          "store": {
+            "description": "The store of the feeds and of the signatures.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dir": {
+                "$ref": "#/definitions/settings/store.dir"
+              }
+            }
+          },
+          "publisher": {
+            "description": "The key and the certificate of the publisher.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "$ref": "#/definitions/settings/publisher.key"
+              },
+              "certificate": {
+                "$ref": "#/definitions/settings/publisher.certificate"
+              }
+            }
+          },
+          "publish": {
+            "description": "The policy of a publication.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "max_validity_seconds": {
+                "$ref": "#/definitions/settings/publish.max_validity_seconds"
+              }
+            }
+          },
+          "mdrpi": {
+            "description": "The mdrpi:PublicationInfo of a publication.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "publisher": {
+                "$ref": "#/definitions/settings/mdrpi.publisher"
+              }
+            }
+          },
+          "assets_base_url": {
+            "$ref": "#/definitions/settings/assets_base_url"
+          }
+        }
+      }
+    },
+    "settings": {
+      "descriptor": {
+        "description": "The descriptor of the local entity: a JSON file of descriptor.schema.json (saml-glovebox schema descriptor). A relative path in it is relative to its directory. Necessary.",
+        "type": "string",
+        "minLength": 1
+      },
+      "active_keys": {
+        "description": "The directory of the private keys of the certificates of the descriptor. Each file is spki-sha256-HASH.pem with one PEM private key with no password; HASH is the SHA-256 of the DER SubjectPublicKeyInfo of its public key, as 64 lowercase hexadecimal digits. One key at least. Necessary.",
+        "type": "string",
+        "minLength": 1
+      },
+      "retired_keys": {
+        "description": "The directory of the private keys that only decrypt, with the files of active_keys. No certificate of the descriptor has them, and no one is an active key.",
+        "type": "string",
+        "minLength": 1
+      },
+      "profile": {
+        "description": "The interoperability profile of each peer: `web_sso` (default), `saml2int` or `eidas`. The value is an object with an optional `default` profile and an exact peer map: {\"default\": {\"name\": \"saml2int\"}, \"peers\": {\"https://idp.example.org/metadata\": {\"name\": \"web_sso\"}}}. The caller never selects a profile. A profile that the process cannot enforce refuses the start. The setting is only in the settings file; it has no command line option.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The profile of a peer that the peers map does not name.",
             "properties": {
               "name": {
                 "type": "string",
@@ -57,282 +624,353 @@
                   "web_sso",
                   "saml2int",
                   "eidas"
-                ]
+                ],
+                "description": "The name of the profile."
               }
             },
             "required": [
               "name"
             ]
+          },
+          "peers": {
+            "type": "object",
+            "description": "The profile of one peer, by exact entity ID.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The profile of the peer.",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "web_sso",
+                    "saml2int",
+                    "eidas"
+                  ],
+                  "description": "The name of the profile."
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
           }
         }
-      }
-    },
-    "limits": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "request_ms": {
-          "description": "The time limit for one request, in milliseconds.",
-          "type": "integer",
-          "minimum": 50,
-          "maximum": 5000,
-          "default": 500
-        },
-        "elements": {
-          "description": "The elements of one message, with decrypted data.",
-          "type": "integer",
-          "minimum": 100,
-          "maximum": 100000,
-          "default": 10000
-        },
-        "attributes": {
-          "description": "The attributes of one message, with decrypted data.",
-          "type": "integer",
-          "minimum": 100,
-          "maximum": 100000,
-          "default": 10000
-        },
-        "namespaces": {
-          "description": "The namespace declarations in scope for one element.",
-          "type": "integer",
-          "minimum": 8,
-          "maximum": 256,
-          "default": 32
-        },
-        "namespace_uri_bytes": {
-          "description": "The bytes of one namespace URI.",
-          "type": "integer",
-          "minimum": 64,
-          "maximum": 65536,
-          "default": 2048
-        },
-        "namespace_prefix_bytes": {
-          "description": "The bytes of one namespace prefix.",
-          "type": "integer",
-          "minimum": 8,
-          "maximum": 1024,
-          "default": 64
-        },
-        "inclusive_prefixes": {
-          "description": "The prefixes in the PrefixList of one signature method or transform.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1024,
-          "default": 64
-        },
-        "signatures": {
-          "description": "The signatures and the encrypted elements of one message, together.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 1024,
-          "default": 64
-        },
-        "nested_levels": {
-          "description": "The levels of signed elements in signed elements, and of encrypted elements in encrypted elements.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 16,
-          "default": 4
-        },
-        "encrypted_in_child": {
-          "description": "The encrypted elements in one child of the root of a message.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 64,
-          "default": 8
-        },
-        "certificates": {
-          "description": "The signing certificates that the process uses from the metadata file of one peer.",
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 32,
-          "default": 8
-        }
-      }
-    },
-    "process": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "max_requests": {
-          "description": "The requests after which the process stops with the status 0, after it writes the last response. A bound for memory that grows. 0 is no limit.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000,
-          "default": 0
-        }
-      }
-    },
-    "metadata": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "dir": {
-          "description": "The directory with the metadata files of the peers. Default: saml-glovebox-UID/metadata in the temporary directory of the system.",
+      },
+      "limits.request_ms": {
+        "description": "The time limit for one request, in milliseconds.",
+        "type": "integer",
+        "minimum": 50,
+        "maximum": 5000,
+        "default": 500
+      },
+      "limits.elements": {
+        "description": "The elements of one message, with decrypted data.",
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000,
+        "default": 10000
+      },
+      "limits.attributes": {
+        "description": "The attributes of one message, with decrypted data.",
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000,
+        "default": 10000
+      },
+      "limits.namespaces": {
+        "description": "The namespace declarations in scope for one element.",
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 256,
+        "default": 32
+      },
+      "limits.namespace_uri_bytes": {
+        "description": "The bytes of one namespace URI.",
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 65536,
+        "default": 2048
+      },
+      "limits.namespace_prefix_bytes": {
+        "description": "The bytes of one namespace prefix.",
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 1024,
+        "default": 64
+      },
+      "limits.inclusive_prefixes": {
+        "description": "The prefixes in the PrefixList of one signature method or transform.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1024,
+        "default": 64
+      },
+      "limits.signatures": {
+        "description": "The signatures and the encrypted elements of one message, together.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024,
+        "default": 64
+      },
+      "limits.nested_levels": {
+        "description": "The levels of signed elements in signed elements, and of encrypted elements in encrypted elements.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16,
+        "default": 4
+      },
+      "limits.encrypted_in_child": {
+        "description": "The encrypted elements in one child of the root of a message.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64,
+        "default": 8
+      },
+      "limits.certificates": {
+        "description": "The signing certificates that the process uses from the metadata file of one peer.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32,
+        "default": 8
+      },
+      "process.max_requests": {
+        "description": "The requests after which the process stops with the status 0, after it writes the last response. A bound for memory that grows. 0 is no limit.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000,
+        "default": 0
+      },
+      "metadata.dir": {
+        "description": "The folder with the metadata files of the peers. Default: saml-glovebox-UID/metadata in the temporary directory of the system.",
+        "type": "string",
+        "minLength": 1
+      },
+      "metadata.max_age_seconds": {
+        "description": "The maximum age of a metadata file of a peer, in seconds. 0 is no limit.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 31536000,
+        "default": 3600
+      },
+      "metadata.require_valid_until": {
+        "description": "If true, a metadata file of a peer must have validUntil: a caller that extends the age of a file when its source is down then has a hard limit. Default: false.",
+        "type": "boolean",
+        "default": false
+      },
+      "metadata.trust": {
+        "description": "How the process trusts the metadata of peers. signed: a metadata file must have a signature of one of the metadata.trust_certificate certificates. source: the caller's source is trusted and no signature is examined; no trust certificate may be set. Without this setting, certificates mean signed; with none the process refuses to start.",
+        "type": "string",
+        "enum": [
+          "signed",
+          "source"
+        ]
+      },
+      "metadata.trust_certificate": {
+        "description": "A certificate (PEM) that signs the metadata of peers. With one or more, the default trust mode is signed and a metadata file must have a signature of one of them. With metadata.trust=source no certificate may be set.",
+        "type": "array",
+        "items": {
           "type": "string",
           "minLength": 1
-        },
-        "max_age_seconds": {
-          "description": "The maximum age of a metadata file of a peer, in seconds. 0 is no limit.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 31536000,
-          "default": 3600
-        },
-        "require_valid_until": {
-          "description": "If true, a metadata file of a peer must have validUntil: a caller that extends the age of a file when its source is down then has a hard limit. Default: false.",
-          "type": "boolean",
-          "default": false
-        },
-        "trust": {
-          "description": "How the process trusts the metadata of peers. signed: a metadata file must have a signature of one of the metadata.trust_certificate certificates. source: the caller's source is trusted and no signature is examined; no trust certificate may be set. Without this setting, certificates mean signed; with none the process refuses to start.",
+        }
+      },
+      "checks.clock_skew_seconds": {
+        "description": "The difference between the clock of a peer and the clock of the process that is permitted in a time check, in seconds.",
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 600,
+        "default": 60
+      },
+      "checks.max_message_age_seconds": {
+        "description": "The maximum age of the IssueInstant of an incoming message, in seconds, plus the clock skew. An older message is refused: a signed message in a URL or a log cannot be sent again later.",
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400,
+        "default": 300
+      },
+      "checks.allow_unsolicited": {
+        "description": "If true, response.verify accepts the mode unsolicited of require: a response with no InResponseTo, a login that the identity provider starts. Default: false.",
+        "type": "boolean",
+        "default": false
+      },
+      "checks.enforce_audience": {
+        "description": "If true, an assertion must have an audience restriction with the local entity. Default: true. Turning it off is an explicit compatibility decision.",
+        "type": "boolean",
+        "default": true
+      },
+      "checks.enforce_destination_when_signed": {
+        "description": "If true, a signed message must have a Destination. Default: true. Turning it off is an explicit compatibility decision.",
+        "type": "boolean",
+        "default": true
+      },
+      "checks.enforce_authn_statement": {
+        "description": "If true, a response with the status success must have an authentication statement. Default: true. Turning it off is an explicit compatibility decision.",
+        "type": "boolean",
+        "default": true
+      },
+      "verification.signature_policy": {
+        "description": "A local minimum for incoming signatures, stricter than the descriptor: the response must have a signature, or each assertion must have one. Default: the descriptor policy (the response or each assertion).",
+        "type": "string",
+        "enum": [
+          "response",
+          "assertions"
+        ]
+      },
+      "signature.rsa_padding": {
+        "description": "The padding of an RSA signature that the process makes. pkcs1: RSASSA-PKCS1-v1_5, the form that most peers expect. pss: RSASSA-PSS with MGF1 and a salt length that is the length of the digest, as the eIDAS cryptographic profile requires; pss needs an RSA signing key of 3072 bits at least, and the start fails otherwise. An elliptic curve key always makes ECDSA signatures, with either value. Default: pkcs1.",
+        "type": "string",
+        "enum": [
+          "pkcs1",
+          "pss"
+        ]
+      },
+      "response.signing": {
+        "description": "What the process signs in a response that it builds: each assertion, or each assertion and the response. A response with no assertion (a non-success response) is signed at the root with each setting. `response` alone is not permitted: the SAML Web SSO profile requires each assertion in an HTTP-POST response to be signed. Default: both.",
+        "type": "string",
+        "enum": [
+          "both",
+          "assertions"
+        ]
+      },
+      "response.encryption": {
+        "description": "If the process encrypts the assertions of a response that it builds. required: refuse the response if the metadata of the service provider has no encryption certificate. if_supported: leave the assertions unencrypted in that case and report encrypted=false in the result. never: never encrypt.",
+        "type": "string",
+        "enum": [
+          "required",
+          "if_supported",
+          "never"
+        ]
+      },
+      "response.encryption_algorithm": {
+        "description": "The algorithm that encrypts an assertion.",
+        "type": "string",
+        "enum": [
+          "aes256-gcm",
+          "aes128-gcm",
+          "aes256-cbc",
+          "aes128-cbc"
+        ]
+      },
+      "response.key_transport": {
+        "description": "How the process encrypts the random key of each encrypted assertion. rsa-oaep-mgf1p: RSA-OAEP with MGF1 and SHA-1, the form that most service providers read. rsa-oaep-sha256: xmlenc11#rsa-oaep with SHA-256 and MGF1-SHA256, as the eIDAS cryptographic profile requires; the encryption certificate of the service provider must have an RSA key of 3072 bits at least. ecdh-es: ECDH-ES with ConcatKDF-SHA256 and an AES key wrap for an elliptic curve certificate of 256 bits at least. Both eIDAS forms, rsa-oaep-sha256 and ecdh-es, require AES-GCM content encryption; the start fails with another algorithm. Default: rsa-oaep-mgf1p.",
+        "type": "string",
+        "enum": [
+          "rsa-oaep-mgf1p",
+          "rsa-oaep-sha256",
+          "ecdh-es"
+        ]
+      },
+      "self_metadata.valid_for_seconds": {
+        "description": "The period of the metadata that metadata.sign gives: its validUntil is the time of the call and this period, and not after the end of a certificate of the descriptor. No default: with no value, the process does not have the method metadata.sign.",
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 31622400
+      },
+      "decryption.signed_only": {
+        "description": "If true, the process decrypts only an element that a verified signature covers. Default: false.",
+        "type": "boolean",
+        "default": false
+      },
+      "feed.input_dir": {
+        "description": "The folder of the feed bodies. feed.verify reads only a file beneath it, by a relative name. Necessary.",
+        "type": "string",
+        "minLength": 1
+      },
+      "feed.sources": {
+        "type": "object",
+        "minProperties": 1,
+        "propertyNames": {
           "type": "string",
-          "enum": [
-            "signed",
-            "source"
+          "maxLength": 4096,
+          "pattern": "^(https?|file)://[^\\s]+$"
+        },
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "certificates",
+                "require_valid_until"
+              ],
+              "description": "The root of a feed of the source must have a signature of one of the pinned certificates.",
+              "properties": {
+                "mode": {
+                  "const": "signature",
+                  "description": "A signature of a pinned certificate."
+                },
+                "certificates": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "The PEM certificate files, one certificate in each. A relative path is relative to the directory of the settings file."
+                },
+                "require_valid_until": {
+                  "type": "boolean",
+                  "description": "Refuse a feed whose root has no validUntil attribute."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mode",
+                "require_valid_until"
+              ],
+              "description": "The operator vouches for the source; no signature is read.",
+              "properties": {
+                "mode": {
+                  "const": "configured",
+                  "description": "The trust of the operator."
+                },
+                "require_valid_until": {
+                  "type": "boolean",
+                  "description": "Refuse a feed whose root has no validUntil attribute."
+                }
+              }
+            }
           ]
         },
-        "trust_certificate": {
-          "description": "A certificate (PEM) that signs the metadata of peers. With one or more, the default trust mode is signed and a metadata file must have a signature of one of them. With metadata.trust=source no certificate may be set.",
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      }
-    },
-    "checks": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "clock_skew_seconds": {
-          "description": "The difference between the clock of a peer and the clock of the process that is permitted in a time check, in seconds.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 600,
-          "default": 60
-        },
-        "max_message_age_seconds": {
-          "description": "The maximum age of the IssueInstant of an incoming message, in seconds, plus the clock skew. An older message is refused: a signed message in a URL or a log cannot be sent again later.",
-          "type": "integer",
-          "minimum": 60,
-          "maximum": 86400,
-          "default": 300
-        },
-        "allow_unsolicited": {
-          "description": "If true, response.verify accepts the mode unsolicited of require: a response with no InResponseTo, a login that the identity provider starts. Default: false.",
-          "type": "boolean",
-          "default": false
-        },
-        "enforce_audience": {
-          "description": "If true, an assertion must have an audience restriction with the local entity. Default: true. Turning it off is an explicit compatibility decision.",
-          "type": "boolean",
-          "default": true
-        },
-        "enforce_destination_when_signed": {
-          "description": "If true, a signed message must have a Destination. Default: true. Turning it off is an explicit compatibility decision.",
-          "type": "boolean",
-          "default": true
-        },
-        "enforce_authn_statement": {
-          "description": "If true, a response with the status success must have an authentication statement. Default: true. Turning it off is an explicit compatibility decision.",
-          "type": "boolean",
-          "default": true
-        }
-      }
-    },
-    "verification": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "signature_policy": {
-          "description": "A local minimum for incoming signatures, stricter than the descriptor: the response must have a signature, or each assertion must have one. Default: the descriptor policy (the response or each assertion).",
-          "type": "string",
-          "enum": [
-            "response",
-            "assertions"
-          ]
-        }
-      }
-    },
-    "signature": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "rsa_padding": {
-          "description": "The padding of an RSA signature that the process makes. pkcs1: RSASSA-PKCS1-v1_5, the form that most peers expect. pss: RSASSA-PSS with MGF1 and a salt length that is the length of the digest, as the eIDAS cryptographic profile requires; pss needs an RSA signing key of 3072 bits at least, and the start fails otherwise. An elliptic curve key always makes ECDSA signatures, with either value. Default: pkcs1.",
-          "type": "string",
-          "enum": [
-            "pkcs1",
-            "pss"
-          ]
-        }
-      }
-    },
-    "response": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "signing": {
-          "description": "What the process signs in a response that it builds: each assertion, or each assertion and the response. A response with no assertion (a non-success response) is signed at the root with each setting. `response` alone is not permitted: the SAML Web SSO profile requires each assertion in an HTTP-POST response to be signed. Default: both.",
-          "type": "string",
-          "enum": [
-            "both",
-            "assertions"
-          ]
-        },
-        "encryption": {
-          "description": "If the process encrypts the assertions of a response that it builds. required: refuse the response if the metadata of the service provider has no encryption certificate. if_supported: leave the assertions unencrypted in that case and report encrypted=false in the result. never: never encrypt.",
-          "type": "string",
-          "enum": [
-            "required",
-            "if_supported",
-            "never"
-          ]
-        },
-        "encryption_algorithm": {
-          "description": "The algorithm that encrypts an assertion.",
-          "type": "string",
-          "enum": [
-            "aes256-gcm",
-            "aes128-gcm",
-            "aes256-cbc",
-            "aes128-cbc"
-          ]
-        },
-        "key_transport": {
-          "description": "How the process encrypts the random key of each encrypted assertion. rsa-oaep-mgf1p: RSA-OAEP with MGF1 and SHA-1, the form that most service providers read. rsa-oaep-sha256: xmlenc11#rsa-oaep with SHA-256 and MGF1-SHA256, as the eIDAS cryptographic profile requires; the encryption certificate of the service provider must have an RSA key of 3072 bits at least. ecdh-es: ECDH-ES with ConcatKDF-SHA256 and an AES key wrap for an elliptic curve certificate of 256 bits at least. Both eIDAS forms, rsa-oaep-sha256 and ecdh-es, require AES-GCM content encryption; the start fails with another algorithm. Default: rsa-oaep-mgf1p.",
-          "type": "string",
-          "enum": [
-            "rsa-oaep-mgf1p",
-            "rsa-oaep-sha256",
-            "ecdh-es"
-          ]
-        }
-      }
-    },
-    "self_metadata": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "valid_for_seconds": {
-          "description": "The period of the metadata that metadata.sign gives: its validUntil is the time of the call and this period, and not after the end of a certificate of the descriptor. No default: with no value, the process does not have the method metadata.sign.",
-          "type": "integer",
-          "minimum": 3600,
-          "maximum": 31622400
-        }
-      }
-    },
-    "decryption": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "signed_only": {
-          "description": "If true, the process decrypts only an element that a verified signature covers. Default: false.",
-          "type": "boolean",
-          "default": false
-        }
+        "description": "The feed sources of the feed mode, by exact URL: {\"https://fed.example.org/feed.xml\": {\"mode\": \"signature\", \"certificates\": [\"feed.crt\"], \"require_valid_until\": true}}. `signature` pins 1 to 16 PEM certificate files, and the root of a feed must have a signature of one of them; `configured` ({\"mode\": \"configured\", \"require_valid_until\": false}) is the trust of the operator, and no signature is read. feed.verify names a source by its URL, and a request has no trust data. One source at least. The setting is only in the settings file; it has no command line option."
+      },
+      "store.dir": {
+        "description": "The folder of the content-addressed store: feed.verify writes the feed bundles and descriptor.sign reads them and writes the signature bundles. The folder must exist, and other users must not be able to write to it. Necessary.",
+        "type": "string",
+        "minLength": 1
+      },
+      "publisher.key": {
+        "description": "The private key (PEM, no password) of the publisher. Necessary.",
+        "type": "string",
+        "minLength": 1
+      },
+      "publisher.certificate": {
+        "description": "The certificate of the publisher key, in ds:KeyInfo of each signed descriptor. Necessary.",
+        "type": "string",
+        "minLength": 1
+      },
+      "publish.max_validity_seconds": {
+        "description": "The longest validity of a signed descriptor, in seconds: its validUntil is at most the `now` of the request and this period, and not after the end of the publisher certificate or the validUntil of the descriptor in the store. Necessary.",
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 31622400
+      },
+      "mdrpi.publisher": {
+        "description": "The publisher of the mdrpi:PublicationInfo that descriptor.sign adds to each descriptor, at most 1024 bytes. With it, each request gives the publication_id and the creation_instant of the release. No default: with no value, descriptor.sign adds no publication and a request has neither member.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
+      },
+      "assets_base_url": {
+        "description": "The http or https URL, ending with /, that is the start of each changed logo URL: descriptor.sign changes each mdui:Logo with a path to this URL and the logo path. At most 1024 bytes. No default: with no value, no logo changes.",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024
       }
     }
   }

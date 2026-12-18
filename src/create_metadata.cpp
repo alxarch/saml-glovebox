@@ -116,7 +116,13 @@ SelfMetadata metadata_self() {
         self_metadata_valid_until(now, state.settings.self_metadata_valid_for_seconds.value());
     DescriptorIssuance issuance = {.valid_until = utc_seconds_text(valid_until)};
     xml::Doc document = write_descriptor(local_descriptor(), issuance, signing.limits);
-    sign_root(document.get(), signing);
+    bool eidas = false;
+    for (profiles::Profile profile : conforms_to_of(local_descriptor().form)) {
+        eidas = eidas || profile == profiles::EIDAS;
+    }
+    // The signature method of the table of section 13.4.3, as sign-metadata and
+    // descriptor.sign: the key and conforms_to, and not signature.rsa_padding.
+    sign_descriptor_root(document.get(), signing, eidas);
     std::string xml = serialize(document.get());
     issuance.signed_root = true;
     check_own_metadata(xml, local_descriptor(), issuance, signing_certificate(signing),

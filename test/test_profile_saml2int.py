@@ -62,6 +62,7 @@ def rule(*ids):
 def settings(**changes):
     """A saml2int settings file for the sp mode."""
     value = {
+        "mode": "sp",
         "profile": {"default": {"name": "saml2int"}},
         "checks": {"clock_skew_seconds": 180},
         "metadata": {"require_valid_until": True},
@@ -74,6 +75,7 @@ def settings(**changes):
 def idp_settings(**changes):
     """A saml2int settings file for the idp mode."""
     value = {
+        "mode": "idp",
         "profile": {"default": {"name": "saml2int"}},
         "checks": {"clock_skew_seconds": 180},
         "metadata": {"require_valid_until": True},

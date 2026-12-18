@@ -75,10 +75,10 @@ TEST_CASE("a start with no retired key directory keeps no retired key of an earl
 
     Settings settings = fixture_settings();
     settings.retired_keys = directory;
-    start_process(settings);
+    start_process(settings, Mode::SP);
     CHECK_EQ(process_state().private_keys.retired_keys.size(), 1);
 
     settings.retired_keys.clear();
-    start_process(settings);
+    start_process(settings, Mode::SP);
     CHECK(process_state().private_keys.retired_keys.empty());
 }

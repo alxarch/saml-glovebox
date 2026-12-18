@@ -42,10 +42,20 @@ allowlist gets `method_not_found` before parameter decoding.
 | --- | --- | --- |
 | `sp` | Local SP descriptor, keys, settings, metadata directory | `rpc.discover`, `process.describe`, `response.verify`, `authn_request.create`, `logout_request.create`, `logout_request.verify`, `logout_response.create`, `logout_response.verify`, `metadata.describe`, `metadata.sign` when configured |
 | `idp` | Local IdP descriptor, keys, settings, metadata directory | `rpc.discover`, `process.describe`, `authn_request.decode`, `response.create`, the four logout methods, `metadata.describe`, `metadata.sign` when configured |
-| `metadata` | Metadata directory, trust settings and limits. No private key | `rpc.discover`, `process.describe`, `metadata.describe`, `feed.verify` |
-| `publish` | Publisher key and certificate | `rpc.discover`, `process.describe`, `descriptor.sign` |
+| `peers` | Peer metadata folder, its trust, the profiles and the limits. No private key | `rpc.discover`, `process.describe`, `metadata.describe` |
+| `feed` | Feed sources by URL with their pinned certificates, the feed input folder, the store and the limits. No private key, no clock | `rpc.discover`, `process.describe`, `feed.verify` |
+| `publish` | Publisher key and certificate, the store, the publisher policy and the limits. No clock | `rpc.discover`, `process.describe`, `descriptor.sign` |
 
-`process.describe` reports the method list and the effective limits.
+`process.describe` reports the method list, the effective limits and the context of
+the mode. Its result has one shape for each mode, tagged by `mode`: `entity` and
+`replay` only for `sp` and `idp`, the metadata trust for `sp`, `idp` and `peers`,
+`sources` and `input_dir` for `feed`, and `publisher` and the policy for `publish`.
+The `policy` of `sp` has the verification and the checks of `response.verify`; that of
+`idp` has the responses that it builds. `limits` has only the limits that the methods of
+the mode apply.
+The Python `ProcessInfo` is the same tagged union. A request carries one item of
+work: the trust anchors, the policy, the identity and the folders are fixed at
+start, and a request names files only inside a folder of the process.
 `rpc.discover` returns the OpenRPC document filtered to the current mode.
 
 ## Login flow for a service provider

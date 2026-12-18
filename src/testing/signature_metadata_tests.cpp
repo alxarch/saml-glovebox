@@ -121,7 +121,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
 
     SUBCASE("signed metadata is accepted") {
         write_file(metadata_file, signed_metadata);
-        start_process(signed_settings);
+        start_process(signed_settings, Mode::SP);
         VerifiedMessage result =
             verify_post_message(encode_base64(signed_response), response_expectation());
         CHECK(result.root_signed);
@@ -129,7 +129,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
 
     SUBCASE("signed metadata without an ID is accepted") {
         write_file(metadata_file, signed_metadata_without_id);
-        start_process(signed_settings);
+        start_process(signed_settings, Mode::SP);
         VerifiedMessage result =
             verify_post_message(encode_base64(signed_response), response_expectation());
         CHECK(result.root_signed);
@@ -137,15 +137,15 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
 
     SUBCASE("signed trust refuses metadata without a signature") {
         write_file(metadata_file, idp_metadata);
-        start_process(signed_settings);
+        start_process(signed_settings, Mode::SP);
         expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
-        start_process(base);
+        start_process(base, Mode::SP);
         expect_verify_ok(encode_base64(signed_response));
     }
 
     SUBCASE("signed trust refuses metadata from another signer") {
         write_file(metadata_file, signed_metadata_other_signer);
-        start_process(signed_settings);
+        start_process(signed_settings, Mode::SP);
         expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
     }
 
@@ -157,14 +157,14 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
             .value = other_certificate_base64,
         };
         write_file(metadata_file, mutate_test_xml(signed_metadata, {other_certificate}));
-        start_process(signed_settings);
+        start_process(signed_settings, Mode::SP);
         expect_verify_refused(encode_base64(signed_response), CODE_METADATA, "signature");
     }
 
     SUBCASE("two trust certificates accept the signed metadata") {
         write_file(metadata_file, signed_metadata);
         Settings two_trust = signed_metadata_settings({other_path, federation_path});
-        start_process(two_trust);
+        start_process(two_trust, Mode::SP);
         expect_verify_ok(encode_base64(signed_response));
     }
 
@@ -172,7 +172,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
         Settings not_certificate = signed_metadata_settings({fixture_directory + "/key.pem"});
         bool threw = false;
         try {
-            start_process(not_certificate);
+            start_process(not_certificate, Mode::SP);
         } catch (const StartError &error) {
             threw = true;
             CHECK(error.message.find("not a PEM certificate") != std::string::npos);
@@ -206,7 +206,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
 
     Settings base = fixture_settings();
     const std::string metadata_file = metadata_path(process_state().metadata_dir, idp_entity_id);
-    start_process(base);
+    start_process(base, Mode::SP);
     write_file(metadata_file, idp_metadata);
 
     SUBCASE("missing metadata file") {
@@ -262,13 +262,13 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         set_metadata_age(metadata_file, std::time(nullptr) - 3700);
         Settings no_age = base;
         no_age.metadata_max_age_seconds = 0;
-        start_process(no_age);
+        start_process(no_age, Mode::SP);
         expect_verify_ok(encode_base64(signed_response));
         Settings age_sixty = base;
         age_sixty.metadata_max_age_seconds = 60;
-        start_process(age_sixty);
+        start_process(age_sixty, Mode::SP);
         expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
-        start_process(base);
+        start_process(base, Mode::SP);
     }
 
     struct AcceptedValidUntilCase {
@@ -326,7 +326,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         expect_verify_ok(encode_base64(signed_response));
         Settings require_valid_until = base;
         require_valid_until.metadata_require_valid_until = true;
-        start_process(require_valid_until);
+        start_process(require_valid_until, Mode::SP);
         expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
         const XmlMutation mutation = {
             .action = Action::SET_ATTRIBUTE,
@@ -336,7 +336,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         };
         write_file(metadata_file, mutate_test_xml(idp_metadata, {mutation}));
         expect_verify_ok(encode_base64(signed_response));
-        start_process(base);
+        start_process(base, Mode::SP);
     }
 
     struct InvalidMetadataCase {

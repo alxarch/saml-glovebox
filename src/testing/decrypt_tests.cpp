@@ -22,7 +22,7 @@ TEST_CASE("decryption contract") {
 #embed "fixtures/decrypt/failed_encrypted_assertion.xml" suffix(, '\0')
     };
     prepare_signature_environment();
-    start_process(fixture_settings());
+    start_process(fixture_settings(), Mode::SP);
 
     SUBCASE("a failed decryption leaves the encrypted element as it was") {
         xml::Doc document = xml::parse(failed_encrypted_assertion, MAX_MESSAGE_BYTES, Limits{});

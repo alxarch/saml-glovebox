@@ -18,10 +18,10 @@
 #include <xmlsec/openssl/evp.h>
 
 #include "files.hpp"
+#include "folder.hpp"
 #include "handles.hpp"
 #include "limits.hpp"
 #include "log.hpp"
-#include "metadata_file.hpp"
 #include "refusal.hpp"
 
 // OpenSSL calls this function for the password of an encrypted key. It gives no password,
@@ -91,9 +91,8 @@ static size_t read_key_file(const FileDescriptor &file, const std::string &path_
 
 // True if `text` has only white space.
 static bool only_white_space(std::string_view text) {
-    return std::ranges::all_of(text, [](char c) {
-        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-    });
+    return std::ranges::all_of(
+        text, [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; });
 }
 
 // Reads and parses the open key file `file`. Throws as load_private_key does.
@@ -228,8 +227,11 @@ std::vector<PrivateKey> load_key_directory(const std::filesystem::path &path) {
                              file_path};
         }
         FileDescriptor file;
-        MetadataFileStatus opened = open_beneath(directory.value, name, file);
-        if (opened != MetadataFileStatus::OK) {
+        FolderOpen opened = open_file_beneath(directory.value, name, file);
+        if (opened == FolderOpen::NOT_REGULAR) {
+            throw StartError{"the key file is not a regular file: " + file_path};
+        }
+        if (opened != FolderOpen::OK) {
             throw StartError{"the key file cannot be read inside the key directory: " + file_path};
         }
         PrivateKey key;

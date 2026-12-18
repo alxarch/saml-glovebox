@@ -116,8 +116,8 @@ static std::string schema_text(SchemaName name) {
         return settings_schema_text();
     case SchemaName::DESCRIPTOR:
         return std::string(descriptor_schema_bytes());
-    case SchemaName::METADATA_METHODS:
-        return std::string(metadata_methods_schema_bytes());
+    case SchemaName::FEED_METHODS:
+        return std::string(feed_methods_schema_bytes());
     case SchemaName::PUBLISH_METHODS:
         return std::string(publish_methods_schema_bytes());
     }
@@ -135,18 +135,42 @@ static std::string migrations_output(MigrationsFormat format) {
     throw std::logic_error("a MigrationsFormat with no output");
 }
 
-// Starts a role mode and does its action.
+// The line of the check subcommand of a mode.
+static std::string check_text(Mode mode) {
+    switch (mode) {
+    case Mode::SP:
+    case Mode::IDP:
+        return "saml-glovebox: the settings, the descriptor and the keys are correct\n";
+    case Mode::PEERS:
+        return "saml-glovebox: the peers settings and the metadata folder are correct\n";
+    case Mode::FEED:
+        return "saml-glovebox: the feed sources, the input folder and the store are correct\n";
+    case Mode::PUBLISH:
+        return "saml-glovebox: the publisher key and certificate, the store and the publisher "
+               "policy are correct\n";
+    }
+    return "";
+}
+
+// Starts a role mode and does its action. Only the modes with a private key protect the
+// memory of the process.
 static int32_t run_mode(Mode mode, const Settings &settings, ModeAction action) {
-    protect_memory();
+    if (mode != Mode::PEERS && mode != Mode::FEED) {
+        protect_memory();
+    }
     start_libraries();
     start_process(settings, mode);
     switch (action) {
     case ModeAction::SERVE:
         return serve(mode);
     case ModeAction::CHECK:
-        return print("saml-glovebox: the settings, the descriptor and the keys are correct\n");
+        return print(check_text(mode));
     case ModeAction::SELF_TEST:
-        run_self_test();
+        if (mode == Mode::PUBLISH) {
+            run_publisher_self_test();
+        } else {
+            run_self_test();
+        }
         return print("saml-glovebox: the self-test passed\n");
     }
     throw std::logic_error("a ModeAction with no work");
@@ -170,38 +194,16 @@ static int32_t run(const std::vector<std::string> &arguments) {
     case CommandName::SP_SELF_TEST:
     case CommandName::IDP_JSONRPC:
     case CommandName::IDP_CHECK:
-    case CommandName::IDP_SELF_TEST: {
-        const ModeRun &mode = std::get<ModeRun>(command);
-        return run_mode(mode.mode, mode.settings, mode.action);
-    }
-    case CommandName::METADATA_JSONRPC:
-    case CommandName::METADATA_CHECK: {
-        const MetadataRun &mode = std::get<MetadataRun>(command);
-        start_libraries();
-        start_metadata_process(mode.settings);
-        if (mode.action == ModeAction::CHECK) {
-            return print("saml-glovebox: the metadata settings are correct\n");
-        }
-        return serve(Mode::METADATA);
-    }
+    case CommandName::IDP_SELF_TEST:
+    case CommandName::PEERS_JSONRPC:
+    case CommandName::PEERS_CHECK:
+    case CommandName::FEED_JSONRPC:
+    case CommandName::FEED_CHECK:
     case CommandName::PUBLISH_JSONRPC:
     case CommandName::PUBLISH_CHECK:
     case CommandName::PUBLISH_SELF_TEST: {
-        const PublishRun &mode = std::get<PublishRun>(command);
-        protect_memory();
-        start_libraries();
-        start_publish_process({
-            .key = std::filesystem::path(mode.key),
-            .certificate = std::filesystem::path(mode.certificate),
-        });
-        if (mode.action == ModeAction::CHECK) {
-            return print("saml-glovebox: the publisher key and certificate are correct\n");
-        }
-        if (mode.action == ModeAction::SELF_TEST) {
-            run_publisher_self_test();
-            return print("saml-glovebox: the self-test passed\n");
-        }
-        return serve(Mode::PUBLISH);
+        const ModeRun &mode = std::get<ModeRun>(command);
+        return run_mode(mode.mode, mode.settings, mode.action);
     }
     case CommandName::SP_SIGN_METADATA:
     case CommandName::IDP_SIGN_METADATA:

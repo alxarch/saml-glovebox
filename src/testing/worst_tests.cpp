@@ -36,7 +36,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
     prepare_signature_environment();
     Settings settings = fixture_settings();
     settings.metadata_max_age_seconds = 0;
-    start_process(settings);
+    start_process(settings, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     SUBCASE("message size") {
@@ -141,7 +141,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signed element removal reasons") {
     prepare_signature_environment();
     Settings settings = fixture_settings();
     settings.metadata_max_age_seconds = 0;
-    start_process(settings);
+    start_process(settings, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     const std::string long_id(1000000, 'x');
@@ -244,7 +244,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signature limits") {
     prepare_signature_environment();
     Settings settings = fixture_settings();
     settings.metadata_max_age_seconds = 0;
-    start_process(settings);
+    start_process(settings, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     SUBCASE("signed elements that do not verify") {

@@ -12,6 +12,7 @@
 
 #include <yyjson.h>
 
+#include "../folder.hpp"
 #include "../keys.hpp"
 #include "../publication.hpp"
 #include "../refusal.hpp"
@@ -20,12 +21,6 @@
 #include "yy.hpp"
 
 namespace json {
-
-static bool is_absolute_path(const std::string &text) {
-    return !text.empty() && text.size() <= 4096 && text[0] == '/' &&
-           text.find('\0') == std::string::npos && text.find("/../") == std::string::npos &&
-           !text.ends_with("/..");
-}
 
 static int64_t parse_time_param(const std::string &text, std::string_view name) {
     const std::string name_text(name);
@@ -60,103 +55,20 @@ static bool is_source_url(const std::string &text) {
     return true;
 }
 
-static PublicationInfoParams read_publication_info(yyjson_val *value, std::string_view name) {
-    Members members = expect_members(value, name);
-    PublicationInfoParams result;
-    bool has_publisher = false;
-    bool has_creation = false;
-    bool has_id = false;
-    while (members.next()) {
-        if (members.take("publisher")) {
-            result.publisher = expect_text(members.value, "publisher", 1024);
-            has_publisher = true;
-        } else if (members.take("creation_instant")) {
-            has_creation = true;
-            if (!yyjson_is_null(members.value)) {
-                result.creation_instant = expect_text(members.value, "creation_instant", 1024);
-            }
-        } else if (members.take("publication_id")) {
-            has_id = true;
-            if (!yyjson_is_null(members.value)) {
-                result.publication_id = expect_text(members.value, "publication_id", 1024);
-            }
-        } else {
-            throw unknown_parameter();
-        }
-    }
-    if (!has_publisher) {
-        throw missing_parameter("publisher");
-    }
-    if (!has_creation) {
-        throw missing_parameter("creation_instant");
-    }
-    if (!has_id) {
-        throw missing_parameter("publication_id");
-    }
-    return result;
+// True if `text` is a SHA-256 as 64 lowercase hexadecimal digits: a content address of the
+// store, which cannot name an entry outside its directory.
+static bool is_sha256_text(const std::string &text) {
+    return text.size() == 64 && text.find_first_not_of("0123456789abcdef") == std::string::npos;
 }
 
-static PublicationTrust read_trust(yyjson_val *value) {
-    Members members = expect_members(value, "trust");
-    std::string mode;
-    std::vector<std::string> certificates;
-    std::optional<bool> require_valid_until;
-    bool has_mode = false;
-    bool has_certificates = false;
-    while (members.next()) {
-        if (members.take("mode")) {
-            mode = expect_word(members.value, "mode");
-            has_mode = true;
-        } else if (members.take("certificates")) {
-            has_certificates = true;
-            std::vector<yyjson_val *> items = expect_items(members.value, "certificates");
-            if (items.empty() || items.size() > 16) {
-                throw invalid_params(ErrorDetail::OUT_OF_RANGE,
-                                     "source.trust.certificates must have 1 to 16 items");
-            }
-            for (yyjson_val *item : items) {
-                certificates.push_back(expect_text(item, "certificates", 65536));
-            }
-        } else if (members.take("require_valid_until")) {
-            require_valid_until = expect_bool(members.value, "require_valid_until");
-        } else {
-            throw unknown_parameter();
-        }
-    }
-    if (!has_mode) {
-        throw missing_parameter("mode");
-    }
-    if (!require_valid_until.has_value()) {
-        throw missing_parameter("require_valid_until");
-    }
-    PublicationTrust result;
-    if (mode == "signature") {
-        if (!has_certificates) {
-            throw missing_parameter("certificates");
-        }
-        result.signature = true;
-        for (const std::string &pem : certificates) {
-            std::optional<Certificate> certificate = certificate_from_pem(pem);
-            if (!certificate.has_value()) {
-                throw invalid_params(ErrorDetail::CERTIFICATE,
-                                     "a trust certificate is not a PEM certificate");
-            }
-            result.certificates.push_back(certificate.value());
-            result.certificate_sha256.push_back(certificate.value().sha256);
-        }
-        std::sort(result.certificate_sha256.begin(), result.certificate_sha256.end());
-    } else if (mode == "configured") {
-        if (has_certificates) {
-            throw invalid_params(ErrorDetail::UNKNOWN_PARAMETER,
-                                 "configured trust must not have certificates");
-        }
-        result.signature = false;
-    } else {
+// A content address member of descriptor.sign.
+static std::string expect_sha256(yyjson_val *value, std::string_view name) {
+    std::string text = expect_any_text(value, name);
+    if (!is_sha256_text(text)) {
         throw invalid_params(ErrorDetail::WRONG_TYPE,
-                             "source.trust.mode must be signature or configured");
+                             std::string(name) + " must be 64 lowercase hexadecimal digits");
     }
-    result.require_valid_until = require_valid_until.value();
-    return result;
+    return text;
 }
 
 FeedVerifyParams decode_feed_verify_params(const std::string &line) {
@@ -164,51 +76,27 @@ FeedVerifyParams decode_feed_verify_params(const std::string &line) {
     Members members = members_of_params(params);
     FeedVerifyParams result;
     bool has_version = false;
+    bool has_url = false;
     bool has_input = false;
-    bool has_out_dir = false;
-    bool has_source = false;
     while (members.next()) {
         if (members.take("version")) {
             result.version = expect_integer(members.value, "version", 1, 1);
             has_version = true;
+        } else if (members.take("url")) {
+            result.url = expect_any_text(members.value, "url");
+            if (!is_source_url(result.url)) {
+                throw invalid_params(ErrorDetail::WRONG_TYPE,
+                                     "url must be an http, https or file URL");
+            }
+            has_url = true;
         } else if (members.take("input")) {
             result.input = expect_any_text(members.value, "input");
-            if (!is_absolute_path(result.input)) {
-                throw invalid_params(ErrorDetail::WRONG_TYPE, "input must be an absolute path");
+            if (!is_folder_name(result.input)) {
+                throw invalid_params(ErrorDetail::WRONG_TYPE,
+                                     "input must be a relative name inside the feed input "
+                                     "folder, with no empty, . or .. component");
             }
             has_input = true;
-        } else if (members.take("out_dir")) {
-            result.out_dir = expect_any_text(members.value, "out_dir");
-            if (!is_absolute_path(result.out_dir)) {
-                throw invalid_params(ErrorDetail::WRONG_TYPE, "out_dir must be an absolute path");
-            }
-            has_out_dir = true;
-        } else if (members.take("source")) {
-            Members source = expect_members(members.value, "source");
-            bool has_url = false;
-            bool has_trust = false;
-            while (source.next()) {
-                if (source.take("url")) {
-                    result.url = expect_any_text(source.value, "url");
-                    if (!is_source_url(result.url)) {
-                        throw invalid_params(ErrorDetail::WRONG_TYPE,
-                                             "source.url must be an http, https or file URL");
-                    }
-                    has_url = true;
-                } else if (source.take("trust")) {
-                    result.trust = read_trust(source.value);
-                    has_trust = true;
-                } else {
-                    throw unknown_parameter();
-                }
-            }
-            if (!has_url) {
-                throw missing_parameter("url");
-            }
-            if (!has_trust) {
-                throw missing_parameter("trust");
-            }
-            has_source = true;
         } else {
             throw unknown_parameter();
         }
@@ -216,47 +104,11 @@ FeedVerifyParams decode_feed_verify_params(const std::string &line) {
     if (!has_version) {
         throw missing_parameter("version");
     }
+    if (!has_url) {
+        throw missing_parameter("url");
+    }
     if (!has_input) {
         throw missing_parameter("input");
-    }
-    if (!has_out_dir) {
-        throw missing_parameter("out_dir");
-    }
-    if (!has_source) {
-        throw missing_parameter("source");
-    }
-    return result;
-}
-
-static MdrpiParams read_mdrpi(yyjson_val *value) {
-    Members members = expect_members(value, "mdrpi");
-    MdrpiParams result;
-    bool has_publisher = false;
-    bool has_creation = false;
-    bool has_id = false;
-    while (members.next()) {
-        if (members.take("publisher")) {
-            result.publisher = expect_text(members.value, "publisher", 1024);
-            has_publisher = true;
-        } else if (members.take("creation_instant")) {
-            result.creation_instant = expect_text(members.value, "creation_instant", 1024);
-            (void)parse_time_param(result.creation_instant, "mdrpi.creation_instant");
-            has_creation = true;
-        } else if (members.take("publication_id")) {
-            result.publication_id = expect_text(members.value, "publication_id", 1024);
-            has_id = true;
-        } else {
-            throw unknown_parameter();
-        }
-    }
-    if (!has_publisher) {
-        throw missing_parameter("publisher");
-    }
-    if (!has_creation) {
-        throw missing_parameter("creation_instant");
-    }
-    if (!has_id) {
-        throw missing_parameter("publication_id");
     }
     return result;
 }
@@ -266,74 +118,33 @@ DescriptorSignParams decode_descriptor_sign_params(const std::string &line) {
     Members members = members_of_params(params);
     DescriptorSignParams result;
     bool has_version = false;
-    bool has_input = false;
-    bool has_out_dir = false;
+    bool has_body = false;
+    bool has_key = false;
+    bool has_descriptor = false;
     bool has_now = false;
-    bool has_max = false;
-    bool has_method = false;
-    bool has_mdrpi = false;
-    bool has_publication = false;
-    bool has_assets = false;
     while (members.next()) {
         if (members.take("version")) {
             result.version = expect_integer(members.value, "version", 1, 1);
             has_version = true;
-        } else if (members.take("input")) {
-            result.input = expect_any_text(members.value, "input");
-            if (!is_absolute_path(result.input)) {
-                throw invalid_params(ErrorDetail::WRONG_TYPE, "input must be an absolute path");
-            }
-            has_input = true;
-        } else if (members.take("out_dir")) {
-            result.out_dir = expect_any_text(members.value, "out_dir");
-            if (!is_absolute_path(result.out_dir)) {
-                throw invalid_params(ErrorDetail::WRONG_TYPE, "out_dir must be an absolute path");
-            }
-            has_out_dir = true;
+        } else if (members.take("body_sha256")) {
+            result.body_sha256 = expect_sha256(members.value, "body_sha256");
+            has_body = true;
+        } else if (members.take("verify_key")) {
+            result.verify_key = expect_sha256(members.value, "verify_key");
+            has_key = true;
+        } else if (members.take("descriptor_sha256")) {
+            result.descriptor_sha256 = expect_sha256(members.value, "descriptor_sha256");
+            has_descriptor = true;
         } else if (members.take("now")) {
             result.now_text = expect_any_text(members.value, "now");
             result.now = parse_time_param(result.now_text, "now");
             has_now = true;
-        } else if (members.take("max_valid_until")) {
-            result.max_valid_until_text = expect_any_text(members.value, "max_valid_until");
-            result.max_valid_until =
-                parse_time_param(result.max_valid_until_text, "max_valid_until");
-            has_max = true;
-        } else if (members.take("signature_method")) {
-            std::string word = expect_word(members.value, "signature_method");
-            if (word != "rsa-sha256" && word != "rsa-pss-sha256" && word != "ecdsa-sha256") {
-                throw invalid_params(ErrorDetail::FORMAT,
-                                     "signature_method must be rsa-sha256, rsa-pss-sha256 or "
-                                     "ecdsa-sha256");
-            }
-            std::optional<SignatureMethod> method = signature_method_from_word(word);
-            if (!method.has_value()) {
-                throw invalid_params(ErrorDetail::FORMAT, "signature_method is not known");
-            }
-            result.signature_method = method.value();
-            has_method = true;
-        } else if (members.take("mdrpi")) {
-            if (!yyjson_is_null(members.value)) {
-                result.mdrpi = read_mdrpi(members.value);
-            }
-            has_mdrpi = true;
-        } else if (members.take("feed_publication")) {
-            if (!yyjson_is_null(members.value)) {
-                result.feed_publication = read_publication_info(members.value, "feed_publication");
-            }
-            has_publication = true;
-        } else if (members.take("assets_base_url")) {
-            if (!yyjson_is_null(members.value)) {
-                std::string url = expect_any_text(members.value, "assets_base_url");
-                if (url.size() < 10 || url.size() > 1024 || !url.starts_with("http") ||
-                    !url.ends_with("/")) {
-                    throw invalid_params(
-                        ErrorDetail::WRONG_TYPE,
-                        "assets_base_url must be an http or https URL that ends with /");
-                }
-                result.assets_base_url = url;
-            }
-            has_assets = true;
+        } else if (members.take("publication_id")) {
+            result.publication_id = expect_text(members.value, "publication_id", 1024);
+        } else if (members.take("creation_instant")) {
+            std::string text = expect_any_text(members.value, "creation_instant");
+            (void)parse_time_param(text, "creation_instant");
+            result.creation_instant = text;
         } else {
             throw unknown_parameter();
         }
@@ -341,29 +152,17 @@ DescriptorSignParams decode_descriptor_sign_params(const std::string &line) {
     if (!has_version) {
         throw missing_parameter("version");
     }
-    if (!has_input) {
-        throw missing_parameter("input");
+    if (!has_body) {
+        throw missing_parameter("body_sha256");
     }
-    if (!has_out_dir) {
-        throw missing_parameter("out_dir");
+    if (!has_key) {
+        throw missing_parameter("verify_key");
+    }
+    if (!has_descriptor) {
+        throw missing_parameter("descriptor_sha256");
     }
     if (!has_now) {
         throw missing_parameter("now");
-    }
-    if (!has_max) {
-        throw missing_parameter("max_valid_until");
-    }
-    if (!has_method) {
-        throw missing_parameter("signature_method");
-    }
-    if (!has_mdrpi) {
-        throw missing_parameter("mdrpi");
-    }
-    if (!has_publication) {
-        throw missing_parameter("feed_publication");
-    }
-    if (!has_assets) {
-        throw missing_parameter("assets_base_url");
     }
     return result;
 }
@@ -515,42 +314,89 @@ std::string canonical_verify_key(const std::string &url, const PublicationTrust 
     return write_compact(doc, root);
 }
 
-std::string canonical_sign_inputs(const DescriptorSignParams &params,
-                                  const std::string &descriptor_sha256,
-                                  const std::string &certificate_sha256,
-                                  const std::string &valid_until) {
+std::string canonical_sign_inputs(const SignInputs &inputs) {
     MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
     yyjson_mut_val *root = yyjson_mut_obj(doc);
     put_value(doc, root, "assets_base_url",
-              params.assets_base_url.has_value() ? text_value(doc, params.assets_base_url.value())
+              inputs.assets_base_url.has_value() ? text_value(doc, inputs.assets_base_url.value())
                                                  : yyjson_mut_null(doc));
-    put_text(doc, root, "certificate_sha256", certificate_sha256);
-    put_text(doc, root, "descriptor_sha256", descriptor_sha256);
-    if (params.feed_publication.has_value()) {
+    put_text(doc, root, "certificate_sha256", inputs.certificate_sha256);
+    put_text(doc, root, "descriptor_sha256", inputs.descriptor_sha256);
+    if (inputs.feed_publication.has_value()) {
         yyjson_mut_val *publication = yyjson_mut_obj(doc);
         put_text(doc, publication, "creation_instant",
-                 params.feed_publication->creation_instant.value_or(""));
+                 inputs.feed_publication->creation_instant.value_or(""));
         put_text(doc, publication, "publication_id",
-                 params.feed_publication->publication_id.value_or(""));
-        put_text(doc, publication, "publisher", params.feed_publication->publisher);
+                 inputs.feed_publication->publication_id.value_or(""));
+        put_text(doc, publication, "publisher", inputs.feed_publication->publisher);
         put_value(doc, root, "feed_publication", publication);
     } else {
         put_value(doc, root, "feed_publication", yyjson_mut_null(doc));
     }
-    if (params.mdrpi.has_value()) {
+    if (inputs.mdrpi.has_value()) {
         yyjson_mut_val *mdrpi = yyjson_mut_obj(doc);
-        put_text(doc, mdrpi, "creation_instant", params.mdrpi->creation_instant);
-        put_text(doc, mdrpi, "publication_id", params.mdrpi->publication_id);
-        put_text(doc, mdrpi, "publisher", params.mdrpi->publisher);
+        put_text(doc, mdrpi, "creation_instant", inputs.mdrpi->creation_instant);
+        put_text(doc, mdrpi, "publication_id", inputs.mdrpi->publication_id);
+        put_text(doc, mdrpi, "publisher", inputs.mdrpi->publisher);
         put_value(doc, root, "mdrpi", mdrpi);
     } else {
         put_value(doc, root, "mdrpi", yyjson_mut_null(doc));
     }
     put_integer(doc, root, "rules_version", 1);
-    put_text(doc, root, "signature_method", signature_method_word(params.signature_method));
-    put_text(doc, root, "valid_until", valid_until);
+    put_text(doc, root, "signature_method", signature_method_word(inputs.signature_method));
+    put_text(doc, root, "valid_until", inputs.valid_until);
     return write_compact(doc, root);
+}
+
+// An internal error for a verified.json that feed.verify did not write.
+static Refusal bad_bundle(const std::string &message) {
+    return Refusal{
+        .reason = ErrorReason::INTERNAL_ERROR,
+        .detail = ErrorDetail::JSON,
+        .message = "verified.json of the bundle " + message,
+    };
+}
+
+// The nullable text member `name` of a publication object of verified.json.
+static std::optional<std::string> nullable_text(yyjson_val *object, const char *name) {
+    yyjson_val *value = member_of(object, name);
+    if (value == nullptr || yyjson_is_null(value)) {
+        return std::nullopt;
+    }
+    std::optional<std::string> text = text_of(value);
+    if (!text.has_value()) {
+        throw bad_bundle(std::string("has a ") + name + " that is not text");
+    }
+    return text;
+}
+
+VerifiedBundle decode_verified_bundle(const std::string &text) {
+    Doc document = read_document(text);
+    if (document == nullptr) {
+        throw bad_bundle("is not JSON");
+    }
+    yyjson_val *root = yyjson_doc_get_root(document.get());
+    std::optional<std::string> body = text_of(member_of(root, "body_sha256"));
+    if (!yyjson_is_obj(root) || !body.has_value()) {
+        throw bad_bundle("has no body_sha256");
+    }
+    VerifiedBundle bundle = {.body_sha256 = body.value(), .publication = std::nullopt};
+    yyjson_val *publication = member_of(root, "publication");
+    if (publication != nullptr && yyjson_is_obj(publication)) {
+        std::optional<std::string> publisher = text_of(member_of(publication, "publisher"));
+        if (!publisher.has_value()) {
+            throw bad_bundle("has a publication with no publisher");
+        }
+        bundle.publication = PublicationInfoParams{
+            .publisher = publisher.value(),
+            .creation_instant = nullable_text(publication, "creation_instant"),
+            .publication_id = nullable_text(publication, "publication_id"),
+        };
+    } else if (publication == nullptr || !yyjson_is_null(publication)) {
+        throw bad_bundle("has no publication");
+    }
+    return bundle;
 }
 
 } // namespace json

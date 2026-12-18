@@ -2,8 +2,8 @@
 // interface (openrpc.json), the JSON Schema of the descriptor (descriptor.schema.json,
 // SPECIFICATION.md, section 13.1), the JSON Schema of the settings file
 // (settings.schema.json, section 13.3), the SQL of the replay gate
-// (sql/replay/0001_replay.sql, section 6.6) and the parameter schemas of the metadata and
-// publish modes (metadata-methods.schema.json and publish-methods.schema.json). The compiler
+// (sql/replay/0001_replay.sql, section 6.6) and the parameter schemas of the feed and
+// publish modes (feed-methods.schema.json and publish-methods.schema.json). The compiler
 // puts the files in the executable, so the executable and the files of the repository
 // cannot be different.
 #pragma once
@@ -28,6 +28,6 @@ std::string_view settings_schema_bytes();
 // sql migrations` (migrations.cpp). They stay for the life of the process.
 std::string_view replay_v1_sql_bytes();
 
-// The parameter schemas of the metadata and publish modes.
-std::string_view metadata_methods_schema_bytes();
+// The parameter schemas of the feed and publish modes.
+std::string_view feed_methods_schema_bytes();
 std::string_view publish_methods_schema_bytes();

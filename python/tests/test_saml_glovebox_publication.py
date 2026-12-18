@@ -141,6 +141,92 @@ def test_prepare_fetch_conditional_and_redirects(tmp_path, monkeypatch):
     asyncio.run(client.aclose())
 
 
+def test_prepare_writes_the_sources_map_of_the_feed_mode(tmp_path):
+    """The trust of each source is a setting of the feed process, not a request."""
+    signed = pub.Source(
+        url="https://feed.example.org/feed.xml",
+        trust="signature",
+        certificates=["-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n"],
+        require_valid_until=True,
+        max_validity_seconds=28 * 86400,
+        max_stale_seconds=7 * 86400,
+    )
+    configured = pub.Source(
+        url="file:///srv/local.xml",
+        trust="configured",
+        certificates=[],
+        require_valid_until=False,
+        max_validity_seconds=28 * 86400,
+        max_stale_seconds=7 * 86400,
+    )
+    settings = prepare.Settings(
+        base=tmp_path,
+        channels_path=tmp_path / "channels.toml",
+        downloads=tmp_path / "downloads",
+        cas=tmp_path / "cas",
+        workers=1,
+        glovebox=["saml-glovebox"],
+        http=prepare.HttpSettings(),
+    )
+    path = prepare.write_feed_settings(settings, [signed, configured], tmp_path)
+    value = json.loads(path.read_text())
+    assert value["mode"] == "feed"
+    assert value["feed"]["input_dir"] == str(tmp_path / "downloads")
+    assert value["store"] == {"dir": str(tmp_path / "cas")}
+    sources = value["feed"]["sources"]
+    assert sources["file:///srv/local.xml"] == {
+        "mode": "configured",
+        "require_valid_until": False,
+    }
+    entry = sources["https://feed.example.org/feed.xml"]
+    assert entry["mode"] == "signature" and entry["require_valid_until"] is True
+    (certificate,) = entry["certificates"]
+    assert Path(certificate).read_text() == signed.certificates[0]
+    assert prepare.feed_command(settings, path) == [
+        "saml-glovebox",
+        "feed",
+        "jsonrpc",
+        "--settings",
+        str(path),
+    ]
+
+
+def test_publish_command_has_the_publisher_policy(tmp_path):
+    (tmp_path / "channels.toml").write_text("""
+[default]
+sources = [{ url = "https://feed.example.org/feed.xml", trust = "configured" }]
+""")
+    text = """
+[settings]
+channels = "channels.toml"
+downloads = "downloads"
+cas = "cas"
+out = "out"
+key = "publisher.key"
+certificate = "publisher.crt"
+valid_for_seconds = 345600
+republish_before_seconds = 259200
+mdrpi_publisher = "https://mdq.example.org/"
+"""
+    settings, _ = publish.load_config(write_config(tmp_path / "publish.toml", text))
+    command = publish.publish_command(settings, "https://mdq.example.org/logos/")
+    assert command[:3] == ["saml-glovebox", "publish", "jsonrpc"]
+    options = dict(zip(command[3::2], command[4::2]))
+    assert options == {
+        "--publisher-key": str((tmp_path / "publisher.key").resolve()),
+        "--publisher-certificate": str((tmp_path / "publisher.crt").resolve()),
+        "--store-dir": str((tmp_path / "cas").resolve()),
+        "--publish-max-validity-seconds": "345600",
+        "--mdrpi-publisher": "https://mdq.example.org/",
+        "--assets-base-url": "https://mdq.example.org/logos/",
+    }
+    assert "--assets-base-url" not in publish.publish_command(settings, None)
+    # The key and the profile give the signature method: it is not a setting.
+    write_config(tmp_path / "method.toml", text + 'signature_method = "rsa-sha256"\n')
+    with pytest.raises(pub.HostError):
+        publish.load_config(tmp_path / "method.toml")
+
+
 def test_publish_config_requires_key_and_loads_verified_cas(tmp_path):
     (tmp_path / "channels.toml").write_text("""
 [default]

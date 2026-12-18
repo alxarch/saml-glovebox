@@ -77,9 +77,19 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
 // local entity and the algorithm of signing_signature_method.
 void sign_root(xmlDoc *document, const SigningContext &context);
 
+// Signs the root of a descriptor document with the signing key of the context and the method
+// of descriptor_signature_method: metadata.sign. `eidas`: conforms_to has eidas.
+void sign_descriptor_root(xmlDoc *document, const SigningContext &context, bool eidas);
+
 // The algorithm of each signature that the process makes. ECDSA always uses SHA-256. An RSA
 // key uses SHA-256 with the padding of the setting signature.rsa_padding.
 SignatureMethod signing_signature_method(const SigningContext &context);
+
+// The signature method of a descriptor that the process signs: the table of SPECIFICATION.md,
+// section 13.4.3. ECDSA-SHA256 for an EC key; for an RSA key, RSA-PSS-SHA256 if the profiles
+// of the descriptor have eidas, and RSA-SHA256 if not. sign-metadata, metadata.sign and
+// descriptor.sign use it; the setting signature.rsa_padding is for messages only.
+SignatureMethod descriptor_signature_method(const PrivateKey &key, bool eidas);
 
 // The certificate of the signing key of the local entity: the first signing certificate of
 // the descriptor that has a key.

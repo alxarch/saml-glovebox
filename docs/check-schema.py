@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Checks openrpc.json and the mode method schemas.
+"""Checks openrpc.json, the mode method schemas and the settings schema.
 
 - Each "$ref" points to a definition that exists.
 - Each method has a summary, a description, and one example at least.
 - Each parameter and each schema property has a description.
 - Each example agrees with the schemas of its method: the parameters and the result.
 - Each object schema refuses properties that it does not name.
-- metadata-methods.schema.json and publish-methods.schema.json are valid draft-07 schemas,
-  each object schema refuses properties that it does not name, and each property has a
-  description.
+- feed-methods.schema.json, publish-methods.schema.json and settings.schema.json are
+  valid draft-07 schemas, each object schema refuses properties that it does not name (a
+  map gives the schema of its values), each "$ref" points to a definition that exists, and
+  each property has a description.
 
 Run it with the jsonschema package:
 
@@ -24,10 +25,11 @@ import jsonschema
 
 PATH = pathlib.Path(__file__).resolve().parent.parent / "openrpc.json"
 METHODS_PATHS = {
-    "metadata methods": pathlib.Path(__file__).resolve().parent.parent
-    / "metadata-methods.schema.json",
+    "feed methods": pathlib.Path(__file__).resolve().parent.parent
+    / "feed-methods.schema.json",
     "publish methods": pathlib.Path(__file__).resolve().parent.parent
     / "publish-methods.schema.json",
+    "settings": pathlib.Path(__file__).resolve().parent.parent / "settings.schema.json",
 }
 
 
@@ -60,8 +62,17 @@ def check_methods_schema(path, label, problems):
         return
 
     def check_node(node, node_path):
+        reference = node.get("$ref")
+        if isinstance(reference, str):
+            try:
+                resolve(schema, reference)
+            except (KeyError, TypeError):
+                problems.append(f"{label} {node_path}: {reference} does not exist")
         if node.get("type") == "object" and "/examples/" not in node_path:
-            if node.get("additionalProperties") is not False:
+            # A map, such as feed.sources, refuses each value that its schema refuses.
+            if node.get("additionalProperties") is not False and not isinstance(
+                node.get("additionalProperties"), dict
+            ):
                 problems.append(
                     f"{label} {node_path}: additionalProperties is not false"
                 )
@@ -116,7 +127,7 @@ def main():
 
     method_name = re.compile(r"^[a-z][a-z0-9_]*\.([a-z][a-z0-9_]*)$")
     actions = {"create", "verify", "decode", "describe", "sign", "discover"}
-    modes = {"sp", "idp", "metadata", "publish"}
+    modes = {"sp", "idp", "peers", "feed", "publish"}
     for method in document["methods"]:
         name = method["name"]
         match = method_name.match(name)

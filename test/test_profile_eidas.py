@@ -50,6 +50,7 @@ def rule(*ids):
 
 def settings(**changes):
     value = {
+        "mode": "sp",
         "profile": {"default": {"name": "eidas"}},
         "signature": {"rsa_padding": "pss"},
         "metadata": {"require_valid_until": True},
@@ -60,6 +61,7 @@ def settings(**changes):
 
 def idp_settings(**changes):
     value = {
+        "mode": "idp",
         "profile": {"default": {"name": "eidas"}},
         "signature": {"rsa_padding": "pss"},
         "response": {

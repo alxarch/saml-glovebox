@@ -219,13 +219,17 @@ and, if multiple encodings exist, which encoding to emit.
 A request member such as `conformance_claim` fits the existing `descriptor.sign`
 design:
 
-- `descriptor.sign` already puts all operation policy in the request:
-  `signature_method`, `mdrpi`, `feed_publication` and `assets_base_url`.
+- `descriptor.sign` puts the per-release values in the request (`now`,
+  `publication_id`, `creation_instant`); the publisher policy (`mdrpi.publisher`,
+  `assets_base_url`, the maximum validity) is a setting of the process, and the
+  key and the computed profiles give the signature method (SPECIFICATION.md,
+  section 13.4.3).
 - The request member can be in the canonical signing inputs, so two requests with
   different settings get different `sign_inputs_key` values and cannot collide in
   the CAS.
 - One publish process can serve channels or federation exports with different
-  needs. No process pool is needed for each claim mode.
+  claim needs. No process pool is needed for each claim mode. (A host already runs
+  one pool for each publisher policy.)
 - A null or absent value must be explicit. The method has no implicit defaults for
   policy members, and a missing member must not silently select a different signed
   output.
@@ -256,8 +260,9 @@ Problems:
 - The host must run separate publish pools for each flag value. A deployment that
   publishes both a custom-extension export and an EntityAttributes export needs two
   process contexts.
-- The `publish` mode currently takes only `--publisher-key` and `--certificate` and
-  reads no settings file. A flag for output shape expands the mode context.
+- The `publish` mode has its own slice of the settings: the publisher key and
+  certificate, the store and the publisher policy. A flag for output shape expands
+  that slice and must enter the signing inputs.
 - Process configuration is a poor fit for a per-descriptor compatibility choice.
   The same descriptor can need different output for two federation targets.
 
@@ -283,7 +288,7 @@ claim without changing the signed XML.
 
 - sets or replaces `validUntil`;
 - adds or replaces `mdrpi:PublicationInfo`;
-- removes the old publication named by `feed_publication`;
+- removes the old root publication of the feed, which `verified.json` gives;
 - rewrites logo URLs to `assets_base_url`;
 - replaces the root signature with the publisher signature.
 

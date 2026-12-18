@@ -19,7 +19,7 @@ static int run_child() {
         throw std::runtime_error("cannot fork for the request-loop test");
     }
     if (child == 0) {
-        (void)rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.throw"})");
+        (void)rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.throw"})", Mode::SP);
         _exit(0);
     }
     int status = 0;
@@ -37,14 +37,14 @@ TEST_CASE("rpc request loop") {
         CHECK_EQ(run_child(), EXIT_UNEXPECTED);
     }
     SUBCASE("a response at the limit is returned") {
-        const rpc::Handled handled =
-            rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.response_at_limit"})");
+        const rpc::Handled handled = rpc::handle_line(
+            R"({"jsonrpc":"2.0","id":1,"method":"unit.response_at_limit"})", Mode::SP);
         CHECK_EQ(handled.code, 0);
         CHECK_EQ(handled.response.size(), MAX_RESPONSE_BYTES);
     }
     SUBCASE("a response over the limit is refused") {
-        const rpc::Handled handled =
-            rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.response_over_limit"})");
+        const rpc::Handled handled = rpc::handle_line(
+            R"({"jsonrpc":"2.0","id":1,"method":"unit.response_over_limit"})", Mode::SP);
         CHECK_EQ(handled.code, CODE_LIMIT);
         CHECK(handled.response.find("response_too_large") != std::string::npos);
     }

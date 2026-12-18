@@ -3,13 +3,13 @@
   "info": {
     "title": "saml-glovebox",
     "version": "1-draft",
-    "description": "All the XML work of SAML behind JSON-RPC 2.0 on stdin and stdout. One request is one line of JSON, and one response is one line. The process handles one request at a time. Parameters are by name. A parameter that this document does not have is refused.\n\nThe executable has four modes: `sp` and `idp` for a local entity, `metadata` for keyless peer metadata and feed verification, and `publish` for descriptor signing. The mode word selects the context. The required subcommand selects `jsonrpc` for the request loop or an offline operation such as `check`, `self-test` or `sign-metadata`. The `jsonrpc` method selects the operation inside the mode allowlist.\n\nNo mode uses the network. The `sp` and `idp` modes read peer metadata from a directory that the caller fills (see the `metadata` error) and write no file. The `metadata` and `publish` modes write only their fixed content-addressed paths under `out_dir`.\n\nIn `sp` and `idp`, the process reads the descriptor, the local keys and the settings at start. They have what does not change between requests: the entity ID, the endpoints, the certificates, the signature policy and the limits. A request has only the data of one operation. A deployment with more entities runs one pool of processes for each entity. The `metadata` and `publish` modes get their context from their own process arguments.\n\nSPECIFICATION.md has the rules and limits behind each method.\n\nErrors -32700 to -32603 are those of JSON-RPC 2.0 and each method can give them. Use `code` and `data` in a program: `message` is text for a person and can change.\n\nIf a request takes more than the time limit, the caller stops the process and starts a new process: the process does not stop itself.\n\nMethod names use `<resource>.<action>`. The actions are `create` for an outgoing SAML message, `verify` for an incoming message that needs a verified signature, `decode` for an incoming message that can be unsigned, `describe` for read-only facts, and `sign` for a signed artifact. `rpc.discover` is the OpenRPC standard method. The binding is not in the method name: `message.binding` or the `binding` parameter gives it. The mode is not in the method name: each method has mode tags (`sp`, `idp`, `metadata`, `publish`), and `rpc.discover` gives only the methods of the current mode.\n\n`response.verify` has a tagged `require` object because it has a `solicited` mode and an `unsolicited` mode. Each logout method has one fixed mode, so its required expectation fields are direct parameters. Target entity parameters use `idp` or `sp` for role-specific create methods, `peer` when either role is valid, and `entity` for metadata lookup."
+    "description": "All the XML work of SAML behind JSON-RPC 2.0 on stdin and stdout. One request is one line of JSON, and one response is one line. The process handles one request at a time. Parameters are by name. A parameter that this document does not have is refused.\n\nThe executable has five modes: `sp` and `idp` for a local entity, `peers` for keyless peer metadata lookup, `feed` for keyless feed verification, and `publish` for descriptor signing. The mode word selects the context. The required subcommand selects `jsonrpc` for the request loop or an offline operation such as `check`, `self-test` or `sign-metadata`. The `jsonrpc` method selects the operation inside the mode allowlist.\n\nNo mode uses the network. The `sp`, `idp` and `peers` modes read peer metadata from a directory that the caller fills (see the `metadata` error) and write no file. The `feed` and `publish` modes write only content-addressed paths in the store of their settings.\n\nIn `sp` and `idp`, the process reads the descriptor, the local keys and the settings at start. They have what does not change between requests: the entity ID, the endpoints, the certificates, the signature policy and the limits. A request has only the data of one operation. A deployment with more entities runs one pool of processes for each entity. The `peers`, `feed` and `publish` modes get their context from their own settings.\n\nSPECIFICATION.md has the rules and limits behind each method.\n\nErrors -32700 to -32603 are those of JSON-RPC 2.0 and each method can give them. Use `code` and `data` in a program: `message` is text for a person and can change.\n\nIf a request takes more than the time limit, the caller stops the process and starts a new process: the process does not stop itself.\n\nMethod names use `<resource>.<action>`. The actions are `create` for an outgoing SAML message, `verify` for an incoming message that needs a verified signature, `decode` for an incoming message that can be unsigned, `describe` for read-only facts, and `sign` for a signed artifact. `rpc.discover` is the OpenRPC standard method. The binding is not in the method name: `message.binding` or the `binding` parameter gives it. The mode is not in the method name: each method has mode tags (`sp`, `idp`, `peers`, `feed`, `publish`), and `rpc.discover` gives only the methods of the current mode.\n\n`response.verify` has a tagged `require` object because it has a `solicited` mode and an `unsolicited` mode. Each logout method has one fixed mode, so its required expectation fields are direct parameters. Target entity parameters use `idp` or `sp` for role-specific create methods, `peer` when either role is valid, and `entity` for metadata lookup."
   },
   "methods": [
     {
       "name": "process.describe",
       "summary": "Version, limits, mode and the local entity",
-      "description": "Gives the version of the executable and of this interface, the mode, the effective limits, and for `sp` and `idp` the local entity with its certificates and endpoints. The `entity` member is absent in `metadata` and `publish` modes. The caller uses `limits.request_ms` for its own timer, `metadata_dir` to know where the metadata files go, `metadata_trust` with `metadata_trust_certificates` to see the explicit trust decision, and `policy` to see the effective verification, response, decryption and check policy. The result has no private key and no path. `replay` is the startup interlock: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept before it sends a login. `process.describe.methods` gives the effective methods of this process: the mode and the settings decide the list. `rpc.discover` gives the static interface with the methods of the current mode.",
+      "description": "Gives the version of the executable and of this interface, the mode, the effective limits and the context of the mode, fixed at start. The result has one shape for each mode, tagged by `mode`: `sp` and `idp` have the local entity with its certificates and endpoints, the peer metadata folder and its trust, the policy, the replay interlock and the profiles; `peers` has the peer metadata folder, its trust and the profiles; `feed` has the feed sources, the input folder and the store; `publish` has the publisher certificate, the store and the publisher policy. `limits` has the fixed limits and the limits settings of the mode. The caller uses `limits.request_ms` for its own timer. The result has no private key. `replay` is the startup interlock: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept before it sends a login. `process.describe.methods` gives the effective methods of this process: the mode and the settings decide the list. `rpc.discover` gives the static interface with the methods of the current mode.",
       "tags": [
         {
           "name": "process"
@@ -21,7 +21,10 @@
           "name": "idp"
         },
         {
-          "name": "metadata"
+          "name": "peers"
+        },
+        {
+          "name": "feed"
         },
         {
           "name": "publish"
@@ -32,344 +35,23 @@
       "result": {
         "name": "info",
         "schema": {
-          "type": "object",
-          "description": "Information about the process.",
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string",
-              "description": "`saml-glovebox`."
+          "description": "Information about the process: one shape for each mode, tagged by `mode`, with only the context of the mode.",
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/ProcessInfoSp"
             },
-            "version": {
-              "type": "string",
-              "description": "The version of the executable."
+            {
+              "$ref": "#/components/schemas/ProcessInfoIdp"
             },
-            "interface": {
-              "type": "string",
-              "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
+            {
+              "$ref": "#/components/schemas/ProcessInfoPeers"
             },
-            "mode": {
-              "type": "string",
-              "enum": [
-                "sp",
-                "idp",
-                "metadata",
-                "publish"
-              ],
-              "description": "The role mode of the process."
+            {
+              "$ref": "#/components/schemas/ProcessInfoFeed"
             },
-            "libraries": {
-              "type": "object",
-              "description": "The versions of the libraries.",
-              "additionalProperties": {
-                "type": "string"
-              },
-              "properties": {}
-            },
-            "limits": {
-              "type": "object",
-              "description": "The effective limits of the process. The names are those of the settings.",
-              "additionalProperties": {
-                "type": "integer"
-              },
-              "properties": {
-                "request_ms": {
-                  "type": "integer",
-                  "description": "The time limit for one request."
-                },
-                "request_bytes": {
-                  "type": "integer",
-                  "description": "The limit for a request line."
-                },
-                "response_bytes": {
-                  "type": "integer",
-                  "description": "The limit for a response line."
-                },
-                "message_bytes": {
-                  "type": "integer",
-                  "description": "The limit for a message after decoding."
-                },
-                "elements": {
-                  "type": "integer",
-                  "description": "The XML elements of one message, with decrypted data."
-                },
-                "attributes": {
-                  "type": "integer",
-                  "description": "The XML attributes of one message, with decrypted data."
-                },
-                "namespaces": {
-                  "type": "integer",
-                  "description": "The namespace declarations in scope for one element."
-                },
-                "namespace_uri_bytes": {
-                  "type": "integer",
-                  "description": "The bytes of one namespace URI."
-                },
-                "namespace_prefix_bytes": {
-                  "type": "integer",
-                  "description": "The bytes of one namespace prefix."
-                },
-                "inclusive_prefixes": {
-                  "type": "integer",
-                  "description": "The prefixes in one inclusive PrefixList."
-                },
-                "signatures": {
-                  "type": "integer",
-                  "description": "The signatures and encrypted elements of one message, together."
-                },
-                "nested_levels": {
-                  "type": "integer",
-                  "description": "The levels of signed elements in signed elements and encrypted elements in encrypted elements."
-                },
-                "encrypted_in_child": {
-                  "type": "integer",
-                  "description": "The encrypted elements in one child of the root."
-                },
-                "certificates": {
-                  "type": "integer",
-                  "description": "The signing certificates used from one metadata file."
-                }
-              },
-              "required": [
-                "request_ms",
-                "request_bytes",
-                "response_bytes",
-                "message_bytes",
-                "elements",
-                "attributes",
-                "namespaces",
-                "namespace_uri_bytes",
-                "namespace_prefix_bytes",
-                "inclusive_prefixes",
-                "signatures",
-                "nested_levels",
-                "encrypted_in_child",
-                "certificates"
-              ]
-            },
-            "entity": {
-              "$ref": "#/components/schemas/LocalEntity",
-              "description": "The local entity of a process with a descriptor. It is not present in the metadata and publish modes."
-            },
-            "metadata_dir": {
-              "type": "string",
-              "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
-            },
-            "metadata_max_age_seconds": {
-              "type": "integer",
-              "description": "The maximum age of a metadata file. 0 is no limit.",
-              "minimum": 0
-            },
-            "methods": {
-              "type": "array",
-              "description": "The methods of the current mode.",
-              "items": {
-                "type": "string"
-              }
-            },
-            "metadata_trust": {
-              "type": "string",
-              "enum": [
-                "signed",
-                "source"
-              ],
-              "description": "The metadata trust decision. `signed`: each metadata file must have a signature of one of `metadata_trust_certificates` trust certificates. `source`: the caller's source is trusted and no signature is examined; no trust certificate is set."
-            },
-            "metadata_trust_certificates": {
-              "type": "integer",
-              "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
-              "minimum": 0
-            },
-            "profile": {
-              "type": "object",
-              "description": "The interoperability profile of the default and of each peer, and the rule IDs of each profile in use. The caller never selects a profile.",
-              "additionalProperties": false,
-              "properties": {
-                "default": {
-                  "type": "string",
-                  "enum": [
-                    "web_sso",
-                    "saml2int",
-                    "eidas"
-                  ],
-                  "description": "The profile of a peer that the peers map does not name."
-                },
-                "peers": {
-                  "type": "object",
-                  "description": "The profile of each named peer, by exact entity ID.",
-                  "additionalProperties": {
-                    "type": "string",
-                    "enum": [
-                      "web_sso",
-                      "saml2int",
-                      "eidas"
-                    ]
-                  }
-                },
-                "rules": {
-                  "type": "object",
-                  "description": "The stable rule IDs of each profile in use.",
-                  "additionalProperties": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  }
-                }
-              },
-              "required": [
-                "default",
-                "peers",
-                "rules"
-              ]
-            },
-            "policy": {
-              "type": "object",
-              "description": "The effective policy. The names match the settings.",
-              "additionalProperties": false,
-              "properties": {
-                "verification": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "signature": {
-                      "type": "string",
-                      "enum": [
-                        "descriptor",
-                        "response",
-                        "assertions"
-                      ],
-                      "description": "`descriptor`: the peer descriptor decides; otherwise the local minimum from verification.signature_policy."
-                    }
-                  },
-                  "required": [
-                    "signature"
-                  ],
-                  "description": "Incoming signature verification policy."
-                },
-                "response": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "signing": {
-                      "type": "string",
-                      "enum": [
-                        "both",
-                        "assertions",
-                        "response"
-                      ],
-                      "description": "What response.create signs: both, assertions, or response."
-                    },
-                    "encryption": {
-                      "type": "string",
-                      "enum": [
-                        "required",
-                        "if_supported",
-                        "never"
-                      ],
-                      "description": "Whether response.create encrypts assertions: required, if_supported, or never."
-                    },
-                    "encryption_algorithm": {
-                      "type": "string",
-                      "enum": [
-                        "aes256-gcm",
-                        "aes128-gcm",
-                        "aes256-cbc",
-                        "aes128-cbc"
-                      ],
-                      "description": "The algorithm for assertion encryption."
-                    }
-                  },
-                  "required": [
-                    "signing",
-                    "encryption",
-                    "encryption_algorithm"
-                  ],
-                  "description": "Policy for responses that response.create builds."
-                },
-                "decryption": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "signed_only": {
-                      "type": "boolean",
-                      "description": "True if decryption is limited to elements covered by a verified signature."
-                    }
-                  },
-                  "required": [
-                    "signed_only"
-                  ],
-                  "description": "Policy for decrypting incoming elements."
-                },
-                "checks": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "allow_unsolicited": {
-                      "type": "boolean",
-                      "description": "True if response.verify accepts an unsolicited response."
-                    },
-                    "enforce_audience": {
-                      "type": "boolean",
-                      "description": "True if an assertion must have an audience restriction with the local entity."
-                    },
-                    "enforce_destination_when_signed": {
-                      "type": "boolean",
-                      "description": "True if a signed message must have a Destination."
-                    },
-                    "enforce_authn_statement": {
-                      "type": "boolean",
-                      "description": "True if a success response must have an authentication statement."
-                    },
-                    "clock_skew_seconds": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "description": "The clock skew permitted in time checks."
-                    },
-                    "max_message_age_seconds": {
-                      "type": "integer",
-                      "minimum": 60,
-                      "description": "The maximum age of an incoming message IssueInstant."
-                    }
-                  },
-                  "required": [
-                    "allow_unsolicited",
-                    "enforce_audience",
-                    "enforce_destination_when_signed",
-                    "enforce_authn_statement",
-                    "clock_skew_seconds",
-                    "max_message_age_seconds"
-                  ],
-                  "description": "Effective SAML checks."
-                }
-              },
-              "required": [
-                "verification",
-                "response",
-                "decryption",
-                "checks"
-              ]
-            },
-            "replay": {
-              "$ref": "#/components/schemas/ProcessReplay",
-              "description": "The startup interlock of the gate: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept."
+            {
+              "$ref": "#/components/schemas/ProcessInfoPublish"
             }
-          },
-          "required": [
-            "name",
-            "version",
-            "interface",
-            "mode",
-            "limits",
-            "metadata_dir",
-            "metadata_max_age_seconds",
-            "methods",
-            "metadata_trust",
-            "metadata_trust_certificates",
-            "profile",
-            "policy",
-            "replay"
           ]
         }
       },
@@ -390,6 +72,7 @@
                 "request_bytes": 4194304,
                 "response_bytes": 8388608,
                 "message_bytes": 2097152,
+                "metadata_bytes": 1048576,
                 "elements": 10000,
                 "attributes": 10000,
                 "namespaces": 32,
@@ -461,11 +144,6 @@
                 "verification": {
                   "signature": "descriptor"
                 },
-                "response": {
-                  "signing": "both",
-                  "encryption": "if_supported",
-                  "encryption_algorithm": "aes256-gcm"
-                },
                 "decryption": {
                   "signed_only": false
                 },
@@ -486,7 +164,161 @@
                 "schema_version": 1,
                 "function_version": 1
               },
-              "mode": "sp"
+              "mode": "sp",
+              "libraries": {
+                "libxml2": "2.14.5",
+                "xmlsec": "1.3.8",
+                "openssl": "3.5.2",
+                "yyjson": "0.11.1"
+              }
+            }
+          }
+        },
+        {
+          "name": "peers",
+          "summary": "A process of the peers mode",
+          "params": [],
+          "result": {
+            "name": "result",
+            "value": {
+              "name": "saml-glovebox",
+              "version": "0.1.0",
+              "interface": "1",
+              "mode": "peers",
+              "libraries": {
+                "libxml2": "2.14.5",
+                "xmlsec": "1.3.8",
+                "openssl": "3.5.2",
+                "yyjson": "0.11.1"
+              },
+              "limits": {
+                "request_ms": 500,
+                "request_bytes": 4194304,
+                "response_bytes": 8388608,
+                "metadata_bytes": 1048576,
+                "elements": 10000,
+                "attributes": 10000,
+                "namespaces": 32,
+                "namespace_uri_bytes": 2048,
+                "namespace_prefix_bytes": 64,
+                "inclusive_prefixes": 64,
+                "certificates": 8
+              },
+              "metadata_dir": "/var/lib/saml-glovebox/metadata",
+              "metadata_max_age_seconds": 3600,
+              "metadata_trust": "signed",
+              "metadata_trust_certificates": 1,
+              "profile": {
+                "default": "web_sso",
+                "peers": {},
+                "rules": {
+                  "web_sso": []
+                }
+              },
+              "methods": [
+                "rpc.discover",
+                "process.describe",
+                "metadata.describe"
+              ]
+            }
+          }
+        },
+        {
+          "name": "feed",
+          "summary": "A process of the feed mode",
+          "params": [],
+          "result": {
+            "name": "result",
+            "value": {
+              "name": "saml-glovebox",
+              "version": "0.1.0",
+              "interface": "1",
+              "mode": "feed",
+              "libraries": {
+                "libxml2": "2.14.5",
+                "xmlsec": "1.3.8",
+                "openssl": "3.5.2",
+                "yyjson": "0.11.1"
+              },
+              "limits": {
+                "request_ms": 500,
+                "request_bytes": 4194304,
+                "response_bytes": 8388608,
+                "feed_bytes": 167772160,
+                "namespace_uri_bytes": 2048,
+                "namespace_prefix_bytes": 64,
+                "inclusive_prefixes": 64
+              },
+              "sources": [
+                {
+                  "url": "https://feed.example.org/feed.xml",
+                  "mode": "signature",
+                  "certificate_sha256": [
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  ],
+                  "require_valid_until": true
+                },
+                {
+                  "url": "file:///var/lib/mdx/local.xml",
+                  "mode": "configured",
+                  "certificate_sha256": [],
+                  "require_valid_until": false
+                }
+              ],
+              "input_dir": "/var/lib/mdx/downloads",
+              "store_dir": "/var/lib/mdx/cas",
+              "methods": [
+                "rpc.discover",
+                "process.describe",
+                "feed.verify"
+              ]
+            }
+          }
+        },
+        {
+          "name": "publish",
+          "summary": "A process of the publish mode",
+          "params": [],
+          "result": {
+            "name": "result",
+            "value": {
+              "name": "saml-glovebox",
+              "version": "0.1.0",
+              "interface": "1",
+              "mode": "publish",
+              "libraries": {
+                "libxml2": "2.14.5",
+                "xmlsec": "1.3.8",
+                "openssl": "3.5.2",
+                "yyjson": "0.11.1"
+              },
+              "limits": {
+                "request_ms": 500,
+                "request_bytes": 4194304,
+                "response_bytes": 8388608,
+                "metadata_bytes": 1048576,
+                "elements": 10000,
+                "attributes": 10000,
+                "namespaces": 32,
+                "namespace_uri_bytes": 2048,
+                "namespace_prefix_bytes": 64,
+                "inclusive_prefixes": 64
+              },
+              "publisher": {
+                "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "certificate": "MIIC",
+                "not_after": "2030-01-01T00:00:00Z",
+                "has_key": true
+              },
+              "store_dir": "/var/lib/mdx/cas",
+              "mdrpi_publisher": "https://mdq.example.org/",
+              "assets_base_url": "https://mdq.example.org/channel/default/logos/",
+              "max_validity_seconds": 345600,
+              "methods": [
+                "rpc.discover",
+                "process.describe",
+                "descriptor.sign"
+              ]
             }
           }
         }
@@ -1552,10 +1384,10 @@
     {
       "name": "metadata.describe",
       "summary": "The facts of the metadata of a peer",
-      "description": "Reads the metadata file of a peer with the rules of the other methods (SPECIFICATION.md, section 9), and gives the facts of one role that the verification does not return: the endpoints, the name ID formats, the flags, the requested attributes, the organization, the contacts and the extensions. The caller does not parse the XML of the metadata.\n\nThe content of `md:Extensions` is not fixed, so the process does not interpret it. The caller names the elements that it wants in `extension_names`. An element is in the result only if its name is in the list, and the same rule applies at each level in it: a child whose name is not in the list is not in the result, with all its content. Text in a kept element is kept. With no names, `entity_extensions` and `role_extensions` are empty.\n\nIf the metadata directory has no usable file, the error is `metadata` with `data.path`, as for the other methods. A file that does not have the role is `metadata` with the cause `invalid`. The method refuses no other file that the other methods accept: a value of the description that does not have its form is not in the result. The `sp` and `idp` modes have this method. The `metadata` mode also has it, and there the `role` parameter is necessary because the mode has no local entity role.",
+      "description": "Reads the metadata file of a peer with the rules of the other methods (SPECIFICATION.md, section 9), and gives the facts of one role that the verification does not return: the endpoints, the name ID formats, the flags, the requested attributes, the organization, the contacts and the extensions. The caller does not parse the XML of the metadata.\n\nThe content of `md:Extensions` is not fixed, so the process does not interpret it. The caller names the elements that it wants in `extension_names`. An element is in the result only if its name is in the list, and the same rule applies at each level in it: a child whose name is not in the list is not in the result, with all its content. Text in a kept element is kept. With no names, `entity_extensions` and `role_extensions` are empty.\n\nIf the metadata directory has no usable file, the error is `metadata` with `data.path`, as for the other methods. A file that does not have the role is `metadata` with the cause `invalid`. The method refuses no other file that the other methods accept: a value of the description that does not have its form is not in the result. The `sp` and `idp` modes have this method. The `peers` mode also has it, and there the `role` parameter is necessary because the mode has no local entity role.",
       "tags": [
         {
-          "name": "metadata"
+          "name": "peers"
         },
         {
           "name": "sp"
@@ -1819,10 +1651,10 @@
     {
       "name": "feed.verify",
       "summary": "Verify one feed body and write its CAS bundle",
-      "description": "Verifies one feed body with the pinned certificates or the configured trust, extracts each descriptor, and writes a content-addressed bundle under out_dir. It has no clock and no private key.",
+      "description": "Verifies one feed body of the feed input folder with the trust of its source in the settings, extracts each descriptor, and writes a content-addressed bundle to the store. The request names the source by its URL and the body by its name inside the input folder: it has no trust data, and a URL that the setting feed.sources does not name is `invalid_params` with `data.detail` `not_permitted`. A name that is absolute or has an empty, `.` or `..` component is `invalid_params` with `wrong_type`; a name that is not a regular file beneath the folder is an internal error with `read`. The process reads no clock and has no private key. The limits settings of the mode apply to the signature check and to the namespaces of the feed.",
       "tags": [
         {
-          "name": "metadata"
+          "name": "feed"
         }
       ],
       "paramStructure": "by-name",
@@ -1838,35 +1670,27 @@
           }
         },
         {
+          "name": "url",
+          "description": "The URL of a feed source of the setting feed.sources.",
+          "required": true,
+          "schema": {
+            "description": "The URL of a feed source of the settings, as bytes. The executable does not fetch it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^(https?|file)://[^\\s]+$"
+          }
+        },
+        {
           "name": "input",
-          "description": "The feed XML body.",
+          "description": "The name of the feed body inside the feed input folder.",
           "required": true,
           "schema": {
+            "description": "A relative name inside a folder that the process opened at start: no leading /, and no empty, . or .. component. The executable opens it beneath the folder and refuses a symbolic link that leaves it.",
             "type": "string",
-            "description": "An absolute path to a regular file or directory.",
             "minLength": 1,
             "maxLength": 4096,
-            "pattern": "^/"
-          }
-        },
-        {
-          "name": "out_dir",
-          "description": "The content-addressed output directory.",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "description": "An absolute path to a regular file or directory.",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "^/"
-          }
-        },
-        {
-          "name": "source",
-          "description": "The source metadata and its trust decision.",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/FeedSource"
+            "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)[^\\u0000]+(?<!/)$"
           }
         }
       ],
@@ -1893,32 +1717,19 @@
       "examples": [
         {
           "name": "signed",
-          "summary": "A signed feed",
+          "summary": "A feed body of the input folder for a signed source",
           "params": [
             {
               "name": "version",
               "value": 1
             },
             {
+              "name": "url",
+              "value": "https://feed.example.org/feed.xml"
+            },
+            {
               "name": "input",
-              "value": "/var/lib/mdx/downloads/bodies/abc.xml"
-            },
-            {
-              "name": "out_dir",
-              "value": "/var/lib/mdx/cas"
-            },
-            {
-              "name": "source",
-              "value": {
-                "url": "https://feed.example.org/feed.xml",
-                "trust": {
-                  "mode": "signature",
-                  "certificates": [
-                    "-----BEGIN CERTIFICATE-----\nMIIB..."
-                  ],
-                  "require_valid_until": true
-                }
-              }
+              "value": "downloads/abc.xml"
             }
           ],
           "result": {
@@ -1940,7 +1751,7 @@
     {
       "name": "descriptor.sign",
       "summary": "Change and sign one descriptor XML document",
-      "description": "Changes one descriptor XML document for publication, signs the root with the publisher key, checks the signed output, and writes a content-addressed bundle under out_dir. The publisher key and certificate come from the process arguments.",
+      "description": "Reads one descriptor of a feed bundle of the store by its content address, changes it for publication, signs the root with the publisher key, checks the signed output, and writes a content-addressed bundle to the store. The publisher key and certificate, the store and the publisher policy (`mdrpi.publisher`, `assets_base_url`, `publish.max_validity_seconds`) are settings of the process. The request has `publication_id` and `creation_instant` exactly when the process has `mdrpi.publisher`; the process takes the `mdrpi:PublicationInfo` of the feed root to remove from `verified.json` of the bundle. validUntil is the earliest of `now` with `publish.max_validity_seconds`, the end of the publisher certificate and the validUntil of the stored descriptor. The signature method is that of the table of SPECIFICATION.md, section 13.4.3: the key type, and RSA-PSS for an RSA key when a computed conformance claim has `eidas`. A bundle or descriptor that the store does not have is `invalid_params` with `missing`. The process reads no clock.",
       "tags": [
         {
           "name": "publish"
@@ -1959,27 +1770,39 @@
           }
         },
         {
-          "name": "input",
-          "description": "The descriptor XML input file.",
+          "name": "body_sha256",
+          "description": "The body_sha256 of the feed.verify result.",
           "required": true,
           "schema": {
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
             "type": "string",
-            "description": "An absolute path to a regular file or directory.",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "^/"
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
           }
         },
         {
-          "name": "out_dir",
-          "description": "The content-addressed output directory.",
+          "name": "verify_key",
+          "description": "The verify_key of the feed.verify result.",
           "required": true,
           "schema": {
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
             "type": "string",
-            "description": "An absolute path to a regular file or directory.",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "^/"
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        {
+          "name": "descriptor_sha256",
+          "description": "The SHA-256 of the descriptor in the bundle.",
+          "required": true,
+          "schema": {
+            "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
           }
         },
         {
@@ -1987,88 +1810,30 @@
           "description": "The time of the run.",
           "required": true,
           "schema": {
-            "type": "string",
             "description": "An absolute UTC time with whole seconds.",
+            "type": "string",
             "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
           }
         },
         {
-          "name": "max_valid_until",
-          "description": "The upper limit for validUntil.",
-          "required": true,
+          "name": "publication_id",
+          "description": "The publicationId of this release, with the setting mdrpi.publisher.",
+          "required": false,
           "schema": {
+            "description": "A non-empty text value of at most 1024 bytes.",
             "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        {
+          "name": "creation_instant",
+          "description": "The creationInstant of this release, with the setting mdrpi.publisher.",
+          "required": false,
+          "schema": {
             "description": "An absolute UTC time with whole seconds.",
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-          }
-        },
-        {
-          "name": "signature_method",
-          "description": "The signature method of the publisher signature.",
-          "required": true,
-          "schema": {
             "type": "string",
-            "description": "The signature method.",
-            "enum": [
-              "rsa-sha256",
-              "rsa-pss-sha256",
-              "ecdsa-sha256"
-            ]
-          }
-        },
-        {
-          "name": "mdrpi",
-          "description": "The MDRPI publication data, or null.",
-          "required": true,
-          "schema": {
-            "description": "The MDRPI publication data, or null.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Mdrpi"
-              },
-              {
-                "type": "null",
-                "description": "No MDRPI publication data."
-              }
-            ]
-          }
-        },
-        {
-          "name": "feed_publication",
-          "description": "The PublicationInfo of the feed root, or null.",
-          "required": true,
-          "schema": {
-            "description": "The PublicationInfo of the feed root, or null.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/PublicationInfo"
-              },
-              {
-                "type": "null",
-                "description": "No feed publication."
-              }
-            ]
-          }
-        },
-        {
-          "name": "assets_base_url",
-          "description": "The URL under which the release server serves logos, or null.",
-          "required": true,
-          "schema": {
-            "description": "The URL under which the release server serves logos, or null.",
-            "oneOf": [
-              {
-                "type": "string",
-                "description": "The URL under which the release server serves logos.",
-                "minLength": 10,
-                "maxLength": 1024,
-                "pattern": "^https?://[^/?#\\s][^?#\\s]*/$"
-              },
-              {
-                "type": "null",
-                "description": "No assets base URL."
-              }
-            ]
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
           }
         }
       ],
@@ -2105,44 +1870,28 @@
               "value": 1
             },
             {
-              "name": "input",
-              "value": "/var/lib/mdx/cas/feeds/abc/def/descriptors/0123.xml"
+              "name": "body_sha256",
+              "value": "0000000000000000000000000000000000000000000000000000000000000000"
             },
             {
-              "name": "out_dir",
-              "value": "/var/lib/mdx/cas"
+              "name": "verify_key",
+              "value": "1111111111111111111111111111111111111111111111111111111111111111"
+            },
+            {
+              "name": "descriptor_sha256",
+              "value": "4444444444444444444444444444444444444444444444444444444444444444"
             },
             {
               "name": "now",
               "value": "2026-12-09T12:00:00Z"
             },
             {
-              "name": "max_valid_until",
-              "value": "2026-12-13T12:00:00Z"
+              "name": "publication_id",
+              "value": "20261209T120000Z-0123456789ab-01234567"
             },
             {
-              "name": "signature_method",
-              "value": "rsa-sha256"
-            },
-            {
-              "name": "mdrpi",
-              "value": {
-                "publisher": "https://mdq.example.org/",
-                "creation_instant": "2026-12-09T12:00:00Z",
-                "publication_id": "20261209T120000Z-0123456789ab-01234567"
-              }
-            },
-            {
-              "name": "feed_publication",
-              "value": {
-                "publisher": "https://feed.example.org/",
-                "creation_instant": "2026-12-08T12:00:00Z",
-                "publication_id": "20261208T120000Z-feed"
-              }
-            },
-            {
-              "name": "assets_base_url",
-              "value": "https://mdq.example.org/channel/default/logos/"
+              "name": "creation_instant",
+              "value": "2026-12-09T12:00:00Z"
             }
           ],
           "result": {
@@ -6062,87 +5811,6 @@
           "issue_instant"
         ]
       },
-      "SignatureTrust": {
-        "type": "object",
-        "description": "The root of the feed must have a signature that verifies with one of the pinned certificates.",
-        "additionalProperties": false,
-        "required": [
-          "mode",
-          "certificates",
-          "require_valid_until"
-        ],
-        "properties": {
-          "mode": {
-            "const": "signature",
-            "description": "The trust mode."
-          },
-          "certificates": {
-            "type": "array",
-            "description": "The pinned certificates.",
-            "minItems": 1,
-            "maxItems": 16,
-            "items": {
-              "type": "string",
-              "description": "One X.509 certificate in PEM text.",
-              "minLength": 1,
-              "maxLength": 65536,
-              "pattern": "^-----BEGIN CERTIFICATE-----"
-            }
-          },
-          "require_valid_until": {
-            "type": "boolean",
-            "description": "Refuse a feed whose root has no validUntil attribute."
-          }
-        }
-      },
-      "ConfiguredTrust": {
-        "type": "object",
-        "description": "The operator vouches for the source. The executable examines no feed signature.",
-        "additionalProperties": false,
-        "required": [
-          "mode",
-          "require_valid_until"
-        ],
-        "properties": {
-          "mode": {
-            "const": "configured",
-            "description": "The trust mode."
-          },
-          "require_valid_until": {
-            "type": "boolean",
-            "description": "Refuse a feed whose root has no validUntil attribute."
-          }
-        }
-      },
-      "FeedSource": {
-        "type": "object",
-        "description": "The source metadata and its trust decision.",
-        "additionalProperties": false,
-        "required": [
-          "url",
-          "trust"
-        ],
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "The URL of a feed, as bytes. The executable does not fetch it.",
-            "minLength": 1,
-            "maxLength": 4096,
-            "pattern": "^(https?|file)://[^\\s]+$"
-          },
-          "trust": {
-            "description": "The trust decision of the feed.",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SignatureTrust"
-              },
-              {
-                "$ref": "#/components/schemas/ConfiguredTrust"
-              }
-            ]
-          }
-        }
-      },
       "FeedVerifyResult": {
         "type": "object",
         "description": "The small summary of a feed body in the CAS.",
@@ -6179,7 +5847,7 @@
           },
           "out": {
             "type": "string",
-            "description": "The path of the bundle, relative to out_dir."
+            "description": "The name of the bundle inside the store (the setting store.dir)."
           },
           "descriptor_count": {
             "type": "integer",
@@ -6213,35 +5881,6 @@
                 "description": "No validUntil."
               }
             ]
-          }
-        }
-      },
-      "Mdrpi": {
-        "type": "object",
-        "description": "The MDRPI publication data that the publisher adds to each descriptor.",
-        "additionalProperties": false,
-        "required": [
-          "publisher",
-          "creation_instant",
-          "publication_id"
-        ],
-        "properties": {
-          "publisher": {
-            "type": "string",
-            "description": "A non-empty text value of at most 1024 bytes.",
-            "minLength": 1,
-            "maxLength": 1024
-          },
-          "creation_instant": {
-            "type": "string",
-            "description": "An absolute UTC time with whole seconds.",
-            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-          },
-          "publication_id": {
-            "type": "string",
-            "description": "A non-empty text value of at most 1024 bytes.",
-            "minLength": 1,
-            "maxLength": 1024
           }
         }
       },
@@ -6336,7 +5975,7 @@
           },
           "out": {
             "type": "string",
-            "description": "The path of the bundle, relative to out_dir."
+            "description": "The name of the bundle inside the store (the setting store.dir)."
           },
           "signed_sha256": {
             "type": "string",
@@ -6358,6 +5997,1035 @@
             "pattern": "^[0-9a-f]{64}$"
           }
         }
+      },
+      "ProcessLimitsEntity": {
+        "type": "object",
+        "description": "The effective limits of the process: the fixed limits and the limits settings of the mode. The names are those of the settings; a newer executable can add a limit.",
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "properties": {
+          "request_ms": {
+            "type": "integer",
+            "description": "The time limit for one request."
+          },
+          "request_bytes": {
+            "type": "integer",
+            "description": "The limit for a request line."
+          },
+          "response_bytes": {
+            "type": "integer",
+            "description": "The limit for a response line."
+          },
+          "message_bytes": {
+            "type": "integer",
+            "description": "The limit for a message after decoding."
+          },
+          "metadata_bytes": {
+            "type": "integer",
+            "description": "The bytes of one metadata document that a method reads: a metadata file of a peer, or a descriptor of the store."
+          },
+          "elements": {
+            "type": "integer",
+            "description": "The XML elements of one message, with decrypted data."
+          },
+          "attributes": {
+            "type": "integer",
+            "description": "The XML attributes of one message, with decrypted data."
+          },
+          "namespaces": {
+            "type": "integer",
+            "description": "The namespace declarations in scope for one element."
+          },
+          "namespace_uri_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace URI."
+          },
+          "namespace_prefix_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace prefix."
+          },
+          "inclusive_prefixes": {
+            "type": "integer",
+            "description": "The prefixes in one inclusive PrefixList."
+          },
+          "signatures": {
+            "type": "integer",
+            "description": "The signatures and encrypted elements of one message, together."
+          },
+          "nested_levels": {
+            "type": "integer",
+            "description": "The levels of signed elements in signed elements and encrypted elements in encrypted elements."
+          },
+          "encrypted_in_child": {
+            "type": "integer",
+            "description": "The encrypted elements in one child of the root."
+          },
+          "certificates": {
+            "type": "integer",
+            "description": "The signing certificates used from one metadata file."
+          }
+        },
+        "required": [
+          "request_ms",
+          "request_bytes",
+          "response_bytes",
+          "message_bytes",
+          "metadata_bytes",
+          "elements",
+          "attributes",
+          "namespaces",
+          "namespace_uri_bytes",
+          "namespace_prefix_bytes",
+          "inclusive_prefixes",
+          "signatures",
+          "nested_levels",
+          "encrypted_in_child",
+          "certificates"
+        ]
+      },
+      "ProcessLimitsPeers": {
+        "type": "object",
+        "description": "The effective limits of the process: the fixed limits and the limits settings of the mode. The names are those of the settings; a newer executable can add a limit.",
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "properties": {
+          "request_ms": {
+            "type": "integer",
+            "description": "The time limit for one request."
+          },
+          "request_bytes": {
+            "type": "integer",
+            "description": "The limit for a request line."
+          },
+          "response_bytes": {
+            "type": "integer",
+            "description": "The limit for a response line."
+          },
+          "metadata_bytes": {
+            "type": "integer",
+            "description": "The bytes of one metadata document that a method reads: a metadata file of a peer, or a descriptor of the store."
+          },
+          "elements": {
+            "type": "integer",
+            "description": "The XML elements of one message, with decrypted data."
+          },
+          "attributes": {
+            "type": "integer",
+            "description": "The XML attributes of one message, with decrypted data."
+          },
+          "namespaces": {
+            "type": "integer",
+            "description": "The namespace declarations in scope for one element."
+          },
+          "namespace_uri_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace URI."
+          },
+          "namespace_prefix_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace prefix."
+          },
+          "inclusive_prefixes": {
+            "type": "integer",
+            "description": "The prefixes in one inclusive PrefixList."
+          },
+          "certificates": {
+            "type": "integer",
+            "description": "The signing certificates used from one metadata file."
+          }
+        },
+        "required": [
+          "request_ms",
+          "request_bytes",
+          "response_bytes",
+          "metadata_bytes",
+          "elements",
+          "attributes",
+          "namespaces",
+          "namespace_uri_bytes",
+          "namespace_prefix_bytes",
+          "inclusive_prefixes",
+          "certificates"
+        ]
+      },
+      "ProcessLimitsFeed": {
+        "type": "object",
+        "description": "The effective limits of the process: the fixed limits and the limits settings of the mode. The names are those of the settings; a newer executable can add a limit.",
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "properties": {
+          "request_ms": {
+            "type": "integer",
+            "description": "The time limit for one request."
+          },
+          "request_bytes": {
+            "type": "integer",
+            "description": "The limit for a request line."
+          },
+          "response_bytes": {
+            "type": "integer",
+            "description": "The limit for a response line."
+          },
+          "feed_bytes": {
+            "type": "integer",
+            "description": "The bytes of one feed body that feed.verify reads."
+          },
+          "namespace_uri_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace URI."
+          },
+          "namespace_prefix_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace prefix."
+          },
+          "inclusive_prefixes": {
+            "type": "integer",
+            "description": "The prefixes in one inclusive PrefixList."
+          }
+        },
+        "required": [
+          "request_ms",
+          "request_bytes",
+          "response_bytes",
+          "feed_bytes",
+          "namespace_uri_bytes",
+          "namespace_prefix_bytes",
+          "inclusive_prefixes"
+        ]
+      },
+      "ProcessLimitsPublish": {
+        "type": "object",
+        "description": "The effective limits of the process: the fixed limits and the limits settings of the mode. The names are those of the settings; a newer executable can add a limit.",
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "properties": {
+          "request_ms": {
+            "type": "integer",
+            "description": "The time limit for one request."
+          },
+          "request_bytes": {
+            "type": "integer",
+            "description": "The limit for a request line."
+          },
+          "response_bytes": {
+            "type": "integer",
+            "description": "The limit for a response line."
+          },
+          "metadata_bytes": {
+            "type": "integer",
+            "description": "The bytes of one metadata document that a method reads: a metadata file of a peer, or a descriptor of the store."
+          },
+          "elements": {
+            "type": "integer",
+            "description": "The XML elements of one message, with decrypted data."
+          },
+          "attributes": {
+            "type": "integer",
+            "description": "The XML attributes of one message, with decrypted data."
+          },
+          "namespaces": {
+            "type": "integer",
+            "description": "The namespace declarations in scope for one element."
+          },
+          "namespace_uri_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace URI."
+          },
+          "namespace_prefix_bytes": {
+            "type": "integer",
+            "description": "The bytes of one namespace prefix."
+          },
+          "inclusive_prefixes": {
+            "type": "integer",
+            "description": "The prefixes in one inclusive PrefixList."
+          }
+        },
+        "required": [
+          "request_ms",
+          "request_bytes",
+          "response_bytes",
+          "metadata_bytes",
+          "elements",
+          "attributes",
+          "namespaces",
+          "namespace_uri_bytes",
+          "namespace_prefix_bytes",
+          "inclusive_prefixes"
+        ]
+      },
+      "ProcessInfoSp": {
+        "type": "object",
+        "description": "The process.describe result of the sp mode: the local entity, the peer metadata, the policy, the replay interlock and the profiles.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`saml-glovebox`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the executable."
+          },
+          "interface": {
+            "type": "string",
+            "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
+          },
+          "libraries": {
+            "type": "object",
+            "description": "The versions of the libraries.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "properties": {}
+          },
+          "mode": {
+            "type": "string",
+            "const": "sp",
+            "description": "The role mode of the process."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProcessLimitsEntity"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/LocalEntity",
+            "description": "The local entity of the process."
+          },
+          "metadata_dir": {
+            "type": "string",
+            "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
+          },
+          "metadata_max_age_seconds": {
+            "type": "integer",
+            "description": "The maximum age of a metadata file. 0 is no limit.",
+            "minimum": 0
+          },
+          "metadata_trust": {
+            "type": "string",
+            "enum": [
+              "signed",
+              "source"
+            ],
+            "description": "The metadata trust decision. `signed`: each metadata file must have a signature of one of `metadata_trust_certificates` trust certificates. `source`: the caller's source is trusted and no signature is examined; no trust certificate is set."
+          },
+          "metadata_trust_certificates": {
+            "type": "integer",
+            "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
+            "minimum": 0
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ProcessPolicySp"
+          },
+          "replay": {
+            "$ref": "#/components/schemas/ProcessReplay",
+            "description": "The startup interlock of the gate: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept."
+          },
+          "profile": {
+            "type": "object",
+            "description": "The interoperability profile of the default and of each peer, and the rule IDs of each profile in use. The caller never selects a profile.",
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "type": "string",
+                "enum": [
+                  "web_sso",
+                  "saml2int",
+                  "eidas"
+                ],
+                "description": "The profile of a peer that the peers map does not name."
+              },
+              "peers": {
+                "type": "object",
+                "description": "The profile of each named peer, by exact entity ID.",
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "web_sso",
+                    "saml2int",
+                    "eidas"
+                  ]
+                }
+              },
+              "rules": {
+                "type": "object",
+                "description": "The stable rule IDs of each profile in use.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "required": [
+              "default",
+              "peers",
+              "rules"
+            ]
+          },
+          "methods": {
+            "type": "array",
+            "description": "The methods of the current mode.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "interface",
+          "libraries",
+          "mode",
+          "limits",
+          "entity",
+          "metadata_dir",
+          "metadata_max_age_seconds",
+          "metadata_trust",
+          "metadata_trust_certificates",
+          "policy",
+          "replay",
+          "profile",
+          "methods"
+        ]
+      },
+      "ProcessInfoIdp": {
+        "type": "object",
+        "description": "The process.describe result of the idp mode: the local entity, the peer metadata, the policy, the replay interlock and the profiles.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`saml-glovebox`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the executable."
+          },
+          "interface": {
+            "type": "string",
+            "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
+          },
+          "libraries": {
+            "type": "object",
+            "description": "The versions of the libraries.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "properties": {}
+          },
+          "mode": {
+            "type": "string",
+            "const": "idp",
+            "description": "The role mode of the process."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProcessLimitsEntity"
+          },
+          "entity": {
+            "$ref": "#/components/schemas/LocalEntity",
+            "description": "The local entity of the process."
+          },
+          "metadata_dir": {
+            "type": "string",
+            "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
+          },
+          "metadata_max_age_seconds": {
+            "type": "integer",
+            "description": "The maximum age of a metadata file. 0 is no limit.",
+            "minimum": 0
+          },
+          "metadata_trust": {
+            "type": "string",
+            "enum": [
+              "signed",
+              "source"
+            ],
+            "description": "The metadata trust decision. `signed`: each metadata file must have a signature of one of `metadata_trust_certificates` trust certificates. `source`: the caller's source is trusted and no signature is examined; no trust certificate is set."
+          },
+          "metadata_trust_certificates": {
+            "type": "integer",
+            "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
+            "minimum": 0
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ProcessPolicyIdp"
+          },
+          "replay": {
+            "$ref": "#/components/schemas/ProcessReplay",
+            "description": "The startup interlock of the gate: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept."
+          },
+          "profile": {
+            "type": "object",
+            "description": "The interoperability profile of the default and of each peer, and the rule IDs of each profile in use. The caller never selects a profile.",
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "type": "string",
+                "enum": [
+                  "web_sso",
+                  "saml2int",
+                  "eidas"
+                ],
+                "description": "The profile of a peer that the peers map does not name."
+              },
+              "peers": {
+                "type": "object",
+                "description": "The profile of each named peer, by exact entity ID.",
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "web_sso",
+                    "saml2int",
+                    "eidas"
+                  ]
+                }
+              },
+              "rules": {
+                "type": "object",
+                "description": "The stable rule IDs of each profile in use.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "required": [
+              "default",
+              "peers",
+              "rules"
+            ]
+          },
+          "methods": {
+            "type": "array",
+            "description": "The methods of the current mode.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "interface",
+          "libraries",
+          "mode",
+          "limits",
+          "entity",
+          "metadata_dir",
+          "metadata_max_age_seconds",
+          "metadata_trust",
+          "metadata_trust_certificates",
+          "policy",
+          "replay",
+          "profile",
+          "methods"
+        ]
+      },
+      "ProcessPolicySp": {
+        "type": "object",
+        "description": "The effective policy of response.verify and the other incoming messages. The names match the settings.",
+        "additionalProperties": false,
+        "properties": {
+          "verification": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signature": {
+                "type": "string",
+                "enum": [
+                  "descriptor",
+                  "response",
+                  "assertions"
+                ],
+                "description": "`descriptor`: the peer descriptor decides; otherwise the local minimum from verification.signature_policy."
+              }
+            },
+            "required": [
+              "signature"
+            ],
+            "description": "Incoming signature verification policy."
+          },
+          "decryption": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signed_only": {
+                "type": "boolean",
+                "description": "True if decryption is limited to elements covered by a verified signature."
+              }
+            },
+            "required": [
+              "signed_only"
+            ],
+            "description": "Policy for decrypting incoming elements."
+          },
+          "checks": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "allow_unsolicited": {
+                "type": "boolean",
+                "description": "True if response.verify accepts an unsolicited response."
+              },
+              "enforce_audience": {
+                "type": "boolean",
+                "description": "True if an assertion must have an audience restriction with the local entity."
+              },
+              "enforce_destination_when_signed": {
+                "type": "boolean",
+                "description": "True if a signed message must have a Destination."
+              },
+              "enforce_authn_statement": {
+                "type": "boolean",
+                "description": "True if a success response must have an authentication statement."
+              },
+              "clock_skew_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The clock skew permitted in time checks."
+              },
+              "max_message_age_seconds": {
+                "type": "integer",
+                "minimum": 60,
+                "description": "The maximum age of an incoming message IssueInstant."
+              }
+            },
+            "required": [
+              "allow_unsolicited",
+              "enforce_audience",
+              "enforce_destination_when_signed",
+              "enforce_authn_statement",
+              "clock_skew_seconds",
+              "max_message_age_seconds"
+            ],
+            "description": "Effective SAML checks."
+          }
+        },
+        "required": [
+          "verification",
+          "decryption",
+          "checks"
+        ]
+      },
+      "ProcessPolicyIdp": {
+        "type": "object",
+        "description": "The effective policy of the responses that the process builds and of the incoming requests. The names match the settings.",
+        "additionalProperties": false,
+        "properties": {
+          "response": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signing": {
+                "type": "string",
+                "enum": [
+                  "both",
+                  "assertions",
+                  "response"
+                ],
+                "description": "What response.create signs: both, assertions, or response."
+              },
+              "encryption": {
+                "type": "string",
+                "enum": [
+                  "required",
+                  "if_supported",
+                  "never"
+                ],
+                "description": "Whether response.create encrypts assertions: required, if_supported, or never."
+              },
+              "encryption_algorithm": {
+                "type": "string",
+                "enum": [
+                  "aes256-gcm",
+                  "aes128-gcm",
+                  "aes256-cbc",
+                  "aes128-cbc"
+                ],
+                "description": "The algorithm for assertion encryption."
+              }
+            },
+            "required": [
+              "signing",
+              "encryption",
+              "encryption_algorithm"
+            ],
+            "description": "Policy for responses that response.create builds."
+          },
+          "decryption": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "signed_only": {
+                "type": "boolean",
+                "description": "True if decryption is limited to elements covered by a verified signature."
+              }
+            },
+            "required": [
+              "signed_only"
+            ],
+            "description": "Policy for decrypting incoming elements."
+          },
+          "checks": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "enforce_destination_when_signed": {
+                "type": "boolean",
+                "description": "True if a signed message must have a Destination."
+              },
+              "clock_skew_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The clock skew permitted in time checks."
+              },
+              "max_message_age_seconds": {
+                "type": "integer",
+                "minimum": 60,
+                "description": "The maximum age of an incoming message IssueInstant."
+              }
+            },
+            "required": [
+              "enforce_destination_when_signed",
+              "clock_skew_seconds",
+              "max_message_age_seconds"
+            ],
+            "description": "Effective SAML checks."
+          }
+        },
+        "required": [
+          "response",
+          "decryption",
+          "checks"
+        ]
+      },
+      "ProcessInfoPeers": {
+        "type": "object",
+        "description": "The process.describe result of the peers mode: the peer metadata folder, its trust and the profiles. It has no local entity and no key.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`saml-glovebox`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the executable."
+          },
+          "interface": {
+            "type": "string",
+            "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
+          },
+          "libraries": {
+            "type": "object",
+            "description": "The versions of the libraries.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "properties": {}
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "peers"
+            ],
+            "description": "The role mode of the process."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProcessLimitsPeers"
+          },
+          "metadata_dir": {
+            "type": "string",
+            "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
+          },
+          "metadata_max_age_seconds": {
+            "type": "integer",
+            "description": "The maximum age of a metadata file. 0 is no limit.",
+            "minimum": 0
+          },
+          "metadata_trust": {
+            "type": "string",
+            "enum": [
+              "signed",
+              "source"
+            ],
+            "description": "The metadata trust decision. `signed`: each metadata file must have a signature of one of `metadata_trust_certificates` trust certificates. `source`: the caller's source is trusted and no signature is examined; no trust certificate is set."
+          },
+          "metadata_trust_certificates": {
+            "type": "integer",
+            "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
+            "minimum": 0
+          },
+          "profile": {
+            "type": "object",
+            "description": "The interoperability profile of the default and of each peer, and the rule IDs of each profile in use. The caller never selects a profile.",
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "type": "string",
+                "enum": [
+                  "web_sso",
+                  "saml2int",
+                  "eidas"
+                ],
+                "description": "The profile of a peer that the peers map does not name."
+              },
+              "peers": {
+                "type": "object",
+                "description": "The profile of each named peer, by exact entity ID.",
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "web_sso",
+                    "saml2int",
+                    "eidas"
+                  ]
+                }
+              },
+              "rules": {
+                "type": "object",
+                "description": "The stable rule IDs of each profile in use.",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "required": [
+              "default",
+              "peers",
+              "rules"
+            ]
+          },
+          "methods": {
+            "type": "array",
+            "description": "The methods of the current mode.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "interface",
+          "libraries",
+          "mode",
+          "limits",
+          "metadata_dir",
+          "metadata_max_age_seconds",
+          "metadata_trust",
+          "metadata_trust_certificates",
+          "profile",
+          "methods"
+        ]
+      },
+      "ProcessFeedSource": {
+        "type": "object",
+        "description": "One feed source of the setting feed.sources.",
+        "additionalProperties": false,
+        "required": [
+          "url",
+          "mode",
+          "certificate_sha256",
+          "require_valid_until"
+        ],
+        "properties": {
+          "url": {
+            "description": "The URL of a feed source of the settings, as bytes. The executable does not fetch it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^(https?|file)://[^\\s]+$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "signature",
+              "configured"
+            ],
+            "description": "`signature`: the root of the feed must have a signature of a pinned certificate. `configured`: the operator vouches for the source."
+          },
+          "certificate_sha256": {
+            "type": "array",
+            "description": "The SHA-256 of each pinned certificate, sorted. Empty for a configured source.",
+            "items": {
+              "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "require_valid_until": {
+            "type": "boolean",
+            "description": "Refuse a feed whose root has no validUntil attribute."
+          }
+        }
+      },
+      "ProcessInfoFeed": {
+        "type": "object",
+        "description": "The process.describe result of the feed mode: the feed sources, the input folder and the store. It has no key and reads no clock.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`saml-glovebox`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the executable."
+          },
+          "interface": {
+            "type": "string",
+            "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
+          },
+          "libraries": {
+            "type": "object",
+            "description": "The versions of the libraries.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "properties": {}
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "feed"
+            ],
+            "description": "The role mode of the process."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProcessLimitsFeed"
+          },
+          "sources": {
+            "type": "array",
+            "description": "The feed sources of the settings, by URL.",
+            "items": {
+              "$ref": "#/components/schemas/ProcessFeedSource"
+            }
+          },
+          "input_dir": {
+            "type": "string",
+            "description": "The absolute path of the feed input folder that the process opened at start."
+          },
+          "store_dir": {
+            "type": "string",
+            "description": "The absolute path of the store that the process opened at start."
+          },
+          "methods": {
+            "type": "array",
+            "description": "The methods of the current mode.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "interface",
+          "libraries",
+          "mode",
+          "limits",
+          "sources",
+          "input_dir",
+          "store_dir",
+          "methods"
+        ]
+      },
+      "ProcessInfoPublish": {
+        "type": "object",
+        "description": "The process.describe result of the publish mode: the publisher certificate, the store and the publisher policy. It reads no clock.",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "`saml-glovebox`."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of the executable."
+          },
+          "interface": {
+            "type": "string",
+            "description": "The version of this interface. It changes when a method, a field or a rule changes in a way that a caller can see."
+          },
+          "libraries": {
+            "type": "object",
+            "description": "The versions of the libraries.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "properties": {}
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "publish"
+            ],
+            "description": "The role mode of the process."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/ProcessLimitsPublish"
+          },
+          "publisher": {
+            "$ref": "#/components/schemas/KeyCertificate"
+          },
+          "store_dir": {
+            "type": "string",
+            "description": "The absolute path of the store that the process opened at start."
+          },
+          "mdrpi_publisher": {
+            "type": "string",
+            "description": "The setting mdrpi.publisher. Absent: the process adds no mdrpi:PublicationInfo.",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "assets_base_url": {
+            "type": "string",
+            "description": "The setting assets_base_url. Absent: the process does not change the logos.",
+            "minLength": 10,
+            "maxLength": 1024,
+            "pattern": "^https?://[^/?#\\s][^?#\\s]*/$"
+          },
+          "max_validity_seconds": {
+            "type": "integer",
+            "description": "The setting publish.max_validity_seconds: the longest validity of a signed descriptor after `now`.",
+            "minimum": 3600,
+            "maximum": 31622400
+          },
+          "methods": {
+            "type": "array",
+            "description": "The methods of the current mode.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "interface",
+          "libraries",
+          "mode",
+          "limits",
+          "publisher",
+          "store_dir",
+          "max_validity_seconds",
+          "methods"
+        ]
       }
     },
     "errors": {

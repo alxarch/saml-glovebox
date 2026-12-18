@@ -1,6 +1,7 @@
 #include "methods.hpp"
 #include "descriptor_model.hpp"
 
+#include "base64.hpp"
 #include "checks.hpp"
 #include "content.hpp"
 #include "libraries.hpp"
@@ -16,27 +17,8 @@
 
 std::vector<std::string> method_names() {
     const ProcessState &state = process_state();
-    if (state.mode != Mode::LEGACY) {
-        return mode_method_names(state.mode,
-                                 state.settings.self_metadata_valid_for_seconds.has_value());
-    }
-    std::vector<std::string> names = {"rpc.discover", "process.describe"};
-    if (state.entity.role == Role::SP) {
-        names.push_back("response.verify");
-        names.push_back("authn_request.create");
-    } else {
-        names.push_back("authn_request.decode");
-        names.push_back("response.create");
-    }
-    names.push_back("logout_request.verify");
-    names.push_back("logout_response.verify");
-    names.push_back("logout_request.create");
-    names.push_back("logout_response.create");
-    names.push_back("metadata.describe");
-    if (state.settings.self_metadata_valid_for_seconds.has_value()) {
-        names.push_back("metadata.sign");
-    }
-    return names;
+    return mode_method_names(state.mode,
+                             state.settings.self_metadata_valid_for_seconds.has_value());
 }
 
 bool self_metadata_enabled() {
@@ -74,9 +56,7 @@ ProcessInfo process_info() {
         .name = "saml-glovebox",
         .version = saml_glovebox_version(),
         .interface = "1",
-        .mode = state.mode == Mode::LEGACY ? std::string(role_text(state.entity.role))
-                                           : std::string(mode_text(state.mode)),
-        .has_entity = state.mode != Mode::METADATA && state.mode != Mode::PUBLISH,
+        .mode = std::string(mode_text(state.mode)),
     };
     for (const Library &library : library_versions()) {
         LibraryInfo entry = {
@@ -86,24 +66,73 @@ ProcessInfo process_info() {
         info.libraries.push_back(entry);
     }
 
-    info.limit_request_ms = state.settings.request_ms;
-    info.limit_request_bytes = MAX_REQUEST_BYTES;
-    info.limit_response_bytes = MAX_RESPONSE_BYTES;
-    info.limit_message_bytes = MAX_MESSAGE_BYTES;
-    info.limit_elements = state.settings.limits.elements;
-    info.limit_attributes = state.settings.limits.attributes;
-    info.limit_namespaces = state.settings.limits.namespaces;
-    info.limit_namespace_uri_bytes = state.settings.limits.namespace_uri_bytes;
-    info.limit_namespace_prefix_bytes = state.settings.limits.namespace_prefix_bytes;
-    info.limit_inclusive_prefixes = state.settings.limits.inclusive_prefixes;
-    info.limit_signatures = state.settings.limits.signatures;
-    info.limit_nested_levels = state.settings.limits.nested_levels;
-    info.limit_encrypted_in_child = state.settings.limits.encrypted_in_child;
-    info.limit_certificates = state.settings.limits.certificates;
+    info.fixed_limits = {
+        {"request_bytes", MAX_REQUEST_BYTES},
+        {"response_bytes", MAX_RESPONSE_BYTES},
+    };
+    switch (state.mode) {
+    case Mode::SP:
+    case Mode::IDP:
+        info.fixed_limits.emplace_back("message_bytes", MAX_MESSAGE_BYTES);
+        info.fixed_limits.emplace_back("metadata_bytes", MAX_METADATA_BYTES);
+        break;
+    case Mode::PEERS:
+    case Mode::PUBLISH:
+        info.fixed_limits.emplace_back("metadata_bytes", MAX_METADATA_BYTES);
+        break;
+    case Mode::FEED:
+        info.fixed_limits.emplace_back("feed_bytes", MAX_FEED_BYTES);
+        break;
+    }
+    const Limits &limits = state.settings.limits;
+    const std::vector<std::pair<std::string, int64_t>> all_limits = {
+        {"request_ms", state.settings.request_ms},
+        {"elements", limits.elements},
+        {"attributes", limits.attributes},
+        {"namespaces", limits.namespaces},
+        {"namespace_uri_bytes", limits.namespace_uri_bytes},
+        {"namespace_prefix_bytes", limits.namespace_prefix_bytes},
+        {"inclusive_prefixes", limits.inclusive_prefixes},
+        {"signatures", limits.signatures},
+        {"nested_levels", limits.nested_levels},
+        {"encrypted_in_child", limits.encrypted_in_child},
+        {"certificates", limits.certificates},
+    };
+    for (const auto &[name, value] : all_limits) {
+        if (mode_uses_setting(state.mode, "limits." + name)) {
+            info.setting_limits.emplace_back(name, value);
+        }
+    }
+    info.methods = method_names();
+    if (state.mode == Mode::FEED) {
+        for (const auto &[url, trust] : state.feed_sources) {
+            info.feed_sources.push_back({
+                .url = url,
+                .mode = trust.signature ? "signature" : "configured",
+                .certificate_sha256 = trust.certificate_sha256,
+                .require_valid_until = trust.require_valid_until,
+            });
+        }
+        info.feed_input_dir = state.feed_input_dir;
+        info.store_dir = state.store_dir;
+        return info;
+    }
+    if (state.mode == Mode::PUBLISH) {
+        info.publisher.push_back(CertificateInfo::from_certificate(publisher_certificate()));
+        // The certificate file has no base64 text: the text is that of its DER bytes. The
+        // process has the publisher key of the certificate: the start checked the pair.
+        info.publisher.back().certificate = encode_base64(publisher_certificate().der);
+        info.publisher.back().has_key = true;
+        info.store_dir = state.store_dir;
+        info.mdrpi_publisher = state.settings.mdrpi_publisher;
+        info.assets_base_url = state.settings.assets_base_url;
+        info.publish_max_validity_seconds = state.settings.publish_max_validity_seconds;
+        return info;
+    }
 
     info.entity_id = state.entity.entity_id;
     info.role = state.entity.role;
-    if (info.has_entity) {
+    if (state.mode != Mode::PEERS) {
         for (profiles::Profile profile : conforms_to_of(local_descriptor().form)) {
             info.conforms_to.emplace_back(profiles::name(profile));
         }
@@ -153,12 +182,10 @@ ProcessInfo process_info() {
         (void)entity_id;
         add_profile_rules(info.profile.rules, profile);
     }
-    info.methods = method_names();
     return info;
 }
 
 VerifiedResponse response_verify(const ResponseVerifyParams &params) {
-    expect_role(Role::SP);
     const ProcessState &state = process_state();
 
     // The signature policy: that of the descriptor, and the setting can make it stricter.
@@ -260,7 +287,6 @@ static VerifiedMessage verify_message(const MessageInput &message, const Expecta
 }
 
 DecodedAuthnRequest authn_request_decode(const AuthnRequestDecodeParams &params) {
-    expect_role(Role::IDP);
     const ProcessState &state = process_state();
     Expectation expectation =
         Expectation::for_authn_request(state.entity.want_authn_requests_signed);

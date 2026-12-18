@@ -6,17 +6,22 @@
 # [tool.uv.sources]
 # saml-glovebox = { path = ".." }
 # ///
-"""Fetch feeds and verify them with keyless metadata mode processes.
+"""Fetch feeds and verify them with keyless feed mode processes.
 
 This script has no publisher key settings. It writes the download cache and the
-content-addressed feed bundles. It does not write releases or logos.
+content-addressed feed bundles. It does not write releases or logos. The feed sources
+with their pinned certificates are settings of the feed processes: a request names a
+source by its URL and a body by its name inside the download cache, and has no trust
+data.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
+import tempfile
 import tomllib
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -316,14 +321,41 @@ async def fetch_all(settings: Settings, channels: ChannelConfig, now: datetime) 
         await asyncio.gather(*(one(source) for source in channels.sources()))
 
 
-def metadata_command(settings: Settings) -> list[str]:
-    return [
-        *settings.glovebox,
-        "metadata",
-        "jsonrpc",
-        "--metadata-trust",
-        "source",
-    ]
+def write_feed_settings(
+    settings: Settings, sources: list[Source], directory: Path
+) -> Path:
+    """Writes the settings file of the feed mode: the sources by URL, each with its pinned
+    certificates as PEM files of `directory`, the download cache as the input folder and
+    the CAS as the store."""
+    table: dict[str, Any] = {}
+    for index, source in enumerate(sources):
+        entry: dict[str, Any] = {
+            "mode": source.trust,
+            "require_valid_until": source.require_valid_until,
+        }
+        if source.trust == "signature":
+            paths = []
+            for number, text in enumerate(source.certificates):
+                path = directory / f"source-{index}-{number}.pem"
+                path.write_text(text)
+                paths.append(str(path))
+            entry["certificates"] = paths
+        table[source.url] = entry
+    path = directory / "feed-settings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "mode": "feed",
+                "feed": {"sources": table, "input_dir": str(settings.downloads)},
+                "store": {"dir": str(settings.cas)},
+            }
+        )
+    )
+    return path
+
+
+def feed_command(settings: Settings, settings_file: Path) -> list[str]:
+    return [*settings.glovebox, "feed", "jsonrpc", "--settings", str(settings_file)]
 
 
 def verify_body(
@@ -339,24 +371,11 @@ def verify_body(
     if (target / "verified.json").is_file():
         log_event("already_verified", url=source.url, body=body_hash)
         return True, target
-    settings.cas.mkdir(parents=True, exist_ok=True)
-    source_param: dict[str, Any] = {"url": source.url}
-    if source.trust == "signature":
-        source_param["trust"] = {
-            "mode": "signature",
-            "certificates": source.certificates,
-            "require_valid_until": source.require_valid_until,
-        }
-    else:
-        source_param["trust"] = {
-            "mode": "configured",
-            "require_valid_until": source.require_valid_until,
-        }
+    # The request names the source and the body inside the input folder of the process.
     params = {
         "version": 1,
-        "input": str(body_path.resolve()),
-        "out_dir": str(settings.cas.resolve()),
-        "source": source_param,
+        "url": source.url,
+        "input": body_path.resolve().relative_to(settings.downloads).as_posix(),
     }
     try:
         result = pool.call("feed.verify", params)
@@ -437,18 +456,23 @@ def verify_all(
     settings: Settings, channels: ChannelConfig, now: datetime
 ) -> dict[str, VerifiedBody]:
     settings.cas.mkdir(parents=True, exist_ok=True)
+    settings.downloads.mkdir(parents=True, exist_ok=True)
     sources = channels.sources()
+    if not sources:
+        return {}
     size = max(1, min(settings.workers, len(sources)))
     results: dict[str, VerifiedBody] = {}
-    with RpcPool(metadata_command(settings), size) as pool:
+    with tempfile.TemporaryDirectory(prefix="prepare-") as directory:
+        settings_file = write_feed_settings(settings, sources, Path(directory))
+        with RpcPool(feed_command(settings, settings_file), size) as pool:
 
-        def one(source: Source) -> tuple[str, VerifiedBody | None]:
-            return source.url, verify_source(settings, source, now, pool)
+            def one(source: Source) -> tuple[str, VerifiedBody | None]:
+                return source.url, verify_source(settings, source, now, pool)
 
-        with ThreadPoolExecutor(max_workers=size) as executor:
-            for url, body in executor.map(one, sources):
-                if body is not None:
-                    results[url] = body
+            with ThreadPoolExecutor(max_workers=size) as executor:
+                for url, body in executor.map(one, sources):
+                    if body is not None:
+                        results[url] = body
     return results
 
 

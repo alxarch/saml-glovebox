@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -11,19 +10,16 @@
 #include <utility>
 #include <vector>
 
-#include <cstdlib>
-
 #include <libxml/tree.h>
-#include <openssl/evp.h>
 
 #include "build.hpp"
 #include "descriptor.hpp"
 #include "entity_facts.hpp"
 #include "files.hpp"
+#include "folder.hpp"
 #include "keys.hpp"
 #include "limits.hpp"
 #include "metadata.hpp"
-#include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "publish_common.hpp"
 #include "refusal.hpp"
@@ -34,50 +30,25 @@
 #include "xml/stream.hpp"
 #include "xml/xml.hpp"
 #include "json/entity_file.hpp"
+#include "json/params.hpp"
 #include "json/publication.hpp"
 
-static const xml::StreamLimits FEED_LIMITS = {
-    .max_bytes = int64_t{160} * 1024 * 1024,
-    .max_tags = 1300000,
-    .max_equals = 1300000,
-};
+// The limits of one feed body that are not settings (section 13.5.5).
+static const int64_t MAX_FEED_TAGS = 1300000;
+static const int64_t MAX_FEED_EQUALS = 1300000;
 
-static Refusal io_refusal(const std::string &message) {
-    return Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::IO,
-        .message = message,
+// The largest verified.json and result.json of a bundle that the process reads.
+static const size_t MAX_BUNDLE_JSON_BYTES = size_t{1024} * 1024;
+
+// The stream limits of a feed, with the namespace limits of the settings.
+static xml::StreamLimits feed_limits(const Limits &limits) {
+    return {
+        .max_bytes = static_cast<int64_t>(MAX_FEED_BYTES),
+        .max_tags = MAX_FEED_TAGS,
+        .max_equals = MAX_FEED_EQUALS,
+        .namespace_uri_bytes = limits.namespace_uri_bytes,
+        .namespace_prefix_bytes = limits.namespace_prefix_bytes,
     };
-}
-
-static void make_directories(const std::filesystem::path &path) {
-    if (!path.is_absolute()) {
-        throw io_refusal("the directory path is not absolute: " + path.string());
-    }
-    std::filesystem::path prefix;
-    for (const std::filesystem::path &component : path) {
-        prefix /= component;
-        if (prefix == prefix.root_path()) {
-            continue;
-        }
-        if (!path_exists(prefix)) {
-            make_directory(prefix);
-        } else if (!::is_directory(prefix)) {
-            throw io_refusal("the path is not a directory: " + prefix.string());
-        }
-    }
-}
-
-static std::string verify_key_of(const FeedVerifyParams &params) {
-    return sha256_hex(json::canonical_verify_key(params.url, params.trust));
-}
-
-static std::string sign_inputs_key_of(const DescriptorSignParams &params,
-                                      const std::string &descriptor_sha256,
-                                      const std::string &certificate_sha256,
-                                      const std::string &valid_until) {
-    return sha256_hex(
-        json::canonical_sign_inputs(params, descriptor_sha256, certificate_sha256, valid_until));
 }
 
 static std::vector<std::string> roles_of(xmlDoc *document) {
@@ -109,10 +80,43 @@ static std::vector<PublishedLogo> logo_entries_of(xmlDoc *document) {
     return result;
 }
 
-static std::optional<std::string> verify_feed_pass(const FeedVerifyParams &params,
-                                                   const std::filesystem::path &path,
+// ---- feed.verify ----
+
+// The trust decision of the source of the request: the setting feed.sources names it. A URL
+// that the settings do not name is refused: a request has no trust data of its own.
+static const PublicationTrust &source_trust(const FeedVerifyParams &params,
+                                            const FeedContext &context) {
+    auto found = context.sources.find(params.url);
+    if (found == context.sources.end()) {
+        throw Refusal{
+            .reason = ErrorReason::INVALID_PARAMS,
+            .detail = ErrorDetail::NOT_PERMITTED,
+            .message = "the url is not a feed source of the settings of the process",
+        };
+    }
+    return found->second;
+}
+
+// Opens the feed body `name` beneath the input folder, for one pass.
+static FileDescriptor open_feed_input(const FeedContext &context, const std::string &name) {
+    FileDescriptor file;
+    if (open_file_beneath(context.input_dir, name, file) != FolderOpen::OK) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::READ,
+            .message = "the input is not a regular file that can be read beneath the feed input "
+                       "folder",
+        };
+    }
+    return file;
+}
+
+// Pass 1: the root, its signature and its validUntil. Sets `hash` to the SHA-256 of the
+// body.
+static std::optional<std::string> verify_feed_pass(const PublicationTrust &trust,
+                                                   FileDescriptor file, const Limits &limits,
                                                    std::string &hash) {
-    xml::FeedDocument feed = xml::parse_feed(path, FEED_LIMITS);
+    xml::FeedDocument feed = xml::parse_feed(std::move(file), feed_limits(limits));
     hash = feed.sha256;
     xml::Node root = xml::root_of(feed.document.get());
     if (root.name() != xml::MD.EntitiesDescriptor && root.name() != xml::MD.EntityDescriptor) {
@@ -122,7 +126,7 @@ static std::optional<std::string> verify_feed_pass(const FeedVerifyParams &param
             .message = "the root of the feed is not md:EntitiesDescriptor or md:EntityDescriptor",
         };
     }
-    if (params.trust.signature) {
+    if (trust.signature) {
         xml::register_ids(feed.document.get());
         std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
         if (!signature.has_value()) {
@@ -132,13 +136,13 @@ static std::optional<std::string> verify_feed_pass(const FeedVerifyParams &param
                 .message = "the root of the feed has no one signature",
             };
         }
-        SigningCertificates certificates = prepare_certificates(params.trust.certificates);
+        SigningCertificates certificates = prepare_certificates(trust.certificates);
         SignatureResult result = verify_signature({
             .element = root,
             .signature = signature.value(),
             .position = ElementPosition::ROOT,
             .certificates = certificates,
-            .limits = Limits{},
+            .limits = limits,
         });
         if (!is_valid_signature(result)) {
             throw Refusal{
@@ -151,8 +155,7 @@ static std::optional<std::string> verify_feed_pass(const FeedVerifyParams &param
     std::optional<std::string> text = root.attr("validUntil").transform(trim).transform(copy_text);
     std::optional<std::string> valid_until;
     if (text.has_value()) {
-        std::optional<int64_t> seconds = parse_utc_time(text.value());
-        if (!seconds.has_value()) {
+        if (!parse_utc_time(text.value()).has_value()) {
             throw Refusal{
                 .reason = ErrorReason::MALFORMED,
                 .detail = ErrorDetail::VALID_UNTIL,
@@ -160,7 +163,7 @@ static std::optional<std::string> verify_feed_pass(const FeedVerifyParams &param
             };
         }
         valid_until = text.value();
-    } else if (params.trust.require_valid_until) {
+    } else if (trust.require_valid_until) {
         throw Refusal{
             .reason = ErrorReason::MALFORMED,
             .detail = ErrorDetail::VALID_UNTIL,
@@ -184,96 +187,123 @@ static std::optional<std::string> earliest_time(std::optional<std::string> curre
     return *b < *a ? candidate : current;
 }
 
-FeedVerifyResult feed_verify_method(const FeedVerifyParams &params) {
-    const std::filesystem::path input = params.input;
-    const std::filesystem::path out_dir = params.out_dir;
-    std::string body_hash;
-    std::optional<std::string> feed_valid_until = verify_feed_pass(params, input, body_hash);
-    std::string verify_key = verify_key_of(params);
-    std::string relative_out = "feeds/" + body_hash + "/" + verify_key;
-    std::filesystem::path out = out_dir / relative_out;
-    make_directories(out_dir);
-    std::string stage_template = (out_dir / (".verify-" + verify_key + "-XXXXXX")).string();
-    std::vector<char> stage_name(stage_template.begin(), stage_template.end());
-    stage_name.push_back('\0');
-    char *made = mkdtemp(stage_name.data());
-    if (made == nullptr) {
-        throw io_refusal("cannot make the verification directory: " + stage_template);
-    }
-    std::filesystem::path stage(made);
-    std::filesystem::path descriptors_dir = stage / "descriptors";
-    make_directory(descriptors_dir);
-
+// The bundle of pass 2 in its stage directory, before the rename to its content address.
+struct FeedStage {
+    // The open stage directory and its descriptors directory.
+    FileDescriptor directory;
+    FileDescriptor descriptors;
     std::map<std::string, int64_t> skipped;
     std::map<std::string, std::string> logo_sources;
     std::string descriptors_lines;
     int64_t descriptor_count = 0;
+    std::optional<PublicationInfoParams> publication;
+};
 
-    xml::FeedReader reader = xml::open_feed_reader(input, FEED_LIMITS);
-    try {
-        for (;;) {
-            std::optional<xml::FeedEntity> next = xml::next_entity(reader);
-            if (!next.has_value()) {
-                break;
-            }
-            xml::FeedEntity &item = next.value();
-            std::string reason;
-            std::optional<std::string> valid_limit;
-            for (const std::string &text : item.group_valid_until) {
-                if (!parse_utc_time(text).has_value()) {
-                    throw Refusal{
-                        .reason = ErrorReason::MALFORMED,
-                        .detail = ErrorDetail::VALID_UNTIL,
-                        .message = "a validUntil of the feed is not a time in UTC",
-                    };
-                }
-                valid_limit = earliest_time(valid_limit, text);
-            }
-            std::optional<std::string> own = xml::root_of(item.document.get())
-                                                 .attr("validUntil")
-                                                 .transform(trim)
-                                                 .transform(copy_text);
-            if (own.has_value()) {
-                if (parse_utc_time(own.value()).has_value()) {
-                    valid_limit = earliest_time(valid_limit, own.value());
-                } else {
-                    reason = "valid_until";
-                }
-            }
-            std::vector<std::string> roles = roles_of(item.document.get());
-            if (item.entity_id.empty()) {
-                reason = "no_entity_id";
-            } else if (item.entity_id.size() > MAX_ENTITY_ID_BYTES) {
-                reason = "entity_id_too_long";
-            } else if (roles.empty()) {
-                reason = "no_role";
-            } else if (item.prefix_changed) {
-                reason = "prefix";
-            }
-            if (!reason.empty()) {
-                skipped[reason] = skipped[reason] + 1;
-                continue;
-            }
-            std::string bytes = serialize(item.document.get());
-            std::string descriptor_hash = sha256_hex(bytes);
-            std::filesystem::path xml_path = descriptors_dir / (descriptor_hash + ".xml");
-            if (!path_exists(xml_path)) {
-                write_new_file(xml_path, bytes);
-            }
-            std::filesystem::path json_path = descriptors_dir / (descriptor_hash + ".json");
-            if (!path_exists(json_path)) {
-                EntityFacts facts = entity_facts(xml::root_of(item.document.get()), item.entity_id);
-                write_new_file(json_path, json::encode_entity_file(facts));
-            }
-            std::vector<PublishedLogo> logos = logo_entries_of(item.document.get());
-            for (const PublishedLogo &logo : logos) {
-                logo_sources[logo.path] = logo.text;
-            }
-            descriptors_lines += json::encode_publication_descriptor_line(
-                item.entity_id, descriptor_hash, valid_limit, roles, logos);
-            descriptor_count = descriptor_count + 1;
+// The reason to skip a descriptor of the feed, or "". Sets `valid_limit` to the earliest of
+// its own validUntil and those of the groups around it.
+static std::string skip_reason(const xml::FeedEntity &item,
+                               std::optional<std::string> &valid_limit) {
+    for (const std::string &text : item.group_valid_until) {
+        if (!parse_utc_time(text).has_value()) {
+            throw Refusal{
+                .reason = ErrorReason::MALFORMED,
+                .detail = ErrorDetail::VALID_UNTIL,
+                .message = "a validUntil of the feed is not a time in UTC",
+            };
         }
-        std::string final_hash = xml::finish_feed_reader(reader);
+        valid_limit = earliest_time(valid_limit, text);
+    }
+    std::string reason;
+    std::optional<std::string> own =
+        xml::root_of(item.document.get()).attr("validUntil").transform(trim).transform(copy_text);
+    if (own.has_value()) {
+        if (parse_utc_time(own.value()).has_value()) {
+            valid_limit = earliest_time(valid_limit, own.value());
+        } else {
+            reason = "valid_until";
+        }
+    }
+    if (item.entity_id.empty()) {
+        reason = "no_entity_id";
+    } else if (item.entity_id.size() > MAX_ENTITY_ID_BYTES) {
+        reason = "entity_id_too_long";
+    } else if (roles_of(item.document.get()).empty()) {
+        reason = "no_role";
+    } else if (item.prefix_changed) {
+        reason = "prefix";
+    }
+    return reason;
+}
+
+// Writes one descriptor of the feed to the stage: its XML with the validUntil that it
+// inherits (change 3 of section 13.5.7), its facts and its line.
+static void stage_descriptor(FeedStage &stage, xml::FeedEntity &item) {
+    std::optional<std::string> valid_limit;
+    std::string reason = skip_reason(item, valid_limit);
+    if (!reason.empty()) {
+        stage.skipped[reason] = stage.skipped[reason] + 1;
+        return;
+    }
+    if (valid_limit.has_value()) {
+        xml::set_valid_until(item.document.get(), valid_limit.value());
+    }
+    std::string bytes = serialize(item.document.get());
+    std::string descriptor_hash = sha256_hex(bytes);
+    if (!store_entry_exists(stage.descriptors.value, descriptor_hash + ".xml")) {
+        write_new_store_file(stage.descriptors.value, descriptor_hash + ".xml", bytes);
+    }
+    if (!store_entry_exists(stage.descriptors.value, descriptor_hash + ".json")) {
+        EntityFacts facts = entity_facts(xml::root_of(item.document.get()), item.entity_id);
+        write_new_store_file(stage.descriptors.value, descriptor_hash + ".json",
+                             json::encode_entity_file(facts));
+    }
+    std::vector<PublishedLogo> logos = logo_entries_of(item.document.get());
+    for (const PublishedLogo &logo : logos) {
+        stage.logo_sources[logo.path] = logo.text;
+    }
+    stage.descriptors_lines += json::encode_publication_descriptor_line(
+        item.entity_id, descriptor_hash, valid_limit, roles_of(item.document.get()), logos);
+    stage.descriptor_count = stage.descriptor_count + 1;
+}
+
+// Pass 2: each descriptor of the feed to the stage. Returns the SHA-256 of the bytes that it
+// read.
+static std::string stage_descriptors(FeedStage &stage, FileDescriptor file, const Limits &limits) {
+    xml::FeedReader reader = xml::open_feed_reader(std::move(file), feed_limits(limits));
+    for (;;) {
+        std::optional<xml::FeedEntity> next = xml::next_entity(reader);
+        if (!next.has_value()) {
+            break;
+        }
+        stage_descriptor(stage, next.value());
+    }
+    std::string hash = xml::finish_feed_reader(reader);
+    if (reader.root_publication.has_value()) {
+        stage.publication = PublicationInfoParams{
+            .publisher = reader.root_publication->publisher,
+            .creation_instant = reader.root_publication->creation_instant,
+            .publication_id = reader.root_publication->publication_id,
+        };
+    }
+    return hash;
+}
+
+FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedContext &context) {
+    const PublicationTrust &trust = source_trust(params, context);
+    std::string body_hash;
+    std::optional<std::string> feed_valid_until =
+        verify_feed_pass(trust, open_feed_input(context, params.input), context.limits, body_hash);
+    std::string verify_key = sha256_hex(json::canonical_verify_key(params.url, trust));
+    std::string relative_out = "feeds/" + body_hash + "/" + verify_key;
+    std::string stage_name = make_store_temporary_directory(context.store, ".verify-" + verify_key);
+    try {
+        FeedStage stage;
+        stage.directory =
+            open_store_directory(context.store, stage_name, false).value_or(FileDescriptor());
+        stage.descriptors = open_store_directory(stage.directory.value, "descriptors", true)
+                                .value_or(FileDescriptor());
+        std::string final_hash =
+            stage_descriptors(stage, open_feed_input(context, params.input), context.limits);
         if (final_hash != body_hash) {
             throw Refusal{
                 .reason = ErrorReason::MALFORMED,
@@ -281,59 +311,97 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params) {
                 .message = "the body changed between the two passes",
             };
         }
-        std::optional<PublicationInfoParams> publication;
-        if (reader.root_publication.has_value()) {
-            publication = PublicationInfoParams{
-                .publisher = reader.root_publication->publisher,
-                .creation_instant = reader.root_publication->creation_instant,
-                .publication_id = reader.root_publication->publication_id,
-            };
-        }
-        std::string descriptors_sha256 = sha256_hex(descriptors_lines);
-        write_file_atomically(stage / "descriptors.jsonl", descriptors_lines);
-        write_file_atomically(stage / "logos.jsonl",
-                              json::encode_publication_logo_lines(logo_sources));
+        std::string descriptors_sha256 = sha256_hex(stage.descriptors_lines);
+        write_store_file_atomically(stage.directory.value, "descriptors.jsonl",
+                                    stage.descriptors_lines);
+        write_store_file_atomically(stage.directory.value, "logos.jsonl",
+                                    json::encode_publication_logo_lines(stage.logo_sources));
         std::string verified_text = json::encode_publication_verified(
-            params.url, body_hash, params.trust, feed_valid_until, publication, skipped,
-            descriptors_sha256, descriptor_count);
-        write_file_atomically(stage / "verified.json", verified_text);
-        if (path_exists(out)) {
-            remove_tree(stage);
+            params.url, body_hash, trust, feed_valid_until, stage.publication, stage.skipped,
+            descriptors_sha256, stage.descriptor_count);
+        write_store_file_atomically(stage.directory.value, "verified.json", verified_text);
+        FileDescriptor body_directory =
+            open_store_directory(context.store, "feeds/" + body_hash, true)
+                .value_or(FileDescriptor());
+        if (store_entry_exists(body_directory.value, verify_key)) {
+            remove_store_tree(context.store, stage_name);
         } else {
-            make_directories(out_dir / "feeds" / body_hash);
-            rename_path(stage, out);
+            rename_store_entry(context.store, stage_name, body_directory.value, verify_key);
         }
-        make_directories(out_dir / "logos");
-        for (const auto &[path, text] : logo_sources) {
-            std::filesystem::path target = out_dir / "logos" / (path + ".source");
-            if (!path_exists(target)) {
-                write_new_file(target, text);
+        FileDescriptor logos;
+        if (!stage.logo_sources.empty()) {
+            logos = open_store_directory(context.store, "logos", true).value_or(FileDescriptor());
+        }
+        for (const auto &[path, text] : stage.logo_sources) {
+            if (!store_entry_exists(logos.value, path + ".source")) {
+                write_new_store_file(logos.value, path + ".source", text);
             }
         }
-        FeedVerifyResult result = {
+        return {
             .version = 1,
             .body_sha256 = body_hash,
             .verify_key = verify_key,
             .out = relative_out,
-            .descriptor_count = descriptor_count,
+            .descriptor_count = stage.descriptor_count,
             .descriptors_sha256 = descriptors_sha256,
             .verified_sha256 = sha256_hex(verified_text),
             .feed_valid_until = feed_valid_until,
         };
-        return result;
     } catch (...) {
-        remove_tree(stage);
+        remove_store_tree(context.store, stage_name);
         throw;
     }
 }
 
-DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) {
-    const Certificate &certificate = publisher_certificate();
-    const PrivateKey &key = publisher_key();
-    const std::filesystem::path input = params.input;
-    const std::filesystem::path out_dir = params.out_dir;
-    std::optional<int64_t> not_before = parse_utc_time(certificate.not_before);
-    std::optional<int64_t> not_after = parse_utc_time(certificate.not_after);
+// ---- descriptor.sign ----
+
+// A refusal for an entry of the store that the request names and that is not there.
+static Refusal missing_store_entry(const std::string &what) {
+    return Refusal{
+        .reason = ErrorReason::INVALID_PARAMS,
+        .detail = ErrorDetail::MISSING,
+        .message = "the store has no " + what,
+    };
+}
+
+// The MDRPI values of the request with the publisher of the settings. The request has the
+// publication_id and the creation_instant only if the process has mdrpi.publisher.
+static std::optional<MdrpiParams> mdrpi_of(const DescriptorSignParams &params,
+                                           const PublishContext &context) {
+    bool has_values = params.publication_id.has_value() || params.creation_instant.has_value();
+    if (!context.mdrpi_publisher.has_value()) {
+        if (has_values) {
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::NOT_PERMITTED,
+                .message = "the process has no mdrpi.publisher: a request has no publication_id "
+                           "and no creation_instant",
+            };
+        }
+        return std::nullopt;
+    }
+    if (!params.publication_id.has_value()) {
+        throw json::missing_parameter("publication_id");
+    }
+    if (!params.creation_instant.has_value()) {
+        throw json::missing_parameter("creation_instant");
+    }
+    return MdrpiParams{
+        .publisher = context.mdrpi_publisher.value(),
+        .creation_instant = params.creation_instant.value(),
+        .publication_id = params.publication_id.value(),
+    };
+}
+
+// The validUntil of the signed descriptor: the earliest of `now` and the period of the
+// settings, the end of the publisher certificate, and the validUntil of the descriptor in the
+// store (the earliest of the feed, section 13.5.7). Refuses a certificate that is not valid at
+// `now` and a validity that is not after `now`.
+static std::string effective_valid_until(const DescriptorSignParams &params,
+                                         const PublishContext &context,
+                                         std::optional<int64_t> descriptor_valid_until) {
+    std::optional<int64_t> not_before = parse_utc_time(context.certificate.not_before);
+    std::optional<int64_t> not_after = parse_utc_time(context.certificate.not_after);
     if (!not_before.has_value() || !not_after.has_value()) {
         throw Refusal{
             .reason = ErrorReason::MALFORMED,
@@ -348,7 +416,10 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
             .message = "the publisher certificate is not valid at now",
         };
     }
-    int64_t effective = std::min(params.max_valid_until, not_after.value());
+    int64_t effective = std::min(params.now + context.max_validity_seconds, not_after.value());
+    if (descriptor_valid_until.has_value()) {
+        effective = std::min(effective, descriptor_valid_until.value());
+    }
     if (effective <= params.now) {
         throw Refusal{
             .reason = ErrorReason::CONDITION,
@@ -356,41 +427,46 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
             .message = "the effective validUntil is not after now",
         };
     }
-    std::string valid_until = utc_seconds_text(effective);
+    return utc_seconds_text(effective);
+}
 
-    std::optional<std::string> input_bytes = read_limited(input, MAX_METADATA_BYTES);
-    if (!input_bytes.has_value()) {
+// The descriptor of the store that the request names, checked against its content address.
+static std::string read_store_descriptor(const DescriptorSignParams &params,
+                                         const PublishContext &context, const std::string &bundle) {
+    std::string name = bundle + "/descriptors/" + params.descriptor_sha256 + ".xml";
+    FileDescriptor file;
+    if (open_file_beneath(context.store, name, file) != FolderOpen::OK) {
+        throw missing_store_entry("descriptor " + params.descriptor_sha256 + " in the bundle");
+    }
+    std::optional<std::string> bytes = read_store_file(context.store, name, MAX_METADATA_BYTES);
+    if (!bytes.has_value()) {
         throw Refusal{
             .reason = ErrorReason::LIMIT,
             .detail = ErrorDetail::DESCRIPTOR_TOO_LARGE,
             .message = "the descriptor is larger than 1 MiB",
         };
     }
-    std::string descriptor_sha256 = sha256_hex(input_bytes.value());
-    bool ec_key = EVP_PKEY_get_base_id(key.pkey.get()) == EVP_PKEY_EC;
-    bool ec_method = params.signature_method == SignatureMethod::ECDSA_SHA256;
-    if (ec_key != ec_method) {
+    if (sha256_hex(bytes.value()) != params.descriptor_sha256) {
         throw Refusal{
-            .reason = ErrorReason::UNSUPPORTED,
-            .detail = ErrorDetail::SIGN,
-            .message = "the signature method does not agree with the publisher key",
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::DESCRIPTOR_HASH,
+            .message = "the descriptor of the store does not have its content address",
         };
     }
-    xml::Doc document = xml::parse(input_bytes.value(), MAX_METADATA_BYTES, Limits{});
-    xml::Node root = xml::root_of(document.get());
-    std::string entity_id = root.attr("entityID").transform(trim).transform(copy_text).value_or("");
-    if (entity_id.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ENTITY_ID,
-            .message = "the descriptor has no entityID",
-        };
-    }
-    std::vector<PublishedLogo> logos = logo_entries_of(document.get());
-    xml::prepare_descriptor(document.get(), valid_until);
-    if (params.assets_base_url.has_value()) {
-        const std::string &base_url = params.assets_base_url.value();
-        xml::replace_logos(document.get(), [&base_url](const std::string &text) {
+    return bytes.value();
+}
+
+// The changes of section 13.5.2 before the signature: validUntil, the logos, the MDRPI
+// publication and the conformance claims. Returns the removed publication and sets `eidas`
+// if a computed claim has eidas.
+static std::optional<PublicationInfoParams> change_descriptor(xmlDoc *document,
+                                                              const std::string &valid_until,
+                                                              const SignInputs &inputs,
+                                                              bool &eidas) {
+    xml::prepare_descriptor(document, valid_until);
+    if (inputs.assets_base_url.has_value()) {
+        const std::string &base_url = inputs.assets_base_url.value();
+        xml::replace_logos(document, [&base_url](const std::string &text) {
             std::optional<std::string> path_text = logo_path_text(text);
             if (!path_text.has_value()) {
                 return std::optional<std::string>();
@@ -399,22 +475,21 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
         });
     }
     std::optional<PublicationInfoParams> removed;
-    if (params.mdrpi.has_value()) {
+    if (inputs.mdrpi.has_value()) {
         xml::PublicationValues ours = {
-            .publisher = params.mdrpi->publisher,
-            .creation_instant = params.mdrpi->creation_instant,
-            .publication_id = params.mdrpi->publication_id,
+            .publisher = inputs.mdrpi->publisher,
+            .creation_instant = inputs.mdrpi->creation_instant,
+            .publication_id = inputs.mdrpi->publication_id,
         };
         std::optional<xml::PublicationValues> source;
-        if (params.feed_publication.has_value()) {
+        if (inputs.feed_publication.has_value()) {
             source = xml::PublicationValues{
-                .publisher = params.feed_publication->publisher,
-                .creation_instant = params.feed_publication->creation_instant,
-                .publication_id = params.feed_publication->publication_id,
+                .publisher = inputs.feed_publication->publisher,
+                .creation_instant = inputs.feed_publication->creation_instant,
+                .publication_id = inputs.feed_publication->publication_id,
             };
         }
-        std::optional<xml::PublicationValues> gone =
-            xml::add_publication(document.get(), ours, source);
+        std::optional<xml::PublicationValues> gone = xml::add_publication(document, ours, source);
         if (gone.has_value()) {
             removed = PublicationInfoParams{
                 .publisher = gone->publisher,
@@ -423,8 +498,9 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
             };
         }
     }
-    xml::remove_conformance_claims(document.get());
-    xml::Node root_node = xml::root_of(document.get());
+    xml::remove_conformance_claims(document);
+    xml::Node root_node = xml::root_of(document);
+    eidas = false;
     for (Role role : {Role::IDP, Role::SP}) {
         const xml::Name &role_name =
             role == Role::IDP ? xml::MD.IDPSSODescriptor : xml::MD.SPSSODescriptor;
@@ -435,53 +511,105 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params) 
         std::vector<std::string> profiles;
         for (profiles::Profile profile : profiles::peer_metadata_conformance(root_node, read)) {
             profiles.emplace_back(profiles::name(profile));
+            eidas = eidas || profile == profiles::EIDAS;
         }
-        xml::add_conformance_claim(document.get(), role, profiles);
+        xml::add_conformance_claim(document, role, profiles);
     }
-    xmlNode *signature =
-        signature_template(document.get(), {.method = params.signature_method, .uri = ""});
-    xml::put_root_signature(document.get(), signature);
-    sign_template(signature, key, certificate);
-    std::string signed_bytes = serialize(document.get());
-    check_metadata_document(signed_bytes, entity_id, {certificate}, Limits{});
-    std::string signed_sha256 = sha256_hex(signed_bytes);
-    EntityFacts facts = entity_facts(xml::root_of(document.get()), entity_id);
-    std::string sidecar =
-        json::encode_descriptor_sign_sidecar(signed_sha256, valid_until, certificate.sha256,
-                                             certificate.not_after, removed, facts, logos);
-    std::string sign_inputs_key =
-        sign_inputs_key_of(params, descriptor_sha256, certificate.sha256, valid_until);
-    std::string relative_out = "signatures/" + descriptor_sha256 + "/" + sign_inputs_key;
-    std::filesystem::path out = out_dir / relative_out;
-    make_directories(out);
-    std::filesystem::path signed_path = out / "signed.xml";
-    std::filesystem::path result_path = out / "result.json";
-    if (path_exists(signed_path) && path_exists(result_path)) {
-        std::optional<std::string> existing_signed = read_limited(signed_path, MAX_METADATA_BYTES);
-        std::optional<std::string> existing_result = read_limited(result_path, size_t{1024} * 1024);
-        if (existing_signed.has_value() && existing_result.has_value()) {
-            return DescriptorSignResult{
-                .version = 1,
-                .descriptor_sha256 = descriptor_sha256,
-                .certificate_sha256 = certificate.sha256,
-                .sign_inputs_key = sign_inputs_key,
-                .out = relative_out,
-                .signed_sha256 = sha256_hex(existing_signed.value()),
-                .valid_until = valid_until,
-                .result_sha256 = sha256_hex(existing_result.value()),
+    return removed;
+}
+
+DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
+                                            const PublishContext &context) {
+    SignInputs inputs = {
+        .assets_base_url = context.assets_base_url,
+        .certificate_sha256 = context.certificate.sha256,
+        .descriptor_sha256 = params.descriptor_sha256,
+        .feed_publication = std::nullopt,
+        .mdrpi = mdrpi_of(params, context),
+    };
+    std::string bundle = "feeds/" + params.body_sha256 + "/" + params.verify_key;
+    std::optional<std::string> verified_text =
+        read_store_file(context.store, bundle + "/verified.json", MAX_BUNDLE_JSON_BYTES);
+    if (!verified_text.has_value()) {
+        throw missing_store_entry("feed bundle " + bundle);
+    }
+    VerifiedBundle verified = json::decode_verified_bundle(verified_text.value());
+    if (verified.body_sha256 != params.body_sha256) {
+        throw Refusal{
+            .reason = ErrorReason::INTERNAL_ERROR,
+            .detail = ErrorDetail::BODY_HASH,
+            .message = "verified.json of the bundle names another body",
+        };
+    }
+    inputs.feed_publication = verified.publication;
+    std::string input = read_store_descriptor(params, context, bundle);
+
+    xml::Doc document = xml::parse(input, MAX_METADATA_BYTES, context.limits);
+    xml::Node root = xml::root_of(document.get());
+    std::string entity_id = root.attr("entityID").transform(trim).transform(copy_text).value_or("");
+    if (entity_id.empty()) {
+        throw Refusal{
+            .reason = ErrorReason::MALFORMED,
+            .detail = ErrorDetail::ENTITY_ID,
+            .message = "the descriptor has no entityID",
+        };
+    }
+    std::optional<int64_t> descriptor_valid_until;
+    std::optional<std::string> own = root.attr("validUntil").transform(trim).transform(copy_text);
+    if (own.has_value()) {
+        descriptor_valid_until = parse_utc_time(own.value());
+        if (!descriptor_valid_until.has_value()) {
+            throw Refusal{
+                .reason = ErrorReason::MALFORMED,
+                .detail = ErrorDetail::VALID_UNTIL,
+                .message = "the validUntil of the descriptor is not a time in UTC",
             };
         }
     }
-    write_file_atomically(signed_path, signed_bytes);
-    write_file_atomically(result_path, sidecar);
-    return DescriptorSignResult{
+    inputs.valid_until = effective_valid_until(params, context, descriptor_valid_until);
+    std::vector<PublishedLogo> logos = logo_entries_of(document.get());
+    bool eidas = false;
+    std::optional<PublicationInfoParams> removed =
+        change_descriptor(document.get(), inputs.valid_until, inputs, eidas);
+    // The method of the table of section 13.4.3: the publisher key and the computed claims.
+    inputs.signature_method = descriptor_signature_method(context.key, eidas);
+    xmlNode *signature =
+        signature_template(document.get(), {.method = inputs.signature_method, .uri = ""});
+    xml::put_root_signature(document.get(), signature);
+    sign_template(signature, context.key, context.certificate);
+    std::string signed_bytes = serialize(document.get());
+    check_metadata_document(signed_bytes, entity_id, {context.certificate}, context.limits);
+    std::string signed_sha256 = sha256_hex(signed_bytes);
+    EntityFacts facts = entity_facts(xml::root_of(document.get()), entity_id);
+    std::string sidecar = json::encode_descriptor_sign_sidecar(
+        signed_sha256, inputs.valid_until, context.certificate.sha256,
+        context.certificate.not_after, removed, facts, logos);
+    std::string sign_inputs_key = sha256_hex(json::canonical_sign_inputs(inputs));
+    std::string relative_out = "signatures/" + params.descriptor_sha256 + "/" + sign_inputs_key;
+    FileDescriptor out =
+        open_store_directory(context.store, relative_out, true).value_or(FileDescriptor());
+    DescriptorSignResult result = {
         .version = 1,
-        .descriptor_sha256 = descriptor_sha256,
-        .certificate_sha256 = certificate.sha256,
+        .descriptor_sha256 = params.descriptor_sha256,
+        .certificate_sha256 = context.certificate.sha256,
         .sign_inputs_key = sign_inputs_key,
         .out = relative_out,
         .signed_sha256 = signed_sha256,
-        .valid_until = valid_until,
+        .valid_until = inputs.valid_until,
         .result_sha256 = sha256_hex(sidecar),
     };
+    // A bundle at the same signing inputs is reused: the signature value of a new run can be
+    // different (RSA-PSS and ECDSA have a random part).
+    std::optional<std::string> existing_signed =
+        read_store_file(out.value, "signed.xml", MAX_METADATA_BYTES);
+    std::optional<std::string> existing_result =
+        read_store_file(out.value, "result.json", MAX_BUNDLE_JSON_BYTES);
+    if (existing_signed.has_value() && existing_result.has_value()) {
+        result.signed_sha256 = sha256_hex(existing_signed.value());
+        result.result_sha256 = sha256_hex(existing_result.value());
+        return result;
+    }
+    write_store_file_atomically(out.value, "signed.xml", signed_bytes);
+    write_store_file_atomically(out.value, "result.json", sidecar);
+    return result;
 }

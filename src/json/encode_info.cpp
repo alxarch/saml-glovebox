@@ -62,20 +62,21 @@ static yyjson_mut_val *libraries_value(yyjson_mut_doc *doc,
 
 static yyjson_mut_val *limits_value(yyjson_mut_doc *doc, const ProcessInfo &info) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_integer(doc, object, "request_ms", info.limit_request_ms);
-    put_unsigned(doc, object, "request_bytes", info.limit_request_bytes);
-    put_unsigned(doc, object, "response_bytes", info.limit_response_bytes);
-    put_unsigned(doc, object, "message_bytes", info.limit_message_bytes);
-    put_integer(doc, object, "elements", info.limit_elements);
-    put_integer(doc, object, "attributes", info.limit_attributes);
-    put_integer(doc, object, "namespaces", info.limit_namespaces);
-    put_integer(doc, object, "namespace_uri_bytes", info.limit_namespace_uri_bytes);
-    put_integer(doc, object, "namespace_prefix_bytes", info.limit_namespace_prefix_bytes);
-    put_integer(doc, object, "inclusive_prefixes", info.limit_inclusive_prefixes);
-    put_integer(doc, object, "signatures", info.limit_signatures);
-    put_integer(doc, object, "nested_levels", info.limit_nested_levels);
-    put_integer(doc, object, "encrypted_in_child", info.limit_encrypted_in_child);
-    put_integer(doc, object, "certificates", info.limit_certificates);
+    // request_ms first, then the fixed limits, then the other limits of the settings of the
+    // mode.
+    for (const auto &[name, value] : info.setting_limits) {
+        if (name == "request_ms") {
+            put_integer(doc, object, "request_ms", value);
+        }
+    }
+    for (const auto &[name, value] : info.fixed_limits) {
+        put_named(doc, object, name, yyjson_mut_uint(doc, value));
+    }
+    for (const auto &[name, value] : info.setting_limits) {
+        if (name != "request_ms") {
+            put_named(doc, object, name, yyjson_mut_sint(doc, value));
+        }
+    }
     return object;
 }
 
@@ -110,28 +111,37 @@ static yyjson_mut_val *entity_value(yyjson_mut_doc *doc, const ProcessInfo &info
     return object;
 }
 
+// The policy of the settings of the mode: the verification of a response and its checks
+// for sp, the responses that the process builds for idp.
 static yyjson_mut_val *policy_value(yyjson_mut_doc *doc, const ProcessInfo &info) {
+    const bool sp = info.mode == "sp";
     yyjson_mut_val *object = yyjson_mut_obj(doc);
 
-    yyjson_mut_val *verification = yyjson_mut_obj(doc);
-    put_text(doc, verification, "signature", info.verification_signature_policy);
-    put_value(doc, object, "verification", verification);
-
-    yyjson_mut_val *response = yyjson_mut_obj(doc);
-    put_text(doc, response, "signing", info.response_signing);
-    put_text(doc, response, "encryption", info.response_encryption);
-    put_text(doc, response, "encryption_algorithm", info.response_encryption_algorithm);
-    put_value(doc, object, "response", response);
+    if (sp) {
+        yyjson_mut_val *verification = yyjson_mut_obj(doc);
+        put_text(doc, verification, "signature", info.verification_signature_policy);
+        put_value(doc, object, "verification", verification);
+    } else {
+        yyjson_mut_val *response = yyjson_mut_obj(doc);
+        put_text(doc, response, "signing", info.response_signing);
+        put_text(doc, response, "encryption", info.response_encryption);
+        put_text(doc, response, "encryption_algorithm", info.response_encryption_algorithm);
+        put_value(doc, object, "response", response);
+    }
 
     yyjson_mut_val *decryption = yyjson_mut_obj(doc);
     put_bool(doc, decryption, "signed_only", info.decryption_signed_only);
     put_value(doc, object, "decryption", decryption);
 
     yyjson_mut_val *checks = yyjson_mut_obj(doc);
-    put_bool(doc, checks, "allow_unsolicited", info.allow_unsolicited);
-    put_bool(doc, checks, "enforce_audience", info.enforce_audience);
+    if (sp) {
+        put_bool(doc, checks, "allow_unsolicited", info.allow_unsolicited);
+        put_bool(doc, checks, "enforce_audience", info.enforce_audience);
+    }
     put_bool(doc, checks, "enforce_destination_when_signed", info.enforce_destination_when_signed);
-    put_bool(doc, checks, "enforce_authn_statement", info.enforce_authn_statement);
+    if (sp) {
+        put_bool(doc, checks, "enforce_authn_statement", info.enforce_authn_statement);
+    }
     put_integer(doc, checks, "clock_skew_seconds", info.clock_skew_seconds);
     put_integer(doc, checks, "max_message_age_seconds", info.max_message_age_seconds);
     put_value(doc, object, "checks", checks);
@@ -164,6 +174,29 @@ static yyjson_mut_val *profile_value(yyjson_mut_doc *doc, const ProfileInfo &pro
     return object;
 }
 
+static yyjson_mut_val *feed_sources_value(yyjson_mut_doc *doc,
+                                          const std::vector<FeedSourceInfo> &sources) {
+    yyjson_mut_val *array = yyjson_mut_arr(doc);
+    for (const FeedSourceInfo &source : sources) {
+        yyjson_mut_val *object = yyjson_mut_obj(doc);
+        put_text(doc, object, "url", source.url);
+        put_text(doc, object, "mode", source.mode);
+        put_texts(doc, object, "certificate_sha256", source.certificate_sha256);
+        put_bool(doc, object, "require_valid_until", source.require_valid_until);
+        yyjson_mut_arr_append(array, object);
+    }
+    return array;
+}
+
+// The peer metadata of the sp, idp and peers modes.
+static void put_peer_metadata(yyjson_mut_doc *doc, yyjson_mut_val *result,
+                              const ProcessInfo &info) {
+    put_text(doc, result, "metadata_dir", info.metadata_dir);
+    put_integer(doc, result, "metadata_max_age_seconds", info.metadata_max_age_seconds);
+    put_text(doc, result, "metadata_trust", info.metadata_trust);
+    put_unsigned(doc, result, "metadata_trust_certificates", info.metadata_trust_certificates);
+}
+
 std::string encode_process_info(const std::string &id, const ProcessInfo &info) {
     const MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
@@ -174,16 +207,27 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
     put_text(doc, result, "mode", info.mode);
     put_value(doc, result, "libraries", libraries_value(doc, info.libraries));
     put_value(doc, result, "limits", limits_value(doc, info));
-    if (info.has_entity) {
+    if (info.mode == "feed") {
+        put_value(doc, result, "sources", feed_sources_value(doc, info.feed_sources));
+        put_text(doc, result, "input_dir", info.feed_input_dir);
+        put_text(doc, result, "store_dir", info.store_dir);
+    } else if (info.mode == "publish") {
+        yyjson_mut_val *certificates = certificates_value(doc, info.publisher);
+        put_value(doc, result, "publisher", yyjson_mut_arr_get_first(certificates));
+        put_text(doc, result, "store_dir", info.store_dir);
+        put_optional_text(doc, result, "mdrpi_publisher", info.mdrpi_publisher);
+        put_optional_text(doc, result, "assets_base_url", info.assets_base_url);
+        put_integer(doc, result, "max_validity_seconds", info.publish_max_validity_seconds);
+    } else if (info.mode == "peers") {
+        put_peer_metadata(doc, result, info);
+        put_value(doc, result, "profile", profile_value(doc, info.profile));
+    } else {
         put_value(doc, result, "entity", entity_value(doc, info));
+        put_peer_metadata(doc, result, info);
+        put_value(doc, result, "policy", policy_value(doc, info));
+        put_value(doc, result, "replay", replay_report_value(doc, info.replay));
+        put_value(doc, result, "profile", profile_value(doc, info.profile));
     }
-    put_text(doc, result, "metadata_dir", info.metadata_dir);
-    put_integer(doc, result, "metadata_max_age_seconds", info.metadata_max_age_seconds);
-    put_text(doc, result, "metadata_trust", info.metadata_trust);
-    put_unsigned(doc, result, "metadata_trust_certificates", info.metadata_trust_certificates);
-    put_value(doc, result, "policy", policy_value(doc, info));
-    put_value(doc, result, "replay", replay_report_value(doc, info.replay));
-    put_value(doc, result, "profile", profile_value(doc, info.profile));
     put_texts(doc, result, "methods", info.methods);
     return result_response(doc, id, result);
 }

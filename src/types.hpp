@@ -708,30 +708,30 @@ struct ProfileInfo {
     std::vector<ProfileRulesInfo> rules;
 };
 
+// One feed source of the feed mode in process.describe: its URL and its trust decision.
+struct FeedSourceInfo {
+    std::string url;
+    // "signature" or "configured".
+    std::string mode;
+    std::vector<std::string> certificate_sha256;
+    bool require_valid_until = true;
+};
+
+// The result of process.describe: one shape for each mode, tagged by `mode`, with only the
+// context of the mode (SPECIFICATION.md, section 5).
 struct ProcessInfo {
     std::string name;
     std::string version;
     std::string interface;
-    // "sp", "idp", "metadata" or "publish".
+    // "sp", "idp", "peers", "feed" or "publish".
     std::string mode;
-    bool has_entity = true;
     std::vector<LibraryInfo> libraries;
+    // The limit settings that the column of the mode has (settings.cpp), with their values.
+    std::vector<std::pair<std::string, int64_t>> setting_limits;
 
-    int64_t limit_request_ms = 0;
-    size_t limit_request_bytes = 0;
-    size_t limit_response_bytes = 0;
-    size_t limit_message_bytes = 0;
-    // The effective limits that the settings can change, with the names of the settings.
-    int64_t limit_elements = 0;
-    int64_t limit_attributes = 0;
-    int64_t limit_namespaces = 0;
-    int64_t limit_namespace_uri_bytes = 0;
-    int64_t limit_namespace_prefix_bytes = 0;
-    int64_t limit_inclusive_prefixes = 0;
-    int64_t limit_signatures = 0;
-    int64_t limit_nested_levels = 0;
-    int64_t limit_encrypted_in_child = 0;
-    int64_t limit_certificates = 0;
+    // The fixed limits that the methods of the mode apply: the request and response lines,
+    // and the documents that the methods read (a SAML message, a metadata file or a feed).
+    std::vector<std::pair<std::string, size_t>> fixed_limits;
 
     std::string entity_id;
     Role role = Role::SP;
@@ -767,6 +767,18 @@ struct ProcessInfo {
     ReplayReport replay;
 
     ProfileInfo profile;
+
+    // The feed mode: the feed sources of the settings, the input folder and the store.
+    std::vector<FeedSourceInfo> feed_sources;
+    std::string feed_input_dir;
+    std::string store_dir;
+
+    // The publish mode: the publisher certificate and the publisher policy.
+    std::vector<CertificateInfo> publisher;
+    std::optional<std::string> mdrpi_publisher;
+    std::optional<std::string> assets_base_url;
+    int64_t publish_max_validity_seconds = 0;
+
     std::vector<std::string> methods;
 };
 

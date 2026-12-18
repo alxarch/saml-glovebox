@@ -10,12 +10,17 @@
 
 This script has the publisher key settings. It has no network client and it does not
 fetch or verify feeds. It reads verified bundles from the CAS and writes release files
-under the configured out directory.
+under the configured out directory. The publisher key, the CAS and the publisher policy
+(mdrpi_publisher, the assets base URL of a channel and valid_for_seconds) are settings
+of the publish processes: one pool for each assets base URL. A request names a
+descriptor of the CAS by its content address and gives the time of the run; the key and
+the conformance claims give the signature method.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
@@ -38,7 +43,6 @@ from saml_glovebox.publication import (
     Manifest,
     ManifestLogos,
     ManifestSource,
-    PublicationInfo,
     PublishedLogo,
     RpcPool,
     SignatureSidecar,
@@ -83,7 +87,6 @@ class Settings:
     republish_before_seconds: int
     keep_manifests: int
     workers: int
-    signature_method: str
     mdrpi_publisher: str | None
     glovebox: list[str]
 
@@ -115,9 +118,12 @@ def load_config(path: Path) -> tuple[Settings, ChannelConfig]:
     publisher = table.get("mdrpi_publisher")
     if publisher is not None and (not isinstance(publisher, str) or not publisher):
         raise HostError("mdrpi_publisher is not a non-empty string")
-    signature_method = table.get("signature_method", "rsa-sha256")
-    if signature_method not in ("rsa-sha256", "rsa-pss-sha256", "ecdsa-sha256"):
-        raise HostError(f"signature_method is not permitted: {signature_method}")
+    if "signature_method" in table:
+        # The table of SPECIFICATION.md, section 13.4.3, gives the method: the type of
+        # the publisher key and the conformance claims of the descriptor.
+        raise HostError(
+            "signature_method is not a setting: the key and the profile give the method"
+        )
     settings = Settings(
         base=base,
         channels_path=(base / text("channels")).resolve(),
@@ -139,7 +145,6 @@ def load_config(path: Path) -> tuple[Settings, ChannelConfig]:
             table.get("keep_manifests", 3), "keep_manifests", 1, 100
         ),
         workers=require_int(table.get("workers", 4), "workers", 1, 64),
-        signature_method=str(signature_method),
         mdrpi_publisher=publisher,
         glovebox=[str(item) for item in command],
     )
@@ -151,16 +156,26 @@ def load_config(path: Path) -> tuple[Settings, ChannelConfig]:
     return settings, channels
 
 
-def publish_command(settings: Settings) -> list[str]:
-    return [
+def publish_command(settings: Settings, assets_base_url: str | None) -> list[str]:
+    """The command of a publish process with the publisher policy of a channel."""
+    command = [
         *settings.glovebox,
         "publish",
         "jsonrpc",
         "--publisher-key",
         str(settings.key.resolve()),
-        "--certificate",
+        "--publisher-certificate",
         str(settings.certificate.resolve()),
+        "--store-dir",
+        str(settings.cas.resolve()),
+        "--publish-max-validity-seconds",
+        str(settings.valid_for_seconds),
     ]
+    if settings.mdrpi_publisher is not None:
+        command.extend(["--mdrpi-publisher", settings.mdrpi_publisher])
+    if assets_base_url is not None:
+        command.extend(["--assets-base-url", assets_base_url])
+    return command
 
 
 def load_verified_all(
@@ -288,19 +303,6 @@ def select_descriptors(
     return best, skipped
 
 
-def effective_limit(selected: Selected, settings: Settings, now: datetime) -> datetime:
-    limits = [now + timedelta(seconds=settings.valid_for_seconds)]
-    if selected.descriptor.valid_until is not None:
-        limits.append(parse_utc(selected.descriptor.valid_until))
-    if selected.body.verified.feed_valid_until is not None:
-        limits.append(parse_utc(selected.body.verified.feed_valid_until))
-    limits.append(
-        selected.body.confirmed_at
-        + timedelta(seconds=selected.body.source.max_stale_seconds)
-    )
-    return min(limits)
-
-
 def selection_digest(selected: dict[str, Selected]) -> str:
     lines = [
         f"{entity_id}\t{selected[entity_id].descriptor_hash}\n"
@@ -327,18 +329,6 @@ def inputs_key(settings: Settings) -> tuple[str, dict[str, Any]]:
     )
 
 
-def publication_params(
-    publication: PublicationInfo | None,
-) -> dict[str, Any] | None:
-    if publication is None:
-        return None
-    return {
-        "publisher": publication.publisher,
-        "creation_instant": publication.creation_instant,
-        "publication_id": publication.publication_id,
-    }
-
-
 def sign_selected(
     settings: Settings,
     channel: Channel,
@@ -352,25 +342,18 @@ def sign_selected(
     )
     if not descriptor_path.is_file():
         raise HostError(f"the descriptor file does not exist: {descriptor_path}")
-    max_valid = effective_limit(selected, settings, now)
-    mdrpi = None
-    if settings.mdrpi_publisher is not None:
-        mdrpi = {
-            "publisher": settings.mdrpi_publisher,
-            "creation_instant": utc_text(now),
-            "publication_id": manifest_id,
-        }
+    # The descriptor of the CAS by its content address: the bundle of its body for the
+    # trust of its source. The process takes the feed publication from verified.json.
     params: dict[str, Any] = {
         "version": 1,
-        "input": str(descriptor_path.resolve()),
-        "out_dir": str(settings.cas.resolve()),
+        "body_sha256": selected.body.body_sha256,
+        "verify_key": verify_key_for(selected.body.source),
+        "descriptor_sha256": selected.descriptor_hash,
         "now": utc_text(now),
-        "max_valid_until": utc_text(max_valid),
-        "signature_method": settings.signature_method,
-        "mdrpi": mdrpi,
-        "feed_publication": publication_params(selected.body.verified.publication),
-        "assets_base_url": channel.assets_base_url,
     }
+    if settings.mdrpi_publisher is not None:
+        params["publication_id"] = manifest_id
+        params["creation_instant"] = utc_text(now)
     summary = pool.call("descriptor.sign", params)
     out = summary.get("out")
     if not isinstance(out, str):
@@ -706,8 +689,19 @@ def prune_cas(settings: Settings, channels: list[Channel]) -> dict[str, int]:
 def publish_all(settings: Settings, channels: ChannelConfig, now: datetime) -> int:
     verified = load_verified_all(settings, channels, now)
     status = EXIT_OK
-    with RpcPool(publish_command(settings), settings.workers) as pool:
+    with contextlib.ExitStack() as stack:
+        # One pool for each publisher policy: the assets base URL is a setting of the
+        # process, and channels can have different ones.
+        pools: dict[str | None, RpcPool] = {}
         for channel in channels.channels:
+            if channel.assets_base_url not in pools:
+                pools[channel.assets_base_url] = stack.enter_context(
+                    RpcPool(
+                        publish_command(settings, channel.assets_base_url),
+                        settings.workers,
+                    )
+                )
+            pool = pools[channel.assets_base_url]
             selected, skipped = select_descriptors(channel, verified, now)
             if selected is None:
                 status = 4

@@ -268,9 +268,6 @@ static std::string method_name_of(yyjson_val *method) {
 static yyjson_mut_val *filtered_openrpc(yyjson_mut_doc *doc, const std::string &id, Mode mode,
                                         bool self_metadata) {
     yyjson_val *root = yyjson_doc_get_root(openrpc_document.get());
-    if (mode == Mode::LEGACY) {
-        return yyjson_val_mut_copy(doc, root);
-    }
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     for (const char *name : {"openrpc", "info", "components"}) {
         yyjson_val *value = member_of(root, name);

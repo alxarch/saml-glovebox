@@ -13,8 +13,13 @@ Each mode has a fixed context:
 - `sp` and `idp`: local descriptor, local private keys, settings and metadata
   directory. The process reads these files at start. It reads no configuration file
   again after start.
-- `metadata`: metadata directory, trust settings and limits. No private key.
-- `publish`: publisher key and certificate.
+- `peers`: metadata directory, trust settings and limits. No private key.
+- `feed`: feed sources with their pinned certificates, the feed input folder and the
+  store. No private key.
+- `publish`: publisher key and certificate, the store and the publisher policy.
+
+The settings file of a mode names that mode, as in `{"mode": "feed"}`, and has only
+the settings of that mode (`saml-glovebox schema settings`).
 
 The `jsonrpc` subcommand reads one JSON-RPC request per line from stdin and writes
 one response per line to stdout. It handles one request at a time and writes no
@@ -132,8 +137,10 @@ Use these offline subcommands at deployment and in health checks:
 ```sh
 saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-trust source
 saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-trust source
-saml-glovebox metadata check --metadata-trust-certificate feed.crt
-saml-glovebox publish check --publisher-key publisher.key --certificate publisher.crt
+saml-glovebox peers check --metadata-trust source
+saml-glovebox feed check --settings feed.json
+saml-glovebox publish check --publisher-key publisher.key --publisher-certificate publisher.crt \
+    --store-dir /var/lib/mdx/cas --publish-max-validity-seconds 345600
 ```
 
 `check` validates the context, keys, certificates and settings and stops.
@@ -142,7 +149,9 @@ refusal and read no stdin.
 
 A long-lived process writes the `start` log event after its startup checks. Use
 `process.describe` in the caller to confirm the effective limits, metadata trust,
-metadata directory and method set.
+metadata directory and method set. Its result has the shape of the mode: a `feed`
+process gives its sources and folders, and a `publish` process its publisher
+certificate, store and policy.
 
 ## Logging and monitoring
 

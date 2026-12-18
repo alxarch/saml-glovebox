@@ -20,15 +20,17 @@ enum class CommandName : uint8_t {
     SP_CHECK,
     SP_SELF_TEST,
     SP_SIGN_METADATA,
-    METADATA_JSONRPC,
-    METADATA_CHECK,
-    PUBLISH_JSONRPC,
-    PUBLISH_CHECK,
-    PUBLISH_SELF_TEST,
     IDP_JSONRPC,
     IDP_CHECK,
     IDP_SELF_TEST,
     IDP_SIGN_METADATA,
+    PEERS_JSONRPC,
+    PEERS_CHECK,
+    FEED_JSONRPC,
+    FEED_CHECK,
+    PUBLISH_JSONRPC,
+    PUBLISH_CHECK,
+    PUBLISH_SELF_TEST,
     SCHEMA,
     SQL_MIGRATIONS,
     SQL_SCHEMA_VERSION,
@@ -41,7 +43,7 @@ enum class SchemaName : uint8_t {
     OPENRPC,
     SETTINGS,
     DESCRIPTOR,
-    METADATA_METHODS,
+    FEED_METHODS,
     PUBLISH_METHODS,
 };
 
@@ -69,27 +71,13 @@ enum class ModeAction : uint8_t {
     SELF_TEST,
 };
 
-// saml-glovebox MODE jsonrpc|check|self-test: one key-bearing mode subcommand.
+// saml-glovebox MODE jsonrpc|check|self-test: one subcommand of a role mode, with the
+// settings of the column of the mode.
 struct ModeRun {
     CommandName name = CommandName::SP_JSONRPC;
     Mode mode = Mode::SP;
     ModeAction action = ModeAction::SERVE;
     Settings settings;
-};
-
-// saml-glovebox metadata jsonrpc|check: the keyless metadata mode.
-struct MetadataRun {
-    CommandName name = CommandName::METADATA_JSONRPC;
-    ModeAction action = ModeAction::SERVE;
-    Settings settings;
-};
-
-// saml-glovebox publish jsonrpc|check|self-test: the publisher mode with its key and certificate.
-struct PublishRun {
-    CommandName name = CommandName::PUBLISH_JSONRPC;
-    ModeAction action = ModeAction::SERVE;
-    std::string key;
-    std::string certificate;
 };
 
 // saml-glovebox MODE sign-metadata: signs the local descriptor with the mode key and writes
@@ -132,23 +120,13 @@ struct PrintHelp {
     std::optional<CommandName> command;
 };
 
-using Command = std::variant<ModeRun, MetadataRun, PublishRun, ModeSignMetadata, PrintSchema,
-                             PrintMigrations, PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
+using Command = std::variant<ModeRun, ModeSignMetadata, PrintSchema, PrintMigrations,
+                             PrintSqlSchemaVersion, PrintVersion, PrintHelp>;
 inline CommandName name_of(const Command &command) {
     return std::visit([](const auto &form) { return form.name; }, command);
 }
 
 // ---- The table ----
-
-// Where the options of a command come from.
-enum class OptionSource : uint8_t {
-    // The `options` of the definition.
-    LISTED,
-    // The table of the settings (settings.hpp): the options and the settings file.
-    SETTINGS,
-    // The table of the settings without the descriptor and key.
-    METADATA_SETTINGS,
-};
 
 // How many times an option can be given.
 enum class OptionCount : uint8_t {
@@ -180,7 +158,11 @@ struct CommandDefinition {
     std::string argument;
     // The permitted values of the argument.
     std::vector<std::string> argument_choices;
-    OptionSource source;
+    // The role mode of a subcommand of a mode: the column of the mode in the table of the
+    // settings (settings.hpp) gives its options and its settings file. Nothing: the
+    // `options` of the definition.
+    std::optional<Mode> settings_mode;
+    ModeAction action = ModeAction::SERVE;
     std::vector<OptionDefinition> options;
     std::string description;
 };

@@ -68,6 +68,10 @@ class ModeTest(unittest.TestCase):
         with Process(command=SP_MODE) as process:
             discover = process.request("rpc.discover")
             info = process.request("process.describe")["result"]
+        self.assertEqual(info["mode"], "sp")
+        for member in ["sources", "store_dir", "publisher", "input_dir"]:
+            self.assertNotIn(member, info)
+        self.assertIn("entity", info)
         names = openrpc_method_names(discover["result"])
         self.assertEqual(
             names,
@@ -110,7 +114,7 @@ class ModeTest(unittest.TestCase):
         self.assertEqual(set(info["methods"]), names | {"rpc.discover"})
 
     def test_wrong_role_method_fails_before_parameter_decoding(self):
-        # The methods of the other role, and those of the metadata and publish modes.
+        # The methods of the other role, and those of the peers, feed and publish modes.
         foreign = ["feed.verify", "descriptor.sign"]
         with Process(command=SP_MODE) as process:
             for method in ["authn_request.decode", "response.create", *foreign]:
@@ -189,8 +193,11 @@ class ModeTest(unittest.TestCase):
         for arguments, text in [
             (("jsonrpc",), "the command is not known: jsonrpc"),
             (("jsonrpc", "serve"), "the command is not known: jsonrpc"),
-            (("metadata", "sign"), "metadata needs one of the commands"),
-            (("feed", "verify"), "the command is not known: feed"),
+            (("metadata", "jsonrpc"), "the command is not known: metadata"),
+            (("metadata", "sign"), "the command is not known: metadata"),
+            (("feed", "verify"), "feed needs one of the commands"),
+            (("peers", "self-test"), "peers needs one of the commands"),
+            (("feed", "self-test"), "feed needs one of the commands"),
             (("publish", "--request", "x"), "publish needs one of the commands"),
         ]:
             with self.subTest(arguments=arguments):
@@ -199,7 +206,9 @@ class ModeTest(unittest.TestCase):
                 self.assertIn(text, error)
 
     def test_mode_schemas_are_embedded(self):
-        for name in ["metadata-methods", "publish-methods"]:
+        status, error, output = start("schema", "metadata-methods")
+        self.assertEqual((status, output), (2, ""))
+        for name in ["feed-methods", "publish-methods"]:
             result = subprocess.run(
                 [EXECUTABLE, "schema", name],
                 capture_output=True,
@@ -211,7 +220,7 @@ class ModeTest(unittest.TestCase):
             with open(schema_path(name + ".schema.json")) as file:
                 self.assertEqual(result.stdout, file.read())
             value = json.loads(result.stdout)
-            if name == "metadata-methods":
+            if name == "feed-methods":
                 params = value["definitions"]["FeedVerifyParams"]
             else:
                 params = value["definitions"]["DescriptorSignParams"]

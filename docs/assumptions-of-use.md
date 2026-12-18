@@ -57,8 +57,9 @@ the message string as XML and must not parse it.
 - Fail-stop on an exception that is not a `Refusal`.
 - No network access in any mode.
 - No file writes in `sp` and `idp` JSON-RPC modes, except creating the default metadata
-  directory. The `metadata` and `publish` JSON-RPC modes write only their fixed
-  content-addressed paths under `out_dir`. `sign-metadata` writes only stdout.
+  directory. The `peers` mode writes no file. The `feed` and `publish` JSON-RPC modes
+  write only their fixed content-addressed paths in the store folder that they open at
+  start. `sign-metadata` writes only stdout.
 
 The caller owns the system around it: transport, source, secrets, replay,
 rate, memory, UI, the time limit of each request (section 4.3), and the

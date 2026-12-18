@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://saml-glovebox.invalid/publish-methods.schema.json",
   "title": "saml-glovebox publish mode method parameters",
-  "description": "The closed parameter objects of the methods of the publish mode. The signer private key and certificate are process arguments, not parameters. The executable checks the rules that this schema cannot state.",
+  "description": "The closed parameter objects of the methods of the publish mode. The publisher key and certificate, the store and the publisher policy (mdrpi.publisher, assets_base_url and publish.max_validity_seconds) are settings of the process, not parameters. The table of SPECIFICATION.md, section 13.4.3, gives the signature method. The executable checks the rules that this schema cannot state.",
   "oneOf": [
     {
       "$ref": "#/definitions/DescriptorSignParams"
@@ -14,12 +14,12 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
     },
-    "AbsolutePath": {
-      "description": "An absolute path to a regular file or directory. The executable refuses NUL bytes, symbolic links that change the target, and paths that do not have the required type.",
+    "Sha256Hex": {
+      "description": "A SHA-256 digest as 64 lowercase hexadecimal digits.",
       "type": "string",
-      "minLength": 1,
-      "maxLength": 4096,
-      "pattern": "^/"
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
     },
     "NonEmptyText": {
       "description": "A non-empty text value of at most 1024 bytes.",
@@ -27,151 +27,45 @@
       "minLength": 1,
       "maxLength": 1024
     },
-    "Mdrpi": {
-      "description": "The MDRPI publication data that the publisher adds to each descriptor.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "publisher",
-        "creation_instant",
-        "publication_id"
-      ],
-      "properties": {
-        "publisher": {
-          "$ref": "#/definitions/NonEmptyText"
-        },
-        "creation_instant": {
-          "$ref": "#/definitions/UtcTime"
-        },
-        "publication_id": {
-          "$ref": "#/definitions/NonEmptyText"
-        }
-      }
-    },
-    "PublicationInfo": {
-      "description": "The mdrpi:PublicationInfo that the executable read from the root of the feed.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "publisher",
-        "creation_instant",
-        "publication_id"
-      ],
-      "properties": {
-        "publisher": {
-          "$ref": "#/definitions/NonEmptyText"
-        },
-        "creation_instant": {
-          "oneOf": [
-            {
-              "$ref": "#/definitions/NonEmptyText"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The creation instant of the feed publication, or null."
-        },
-        "publication_id": {
-          "oneOf": [
-            {
-              "$ref": "#/definitions/NonEmptyText"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The publication identifier of the feed publication, or null."
-        }
-      }
-    },
-    "SignatureMethod": {
-      "description": "The signature method of the publisher signature.",
-      "type": "string",
-      "enum": [
-        "rsa-sha256",
-        "rsa-pss-sha256",
-        "ecdsa-sha256"
-      ]
-    },
-    "AssetsBaseUrl": {
-      "description": "The URL under which the release server serves logos.",
-      "type": "string",
-      "minLength": 10,
-      "maxLength": 1024,
-      "pattern": "^https?://[^/?#\\s][^?#\\s]*/$"
-    },
     "DescriptorSignParams": {
-      "description": "Parameters of the descriptor.sign method. The method changes and signs one descriptor XML document and writes its content-addressed output bundle.",
+      "description": "Parameters of the descriptor.sign method. The method reads one descriptor of a feed bundle of the store by its content address, changes it for publication, signs the root with the publisher key and writes its content-addressed bundle to the store.",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "version",
-        "input",
-        "out_dir",
-        "now",
-        "max_valid_until",
-        "signature_method",
-        "mdrpi",
-        "feed_publication",
-        "assets_base_url"
+        "body_sha256",
+        "verify_key",
+        "descriptor_sha256",
+        "now"
       ],
       "properties": {
         "version": {
           "const": 1,
           "description": "The version of the parameters."
         },
-        "input": {
-          "$ref": "#/definitions/AbsolutePath",
-          "description": "The absolute path of the descriptor XML input file."
+        "body_sha256": {
+          "$ref": "#/definitions/Sha256Hex",
+          "description": "The body_sha256 of the feed.verify result: the feed body of the bundle."
         },
-        "out_dir": {
-          "$ref": "#/definitions/AbsolutePath",
-          "description": "The absolute path of the content-addressed output directory."
+        "verify_key": {
+          "$ref": "#/definitions/Sha256Hex",
+          "description": "The verify_key of the feed.verify result: the bundle of the body for its source and trust."
+        },
+        "descriptor_sha256": {
+          "$ref": "#/definitions/Sha256Hex",
+          "description": "The SHA-256 of the descriptor in descriptors.jsonl of the bundle."
         },
         "now": {
           "$ref": "#/definitions/UtcTime",
-          "description": "The time of the run. The executable checks the certificate validity at this time."
+          "description": "The time of the run. The publish mode reads no clock: the executable checks the certificate validity at this time and starts the validity period of the settings at it."
         },
-        "max_valid_until": {
+        "publication_id": {
+          "$ref": "#/definitions/NonEmptyText",
+          "description": "The publicationId of the mdrpi:PublicationInfo of this release. Necessary exactly when the process has the setting mdrpi.publisher."
+        },
+        "creation_instant": {
           "$ref": "#/definitions/UtcTime",
-          "description": "The upper limit for validUntil. The executable caps it at the certificate notAfter time."
-        },
-        "signature_method": {
-          "$ref": "#/definitions/SignatureMethod"
-        },
-        "mdrpi": {
-          "oneOf": [
-            {
-              "$ref": "#/definitions/Mdrpi"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The MDRPI publication data, or null."
-        },
-        "feed_publication": {
-          "oneOf": [
-            {
-              "$ref": "#/definitions/PublicationInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PublicationInfo of the feed root, or null."
-        },
-        "assets_base_url": {
-          "oneOf": [
-            {
-              "$ref": "#/definitions/AssetsBaseUrl"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The URL under which the release server serves logos, or null."
+          "description": "The creationInstant of the mdrpi:PublicationInfo of this release. Necessary exactly when the process has the setting mdrpi.publisher."
         }
       }
     }

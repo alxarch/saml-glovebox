@@ -220,7 +220,17 @@ def test_result_model(name):
         assert len(alternatives) == len(classes) > 1, name
         for alternative in alternatives:
             names = set(alternative["properties"])
-            (match,) = [cls for cls in classes if set(cls.model_fields) == names]
+            matches = [cls for cls in classes if set(cls.model_fields) == names]
+            tag = alternative["properties"].get("mode")
+            if tag is not None and len(matches) > 1:
+                # Shapes with the same members: the `mode` tag selects the model.
+                tags = {tag["const"]} if "const" in tag else set(tag["enum"])
+                matches = [
+                    cls
+                    for cls in matches
+                    if set(typing.get_args(cls.model_fields["mode"].annotation)) == tags
+                ]
+            (match,) = matches
             check_model(match, alternative, f"{name}.result", set())
         return
     check_model(result_model, schema, f"{name}.result", set())

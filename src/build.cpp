@@ -74,6 +74,16 @@ SignatureMethod signing_signature_method(const SigningContext &context) {
     return SignatureMethod::RSA_SHA256;
 }
 
+SignatureMethod descriptor_signature_method(const PrivateKey &key, bool eidas) {
+    if (EVP_PKEY_get_base_id(key.pkey.get()) == EVP_PKEY_EC) {
+        return SignatureMethod::ECDSA_SHA256;
+    }
+    if (eidas) {
+        return SignatureMethod::RSA_PSS_SHA256;
+    }
+    return SignatureMethod::RSA_SHA256;
+}
+
 // The xmlsec transform of the signature algorithm of signing_signature_method.
 static xmlSecTransformId signing_transform(SignatureMethod method) {
     // signing_signature_method gives only three of the algorithms. The compiler stops if
@@ -263,6 +273,12 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
 
 void sign_root(xmlDoc *document, const SigningContext &context) {
     sign_root_with_key(document, signing_signature_method(context), signing_key(context),
+                       signing_certificate(context));
+}
+
+void sign_descriptor_root(xmlDoc *document, const SigningContext &context, bool eidas) {
+    const PrivateKey &key = signing_key(context);
+    sign_root_with_key(document, descriptor_signature_method(key, eidas), key,
                        signing_certificate(context));
 }
 

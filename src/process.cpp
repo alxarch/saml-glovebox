@@ -1,5 +1,6 @@
 #include "process.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
@@ -13,6 +14,7 @@
 #include "descriptor_rules.hpp"
 #include "descriptor_xml.hpp"
 #include "files.hpp"
+#include "folder.hpp"
 #include "limits.hpp"
 #include "metadata.hpp"
 #include "metadata_dir.hpp"
@@ -41,17 +43,6 @@ const ProcessState &process_state() {
 
 const SamlDescriptor &local_descriptor() {
     return local_entity_descriptor;
-}
-
-void expect_role(Role role) {
-    if (process_state().entity.role != role) {
-        throw Refusal{
-            .reason = ErrorReason::METHOD_NOT_FOUND,
-            .detail = ErrorDetail::ROLE,
-            .message =
-                "the method is for a local entity with the role " + std::string(role_text(role)),
-        };
-    }
 }
 
 MetadataPolicy make_metadata_policy(int64_t now) {
@@ -157,22 +148,13 @@ static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
     }
 }
 
-// The settings that only an identity provider uses. An sp process refuses them at start.
-static bool is_idp_only_setting(const std::string &path) {
-    return path == "response.signing" || path == "response.encryption" ||
-           path == "response.encryption_algorithm" || path == "response.key_transport";
-}
-
-// Refuses a setting that the mode does not use.
-static void check_settings_for_mode(const Settings &settings, Mode mode) {
-    if (mode != Mode::SP) {
-        return;
-    }
-    for (const std::string &path : settings.given_settings) {
-        if (is_idp_only_setting(path)) {
-            throw StartError{"the setting " + path + " is only for the idp mode"};
-        }
-    }
+// The metadata folder of the peers and its trust certificates: the start of sp, idp and
+// peers.
+static void start_peer_metadata() {
+    state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
+    state.metadata_directory = open_metadata_dir(state.metadata_dir);
+    state.metadata_trust =
+        load_certificate_files(paths_of(state.settings.metadata_trust_certificates));
 }
 
 // Reads the descriptor file: the JSON of descriptor.schema.json. Sets
@@ -219,9 +201,8 @@ static void read_local_descriptor() {
     }
 }
 
-void start_process(const Settings &settings, Mode mode) {
-    state.mode = mode;
-    state.settings = settings;
+// The start of a mode with a local entity: sp and idp.
+static void start_entity(Mode mode) {
     read_local_descriptor();
     if (mode == Mode::SP && state.entity.role != Role::SP) {
         throw StartError{"the sp mode needs a descriptor with the role sp"};
@@ -229,7 +210,6 @@ void start_process(const Settings &settings, Mode mode) {
     if (mode == Mode::IDP && state.entity.role != Role::IDP) {
         throw StartError{"the idp mode needs a descriptor with the role idp"};
     }
-    check_settings_for_mode(state.settings, mode);
     if (state.entity.endpoints.empty()) {
         throw StartError{
             "the descriptor has no endpoint with the HTTP-POST or the HTTP-Redirect binding"};
@@ -256,41 +236,108 @@ void start_process(const Settings &settings, Mode mode) {
     SigningContext signing = make_signing_context(now_seconds());
     std::vector<DescriptorProblem> problems = descriptor_signing_method_problems(
         local_entity_descriptor, signing_signature_method(signing), signing_key_bits(signing));
+    if (state.settings.self_metadata_valid_for_seconds.has_value() && problems.empty()) {
+        // metadata.sign signs with the method of the table of section 13.4.3: it must be in
+        // algorithm_support too.
+        bool eidas = false;
+        for (profiles::Profile profile : conforms_to_of(local_entity_descriptor.form)) {
+            eidas = eidas || profile == profiles::EIDAS;
+        }
+        const PrivateKey &key = state.private_keys.keys[state.key_plan.value().signing.key];
+        problems = descriptor_signing_method_problems(
+            local_entity_descriptor, descriptor_signature_method(key, eidas), key.bits);
+    }
     if (!problems.empty()) {
         throw StartError{descriptor_problems_text(state.settings.descriptor, problems)};
     }
-
-    state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
-    state.metadata_directory = open_metadata_dir(state.metadata_dir);
-    state.metadata_trust =
-        load_certificate_files(paths_of(state.settings.metadata_trust_certificates));
+    start_peer_metadata();
 }
 
-void start_metadata_process(const Settings &settings) {
-    state.mode = Mode::METADATA;
-    state.settings = settings;
-    state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
-    state.metadata_directory = open_metadata_dir(state.metadata_dir);
-    state.metadata_trust =
-        load_certificate_files(paths_of(state.settings.metadata_trust_certificates));
+// The start of the feed mode: the certificates of each feed source, the input folder and the
+// store.
+static void start_feed() {
+    state.feed_sources.clear();
+    for (const auto &[url, source] : state.settings.feed_sources) {
+        PublicationTrust trust = {
+            .signature = source.signature,
+            .certificates = {},
+            .certificate_sha256 = {},
+            .require_valid_until = source.require_valid_until,
+        };
+        if (source.signature) {
+            trust.certificates = load_certificate_files(paths_of(source.certificates));
+            if (trust.certificates.size() != source.certificates.size()) {
+                throw StartError{"each certificate file of the feed source " + url +
+                                 " must have one certificate"};
+            }
+            for (const Certificate &certificate : trust.certificates) {
+                trust.certificate_sha256.push_back(certificate.sha256);
+            }
+            std::sort(trust.certificate_sha256.begin(), trust.certificate_sha256.end());
+        }
+        state.feed_sources[url] = trust;
+    }
+    state.feed_input_dir = state.settings.feed_input_dir;
+    state.feed_input_directory =
+        open_start_folder(state.feed_input_dir, "the feed input folder", false);
+    state.store_dir = state.settings.store_dir;
+    state.store_directory = open_start_folder(state.store_dir, "the store", true);
 }
 
-void start_publish_process(const PublisherPaths &paths) {
-    state.mode = Mode::PUBLISH;
-    state.settings = Settings{};
-    state.settings.request_ms = DEFAULT_REQUEST_MS;
-    state.settings.metadata_max_age_seconds = 3600;
-    state.settings.metadata_trust = MetadataTrust::SOURCE;
-    state.settings.clock_skew_seconds = 60;
-    state.settings.max_message_age_seconds = 300;
-    std::vector<PrivateKey> keys = load_private_keys({paths.key});
-    std::vector<Certificate> certificates = load_certificate_files({paths.certificate});
+// The start of the publish mode: the publisher key and certificate, and the store.
+static void start_publish() {
+    std::vector<PrivateKey> keys = load_private_keys({state.settings.publisher_key});
+    std::vector<Certificate> certificates =
+        load_certificate_files({state.settings.publisher_certificate});
     if (keys.size() != 1 || certificates.size() != 1 ||
         !key_matches_certificate(keys[0], certificates[0])) {
         throw StartError{"the publisher key is not the key of the publisher certificate"};
     }
     state.publisher_key.emplace(std::move(keys[0]));
     state.publisher_certificate = std::move(certificates[0]);
+    state.store_dir = state.settings.store_dir;
+    state.store_directory = open_start_folder(state.store_dir, "the store", true);
+}
+
+void start_process(const Settings &settings, Mode mode) {
+    state.mode = mode;
+    state.settings = settings;
+    switch (mode) {
+    case Mode::PEERS:
+        start_peer_metadata();
+        return;
+    case Mode::FEED:
+        start_feed();
+        return;
+    case Mode::PUBLISH:
+        start_publish();
+        return;
+    case Mode::SP:
+    case Mode::IDP:
+        start_entity(mode);
+        return;
+    }
+}
+
+FeedContext make_feed_context() {
+    return {
+        .sources = state.feed_sources,
+        .input_dir = state.feed_input_directory.value,
+        .store = state.store_directory.value,
+        .limits = state.settings.limits,
+    };
+}
+
+PublishContext make_publish_context() {
+    return {
+        .key = publisher_key(),
+        .certificate = publisher_certificate(),
+        .store = state.store_directory.value,
+        .limits = state.settings.limits,
+        .mdrpi_publisher = state.settings.mdrpi_publisher,
+        .assets_base_url = state.settings.assets_base_url,
+        .max_validity_seconds = state.settings.publish_max_validity_seconds,
+    };
 }
 
 const PrivateKey &publisher_key() {

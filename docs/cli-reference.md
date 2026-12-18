@@ -21,12 +21,19 @@ A command that refuses input writes one line to stderr and no result.
 | --- | --- | --- |
 | `sp` | Local service provider descriptor, keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` |
 | `idp` | Local identity provider descriptor, keys, settings, metadata directory | `jsonrpc`, `check`, `self-test`, `sign-metadata` |
-| `metadata` | Metadata directory, trust settings and limits. No private key | `jsonrpc`, `check` |
-| `publish` | Publisher key and certificate | `jsonrpc`, `check`, `self-test` |
+| `peers` | Peer metadata folder, its trust, the profiles and the limits. No private key | `jsonrpc`, `check` |
+| `feed` | Feed sources with their pinned certificates, the feed input folder and the store. No private key | `jsonrpc`, `check` |
+| `publish` | Publisher key and certificate, the store and the publisher policy | `jsonrpc`, `check`, `self-test` |
 
 The mode word selects the capability context. The subcommand selects the request
 loop (`jsonrpc`), an offline check, or `sign-metadata`. Inside `jsonrpc`, the
 JSON-RPC method selects the operation from the mode allowlist.
+
+Each mode reads only its own settings. A setting of another mode, from an option or
+from the settings file, stops the start with "the setting X is not for the Y mode".
+`saml-glovebox MODE jsonrpc --help` lists the settings of the mode;
+`saml-glovebox help` lists every setting with its modes. The online modes (`sp`,
+`idp`, `peers`) read the clock; the batch modes (`feed`, `publish`) read none.
 
 ## `sp` and `idp`
 
@@ -54,6 +61,13 @@ Options and settings:
 - `--retired-keys DIR`: directory of the private keys that only decrypt and that no
   certificate of the descriptor has. Optional. Move a key file here after its
   encryption certificate leaves the descriptor.
+- `--settings FILE`: JSON settings file (`settings.schema.json`). Its `mode` field is
+  the mode of the command, as in `{"mode": "sp"}`. A relative path in the file is
+  relative to the directory of the file.
+- `--SETTING VALUE`: one setting as an option. An option overrides the same setting
+  in the file. The option name is the setting path with `-` in the place of `.` and
+  `_`. For example, `limits.request_ms` is `--limits-request-ms 500` and
+  `metadata.trust` is `--metadata-trust signed`.
 
 Each file of a key directory is named `spki-sha256-HASH.pem`, where `HASH` is the
 SHA-256 of the DER SubjectPublicKeyInfo of its key as 64 lowercase hexadecimal digits:
@@ -67,14 +81,9 @@ The start refuses any other name, except names that start with `..` (the
 `..data` entries of a Kubernetes secret volume), a file whose name is not the hash
 of its key, a symbolic link that resolves outside the directory, and a key that is
 in both directories. `SPECIFICATION.md`, section 10.1.1, has the rules.
-- `--settings FILE`: JSON settings file (`settings.schema.json`). A relative path in
-  the file is relative to the directory of the file.
-- `--SETTING VALUE`: one setting as an option. An option overrides the same setting
-  in the file. The option name is the setting path with `-` in the place of `.` and
-  `_`. For example, `limits.request_ms` is `--limits-request-ms 500` and
-  `metadata.trust` is `--metadata-trust signed`.
 
-A list setting (`metadata.trust_certificate`) accepts more than one option. An option value replaces the list in the file. A repeated
+A list setting (`metadata.trust_certificate`) accepts more than one option. An
+option value replaces the list in the file. A repeated
 single-valued option is a start error.
 
 ### `check` and `self-test`
@@ -118,39 +127,71 @@ signature method comes from the key type and `conforms_to`: RSA-SHA256 without
 `eidas`, RSA-PSS-SHA256 with `eidas`, ECDSA-SHA256 for an EC key. The key must
 belong to exactly one signing certificate of the descriptor.
 
-## `metadata`
+## `peers`
 
 ```sh
-saml-glovebox metadata jsonrpc [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox metadata check [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox peers jsonrpc --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox peers check --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
 ```
 
-The keyless metadata mode. `jsonrpc` serves `metadata.describe` and `feed.verify`
-in addition to `rpc.discover` and `process.describe`. `check` validates the
-settings and stops. It has no descriptor, no key option and no `self-test`.
+The keyless peer metadata mode. `jsonrpc` serves `metadata.describe` in addition to
+`rpc.discover` and `process.describe`; `metadata.describe` needs its `role`
+argument. `check` validates the settings and stops. It has no descriptor, no key
+option and no `self-test`.
 
-The mode reads the metadata settings only: `metadata.*`, `limits.*`, `checks.*` (the
-checks that apply to metadata reads), `process.max_requests`, `verification.*` and
-`profile`. A `descriptor`, `active_keys` or `retired_keys` setting is refused. The metadata
-trust decision is necessary, as for `sp` and `idp`.
+The mode reads `metadata.*`, `profile`, `process.max_requests` and its limits. The
+metadata trust decision is necessary, as for `sp` and `idp`.
+
+## `feed`
+
+```sh
+saml-glovebox feed jsonrpc --settings FILE [--SETTING VALUE ...]
+saml-glovebox feed check --settings FILE [--SETTING VALUE ...]
+```
+
+The keyless feed mode. `jsonrpc` serves `feed.verify` in addition to `rpc.discover`
+and `process.describe`. `check` loads the sources and opens the folders, and stops.
+
+| Setting | Meaning |
+| --- | --- |
+| `feed.sources` | The sources by exact URL, each with its trust: `signature` with 1 to 16 pinned PEM certificate files, or `configured`, and `require_valid_until`. Only in the settings file. Necessary |
+| `feed.input_dir` | The folder of the downloaded feed bodies, read only. Necessary |
+| `store.dir` | The content-addressed store, written. The group and other users must not write it. Necessary |
+
+The mode also reads `process.max_requests` and its limits. The process reads no clock.
 
 ## `publish`
 
 ```sh
-saml-glovebox publish jsonrpc --publisher-key FILE --certificate FILE
-saml-glovebox publish check --publisher-key FILE --certificate FILE
-saml-glovebox publish self-test --publisher-key FILE --certificate FILE
+saml-glovebox publish jsonrpc --publisher-key FILE --publisher-certificate FILE
+                     --store-dir DIR --publish-max-validity-seconds NUMBER
+                     [--mdrpi-publisher TEXT] [--assets-base-url URL]
+                     [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox publish check ...
+saml-glovebox publish self-test ...
 ```
 
 The publisher mode. `jsonrpc` serves `descriptor.sign` in addition to
-`rpc.discover` and `process.describe`. `check` validates the key and certificate.
-`self-test` also signs and verifies a fixed document with the publisher key. The
-mode reads no settings file.
+`rpc.discover` and `process.describe`. `check` validates the key, the certificate,
+the store and the policy. `self-test` also signs and verifies a fixed document with
+the publisher key.
+
+| Setting | Meaning |
+| --- | --- |
+| `publisher.key`, `publisher.certificate` | The publisher key and its certificate. Necessary |
+| `store.dir` | The content-addressed store of the feed bundles and the signature bundles. Necessary |
+| `publish.max_validity_seconds` | The longest validity of a signed descriptor after `now`, 3600 to 31622400. Necessary |
+| `mdrpi.publisher` | The publisher of the `mdrpi:PublicationInfo`. With it, each request gives `publication_id` and `creation_instant` |
+| `assets_base_url` | The `http` or `https` URL, ending with `/`, of the published logos |
+
+The mode also reads `process.max_requests` and its limits. The process reads no
+clock: a request gives `now`. The signature method comes from the key type and the
+computed profiles, as for `sign-metadata`.
 
 ## Utility commands
 
 ```sh
-saml-glovebox schema openrpc|settings|descriptor|metadata-methods|publish-methods
+saml-glovebox schema openrpc|settings|descriptor|feed-methods|publish-methods
 saml-glovebox sql migrations [--format sql|json]
 saml-glovebox sql schema-version
 saml-glovebox version
@@ -163,7 +204,7 @@ saml-glovebox COMMAND --help
 | `schema openrpc` | The OpenRPC document of the interface, the bytes of `openrpc.json` |
 | `schema settings` | The JSON Schema of the settings file |
 | `schema descriptor` | The JSON Schema of the descriptor file |
-| `schema metadata-methods` | The closed parameter objects of `feed.verify` |
+| `schema feed-methods` | The closed parameter objects of `feed.verify` |
 | `schema publish-methods` | The closed parameter objects of `descriptor.sign` |
 | `sql migrations` | The SQL that the gate installs. `--format sql` (default) writes the migration bytes; `--format json` writes an array with version, name, SHA-256 and SQL |
 | `sql schema-version` | The version of the embedded SQL schema |
@@ -175,7 +216,10 @@ The process never runs SQL and never connects to a database.
 ## Settings
 
 Each setting is a command line option and a member of the `--settings` file. The
-file schema is `settings.schema.json`. A setting that is absent uses its default.
+file schema is `settings.schema.json`: one branch for each mode, picked by the
+necessary `mode` field of the file, with only the settings of that mode. A file
+without `mode`, or with the mode of another command, stops the start. A setting
+that is absent uses its default.
 The process refuses an unknown setting, a wrong type and an out-of-range value. A
 relative path in a settings file is relative to the directory of that file.
 
@@ -194,8 +238,8 @@ Grouped setting names and their CLI forms:
 | `metadata.require_valid_until` | `--metadata-require-valid-until` | Default false |
 | `metadata.trust` | `--metadata-trust` | `signed` or `source` |
 | `metadata.trust_certificate` | `--metadata-trust-certificate` | List of PEM certificate files. Refused with `source` |
-| `checks.*` | `--checks-...` | Clock skew, message age, unsolicited responses and compatibility checks |
-| `verification.signature_policy` | `--verification-signature-policy` | `response` or `assertions` |
+| `checks.*` | `--checks-...` | Clock skew, message age, unsolicited responses and compatibility checks. `allow_unsolicited`, `enforce_audience` and `enforce_authn_statement` are for `sp` only: `idp` refuses them |
+| `verification.signature_policy` | `--verification-signature-policy` | `response` or `assertions`. `sp` only: `idp` refuses it |
 | `signature.rsa_padding` | `--signature-rsa-padding` | `pkcs1` or `pss` |
 | `response.*` | `--response-...` | `idp` mode only. `sp` refuses this setting |
 | `self_metadata.valid_for_seconds` | `--self-metadata-valid-for-seconds` | Enables `metadata.sign`. No default |

@@ -842,7 +842,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
     using Action = XmlMutation::Action;
     prepare_signature_environment();
     Settings base = fixture_settings();
-    start_process(base);
+    start_process(base, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     SUBCASE("namespace URI length") {
@@ -856,7 +856,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
         expect_verify_ok(encode_base64(document));
         Settings settings = base;
         settings.limits.namespace_uri_bytes = 64;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(document), CODE_LIMIT, "namespace_too_long");
     }
 
@@ -869,7 +869,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
         };
         Settings settings = base;
         settings.limits.namespace_uri_bytes = 8192;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_ok(encode_base64(mutate_test_xml(response_minimal, {append})));
     }
 
@@ -883,7 +883,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
         const std::string document = mutate_test_xml(response_minimal, {append});
         Settings settings = base;
         settings.limits.namespace_prefix_bytes = 8;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(document), CODE_LIMIT, "namespace_too_long");
     }
 
@@ -901,7 +901,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
         const std::string document = mutate_test_xml(response_minimal, {append});
         Settings settings = base;
         settings.limits.namespaces = 8;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(document), CODE_LIMIT, "too_many_namespaces");
     }
 }
@@ -913,7 +913,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature inclusive prefix limit settings")
     using Action = XmlMutation::Action;
     prepare_signature_environment();
     Settings base = fixture_settings();
-    start_process(base);
+    start_process(base, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     const XmlMutation limited_transforms = {
@@ -930,7 +930,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature inclusive prefix limit settings")
     expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_verified");
     Settings settings = base;
     settings.limits.inclusive_prefixes = 1;
-    start_process(settings);
+    start_process(settings, Mode::SP);
     expect_verify_refused(encode_base64(document), CODE_SIGNATURE, "not_permitted");
 }
 
@@ -941,7 +941,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature element and attribute limit setti
     using Action = XmlMutation::Action;
     prepare_signature_environment();
     Settings base = fixture_settings();
-    start_process(base);
+    start_process(base, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     SUBCASE("element limit") {
@@ -959,7 +959,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature element and attribute limit setti
         expect_verify_ok(encode_base64(document));
         Settings settings = base;
         settings.limits.elements = 100;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(document), CODE_LIMIT, "too_many_elements");
     }
 
@@ -978,7 +978,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature element and attribute limit setti
         const std::string document = mutate_test_xml(response_minimal, {append});
         Settings settings = base;
         settings.limits.attributes = 100;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(document), CODE_LIMIT, "too_many_attributes");
     }
 }
@@ -998,14 +998,14 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature count limit settings") {
     };
     prepare_signature_environment();
     Settings base = fixture_settings();
-    start_process(base);
+    start_process(base, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
 
     SUBCASE("signature count") {
         expect_verify_ok(encode_base64(response_two_signed_extensions));
         Settings settings = base;
         settings.limits.signatures = 1;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(response_two_signed_extensions), CODE_LIMIT,
                               "too_many_signatures");
     }
@@ -1016,23 +1016,23 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature count limit settings") {
         CHECK_EQ(nested.signatures.size(), 2);
         Settings settings = base;
         settings.limits.nested_levels = 1;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(signed_nested), CODE_LIMIT, "signed_depth");
     }
 
     SUBCASE("certificate count") {
         write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
                    idp_metadata_two_certs);
-        start_process(base);
+        start_process(base, Mode::SP);
         VerifiedMessage certificates =
             verify_post_message(encode_base64(signed_response), response_expectation());
         CHECK_EQ(certificates.metadata.certificates_ignored, 0);
         Settings settings = base;
         settings.limits.certificates = 1;
-        start_process(settings);
+        start_process(settings, Mode::SP);
         expect_verify_refused(encode_base64(signed_response), CODE_SIGNATURE, "not_verified");
         write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
-        start_process(base);
+        start_process(base, Mode::SP);
     }
 }
 
@@ -1051,7 +1051,8 @@ TEST_CASE("signature limit setting ranges") {
         SUBCASE(row.name) {
             bool threw = false;
             try {
-                (void)read_settings({row.option, row.value});
+                (void)read_settings(Mode::PEERS,
+                                    {"--metadata-trust", "source", row.option, row.value});
             } catch (const StartError &) {
                 threw = true;
             } catch (...) {

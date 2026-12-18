@@ -174,16 +174,14 @@ class SchemaTest(unittest.TestCase):
             response["properties"]["replay_contract"]["$ref"],
             "#/components/schemas/ReplayContract",
         )
-        info = next(
-            item
-            for item in schema.DOCUMENT["methods"]
-            if item["name"] == "process.describe"
-        )
-        self.assertIn("replay", info["result"]["schema"]["required"])
-        self.assertEqual(
-            info["result"]["schema"]["properties"]["replay"]["$ref"],
-            "#/components/schemas/ProcessReplay",
-        )
+        # The replay interlock is in the process.describe shape of the sp and idp modes.
+        for name in ["ProcessInfoSp", "ProcessInfoIdp"]:
+            info = schema.DOCUMENT["components"]["schemas"][name]
+            self.assertIn("replay", info["required"])
+            self.assertEqual(
+                info["properties"]["replay"]["$ref"],
+                "#/components/schemas/ProcessReplay",
+            )
 
 
 class MigrationsTest(unittest.TestCase):

@@ -16,6 +16,8 @@ const size_t MAX_JSON_DEPTH = 64;
 const size_t MAX_MESSAGE_BYTES = size_t{2} * 1024 * 1024;
 // The bytes of one metadata document: the descriptor of the local entity, or of a peer.
 const size_t MAX_METADATA_BYTES = size_t{1024} * 1024;
+// The bytes of one feed body of feed.verify (section 13.5.1).
+const size_t MAX_FEED_BYTES = size_t{160} * 1024 * 1024;
 // The bytes of a settings file and of a private key file.
 const size_t MAX_SETTINGS_BYTES = size_t{1024} * 1024;
 const size_t MAX_KEY_BYTES = size_t{64} * 1024;
