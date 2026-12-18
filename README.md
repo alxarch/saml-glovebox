@@ -36,8 +36,9 @@ caller.
   content-addressed paths in a store folder that they open at start. The process creates
   the default metadata directory if it is missing.
 - **Restricts itself.** Before the first request the process puts a seccomp filter on
-  itself: no socket, no new process, and only the system calls of its mode. The filter
-  does not restrict the files that the process can read.
+  itself: no socket, no new process, and only the system calls of its mode. Where the
+  kernel has Landlock, the process can also open only the files beneath the folders of
+  its mode. `process.describe` reports the two.
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 

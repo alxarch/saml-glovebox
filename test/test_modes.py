@@ -69,7 +69,8 @@ class ModeTest(unittest.TestCase):
             discover = process.request("rpc.discover")
             info = process.request("process.describe")["result"]
         self.assertEqual(info["mode"], "sp")
-        self.assertEqual(info["sandbox"], {"system_calls": True})
+        self.assertIs(info["sandbox"]["system_calls"], True)
+        self.assertIsInstance(info["sandbox"]["files"], bool)
         for member in ["sources", "store_dir", "publisher", "input_dir"]:
             self.assertNotIn(member, info)
         self.assertIn("entity", info)

@@ -99,12 +99,19 @@ runtime.
 The process restricts its own system calls before the first request
 (`process.sandbox`, default `true`; `SPECIFICATION.md`, section 4.7). It then has no
 socket call, cannot start a process or a program, and in the `sp`, `idp` and `peers`
-modes writes only to stdout and stderr. `process.describe` reports it in
-`sandbox.system_calls`.
+modes writes only to stdout and stderr. Where the kernel has Landlock, the process
+can also open only the files beneath its metadata directory, its input folder and
+its store. `process.describe` reports the two in `sandbox.system_calls` and
+`sandbox.files`.
 
-- The filter does not restrict the files that the process can read. Run the process as
-  a user that can read only its descriptor, keys and metadata, or give it a mount
-  namespace or a container with only those files.
+- Read `sandbox.files` after the start. `false` is a kernel with no Landlock: the
+  process can then read each file that its user can read. Run it as a user that can
+  read only its descriptor, keys and metadata, or give it a mount namespace or a
+  container with only those files. Stop the process if your deployment needs the
+  restriction.
+- A supervisor that puts its own seccomp filter on the process must permit the
+  Landlock system calls, or the process starts with no file restriction. The default
+  profile of Docker permits them.
 - A process does not start if the kernel refuses the filter. Set
   `process.sandbox=false` only where seccomp is not available, and record the reason.
 - A supervisor that puts its own seccomp filter on the process must permit `prctl`

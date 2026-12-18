@@ -170,9 +170,10 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          0,
          {},
-         "If true, the process restricts its system calls before it reads the first request "
-         "(a seccomp filter): no socket, no new process, and only the calls of the mode. The "
-         "process does not start if the kernel refuses the filter. Default: true.",
+         "If true, the process restricts itself before it reads the first request. A seccomp "
+         "filter: no socket, no new process, and only the system calls of the mode. Landlock, "
+         "where the kernel has it: only the files beneath the folders of the mode. The process "
+         "does not start if the kernel refuses the filter. Default: true.",
          ROLE_MODES},
         {"metadata.dir",
          SettingType::PATH,

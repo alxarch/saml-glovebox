@@ -382,14 +382,33 @@ stop with its exit status (section 4.4), and stop it when the caller stops the p
 
 The process does not read `/proc`.
 
-### 4.7 Restriction of system calls
+### 4.7 Restriction of files and system calls
 
-After the start and before it reads the first request, a process of a mode puts a seccomp
-filter on itself. The start is over at that point: the process has read the descriptor,
-the keys and the settings, and it has opened its store. The filter stays to the end of the
-process, and no code can remove it. The setting `process.sandbox` is `true` by default.
+After the start and before it reads the first request, a process of a mode puts two
+restrictions on itself: a Landlock restriction of its files, where the kernel has
+Landlock, and then a seccomp filter. The start is over at that point: the process has
+read the descriptor, the keys and the settings, and it has opened its folders. The
+restrictions stay to the end of the process, and no code can remove them. The setting
+`process.sandbox` is `true` by default.
 
-With the filter:
+With the file restriction (Landlock):
+
+- The modes `sp`, `idp` and `peers` can open only files beneath the metadata directory,
+  and only for reading.
+- The mode `feed` can read files beneath its input folder, and can read, make, write,
+  rename and remove files beneath its store.
+- The mode `publish` can read, make, write, rename and remove files beneath its store.
+- An open of a different file gives the error `EACCES`. This is also true for the
+  descriptor and the keys: the process has them in memory and cannot read the files again.
+- The kernel decides it: the process asks the kernel for the version of Landlock with
+  the system call itself, and does not read the version of the kernel. A kernel with no
+  Landlock, or with Landlock turned off, gives no restriction, and the process starts
+  with the filter only. The mode `feed` and the mode `publish` need version 2 of Landlock
+  (Linux 5.19), which can permit a rename between two directories of the store.
+- The restriction is on the thread that runs the requests and on each thread that it
+  starts.
+
+With the filter (seccomp):
 
 - The process has only the system calls of a list: reads, memory, threads of the Fil-C
   runtime, signals, the clock, random bytes and the end of the process. The kernel stops
@@ -406,12 +425,12 @@ With the filter:
 The limits of the filter:
 
 - It does not restrict the files that the process can read. A filter cannot read the path
-  of an open. A restriction by path needs Landlock, a mount namespace or the access
-  rights of the user of the process: this is for the deployment (section 16).
+  of an open. On a kernel with no Landlock, a restriction by path is for the deployment:
+  a mount namespace or the access rights of the user of the process (section 16).
 - The process opens most files with `openat2`. Its flags are in memory, where a filter
-  cannot read them, so the filter permits each `openat2`. In the modes `sp`, `idp` and
-  `peers` such an open can make an empty file where the user of the process can write.
-  It cannot write data to it.
+  cannot read them, so the filter permits each `openat2`. On a kernel with no Landlock,
+  in the modes `sp`, `idp` and `peers`, such an open can make an empty file where the
+  user of the process can write. It cannot write data to it.
 - The Fil-C runtime keeps the first thread of the process, and the code of the project
   runs on other threads. The filter is on each thread that runs code of a request and on
   each thread that starts later. It is not on the first thread. Fil-C does not give the
@@ -420,12 +439,13 @@ The limits of the filter:
   what a defect in the Fil-C runtime or compiler can do.
 
 A process does not start if the kernel refuses the filter: the start fails with status 1
-and names the setting. `process.sandbox=false` starts the process with no filter. Use it
-only where seccomp is not available. `process.describe` reports the state in
-`sandbox.system_calls`.
+and names the setting. `process.sandbox=false` starts the process with no filter and no
+file restriction. Use it only where seccomp is not available. `process.describe` reports
+the state in `sandbox.system_calls` and `sandbox.files`. A caller that needs the file
+restriction reads `sandbox.files` and stops a process that reports `false`.
 
 The commands that are not a mode process (`check`, `self-test`, `help`, `schema`, `sql`,
-`version` and the `metadata` commands) have no filter. They read no request.
+`version` and the `metadata` commands) have no restriction. They read no request.
 
 ## 5. Methods
 
@@ -2722,9 +2742,9 @@ executable.
   itself. The integration replaces the parts of pysaml2 that read and write messages
   (`response.py`, `request.py`, `entity.py`, `sigver.py`, `mdstore.py`) with calls to this
   interface, or SATOSA front ends and back ends call the interface directly.
-- A sandbox for the process by path or by namespace (Landlock, no network namespace, a
-  read-only file system). The process restricts its own system calls (section 4.7), but
-  it does not restrict the files that it can read. No mode needs network access. `sp`,
+- A sandbox for the process by namespace (no network namespace, a read-only file
+  system). The process restricts its own system calls, and its files where the kernel
+  has Landlock (section 4.7). No mode needs network access. `sp`,
   `idp` and `peers` write no file, `feed` and `publish` write only their fixed CAS paths
   in the store, and `sign-metadata` writes only stdout, so a strict mode-specific sandbox
   is possible. It is a good addition, in the deployment.

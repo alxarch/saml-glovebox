@@ -735,7 +735,7 @@
         "default": 0
       },
       "process.sandbox": {
-        "description": "If true, the process restricts its system calls before it reads the first request (a seccomp filter): no socket, no new process, and only the calls of the mode. The process does not start if the kernel refuses the filter. Default: true.",
+        "description": "If true, the process restricts itself before it reads the first request. A seccomp filter: no socket, no new process, and only the system calls of the mode. Landlock, where the kernel has it: only the files beneath the folders of the mode. The process does not start if the kernel refuses the filter. Default: true.",
         "type": "boolean",
         "default": true
       },

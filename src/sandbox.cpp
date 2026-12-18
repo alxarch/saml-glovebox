@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <fcntl.h>
@@ -12,7 +13,9 @@
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
+#include <unistd.h>
 
+#include "handles.hpp"
 #include "refusal.hpp"
 
 #if defined(__aarch64__)
@@ -163,6 +166,129 @@ static bool has_store(Mode mode) {
         return false;
     }
     return false;
+}
+
+// The Landlock interface of the kernel. The values are in this file because the headers of
+// the Fil-C toolchain can be older than the kernel.
+struct LandlockRuleset {
+    uint64_t handled_access_fs = 0;
+};
+
+// The layout of the kernel: packed, 12 bytes.
+struct [[gnu::packed]] LandlockPathBeneath {
+    uint64_t allowed_access = 0;
+    int32_t parent_fd = -1;
+};
+
+static const uint32_t LANDLOCK_VERSION_FLAG = 1;
+static const uint32_t LANDLOCK_RULE_PATH = 1;
+
+static const uint64_t LANDLOCK_FS_WRITE_FILE = 1ULL << 1;
+static const uint64_t LANDLOCK_FS_READ_FILE = 1ULL << 2;
+static const uint64_t LANDLOCK_FS_READ_DIR = 1ULL << 3;
+static const uint64_t LANDLOCK_FS_REMOVE_DIR = 1ULL << 4;
+static const uint64_t LANDLOCK_FS_REMOVE_FILE = 1ULL << 5;
+static const uint64_t LANDLOCK_FS_MAKE_DIR = 1ULL << 7;
+static const uint64_t LANDLOCK_FS_MAKE_REG = 1ULL << 8;
+static const uint64_t LANDLOCK_FS_REFER = 1ULL << 13;
+static const uint64_t LANDLOCK_FS_TRUNCATE = 1ULL << 14;
+
+// Each file access right of a version of Landlock: the ruleset refuses each of them where
+// no rule permits it. Version 1 has the bits 0 to 12, version 2 adds REFER (13), version 3
+// TRUNCATE (14) and version 5 IOCTL_DEV (15).
+static uint64_t landlock_rights_of(int64_t version) {
+    uint64_t rights = (1ULL << 13) - 1;
+    if (version >= 2) {
+        rights |= 1ULL << 13;
+    }
+    if (version >= 3) {
+        rights |= 1ULL << 14;
+    }
+    if (version >= 5) {
+        rights |= 1ULL << 15;
+    }
+    return rights;
+}
+
+// The result of a Landlock system call. Fil-C can give an error as a large value and not
+// as -1: each value that is negative or not a small number is an error.
+static int64_t landlock_result(int64_t result) {
+    if (result < 0 || result > std::numeric_limits<int32_t>::max()) {
+        return -1;
+    }
+    return result;
+}
+
+// The version of Landlock of the kernel. 0 if the kernel has none, or has it turned off.
+static int64_t landlock_version() {
+    const int64_t version = landlock_result(syscall(SYS_landlock_create_ruleset, nullptr,
+                                                    static_cast<size_t>(0), LANDLOCK_VERSION_FLAG));
+    return version < 0 ? 0 : version;
+}
+
+static bool add_folder(int32_t ruleset, int32_t folder, uint64_t rights) {
+    if (folder < 0) {
+        return true;
+    }
+    const LandlockPathBeneath rule = {.allowed_access = rights, .parent_fd = folder};
+    return landlock_result(syscall(SYS_landlock_add_rule, ruleset, LANDLOCK_RULE_PATH, &rule,
+                                   static_cast<uint32_t>(0))) == 0;
+}
+
+// Set one time, by restrict_files. A Landlock restriction cannot be removed.
+static bool files_are_restricted = false;
+
+bool files_restricted() {
+    return files_are_restricted;
+}
+
+bool restrict_files(const SandboxFolders &folders) {
+    const int64_t version = landlock_version();
+    if (version < 1) {
+        return false;
+    }
+    bool has_write_folder = false;
+    for (int32_t folder : folders.write) {
+        has_write_folder = has_write_folder || folder >= 0;
+    }
+    // Version 1 refuses each rename between two directories, also beneath one folder.
+    if (has_write_folder && version < 2) {
+        return false;
+    }
+    const uint64_t handled = landlock_rights_of(version);
+    const uint64_t read_rights = LANDLOCK_FS_READ_FILE | LANDLOCK_FS_READ_DIR;
+    const uint64_t write_rights =
+        (read_rights | LANDLOCK_FS_WRITE_FILE | LANDLOCK_FS_REMOVE_DIR | LANDLOCK_FS_REMOVE_FILE |
+         LANDLOCK_FS_MAKE_DIR | LANDLOCK_FS_MAKE_REG | LANDLOCK_FS_REFER | LANDLOCK_FS_TRUNCATE) &
+        handled;
+
+    const LandlockRuleset attributes = {.handled_access_fs = handled};
+    const int64_t made = landlock_result(syscall(SYS_landlock_create_ruleset, &attributes,
+                                                 sizeof(attributes), static_cast<uint32_t>(0)));
+    if (made < 0) {
+        return false;
+    }
+    const FileDescriptor ruleset(static_cast<int32_t>(made));
+    for (int32_t folder : folders.read) {
+        if (!add_folder(ruleset.value, folder, read_rights)) {
+            return false;
+        }
+    }
+    for (int32_t folder : folders.write) {
+        if (!add_folder(ruleset.value, folder, write_rights)) {
+            return false;
+        }
+    }
+    // A process with no privilege can restrict itself only with no_new_privs.
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+        return false;
+    }
+    if (landlock_result(
+            syscall(SYS_landlock_restrict_self, ruleset.value, static_cast<uint32_t>(0))) != 0) {
+        return false;
+    }
+    files_are_restricted = true;
+    return true;
 }
 
 // Set one time, by restrict_system_calls. A filter cannot be removed.

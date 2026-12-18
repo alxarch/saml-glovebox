@@ -1,15 +1,19 @@
 // Tests of the system call filter of process.sandbox: SPECIFICATION.md, section 4.7.
 
+#include <cerrno>
 #include <csignal>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <doctest/doctest.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -135,4 +139,117 @@ TEST_CASE("system call filter") {
 
     // The test process itself has no filter: only the children called the function.
     CHECK_FALSE(system_calls_restricted());
+}
+
+// Runs `work` in a child process after restrict_files with `folders`. The child exits with
+// the status 0 if `work` returns true, with 1 if not, and with 4 if the kernel has no
+// Landlock.
+static int32_t after_file_restriction(const SandboxFolders &folders,
+                                      const std::function<bool()> &work) {
+    const pid_t child = fork();
+    if (child < 0) {
+        throw std::runtime_error("cannot fork for the sandbox test");
+    }
+    if (child == 0) {
+        if (!restrict_files(folders)) {
+            _exit(files_restricted() ? 5 : 4);
+        }
+        if (!files_restricted()) {
+            _exit(5);
+        }
+        _exit(work() ? 0 : 1);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
+
+static bool opens(int32_t folder, const char *name, int32_t flags) {
+    const int opened = openat(folder, name, flags | O_CLOEXEC, 0600);
+    if (opened < 0) {
+        return false;
+    }
+    close(opened);
+    return true;
+}
+
+TEST_CASE("file restriction") {
+    REQUIRE(mkdir("sandbox-test-read", 0700) == 0);
+    REQUIRE(mkdir("sandbox-test-write", 0700) == 0);
+    REQUIRE(mkdir("sandbox-test-write/a", 0700) == 0);
+    REQUIRE(mkdir("sandbox-test-write/b", 0700) == 0);
+    REQUIRE(mkdir("sandbox-test-other", 0700) == 0);
+    for (const char *name :
+         {"sandbox-test-read/file", "sandbox-test-write/a/file", "sandbox-test-other/file"}) {
+        const int made = open(name, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+        REQUIRE(made >= 0);
+        close(made);
+    }
+    const int read_folder = open("sandbox-test-read", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const int write_folder = open("sandbox-test-write", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const int other_folder = open("sandbox-test-other", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    REQUIRE(read_folder >= 0);
+    REQUIRE(write_folder >= 0);
+    REQUIRE(other_folder >= 0);
+    // -1 is a mode with no such folder.
+    const SandboxFolders folders = {.read = {read_folder, -1}, .write = {write_folder}};
+
+    struct Case {
+        std::string name;
+        std::function<bool()> work;
+    };
+    const std::vector<Case> cases = {
+        {"reads a file beneath a read folder",
+         [=] { return opens(read_folder, "file", O_RDONLY); }},
+        {"does not write a file beneath a read folder",
+         [=] { return !opens(read_folder, "file", O_WRONLY) && errno == EACCES; }},
+        {"does not make a file beneath a read folder",
+         [=] { return !opens(read_folder, "new", O_WRONLY | O_CREAT) && errno == EACCES; }},
+        {"reads and writes a file beneath a write folder",
+         [=] { return opens(write_folder, "a/file", O_RDWR); }},
+        {"makes a file and a directory beneath a write folder",
+         [=] {
+             return opens(write_folder, "a/new", O_WRONLY | O_CREAT | O_EXCL) &&
+                    mkdirat(write_folder, "c", 0700) == 0;
+         }},
+        {"renames a file between two directories of a write folder",
+         [=] { return renameat(write_folder, "a/file", write_folder, "b/file") == 0; }},
+        {"removes a file beneath a write folder",
+         [=] { return unlinkat(write_folder, "b/file", 0) == 0; }},
+        {"does not read a file of a different folder that is open",
+         [=] { return !opens(other_folder, "file", O_RDONLY) && errno == EACCES; }},
+        {"does not read a file by its path",
+         [] { return !opens(AT_FDCWD, "sandbox-test-other/file", O_RDONLY) && errno == EACCES; }},
+        {"does not read a file of the system",
+         [] { return !opens(AT_FDCWD, "/etc/passwd", O_RDONLY) && errno == EACCES; }},
+        {"does not list the directory above a folder",
+         [] { return !opens(AT_FDCWD, ".", O_RDONLY | O_DIRECTORY) && errno == EACCES; }},
+        {"does not move a file out of a write folder",
+         [=] { return renameat(write_folder, "a/new", other_folder, "moved") != 0; }},
+        {"does not remove a file of a different folder",
+         [=] { return unlinkat(other_folder, "file", 0) != 0 && errno == EACCES; }},
+    };
+    bool has_landlock = true;
+    for (const Case &item : cases) {
+        CAPTURE(item.name);
+        const int32_t status = after_file_restriction(folders, item.work);
+        if (status == 4) {
+            // The kernel has no Landlock: restrict_files says so and restricts nothing.
+            has_landlock = false;
+            break;
+        }
+        CHECK_EQ(status, 0);
+    }
+    MESSAGE("Landlock of the kernel: " << std::string(has_landlock ? "on" : "not available"));
+
+    close(read_folder);
+    close(write_folder);
+    close(other_folder);
+    // The test process itself has no restriction: only the children called the function.
+    CHECK_FALSE(files_restricted());
+    std::filesystem::remove_all("sandbox-test-read");
+    std::filesystem::remove_all("sandbox-test-write");
+    std::filesystem::remove_all("sandbox-test-other");
 }
