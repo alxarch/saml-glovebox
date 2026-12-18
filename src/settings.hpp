@@ -95,12 +95,18 @@ struct Settings {
 // option or a field that is not known, a value of a wrong type, and a value out of range.
 Settings read_settings(const std::vector<std::string> &options);
 
-// The settings of the metadata mode: the same parser, without the descriptor and key.
+// The settings of the metadata mode: the same parser. Throws StartError for a setting that
+// the mode does not use (metadata_mode_uses_setting), also the descriptor and the keys.
 Settings read_metadata_settings(const std::vector<std::string> &options);
 
+// True if the keyless metadata mode uses the setting at `path`: the limits,
+// process.max_requests, the metadata settings and the profile. The mode has no local entity,
+// so it has no descriptor, key, checks, signature, response or decryption setting.
+bool metadata_mode_uses_setting(const std::string &path);
+
 // The options of the help of the commands with settings: --settings, and one entry for each
-// setting.
-std::string settings_help_text();
+// setting. With `metadata_mode`, only the settings of metadata_mode_uses_setting.
+std::string settings_help_text(bool metadata_mode);
 
 // The JSON Schema of the settings file: the bytes of settings.schema.json.
 std::string settings_schema_text();

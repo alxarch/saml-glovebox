@@ -124,12 +124,21 @@ class MetadataSelfTest(unittest.TestCase):
     def test_no_method_with_no_setting(self):
         with Process(*self.options(period=None), entity=False) as process:
             methods = process.request("process.describe")["result"]["methods"]
+            discovered = process.request("rpc.discover")["result"]["methods"]
             response = process.request("metadata.sign")
+            # The allowlist runs before the parameters are read: a parameter does not
+            # change method_not_found into invalid_params.
+            with_params = process.request("metadata.sign", {"bogus": 1})
         self.assertNotIn("metadata.sign", methods)
+        self.assertNotIn("metadata.sign", {method["name"] for method in discovered})
         self.assertEqual(response["error"]["code"], -32601, response)
+        self.assertEqual(with_params["error"]["code"], -32601, with_params)
+        self.assertEqual(with_params["error"]["data"]["detail"], "method_not_found")
         with Process(*self.options(), entity=False) as process:
             methods = process.request("process.describe")["result"]["methods"]
+            discovered = process.request("rpc.discover")["result"]["methods"]
         self.assertIn("metadata.sign", methods)
+        self.assertIn("metadata.sign", {method["name"] for method in discovered})
 
     def test_setting_range(self):
         for period in ["3599", "31622401", "0", "x"]:
@@ -278,9 +287,9 @@ class MetadataSelfTest(unittest.TestCase):
         # The certificates of the tests end after 30 days: a longer period ends with the
         # earliest end of a certificate.
         with Process(*self.options(period=31622400), entity=False) as process:
-            not_after = process.request("process.describe")["result"]["entity"]["signing"][
-                0
-            ]["not_after"]
+            not_after = process.request("process.describe")["result"]["entity"][
+                "signing"
+            ][0]["not_after"]
             result = process.request("metadata.sign")["result"]
         self.assertEqual(result["valid_until"], not_after)
 

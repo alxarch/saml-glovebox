@@ -37,7 +37,9 @@ std::string schema_text() {
 std::string call_method(const json::Request &request, const std::string &line, Mode mode) {
     const std::string &name = request.method;
     const std::string &id = request.id;
-    if (mode != Mode::LEGACY && !mode_has_method(mode, name)) {
+    // The allowlist of the mode, before the parameters are read: a method that the mode
+    // does not have, also metadata.sign with no self_metadata setting, is method_not_found.
+    if (mode != Mode::LEGACY && !mode_has_method(mode, name, self_metadata_enabled())) {
         throw Refusal{
             .reason = ErrorReason::METHOD_NOT_FOUND,
             .detail = ErrorDetail::METHOD_NOT_FOUND,

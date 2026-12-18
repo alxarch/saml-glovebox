@@ -154,7 +154,8 @@ const std::vector<CommandDefinition> &command_definitions() {
             .source = OptionSource::METADATA_SETTINGS,
             .options = {},
             .description = "The keyless metadata mode. It reads JSON-RPC 2.0 requests from\n"
-                           "stdin and writes the responses to stdout.",
+                           "stdin and writes the responses to stdout. It takes only the\n"
+                           "limits, process, metadata and profile settings.",
         },
         {
             .name = CommandName::METADATA_CHECK,
@@ -163,7 +164,8 @@ const std::vector<CommandDefinition> &command_definitions() {
             .argument_choices = {},
             .source = OptionSource::METADATA_SETTINGS,
             .options = {},
-            .description = "Checks the metadata mode settings and stops. It reads no request.",
+            .description = "Checks the metadata mode settings and stops. It reads no request.\n"
+                           "It takes only the limits, process, metadata and profile settings.",
         },
         {
             .name = CommandName::PUBLISH_JSONRPC,
@@ -737,20 +739,28 @@ std::string help_text(std::optional<CommandName> command) {
         text += prefix + "saml-glovebox " + usage_text(definition) + "\n";
         prefix = "       ";
     }
+    // The options of the shown commands with settings: all settings if a key-bearing mode is
+    // shown, else only those of the metadata mode, so that the help of `metadata` names no
+    // option that its parser refuses.
     bool has_settings = false;
+    bool has_metadata_settings = false;
     for (const CommandDefinition &definition : shown) {
         text += "\n" + details_text(definition);
         switch (definition.source) {
         case OptionSource::SETTINGS:
-        case OptionSource::METADATA_SETTINGS:
             has_settings = true;
+            break;
+        case OptionSource::METADATA_SETTINGS:
+            has_metadata_settings = true;
             break;
         case OptionSource::LISTED:
             break;
         }
     }
     if (has_settings) {
-        text += "\nThe options of the commands with settings:\n" + settings_help_text();
+        text += "\nThe options of the commands with settings:\n" + settings_help_text(false);
+    } else if (has_metadata_settings) {
+        text += "\nThe options of the metadata mode:\n" + settings_help_text(true);
     }
     return text;
 }

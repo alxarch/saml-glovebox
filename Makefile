@@ -106,7 +106,7 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/signature_support.o build/testing/signature_metadata_tests.o \
   build/testing/signature_rule_tests.o \
   build/testing/content_tests.o \
-  build/testing/rpc_tests.o \
+  build/testing/rpc_tests.o build/testing/mode_tests.o \
   build/testing/descriptor_test_support.o build/testing/descriptor_json_tests.o \
   build/testing/refusal_tests.o \
   build/testing/descriptor_xml_tests.o \

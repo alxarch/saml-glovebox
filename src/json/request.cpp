@@ -258,23 +258,13 @@ void load_openrpc() {
     openrpc_document = std::move(document);
 }
 
-// True if the method object has the tag `name`.
-static bool method_has_tag(yyjson_val *method, std::string_view name) {
-    yyjson_val *tags = member_of(method, "tags");
-    for (yyjson_val *tag : items_of(tags)) {
-        std::optional<std::string> tag_name = text_of(member_of(tag, "name"));
-        if (tag_name.has_value() && tag_name.value() == name) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static std::string method_name_of(yyjson_val *method) {
     return text_of(member_of(method, "name")).value_or("");
 }
 
-// The OpenRPC value with only the methods of `mode`.
+// The OpenRPC value with only the methods of `mode`. The allowlist of the mode (mode.hpp)
+// selects them, as for the request loop. The mode tags of openrpc.json state the same
+// table, and a test compares the two.
 static yyjson_mut_val *filtered_openrpc(yyjson_mut_doc *doc, const std::string &id, Mode mode,
                                         bool self_metadata) {
     yyjson_val *root = yyjson_doc_get_root(openrpc_document.get());
@@ -291,12 +281,7 @@ static yyjson_mut_val *filtered_openrpc(yyjson_mut_doc *doc, const std::string &
     yyjson_mut_val *methods = yyjson_mut_arr(doc);
     yyjson_val *source_methods = member_of(root, "methods");
     for (yyjson_val *method : items_of(source_methods)) {
-        std::string method_name = method_name_of(method);
-        if (method_name == "metadata.sign" &&
-            (!self_metadata || mode == Mode::METADATA || mode == Mode::PUBLISH)) {
-            continue;
-        }
-        if (method_has_tag(method, mode_text(mode))) {
+        if (mode_has_method(mode, method_name_of(method), self_metadata)) {
             yyjson_mut_arr_append(methods, yyjson_val_mut_copy(doc, method));
         }
     }

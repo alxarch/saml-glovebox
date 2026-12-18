@@ -121,7 +121,9 @@ The command line is a list of commands, and each command has its own words and o
   stops. `self-test` also runs the known-answer signature check. `sign-metadata` signs the
   local descriptor and writes XML to stdout.
 - **Keyless and publisher modes.** `metadata` has no descriptor and no private key option.
-  `metadata check` validates its settings and stops. `publish` takes only the publisher key
+  It takes only the settings that it uses: `limits`, `process.max_requests`, `metadata` and
+  `profile`. Any other setting, from an option or from the settings file, is a start error,
+  and its help lists only these settings. `metadata check` validates its settings and stops. `publish` takes only the publisher key
   and certificate. `publish check` validates them and `publish self-test` also signs and
   verifies a fixed document.
 - **One table.** One table in the code has the words, the argument and the options of each
@@ -344,7 +346,11 @@ Each method name has the form `<resource>.<action>`. The action is one of:
 
 The binding is not in the method name: `message.binding` or the `binding` parameter gives it.
 The mode is not in the method name: each method has mode tags (`sp`, `idp`, `metadata`,
-`publish`), and `rpc.discover` gives only the methods of the current mode.
+`publish`), and `rpc.discover` gives only the methods of the current mode. The tags state the
+one mode table of the code (`src/mode.cpp`) exactly, and a unit test compares the two. The
+request loop, `rpc.discover` and `process.describe` use that table, so a method that a mode
+does not have, also `metadata.sign` with no `self_metadata.valid_for_seconds`, is
+`method_not_found` before parameter decoding.
 `process.describe` gives the effective method list of the running process.
 
 Target entity parameters use a role when the method belongs to that role: `idp` in

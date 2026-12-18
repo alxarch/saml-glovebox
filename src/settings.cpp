@@ -643,9 +643,15 @@ static Settings read_settings_impl(const std::vector<std::string> &options, bool
     if (require_entity && settings.keys.empty()) {
         throw StartError{"one --key at least is necessary"};
     }
-    if (!require_entity && (!settings.descriptor.empty() || !settings.keys.empty() ||
-                            !settings.retired_keys.empty())) {
-        throw StartError{"the metadata mode has no descriptor or key option"};
+    if (!require_entity) {
+        for (const std::string &path : settings.given_settings) {
+            if (path == "descriptor" || path == "key" || path == "retired_key") {
+                throw StartError{"the metadata mode has no descriptor or key option"};
+            }
+            if (!metadata_mode_uses_setting(path)) {
+                throw StartError{"the setting " + path + " is not for the metadata mode"};
+            }
+        }
     }
 
     const bool has_trust_certificates = !settings.metadata_trust_certificates.empty();
@@ -674,10 +680,18 @@ Settings read_metadata_settings(const std::vector<std::string> &options) {
     return read_settings_impl(options, false);
 }
 
-std::string settings_help_text() {
+bool metadata_mode_uses_setting(const std::string &path) {
+    return path == "profile" || path == "process.max_requests" || path.starts_with("limits.") ||
+           path.starts_with("metadata.");
+}
+
+std::string settings_help_text(bool metadata_mode) {
     std::string text = "  --settings FILE\n"
                        "      A JSON file with settings. An option overrides the file.\n";
     for (const SettingDefinition &definition : setting_definitions()) {
+        if (metadata_mode && !metadata_mode_uses_setting(definition.path)) {
+            continue;
+        }
         if (definition.type == SettingType::PROFILE) {
             text += "  In the settings file: " + definition.path + "\n      " +
                     definition.description + "\n";
