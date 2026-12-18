@@ -174,6 +174,7 @@ scripts, incremental image state, local-filesystem imgproxy, release reuse and p
 | `eidas` rule table and RPC boundary proof | `test_profile_eidas.py`; `docs/assurance/conformance-eidas.md` |
 | A rule in the table has a test, and a test names a rule in the table | `test_profile_saml2int.CoverageTest`, `test_profile_eidas.CoverageTest` |
 | `require.force_authn_since` comes from the JSON result of `authn_request.create` | `test_profile_saml2int.ResponseRulesTest.test_idp07_force_authn_since` |
+| `require.force_authn_since` is checked outside a strict profile, with no rule ID | `test_response.py`, `ForceAuthnSinceRequirementTest` |
 
 ## Limits (§11)
 

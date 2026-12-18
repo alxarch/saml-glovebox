@@ -5254,7 +5254,7 @@
             "maxLength": 2048
           },
           "force_authn_since": {
-            "description": "A time in UTC. Each AuthnInstant of the response must be at or after it (saml2int SDP-IDP07). The caller takes the value from the `issue_instant` member of the JSON result of its `authn_request.create` call. The caller does not read the SAML XML. Omit the member when the caller did not ask for `force_authn`: then there is no freshness check.",
+            "description": "A time in UTC. Each AuthnInstant of the response must be at or after it, under each profile (saml2int SDP-IDP07 and eIDAS IDP-07 under a strict profile; no rule ID outside one). The caller takes the value from the `issue_instant` member of the JSON result of its `authn_request.create` call. The caller does not read the SAML XML. Omit the member when the caller did not ask for `force_authn`: then there is no freshness check.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/Time"
