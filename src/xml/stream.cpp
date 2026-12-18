@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -145,7 +146,8 @@ static int32_t read_part(void *context, char *buffer, int32_t size) {
 
 // Opens the file at `path` for a read with these limits. Throws an internal error if the
 // file cannot be opened.
-static std::unique_ptr<StreamRead> open_read(const std::string &path, const StreamLimits &limits) {
+static std::unique_ptr<StreamRead> open_read(const std::filesystem::path &path,
+                                             const StreamLimits &limits) {
     std::unique_ptr<StreamRead> read = std::make_unique<StreamRead>();
     read->file = FileDescriptor(open(path.c_str(), O_RDONLY));
     if (read->file.value < 0) {
@@ -271,7 +273,7 @@ static void check_feed_tree(xmlNode *element, int64_t depth) {
     }
 }
 
-FeedDocument parse_feed(const std::string &path, const StreamLimits &limits) {
+FeedDocument parse_feed(const std::filesystem::path &path, const StreamLimits &limits) {
     std::unique_ptr<StreamRead> read = open_read(path, limits);
     ParserContext context(xmlNewParserCtxt());
     if (context == nullptr) {
@@ -345,7 +347,7 @@ std::optional<PublicationValues> publication_values(xmlNode *element) {
     };
 }
 
-FeedReader open_feed_reader(const std::string &path, const StreamLimits &limits) {
+FeedReader open_feed_reader(const std::filesystem::path &path, const StreamLimits &limits) {
     FeedReader feed;
     feed.read = open_read(path, limits);
     feed.reader = TextReader(
@@ -600,7 +602,8 @@ std::optional<FeedEntity> next_entity(FeedReader &feed) {
     }
 }
 
-std::optional<std::string> read_root_attribute(const std::string &path, const char *name) {
+std::optional<std::string> read_root_attribute(const std::filesystem::path &path,
+                                               const char *name) {
     TextReader reader(xmlReaderForFile(path.c_str(), nullptr, feed_options()));
     if (reader == nullptr) {
         return std::nullopt;

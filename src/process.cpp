@@ -1,5 +1,6 @@
 #include "process.hpp"
 
+#include <filesystem>
 #include <optional>
 #include <stdexcept>
 
@@ -25,6 +26,14 @@ static ProcessState state;
 
 // The descriptor of the local entity: local_descriptor() gives it.
 static SamlDescriptor local_entity_descriptor;
+
+static std::vector<std::filesystem::path> paths_of(const std::vector<std::string> &values) {
+    std::vector<std::filesystem::path> paths;
+    for (const std::string &value : values) {
+        paths.emplace_back(value);
+    }
+    return paths;
+}
 
 const ProcessState &process_state() {
     return state;
@@ -171,7 +180,7 @@ static void check_settings_for_mode(const Settings &settings, Mode mode) {
 // state.entity. Throws StartError with the code of the rule at the start of the message, and
 // std::logic_error for descriptor-SELF-01: main() then stops with the status 133.
 static void read_local_descriptor() {
-    const std::string &path = state.settings.descriptor;
+    const std::filesystem::path path = state.settings.descriptor;
     // One byte more than the decoder accepts: the decoder refuses a larger file with
     // descriptor-JSON-01.
     std::string text = read_file(path, MAX_METADATA_BYTES + 1, "the descriptor");
@@ -187,7 +196,7 @@ static void read_local_descriptor() {
     try {
         xml = serialize(write_descriptor(local_entity_descriptor, {}, state.settings.limits).get());
     } catch (const Refusal &refusal) {
-        throw StartError{"the descriptor " + path +
+        throw StartError{"the descriptor " + path.string() +
                          " cannot be written as XML: " + refusal.message};
     }
 
@@ -226,8 +235,8 @@ void start_process(const Settings &settings, Mode mode) {
             "the descriptor has no endpoint with the HTTP-POST or the HTTP-Redirect binding"};
     }
 
-    state.keys = load_private_keys(state.settings.keys);
-    state.retired_keys = load_private_keys(state.settings.retired_keys);
+    state.keys = load_private_keys(paths_of(state.settings.keys));
+    state.retired_keys = load_private_keys(paths_of(state.settings.retired_keys));
     state.signing = pair_keys(state.entity, state.keys, state.retired_keys);
     state.decryption = make_decryption_keys(state.keys, state.retired_keys, state.entity);
     profiles::check_start(state.settings, state.entity);
@@ -243,20 +252,22 @@ void start_process(const Settings &settings, Mode mode) {
         throw StartError{descriptor_problems_text(state.settings.descriptor, problems)};
     }
 
-    state.metadata_dir = prepare_metadata_dir(state.settings.metadata_dir);
+    state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
     state.metadata_directory = open_metadata_dir(state.metadata_dir);
-    state.metadata_trust = load_certificate_files(state.settings.metadata_trust_certificates);
+    state.metadata_trust =
+        load_certificate_files(paths_of(state.settings.metadata_trust_certificates));
 }
 
 void start_metadata_process(const Settings &settings) {
     state.mode = Mode::METADATA;
     state.settings = settings;
-    state.metadata_dir = prepare_metadata_dir(state.settings.metadata_dir);
+    state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
     state.metadata_directory = open_metadata_dir(state.metadata_dir);
-    state.metadata_trust = load_certificate_files(state.settings.metadata_trust_certificates);
+    state.metadata_trust =
+        load_certificate_files(paths_of(state.settings.metadata_trust_certificates));
 }
 
-void start_publish_process(const std::string &key_path, const std::string &certificate_path) {
+void start_publish_process(const PublisherPaths &paths) {
     state.mode = Mode::PUBLISH;
     state.settings = Settings{};
     state.settings.request_ms = DEFAULT_REQUEST_MS;
@@ -264,8 +275,8 @@ void start_publish_process(const std::string &key_path, const std::string &certi
     state.settings.metadata_trust = MetadataTrust::SOURCE;
     state.settings.clock_skew_seconds = 60;
     state.settings.max_message_age_seconds = 300;
-    std::vector<PrivateKey> keys = load_private_keys({key_path});
-    std::vector<Certificate> certificates = load_certificate_files({certificate_path});
+    std::vector<PrivateKey> keys = load_private_keys({paths.key});
+    std::vector<Certificate> certificates = load_certificate_files({paths.certificate});
     if (keys.size() != 1 || certificates.size() != 1 ||
         !key_matches_certificate(keys[0], certificates[0])) {
         throw StartError{"the publisher key is not the key of the publisher certificate"};

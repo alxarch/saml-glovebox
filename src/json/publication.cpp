@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,18 +27,19 @@ static bool is_absolute_path(const std::string &text) {
            !text.ends_with("/..");
 }
 
-static int64_t parse_time_param(const std::string &text, const std::string &name) {
+static int64_t parse_time_param(const std::string &text, std::string_view name) {
+    const std::string name_text(name);
     if (text.size() != 20 || text[4] != '-' || text[7] != '-' || text[10] != 'T' ||
         text[13] != ':' || text[16] != ':' || text[19] != 'Z') {
         throw invalid_params(ErrorDetail::WRONG_TYPE,
-                             name + " must be an absolute UTC time with whole seconds");
+                             name_text + " must be an absolute UTC time with whole seconds");
     }
     if (text[17] == '6' && text[18] == '0') {
-        throw invalid_params(ErrorDetail::WRONG_TYPE, name + " must not have a leap second");
+        throw invalid_params(ErrorDetail::WRONG_TYPE, name_text + " must not have a leap second");
     }
     std::optional<int64_t> seconds = parse_utc_time(text);
     if (!seconds.has_value()) {
-        throw invalid_params(ErrorDetail::WRONG_TYPE, name + " is not a correct UTC time");
+        throw invalid_params(ErrorDetail::WRONG_TYPE, name_text + " is not a correct UTC time");
     }
     return seconds.value();
 }

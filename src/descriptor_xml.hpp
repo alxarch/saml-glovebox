@@ -12,6 +12,7 @@
 // checks this on the descriptor of the process (descriptor-SELF-01).
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -39,7 +40,8 @@ struct DescriptorIssuance {
 // The descriptor with each certificate of a file as an inline certificate. A relative path
 // is relative to `directory`. Throws DescriptorError descriptor-CERT-01 if a source does
 // not give exactly one X.509 certificate that OpenSSL reads: a regular file, PEM or DER.
-SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor, const std::string &directory);
+SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor,
+                                  const std::filesystem::path &directory);
 
 // The md:EntityDescriptor of a resolved descriptor, with the validUntil of `issuance`. The
 // caller adds a signature. Throws an internal error for a certificate of a file: the

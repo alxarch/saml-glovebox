@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,7 @@ struct MetadataPolicy {
     const Limits &limits;
     const profiles::Selection &profiles;
     // The metadata directory and its open descriptor.
-    const std::string &directory;
+    const std::filesystem::path &directory;
     const FileDescriptor &directory_fd;
     MetadataTrust trust = MetadataTrust::SIGNED;
     // The certificates that sign the metadata of peers, for trust SIGNED.
@@ -46,7 +47,7 @@ struct PeerMetadata {
 // The absolute path of the metadata file of an entity: the metadata directory, the SHA-1 of
 // the entity ID as 40 hexadecimal digits, and ".xml". The entity ID is text of a message:
 // it is never a part of the path.
-std::string metadata_path(const std::string &directory, const std::string &entity_id);
+std::string metadata_path(const std::filesystem::path &directory, const std::string &entity_id);
 
 // Reads the metadata file of the peer `entity_id`, for the role that the local entity does
 // not have. Throws the Refusal "metadata", with the
