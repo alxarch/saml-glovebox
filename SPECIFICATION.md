@@ -680,7 +680,8 @@ transform, such as the enveloped-signature transform, is refused (section 6.3.1)
   one reference, to the signed element.
 - Not more than 4 levels of signed elements in signed elements, also when the content
   between them was decrypted. Not more than 64 signatures and encrypted elements in one
-  message. (Signed elements in signed elements with many certificates: 14 s.)
+  message. An encrypted element that no verified signature covers counts as two: the
+  second one is the signature of its decrypted data (section 6.7). (Signed elements in signed elements with many certificates: 14 s.)
 - The certificates are not checked against a certificate authority, and their validity
   dates are not checked. In SAML the metadata is the trust: a certificate is trusted
   because the verified metadata has it. This is the practice of SAML federations.
@@ -866,7 +867,7 @@ The elements that can be decrypted are `EncryptedAssertion`, `EncryptedID`,
 | `RetrievalMethod`, `DataReference` and `KeyReference` have a URI that is `#` and an ID of letters, digits, `_`, `-`, `.`, and no children. The ID must be the ID of an `EncryptedKey` (for `DataReference`: of the `EncryptedData`) in the same encrypted element. The process then puts each encrypted key in the `KeyInfo` of the encrypted data and removes the `RetrievalMethod`, so xmlsec follows no reference | References that make xmlsec look in other parts of the document or outside it |
 | The `KeyInfo` of the `EncryptedData` has only `EncryptedKey` elements or one `RetrievalMethod` to one. The encrypted element has one `EncryptedData`, encrypted keys, and no other child: a direct `ds:Signature` is not part of the SAML shape. Encrypted data with no encrypted key is not decrypted. The content of the `KeyInfo` of an `EncryptedKey` is not used to select a key. An `EncryptedKey` is not in an `EncryptedKey` | This closes the gap "KeyInfo of encrypted data is not restricted to an encrypted key for our key", and content beside the encrypted data is not read |
 | Not more than 8 `EncryptedKey` elements in one encrypted element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s |
-| Not more than 64 private key operations for one message. Each key that is tried counts one operation for each encrypted key of the element. The count is for each try, not for each element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s. One operation takes 2 to 3 ms with Fil-C, so 64 operations take 0.2 s |
+| Not more than 64 private key operations for one message. Each key that is tried counts one operation for each encrypted key of the element. The count is for each try, not for each element. For an encrypted element that no verified signature covers, each key counts before the first try | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s. One operation takes 2 to 3 ms with Fil-C, so 64 operations take 0.2 s |
 | The algorithms of the data and of the key transport are in the permitted lists | Weak algorithms |
 | Not more than 4 levels of encrypted elements in encrypted elements. Not more than 8 encrypted elements in one child of the root | Many decryptions |
 | The decrypted data goes to a buffer. The `<` and `=` counts apply to it. Then the parser reads it in the context of the encrypted element, and the process examines the result before it is in the tree. Only data that obeys each rule of this table replaces the encrypted data | Decrypted data that is larger than the limits. A decryption that fails does not change the document |
@@ -886,9 +887,24 @@ between "bad padding" and "bad content" can decrypt data.
   expected. If XML data had a different answer, an attacker could learn the plain text
   from the answers of the parser (Jager and Somorovsky, "How to Break XML Encryption",
   2011). The log has no more detail.
-- Not closed: time. Data that is XML takes more time to examine than data that is not.
-  The time limit of a request and the small size of the data make this difference hard to
-  measure from outside.
+- Encrypted data that no verified signature covers can be changed by an attacker. Its
+  decrypted data is in the document only if it is an assertion with a verified signature
+  of its own. Each other case is "not decrypted": an assertion with no signature, with a
+  signature that is not valid, or with two signatures. The message is not refused for
+  that signature, and the element is not in `removed`. Changed data that is still an
+  assertion thus has the answer of data that is not XML. An `EncryptedID` or an
+  `EncryptedAttribute` that no verified signature covers is not decrypted: it cannot
+  have a signature of its own. The limits do not tell the cases apart: the signature
+  and the private key operations of each key count before the decryption.
+- Not closed: a part of a signed assertion that its signature does not cover. The
+  process removes the `ds:KeyInfo` of a signature and does not read it, and the
+  canonical form has no comments. Changed data that changes only such a part still has
+  a verified signature, and the answer is then different from the answer for data that
+  is not XML. This is possible only for data with no integrity protection (AES-CBC and
+  3DES-CBC) that no verified signature covers. `decryption.signed_only` closes it.
+- Not closed: time. Data that is XML takes more time to examine than data that is not,
+  and a signature takes more time again. The time limit of a request and the small size
+  of the data make this difference hard to measure from outside.
 - OpenSSL 3.2 and later do implicit rejection for RSA PKCS #1 v1.5: a bad padding gives
   random key bytes and not an error.
 - `decryption.signed_only` in the settings, default false: if true, the process

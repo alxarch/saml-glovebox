@@ -91,6 +91,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Uniform answer for each decryption failure | `test_decrypt.py`, `test_each_cause_of_a_failed_decryption_has_one_answer` |
 | Encrypted element with no `EncryptedData` is not read | `test_signatures.py`, `test_encrypted_element_with_no_encrypted_data` |
 | Encrypted element has one `EncryptedData` and encrypted keys; a direct `ds:Signature` is not part of the shape | `test_decrypt.py`, `EncryptedShapeTest.test_signed_encrypted_wrapper_is_not_decrypted`, `EncryptedShapeTest.test_plain_assertion_beside_encrypted_data_is_never_read` |
+| Unauthenticated encrypted data: an assertion with no verified signature of its own has the answer of data that is not XML | `test_decrypt.py`, `DecryptTest.test_assertion_with_a_bad_signature_in_encrypted_data`, `DecryptTest.test_unauthenticated_data_beside_a_signed_assertion_has_one_answer`; `test_worst.py`, `test_unauthenticated_data_counts_the_operations_of_each_key` |
 | `decryption.signed_only`: a query signature and an enclosing signature cover decryption | `test_decrypt.py`, `DecryptTest.test_setting_only_in_signed`; `test_requests.py`, `LogoutTest.test_signed_query_covers_decryption` |
 | Decrypted data re-checked before insertion; IDs not duplicated | `test_decrypt.py`; `test_advisories.py` |
 | An unsigned `AuthnRequest` refuses an encrypted element before decryption | `test_requests.py`, `AuthnRequestPostTest.test_unsigned_encrypted_subject_is_refused`, `test_unsigned_encrypted_element_outside_subject_is_refused` |

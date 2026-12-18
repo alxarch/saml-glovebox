@@ -120,11 +120,18 @@ static void count_signature(Walk &walk) {
 // Verifies the signature of a signed element and adds its record to the message. A signature
 // that is not valid is never ignored: it refuses the message if the element is the root or
 // a top assertion, and it removes a different element.
+//
+// `plain` is true for the decrypted data of an encrypted element that no verified signature
+// covers. Its signature was counted with the encrypted element. If it is not valid, the
+// function does nothing more and returns REMOVED: the caller makes the element "not
+// decrypted".
 static ElementFate verify_own_signature(Walk &walk, xml::Node element, xml::Node signature,
-                                        bool top_assertion) {
+                                        bool top_assertion, bool plain) {
     bool is_root = element.raw == walk.root;
     std::string name = xml::clark_name(element.name());
-    count_signature(walk);
+    if (!plain) {
+        count_signature(walk);
+    }
 
     SignatureResult result;
     if (element.count(xml::DSIG.Signature) > 1) {
@@ -143,6 +150,9 @@ static ElementFate verify_own_signature(Walk &walk, xml::Node element, xml::Node
 
     const InvalidSignature *invalid = invalid_signature(result);
     if (invalid != nullptr) {
+        if (plain) {
+            return ElementFate::REMOVED;
+        }
         if (is_root || top_assertion) {
             refuse_invalid_signature(*invalid, name, walk.message.profile);
         }
@@ -206,9 +216,9 @@ static void count_encrypted_element(Walk &walk) {
 }
 
 // Decrypts an encrypted element in its place and adds it to the message. Returns false if
-// it stays encrypted: none of its children is then read. `is_signed` tells if the element
-// has a verified signature of its own.
-static bool decrypt_in_place(Walk &walk, xml::Node element, bool is_signed) {
+// it stays encrypted: none of its children is then read. `covered` tells if a verified
+// signature covers the element.
+static bool decrypt_in_place(Walk &walk, xml::Node element, bool covered) {
     // An unsigned AuthnRequest has no encrypted content that it can use. Refuse it
     // before a private key operation: fake encrypted data must not make an
     // unauthenticated caller spend the work of a decryption.
@@ -220,6 +230,12 @@ static bool decrypt_in_place(Walk &walk, xml::Node element, bool is_signed) {
     // Every recognized encrypted element counts toward the limits before its shape is
     // examined: a malformed wrapper must not make the process do unbounded work.
     count_encrypted_element(walk);
+    if (!covered) {
+        // The decrypted data must have a signature of its own: see undo_decryption. It
+        // counts here, for each answer of the decryption, so that the limit does not
+        // tell if the data was XML.
+        count_signature(walk);
+    }
     // An encrypted element has exactly one EncryptedData. Without it there is no
     // content that the process decrypted, so the element stays encrypted.
     if (element.count(xml::XENC.EncryptedData) != 1) {
@@ -229,11 +245,17 @@ static bool decrypt_in_place(Walk &walk, xml::Node element, bool is_signed) {
 
     // With the setting decryption.signed_only, only data that a verified signature
     // covers is decrypted: an attacker then cannot send changed encrypted data.
-    bool covered = walk.query_signed || walk.signed_depth > 0 || is_signed;
     bool permitted = covered || !walk.policy.decrypt_signed_only;
+    // Only an assertion can have a signature of its own. A name ID or an attribute that
+    // no signature covers stays encrypted, with no private key operation.
+    if (!covered && element.name() != xml::SAML.EncryptedAssertion) {
+        permitted = false;
+    }
     if (!permitted ||
         !decrypt_element(element.raw, walk.counts, walk.key_operations, walk.policy.decryption,
-                         {.limits = walk.policy.limits, .profile = walk.message.profile})) {
+                         {.limits = walk.policy.limits,
+                          .profile = walk.message.profile,
+                          .unauthenticated = !covered})) {
         // No key decrypts it: it can be for a different recipient. It stays encrypted.
         walk.message.not_decrypted = walk.message.not_decrypted + 1;
         return false;
@@ -243,17 +265,38 @@ static bool decrypt_in_place(Walk &walk, xml::Node element, bool is_signed) {
     return true;
 }
 
+// Makes an encrypted element that the process decrypted "not decrypted" again: its
+// decrypted data `plain` leaves the document, and the counts are those of before the
+// decryption.
+//
+// An attacker can change encrypted data that no verified signature covers. Changed data
+// that is still XML has a signature that is not valid, or none. If that had a different
+// answer than data that is not XML, the attacker could learn the plain text from many
+// changed messages (SPECIFICATION.md, section 6.7). Thus such data is in the document
+// only with a verified signature of its own, and each other case has the one answer.
+static void undo_decryption(Walk &walk, xml::Node plain, const xml::Counts &counts_before) {
+    xml::remove_node(plain.raw);
+    walk.counts = counts_before;
+    walk.message.decrypted_elements.pop_back();
+    walk.message.decrypted = walk.message.decrypted - 1;
+    walk.message.not_decrypted = walk.message.not_decrypted + 1;
+}
+
 // Verifies an element and the elements in it, in document order. `assertions_around` is the
 // number of assertions that the element is in. The function calls itself for each level of
 // elements: xml::parse stopped a document of more than MAX_ELEMENT_DEPTH levels.
 //
 // After the call, the element is still in the document only if it has a verified signature
 // of its own, or no signature of its own.
-static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around) {
+//
+// `plain` is true if the element is the decrypted data of an encrypted element that no
+// verified signature covers. Returns false, only for such an element, if it has no
+// verified signature of its own: the caller undoes the decryption.
+static bool verify_tree(Walk &walk, xml::Node element, int64_t assertions_around, bool plain) {
     // The content of the XML Signature and XML Encryption elements is not SAML.
     if (element.name().namespace_uri == xml::NS_DSIG ||
         element.name().namespace_uri == xml::NS_XENC) {
-        return;
+        return true;
     }
 
     bool is_root = element.raw == walk.root;
@@ -267,9 +310,12 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
 
     std::optional<xml::Node> signature = element.find_child(xml::DSIG.Signature);
     bool is_signed = signature.has_value();
-    if (is_signed && verify_own_signature(walk, element, signature.value(), top_assertion) ==
+    if (plain && !is_signed) {
+        return false;
+    }
+    if (is_signed && verify_own_signature(walk, element, signature.value(), top_assertion, plain) ==
                          ElementFate::REMOVED) {
-        return;
+        return !plain;
     }
 
     // The signature policy. The signature of a query string also sets root_signed.
@@ -281,15 +327,18 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     }
     if (top_assertion && !is_signed && assertion_signature_required(walk)) {
         remove_element(walk, element, SignatureReason::NOT_SIGNED);
-        return;
+        return true;
     }
 
     // An encrypted element. The signature of an element around it was verified before
     // this point, because the signature is for the encrypted data.
     bool is_encrypted = is_encrypted_element(element.raw);
-    if (is_encrypted && !decrypt_in_place(walk, element, is_signed)) {
-        return;
+    bool covered = walk.query_signed || walk.signed_depth > 0 || is_signed;
+    xml::Counts counts_before = walk.counts;
+    if (is_encrypted && !decrypt_in_place(walk, element, covered)) {
+        return true;
     }
+    bool plain_children = is_encrypted && !covered;
 
     // The same rules apply to the content, also to decrypted content. A signature of an
     // encrypted element covers its decrypted content too.
@@ -300,10 +349,14 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     walk.encrypted_depth = walk.encrypted_depth + encrypted_levels;
     // verify_tree can remove the child: the loop finds the next child before the body runs.
     for (xml::Node child : element.children()) {
-        verify_tree(walk, child, inner_assertions);
+        if (!verify_tree(walk, child, inner_assertions, plain_children)) {
+            // The decrypted data is the one child: decrypt_element examined that.
+            undo_decryption(walk, child, counts_before);
+        }
     }
     walk.encrypted_depth = walk.encrypted_depth - encrypted_levels;
     walk.signed_depth = walk.signed_depth - signed_levels;
+    return true;
 }
 
 // True if the element or an element in it has a ds:Signature child.
@@ -441,7 +494,7 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     walk.root = root.raw;
     walk.counts = counts;
     walk.query_signed = query_signed;
-    verify_tree(walk, root, 0);
+    verify_tree(walk, root, 0, false);
 
     // 8. Each assertion of the message is of the issuer whose certificates verified it.
     for (xml::Node assertion : top_assertions(message)) {
