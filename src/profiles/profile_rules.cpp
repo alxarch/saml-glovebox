@@ -673,33 +673,30 @@ void check_response(Profile profile, const VerifiedMessage &message,
     // the time from the `issue_instant` of the JSON result of its `authn_request.create`
     // call; it does not read the SAML XML. The process reads the AuthnInstant of the
     // response and compares it with that time.
-    if (profile == Profile::SAML2INT || profile == Profile::EIDAS) {
-        const ErrorRule rule =
-            profile == Profile::SAML2INT ? ErrorRule::SAML2INT_SDP_IDP07 : ErrorRule::EIDAS_IDP_07;
-        const std::optional<std::string> *since = force_authn_since_of(requirement);
-        if (since != nullptr && since->has_value()) {
-            std::optional<int64_t> boundary = parse_utc_time(since->value());
-            if (!boundary.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorDetail::FORCE_AUTHN_SINCE,
-                    .message = "force_authn_since is not a time in UTC",
-                };
-            }
-            for (xml::Node assertion : top_assertions(message)) {
-                for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
-                    std::optional<int64_t> instant =
-                        statement.attr("AuthnInstant").transform(trim).and_then(parse_utc_time);
-                    if (!instant.has_value() || instant.value() < boundary.value()) {
-                        throw Refusal{
-                            .reason = ErrorReason::CONDITION,
-                            .detail = ConditionCheck::PROFILE,
-                            .message =
-                                "an AuthnInstant is before the time that the request requires",
-                            .rule = rule,
-                            .data = ConditionErrorData{.check = ConditionCheck::PROFILE},
-                        };
-                    }
+    const ErrorRule rule =
+        profile == Profile::SAML2INT ? ErrorRule::SAML2INT_SDP_IDP07 : ErrorRule::EIDAS_IDP_07;
+    const std::optional<std::string> *since = force_authn_since_of(requirement);
+    if (since != nullptr && since->has_value()) {
+        std::optional<int64_t> boundary = parse_utc_time(since->value());
+        if (!boundary.has_value()) {
+            throw Refusal{
+                .reason = ErrorReason::INVALID_PARAMS,
+                .detail = ErrorDetail::FORCE_AUTHN_SINCE,
+                .message = "force_authn_since is not a time in UTC",
+            };
+        }
+        for (xml::Node assertion : top_assertions(message)) {
+            for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
+                std::optional<int64_t> instant =
+                    statement.attr("AuthnInstant").transform(trim).and_then(parse_utc_time);
+                if (!instant.has_value() || instant.value() < boundary.value()) {
+                    throw Refusal{
+                        .reason = ErrorReason::CONDITION,
+                        .detail = ConditionCheck::PROFILE,
+                        .message = "an AuthnInstant is before the time that the request requires",
+                        .rule = rule,
+                        .data = ConditionErrorData{.check = ConditionCheck::PROFILE},
+                    };
                 }
             }
         }

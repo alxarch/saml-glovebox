@@ -763,8 +763,6 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
     // setting, so that no response is unsigned.
     bool sign_response =
         context.response_signing != ResponseSign::ASSERTIONS || params.assertions.empty();
-    // A POST response always signs its assertions: the Web SSO profile requires it.
-    bool sign_assertions = true;
     KeyTransportAlgorithm transport = context.response_key_transport;
     Certificate encryption_certificate;
     bool has_encryption_certificate = false;
@@ -827,11 +825,10 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
     }
     xml::Doc document = xml::build_document(response, context.signing.limits);
 
-    // Order of the work: sign each assertion, encrypt it, sign the response.
-    if (sign_assertions) {
-        for (const std::string &assertion_id : assertion_ids) {
-            sign_element(document.get(), assertion_id, context.signing);
-        }
+    // Order of the work: sign each assertion, encrypt it, sign the response. A POST response
+    // always signs its assertions: the Web SSO profile requires it.
+    for (const std::string &assertion_id : assertion_ids) {
+        sign_element(document.get(), assertion_id, context.signing);
     }
     size_t encrypted_count = 0;
     if (encrypt) {
