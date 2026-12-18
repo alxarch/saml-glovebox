@@ -5,11 +5,11 @@
   </picture>
 </h1>
 
-**Contains all SAML, XML and cryptography risk in one statically linked, memory-safe,
-no-network executable.**
+**Confines SAML XML parsing, signature and encryption work to one statically linked,
+memory-safe executable with no networking code.**
 
 SAML needs an XML parser, canonicalization, XML Signature and XML Encryption, and all of
-them work on input that anyone can send. `saml-glovebox` contains that work, and the private
+them work on input that anyone can send. `saml-glovebox` does that work, with the private
 keys it needs, in a process of its own. The application exchanges JSON-RPC with it over stdin
 and stdout, and needs no XML or SAML library.
 
@@ -17,16 +17,25 @@ and stdout, and needs no XML or SAML library.
 signs and encrypts SAML messages and metadata. The caller owns the HTTP transport, the
 metadata source, replay protection, request rate, memory limits, the user interface and the
 decision to log in. [docs/assumptions-of-use.md](docs/assumptions-of-use.md) lists these
-obligations.
+obligations. Some of them are necessary for security: a deployment that misses one is not
+safe. The process defends against the message. It does not defend against a hostile
+caller.
 
 - **Statically linked.** One file for Linux on x86_64 or arm64, with xmlsec, libxml2 and
   OpenSSL in it.
-- **Memory-safe.** All the C and C++ code, also the libraries, is compiled with
-  [Fil-C](https://fil-c.org/). A memory error stops the process.
-- **No network.** No mode opens a socket. The `sp` and `idp` modes read peer metadata from
-  a directory that the application fills. The `feed` and `publish` modes write only
-  fixed content-addressed paths in a store folder that they open at start. The process creates the default metadata
-  directory if it is missing.
+- **Memory-safe.** The C++ code of the executable and the C code of its libraries are
+  compiled with [Fil-C](https://fil-c.org/). A memory error stops the process. The Fil-C
+  runtime is not: it is ordinary C, and the safety depends on it. The libraries are the
+  released sources, with one change of xmlsec that is not in a release yet
+  ([patches/](patches/README.md)).
+- **No networking code.** No mode opens a socket. libxml2 is built with no HTTP code and
+  OpenSSL with no socket code. The `sp` and `idp` modes read peer metadata from a
+  directory that the application fills. The `feed` and `publish` modes write only fixed
+  content-addressed paths in a store folder that they open at start. The process creates
+  the default metadata directory if it is missing.
+- **Not a sandbox.** The process does not restrict itself with seccomp, Landlock or
+  namespaces. No mode needs the network, and each mode reads and writes only the folders
+  that its options name, so the deployment can add a strict sandbox.
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 
