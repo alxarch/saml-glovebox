@@ -26,7 +26,14 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
-RULES_VERSION = 1
+# The rules version of the verify key. Version 2: a bundle has skipped.jsonl.
+RULES_VERSION = 2
+# What a host does for an entity that feed.verify skipped for a fault (`on_skipped` of a
+# source): publish its signed descriptor of the previous release again, or not publish it.
+SKIPPED_POLICIES = ("fallback", "drop")
+# The skip reasons that are no fault of a descriptor: the entity has no role for the
+# publication. The policy of the source does not apply to them.
+SKIPPED_OUT_OF_SCOPE = frozenset({"no_role"})
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 LOGO_PATH_RE = re.compile(r"^[0-9a-f]{64}\.png$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -77,6 +84,7 @@ class VerifiedFile(Closed):
     feed_valid_until: Optional[str] = None
     publication: Optional[PublicationInfo] = None
     skipped: dict[str, int]
+    skipped_sha256: str
     descriptors: int
     descriptors_sha256: str
 
@@ -87,6 +95,14 @@ class DescriptorLine(Closed):
     valid_until: Optional[str] = None
     roles: list[str]
     logos: list[PublishedLogo]
+
+
+class SkippedLine(Closed):
+    """One line of skipped.jsonl: a descriptor of the feed that is not in the bundle."""
+
+    entity_id: Optional[str] = None
+    reason: str
+    message: str
 
 
 class SignatureSidecar(Closed):
@@ -126,6 +142,10 @@ class Manifest(Closed):
     skipped: dict[str, int]
     signatures: list[str]
     logos: Optional[ManifestLogos] = None
+    # The entities with the signed descriptor of the previous release, not a new one:
+    # feed.verify skipped their descriptor of the feed (the policy `fallback`).
+    # `valid_until` of the manifest does not count them: each has its own in entities.jsonl.
+    carried: list[str] = []
 
 
 class ChannelIndexEntry(Closed):
@@ -167,6 +187,8 @@ class Source:
     max_stale_seconds: int
     priority: float = 0.0
     omit: list[str] = field(default_factory=list)
+    # One of SKIPPED_POLICIES: what the host does for an entity that feed.verify skipped.
+    on_skipped: str = "fallback"
 
 
 @dataclass
@@ -449,6 +471,11 @@ def parse_source(table: dict[str, Any], base: Path) -> Source:
             omit.append(item["entity_id"])
         else:
             raise HostError(f"an omit entry of {url} has no entity ID")
+    on_skipped = table.get("on_skipped", "fallback")
+    if on_skipped not in SKIPPED_POLICIES:
+        raise HostError(
+            f"on_skipped of {url} is not one of: {', '.join(SKIPPED_POLICIES)}"
+        )
     return Source(
         url=url,
         trust=trust,
@@ -458,6 +485,7 @@ def parse_source(table: dict[str, Any], base: Path) -> Source:
         max_stale_seconds=max_stale,
         priority=float(priority),
         omit=omit,
+        on_skipped=on_skipped,
     )
 
 
@@ -658,6 +686,8 @@ class VerifiedBody:
     descriptors: list[DescriptorLine]
     out: str
     newest: bool = True
+    # The descriptors of the feed that are not in the bundle.
+    skipped: list[SkippedLine] = field(default_factory=list)
 
 
 def load_verified_bundle(
@@ -677,6 +707,18 @@ def load_verified_bundle(
         DescriptorLine.model_validate(item)
         for item in read_jsonl(directory / "descriptors.jsonl")
     ]
+    # The skipped entities decide what the host publishes: the file must be the one that
+    # verified.json names.
+    try:
+        skipped_bytes = (directory / "skipped.jsonl").read_bytes()
+    except OSError as error:
+        raise HostError(f"cannot read skipped.jsonl: {directory}") from error
+    if sha256_hex(skipped_bytes) != verified.skipped_sha256:
+        raise HostError(f"skipped.jsonl is not the file of verified.json: {directory}")
+    skipped = [
+        SkippedLine.model_validate(item)
+        for item in read_jsonl(directory / "skipped.jsonl")
+    ]
     return VerifiedBody(
         source=source,
         body_sha256=body_hash,
@@ -685,7 +727,31 @@ def load_verified_bundle(
         verified=verified,
         descriptors=descriptors,
         out=relative,
+        skipped=skipped,
     )
+
+
+def report_skipped(body: VerifiedBody) -> list[SkippedLine]:
+    """Log each skipped entity of a body, and return those with a fault.
+
+    No skipped entity is silent. An entity with a fault (each reason that is not in
+    SKIPPED_OUT_OF_SCOPE) gets the policy `on_skipped` of its source from the publisher.
+    """
+    faults: list[SkippedLine] = []
+    for line in body.skipped:
+        fault = line.reason not in SKIPPED_OUT_OF_SCOPE
+        log_event(
+            "entity_skipped",
+            url=body.source.url,
+            body=body.body_sha256,
+            entity_id=line.entity_id,
+            reason=line.reason,
+            message=line.message,
+            fault=fault,
+        )
+        if fault:
+            faults.append(line)
+    return faults
 
 
 def verify_document_matches(verified: VerifiedFile, source: Source) -> bool:

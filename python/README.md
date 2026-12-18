@@ -172,6 +172,12 @@ uv run python/scripts/images.py images --config publish.toml
 `prepare.py` runs `fetch` and `verify`, or either subcommand. It writes the sources of
 its channels, with their pinned certificates, to the settings file of a keyless
 `feed jsonrpc` pool for `feed.verify` and has no publisher key settings.
+A source of a channel has the setting `on_skipped`: what the host does when
+`feed.verify` skipped an entity of the body for a fault (`skipped.jsonl` of the bundle).
+`fallback`, the default, copies its signed descriptor from the previous release of the
+channel, as it is: the entity stays published for the signed validity at most. `drop`
+does not publish the entity. The other entities are those of the new body.
+Each skipped entity is a log line (`entity_skipped`).
 `publish.py` starts only `publish jsonrpc` processes, one pool for each assets base URL
 of its channels, with the publisher key, the CAS and the publisher policy as settings.
 The key type and the computed profiles give the signature method; a `signature_method`

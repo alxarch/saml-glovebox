@@ -177,16 +177,25 @@ struct FeedStage {
     FileDescriptor directory;
     FileDescriptor descriptors;
     std::map<std::string, int64_t> skipped;
+    // The lines of skipped.jsonl: one for each skipped descriptor.
+    std::string skipped_lines;
+    int64_t skipped_count = 0;
     std::map<std::string, std::string> logo_sources;
     std::string descriptors_lines;
     int64_t descriptor_count = 0;
     std::optional<PublicationInfoParams> publication;
 };
 
-// The reason to skip a descriptor of the feed, or "". Sets `valid_limit` to the earliest of
-// its own validUntil and those of the groups around it.
-static std::string skip_reason(const xml::FeedEntity &item,
-                               std::optional<std::string> &valid_limit) {
+// The cause to skip a descriptor of the feed.
+struct SkipCause {
+    std::string reason;
+    std::string message;
+};
+
+// The cause to skip a descriptor of the feed before the metadata reader, or nothing. Sets
+// `valid_limit` to the earliest of its own validUntil and those of the groups around it.
+static std::optional<SkipCause> skip_cause(const xml::FeedEntity &item,
+                                           std::optional<std::string> &valid_limit) {
     for (const std::string &text : item.group_valid_until) {
         if (!parse_utc_time(text).has_value()) {
             throw malformed_error(ErrorDetail::VALID_UNTIL,
@@ -194,35 +203,59 @@ static std::string skip_reason(const xml::FeedEntity &item,
         }
         valid_limit = earliest_time(valid_limit, text);
     }
-    std::string reason;
+    bool own_valid_until = true;
     std::optional<std::string> own =
         xml::root_of(item.document.get()).attr("validUntil").transform(trim).transform(copy_text);
     if (own.has_value()) {
         if (parse_utc_time(own.value()).has_value()) {
             valid_limit = earliest_time(valid_limit, own.value());
         } else {
-            reason = "valid_until";
+            own_valid_until = false;
         }
     }
     if (item.entity_id.empty()) {
-        reason = "no_entity_id";
-    } else if (item.entity_id.size() > MAX_ENTITY_ID_BYTES) {
-        reason = "entity_id_too_long";
-    } else if (roles_of(item.document.get()).empty()) {
-        reason = "no_role";
-    } else if (item.prefix_changed) {
-        reason = "prefix";
+        return SkipCause{"no_entity_id", "the descriptor has no entityID"};
     }
-    return reason;
+    if (item.entity_id.size() > MAX_ENTITY_ID_BYTES) {
+        return SkipCause{"entity_id_too_long", "the entityID of the descriptor is too long"};
+    }
+    if (roles_of(item.document.get()).empty()) {
+        return SkipCause{"no_role", "the descriptor has no IdP or SP role descriptor"};
+    }
+    if (item.prefix_changed) {
+        return SkipCause{"prefix",
+                         "the descriptor cannot keep its namespace prefixes outside the feed"};
+    }
+    if (!own_valid_until) {
+        return SkipCause{"valid_until", "the validUntil of the descriptor is not a time in UTC"};
+    }
+    return std::nullopt;
+}
+
+// Adds a descriptor of the feed that is not in the bundle to the lines of skipped.jsonl
+// and to the counts. No descriptor leaves the bundle with no line: the host decides what
+// it does for the entity.
+static void skip_descriptor(FeedStage &stage, const xml::FeedEntity &item, const SkipCause &cause) {
+    std::optional<std::string> entity_id;
+    if (!item.entity_id.empty() && item.entity_id.size() <= MAX_ENTITY_ID_BYTES) {
+        entity_id = item.entity_id;
+    }
+    stage.skipped[cause.reason] = stage.skipped[cause.reason] + 1;
+    stage.skipped_count = stage.skipped_count + 1;
+    stage.skipped_lines += json::encode_publication_skipped_line(
+        {.entity_id = entity_id, .reason = cause.reason, .message = cause.message});
 }
 
 // Writes one descriptor of the feed to the stage: its XML with the validUntil that it
-// inherits (change 3 of section 13.5.7), its facts and its line.
+// inherits (change 3 of section 13.5.7), its facts and its line. A descriptor that the
+// metadata reader refuses as malformed is skipped, and the feed is not refused: one
+// entity cannot stop the other entities of the feed. A different refusal, for example a
+// limit, stops the feed.
 static void stage_descriptor(FeedStage &stage, xml::FeedEntity &item) {
     std::optional<std::string> valid_limit;
-    std::string reason = skip_reason(item, valid_limit);
-    if (!reason.empty()) {
-        stage.skipped[reason] = stage.skipped[reason] + 1;
+    std::optional<SkipCause> cause = skip_cause(item, valid_limit);
+    if (cause.has_value()) {
+        skip_descriptor(stage, item, cause.value());
         return;
     }
     if (valid_limit.has_value()) {
@@ -230,14 +263,25 @@ static void stage_descriptor(FeedStage &stage, xml::FeedEntity &item) {
     }
     std::string bytes = serialize(item.document.get());
     std::string descriptor_hash = sha256_hex(bytes);
-    if (!store_entry_exists(stage.descriptors.value, descriptor_hash + ".xml")) {
+    // The same bytes are in the stage with their facts already: the reader accepted them.
+    if (!store_entry_exists(stage.descriptors.value, descriptor_hash + ".json")) {
+        std::string facts_text;
+        try {
+            facts_text = json::encode_entity_file(
+                entity_facts(xml::root_of(item.document.get()), item.entity_id));
+        } catch (const Refusal &refusal) {
+            if (refusal.reason != ErrorReason::MALFORMED) {
+                throw;
+            }
+            skip_descriptor(stage, item,
+                            {.reason = std::string(refusal_detail_text(refusal.detail)),
+                             .message = refusal.message});
+            return;
+        }
         write_new_store_file(stage.descriptors.value,
                              {.name = descriptor_hash + ".xml", .bytes = bytes});
-    }
-    if (!store_entry_exists(stage.descriptors.value, descriptor_hash + ".json")) {
-        EntityFacts facts = entity_facts(xml::root_of(item.document.get()), item.entity_id);
-        write_new_store_file(stage.descriptors.value, {.name = descriptor_hash + ".json",
-                                                       .bytes = json::encode_entity_file(facts)});
+        write_new_store_file(stage.descriptors.value,
+                             {.name = descriptor_hash + ".json", .bytes = facts_text});
     }
     std::vector<PublishedLogo> logos = logo_entries_of(item.document.get());
     for (const PublishedLogo &logo : logos) {
@@ -296,6 +340,8 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
         std::string descriptors_sha256 = sha256_hex(stage.descriptors_lines);
         write_store_file_atomically(
             stage.directory.value, {.name = "descriptors.jsonl", .bytes = stage.descriptors_lines});
+        write_store_file_atomically(stage.directory.value,
+                                    {.name = "skipped.jsonl", .bytes = stage.skipped_lines});
         write_store_file_atomically(
             stage.directory.value,
             {.name = "logos.jsonl",
@@ -307,6 +353,7 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
             .feed_valid_until = feed_valid_until,
             .publication = stage.publication,
             .skipped = stage.skipped,
+            .skipped_sha256 = sha256_hex(stage.skipped_lines),
             .descriptor_count = stage.descriptor_count,
             .descriptors_sha256 = descriptors_sha256,
         });
@@ -335,6 +382,7 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
             .out = relative_out,
             .descriptor_count = stage.descriptor_count,
             .descriptors_sha256 = descriptors_sha256,
+            .skipped_count = stage.skipped_count,
             .verified_sha256 = sha256_hex(verified_text),
             .feed_valid_until = feed_valid_until,
         };

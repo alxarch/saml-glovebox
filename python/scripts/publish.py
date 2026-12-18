@@ -59,6 +59,7 @@ from saml_glovebox.publication import (
     parse_utc,
     read_json,
     read_jsonl,
+    report_skipped,
     require_int,
     sha1_hex,
     sha256_hex,
@@ -303,11 +304,138 @@ def select_descriptors(
     return best, skipped
 
 
-def selection_digest(selected: dict[str, Selected]) -> str:
-    lines = [
-        f"{entity_id}\t{selected[entity_id].descriptor_hash}\n"
-        for entity_id in sorted(selected)
+@dataclass
+class Carried:
+    """An entity with the signed descriptor of the previous release of the channel."""
+
+    entity_id: str
+    descriptor_hash: str
+    source_index: int
+    sidecar: SignatureSidecar
+    signed: bytes
+    out: str
+
+
+def previous_entity(
+    settings: Settings,
+    channel: Channel,
+    previous: Manifest | None,
+    entity_id: str,
+    url: str,
+    now: datetime,
+) -> Carried | str:
+    """The signed descriptor of an entity in the previous release of the channel, or the
+    reason that the release has none to publish again. The file is not signed again: it
+    keeps its validUntil, so an entity is carried for the signed validity at most."""
+    if previous is None:
+        return "the channel has no previous release"
+    release = settings.out / channel.name / "manifests" / previous.manifest_id
+    try:
+        lines = read_jsonl(release / "entities.jsonl")
+    except HostError:
+        return "the previous release has no entities.jsonl"
+    line = next(
+        (
+            item
+            for item in lines
+            if isinstance(item, list) and len(item) == 6 and item[0] == entity_id
+        ),
+        None,
+    )
+    if line is None:
+        return "the previous release does not have the entity"
+    _, source_index, descriptor_hash, valid_until, _, _ = line
+    sources = previous.sources
+    if (
+        not isinstance(source_index, int)
+        or not 0 <= source_index < len(sources)
+        or sources[source_index].url != url
+    ):
+        return "the previous release has the entity from a different source"
+    outs = [
+        out
+        for out in previous.signatures
+        if out.startswith(f"signatures/{descriptor_hash}/")
     ]
+    if len(outs) != 1:
+        return "the previous release does not name the signature of the entity"
+    try:
+        sidecar = SignatureSidecar.model_validate(
+            read_json(settings.cas / outs[0] / "result.json")
+        )
+        signed = (release / "entities" / f"{sha1_hex(entity_id)}.xml").read_bytes()
+    except (OSError, ValueError):
+        return "the signed descriptor of the previous release cannot be read"
+    if (
+        sha256_hex(signed) != sidecar.signed_sha256
+        or sidecar.valid_until != valid_until
+    ):
+        return "the signed descriptor of the previous release is not the signed one"
+    if parse_utc(sidecar.valid_until) <= now:
+        return "the signed descriptor of the previous release is expired"
+    return Carried(entity_id, descriptor_hash, 0, sidecar, signed, outs[0])
+
+
+def carry_over(
+    settings: Settings,
+    channel: Channel,
+    selected: dict[str, Selected],
+    verified: dict[str, VerifiedBody],
+    now: datetime,
+) -> dict[str, Carried]:
+    """The entities that feed.verify skipped for a fault and that keep their signed
+    descriptor of the previous release (`on_skipped = "fallback"` of the source).
+
+    The feed did not remove such an entity: its new descriptor has a fault. Each one gets
+    a log line with the decision: `entity_carried` or `entity_dropped`.
+    """
+    carried: dict[str, Carried] = {}
+    previous = current_manifest(settings, channel)
+    for index, channel_source in enumerate(channel.sources):
+        body = verified.get(channel_source.url)
+        if body is None:
+            continue
+        for line in report_skipped(body):
+            entity_id = line.entity_id
+            if (
+                entity_id is None
+                or entity_id in selected
+                or entity_id in carried
+                or entity_id in channel_source.omit
+            ):
+                continue
+            found: Carried | str = "on_skipped of the source is drop"
+            if channel_source.on_skipped == "fallback":
+                found = previous_entity(
+                    settings, channel, previous, entity_id, channel_source.url, now
+                )
+            if isinstance(found, str):
+                log_event(
+                    "entity_dropped",
+                    channel=channel.name,
+                    url=channel_source.url,
+                    entity_id=entity_id,
+                    reason=found,
+                )
+                continue
+            found.source_index = index
+            carried[entity_id] = found
+            log_event(
+                "entity_carried",
+                channel=channel.name,
+                url=channel_source.url,
+                entity_id=entity_id,
+                valid_until=found.sidecar.valid_until,
+            )
+    return carried
+
+
+def selection_digest(selected: dict[str, Selected], carried: dict[str, Carried]) -> str:
+    hashes = {entity_id: item.descriptor_hash for entity_id, item in selected.items()}
+    hashes.update(
+        {entity_id: item.descriptor_hash for entity_id, item in carried.items()}
+    )
+    lines = [f"{entity_id}\t{hashes[entity_id]}\n" for entity_id in sorted(hashes)]
     return sha256_hex("".join(lines).encode())
 
 
@@ -393,13 +521,14 @@ def channel_is_current(
     settings: Settings,
     channel: Channel,
     selected: dict[str, Selected],
+    carried: dict[str, Carried],
     verified: dict[str, VerifiedBody],
     manifest: Manifest,
     signing_inputs: dict[str, Any],
     now: datetime,
 ) -> bool:
     renew_at = now + timedelta(seconds=settings.republish_before_seconds)
-    if manifest.digest != selection_digest(selected):
+    if manifest.digest != selection_digest(selected, carried):
         return False
     if manifest.signing_inputs != signing_inputs:
         return False
@@ -435,7 +564,7 @@ def channel_is_current(
         json_files = sum(1 for item in entities.iterdir() if item.suffix == ".json")
     except OSError:
         return False
-    return xml_files == json_files == len(selected)
+    return xml_files == json_files == len(selected) + len(carried)
 
 
 def clean_manifests(settings: Settings, channel: Channel, current_id: str) -> None:
@@ -459,18 +588,20 @@ def write_release(
     settings: Settings,
     channel: Channel,
     selected: dict[str, Selected],
+    carried: dict[str, Carried],
     skipped: dict[str, int],
     verified_bodies: dict[str, VerifiedBody],
     now: datetime,
     pool: RpcPool,
 ) -> bool:
     key, signing_inputs = inputs_key(settings)
-    digest = selection_digest(selected)
+    digest = selection_digest(selected, carried)
     current = current_manifest(settings, channel)
     if current is not None and channel_is_current(
         settings,
         channel,
         selected,
+        carried,
         verified_bodies,
         current,
         signing_inputs,
@@ -524,13 +655,33 @@ def write_release(
     with ThreadPoolExecutor(max_workers=settings.workers) as executor:
         results = list(executor.map(sign_one, entity_ids))
     signatures: list[str] = []
+    # A new signature for each selected descriptor, and the signed file of the previous
+    # release, as it is, for each carried entity.
+    written: dict[str, tuple[int, str, SignatureSidecar, bytes, str]] = {}
     for entity_id, (sidecar, signed, out) in zip(entity_ids, results):
         item = selected[entity_id]
+        written[entity_id] = (
+            item.source_index,
+            item.descriptor_hash,
+            sidecar,
+            signed,
+            out,
+        )
+        manifest_valid = min(manifest_valid, parse_utc(sidecar.valid_until))
+    for entity_id, kept in carried.items():
+        written[entity_id] = (
+            kept.source_index,
+            kept.descriptor_hash,
+            kept.sidecar,
+            kept.signed,
+            kept.out,
+        )
+    for entity_id in sorted(written):
+        source_index, descriptor_hash, sidecar, signed, out = written[entity_id]
         signatures.append(out)
         name = sha1_hex(entity_id)
         (entities_dir / f"{name}.xml").write_bytes(signed)
         write_json(entities_dir / f"{name}.json", sidecar.facts)
-        manifest_valid = min(manifest_valid, parse_utc(sidecar.valid_until))
         has_logo = False
         for logo in sidecar.logos:
             logos[logo.path] = logo.text
@@ -538,8 +689,8 @@ def write_release(
         entity_lines.append(
             [
                 entity_id,
-                item.source_index,
-                item.descriptor_hash,
+                source_index,
+                descriptor_hash,
                 sidecar.valid_until,
                 (
                     sidecar.removed_publication.model_dump(mode="json")
@@ -569,6 +720,7 @@ def write_release(
             if channel.assets_base_url is not None
             else None
         ),
+        carried=sorted(carried),
     )
     write_json(temporary / "manifest.json", manifest)
     final = manifests / manifest_id
@@ -706,6 +858,7 @@ def publish_all(settings: Settings, channels: ChannelConfig, now: datetime) -> i
             if selected is None:
                 status = 4
                 continue
+            carried = carry_over(settings, channel, selected, verified, now)
             channel_dir = settings.out / channel.name
             channel_dir.mkdir(parents=True, exist_ok=True)
             with (channel_dir / ".lock").open("a+") as lock_file:
@@ -715,6 +868,7 @@ def publish_all(settings: Settings, channels: ChannelConfig, now: datetime) -> i
                         settings,
                         channel,
                         selected,
+                        carried,
                         skipped,
                         verified,
                         now,

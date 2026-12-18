@@ -172,6 +172,7 @@ std::string encode_feed_verify_result(const std::string &id, const FeedVerifyRes
     put_text(doc, value, "out", result.out);
     put_integer(doc, value, "descriptor_count", result.descriptor_count);
     put_text(doc, value, "descriptors_sha256", result.descriptors_sha256);
+    put_integer(doc, value, "skipped_count", result.skipped_count);
     put_text(doc, value, "verified_sha256", result.verified_sha256);
     put_text_or_null(doc, value, "feed_valid_until", result.feed_valid_until);
     return result_response(doc, id, value);
@@ -217,6 +218,7 @@ std::string encode_publication_verified(const VerifiedFile &verified) {
         yyjson_mut_obj_add(skipped_value, text_value(doc, reason), yyjson_mut_int(doc, count));
     }
     put_value(doc, value, "skipped", skipped_value);
+    put_text(doc, value, "skipped_sha256", verified.skipped_sha256);
     put_integer(doc, value, "descriptors", verified.descriptor_count);
     put_text(doc, value, "descriptors_sha256", verified.descriptors_sha256);
     return write_compact(doc, value, YYJSON_WRITE_PRETTY_TWO_SPACES) + "\n";
@@ -254,11 +256,23 @@ std::string encode_publication_descriptor_line(const DescriptorLine &line) {
     return write_compact(doc, object) + "\n";
 }
 
+std::string encode_publication_skipped_line(const SkippedLine &line) {
+    MutDoc holder = new_document();
+    yyjson_mut_doc *doc = holder.get();
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text_or_null(doc, object, "entity_id", line.entity_id);
+    put_text(doc, object, "reason", line.reason);
+    put_text(doc, object, "message", line.message);
+    return write_compact(doc, object) + "\n";
+}
+
 std::string canonical_verify_key(const std::string &url, const PublicationTrust &trust) {
     MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
     yyjson_mut_val *root = yyjson_mut_obj(doc);
-    put_integer(doc, root, "rules_version", 1);
+    // Version 2: a bundle has skipped.jsonl, and a descriptor that the metadata reader
+    // refuses is a line of it. A bundle of version 1 is not used again.
+    put_integer(doc, root, "rules_version", 2);
     yyjson_mut_val *trust_value = yyjson_mut_obj(doc);
     put_texts(doc, trust_value, "certificate_sha256", trust.certificate_sha256);
     put_text(doc, trust_value, "mode", trust_mode(trust));

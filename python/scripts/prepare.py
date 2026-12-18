@@ -49,6 +49,7 @@ from saml_glovebox.publication import (
     parse_utc,
     public_host,
     read_json,
+    report_skipped,
     require_int,
     sha256_hex,
     source_directory,
@@ -447,6 +448,8 @@ def verify_source(
                 body=candidate["sha256"],
                 confirmed_at=utc_text(candidate["confirmed_at"]),
             )
+        # The publisher decides what it does for a skipped entity: the log has each one.
+        report_skipped(loaded)
         return loaded
     log_event("feed_not_verified", url=source.url)
     return None
