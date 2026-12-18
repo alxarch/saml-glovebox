@@ -157,11 +157,7 @@ static std::string write_compact(yyjson_mut_doc *doc, yyjson_mut_val *root,
                                  yyjson_write_flag flags = 0) {
     std::optional<std::string> text = write_document(doc, root, flags);
     if (!text.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::JSON,
-            .message = "a JSON file cannot be written",
-        };
+        throw internal_error(ErrorDetail::JSON, "a JSON file cannot be written");
     }
     return text.value();
 }
@@ -307,11 +303,7 @@ std::string canonical_sign_inputs(const SignInputs &inputs) {
 
 // An internal error for a verified.json that feed.verify did not write.
 static Refusal bad_bundle(const std::string &message) {
-    return Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::JSON,
-        .message = "verified.json of the bundle " + message,
-    };
+    return internal_error(ErrorDetail::JSON, "verified.json of the bundle " + message);
 }
 
 // The nullable text member `name` of a publication object of verified.json.

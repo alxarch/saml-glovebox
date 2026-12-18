@@ -35,32 +35,21 @@ static int64_t self_metadata_valid_until(int64_t now, int64_t period) {
         std::optional<int64_t> start = parse_utc_time(certificate.not_before);
         std::optional<int64_t> end = parse_utc_time(certificate.not_after);
         if (!start.has_value() || !end.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::CERTIFICATE,
-                .message = "a certificate of the descriptor has no time",
-            };
+            throw internal_error(ErrorDetail::CERTIFICATE,
+                                 "a certificate of the descriptor has no time");
         }
         if (now < start.value() || now > end.value()) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::CERTIFICATE,
-                .message = "descriptor-CERT-03: the certificate with the SHA-256 " +
-                           certificate.sha256 + " is not valid at this time",
-                .rule = ErrorRule::DESCRIPTOR_CERT_03,
-            };
+            throw internal_error(ErrorDetail::CERTIFICATE, ErrorRule::DESCRIPTOR_CERT_03,
+                                 "descriptor-CERT-03: the certificate with the SHA-256 " +
+                                     certificate.sha256 + " is not valid at this time");
         }
         if (end.value() < valid_until) {
             valid_until = end.value();
         }
     }
     if (valid_until <= now) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::VALID_UNTIL,
-            .message = "descriptor-ISSUE-01: validUntil is not after the present time",
-            .rule = ErrorRule::DESCRIPTOR_ISSUE_01,
-        };
+        throw internal_error(ErrorDetail::VALID_UNTIL, ErrorRule::DESCRIPTOR_ISSUE_01,
+                             "descriptor-ISSUE-01: validUntil is not after the present time");
     }
     return valid_until;
 }
@@ -71,12 +60,8 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
     // descriptor-SELF-01: the strict reader gives the descriptor and the issuance data again.
     std::optional<std::string> problem = descriptor_self_problem(xml, resolved, issuance);
     if (problem.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::DESCRIPTOR,
-            .message = "descriptor-SELF-01: " + problem.value(),
-            .rule = ErrorRule::DESCRIPTOR_SELF_01,
-        };
+        throw internal_error(ErrorDetail::DESCRIPTOR, ErrorRule::DESCRIPTOR_SELF_01,
+                             "descriptor-SELF-01: " + problem.value());
     }
 
     // The signature verifies with the signing certificate, with the rules for a signature of
@@ -93,11 +78,8 @@ void check_own_metadata(const std::string &xml, const SamlDescriptor &resolved,
                                       .certificates = certificates,
                                       .limits = limits,
                                   }))) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::OWN_SIGNATURE,
-            .message = "the process cannot verify its own signature",
-        };
+        throw internal_error(ErrorDetail::OWN_SIGNATURE,
+                             "the process cannot verify its own signature");
     }
 }
 

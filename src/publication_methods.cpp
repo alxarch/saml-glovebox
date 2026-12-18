@@ -88,11 +88,8 @@ static const PublicationTrust &source_trust(const FeedVerifyParams &params,
                                             const FeedContext &context) {
     auto found = context.sources.find(params.url);
     if (found == context.sources.end()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::NOT_PERMITTED,
-            .message = "the url is not a feed source of the settings of the process",
-        };
+        throw invalid_params(ErrorDetail::NOT_PERMITTED,
+                             "the url is not a feed source of the settings of the process");
     }
     return found->second;
 }
@@ -101,12 +98,10 @@ static const PublicationTrust &source_trust(const FeedVerifyParams &params,
 static FileDescriptor open_feed_input(const FeedContext &context, const std::string &name) {
     FileDescriptor file;
     if (open_file_beneath(context.input_dir, name, file) != FolderOpen::OK) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::READ,
-            .message = "the input is not a regular file that can be read beneath the feed input "
-                       "folder",
-        };
+        throw internal_error(
+            ErrorDetail::READ,
+            "the input is not a regular file that can be read beneath the feed input "
+            "folder");
     }
     return file;
 }
@@ -120,21 +115,16 @@ static std::optional<std::string> verify_feed_pass(const PublicationTrust &trust
     hash = feed.sha256;
     xml::Node root = xml::root_of(feed.document.get());
     if (root.name() != xml::MD.EntitiesDescriptor && root.name() != xml::MD.EntityDescriptor) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ROOT,
-            .message = "the root of the feed is not md:EntitiesDescriptor or md:EntityDescriptor",
-        };
+        throw malformed_error(
+            ErrorDetail::ROOT,
+            "the root of the feed is not md:EntitiesDescriptor or md:EntityDescriptor");
     }
     if (trust.signature) {
         xml::register_ids(feed.document.get());
         std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
         if (!signature.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::SIGNATURE,
-                .detail = ErrorDetail::MISSING,
-                .message = "the root of the feed has no one signature",
-            };
+            throw signature_error(ErrorDetail::MISSING,
+                                  "the root of the feed has no one signature");
         }
         SigningCertificates certificates = prepare_certificates(trust.certificates);
         SignatureResult result = verify_signature({
@@ -145,30 +135,21 @@ static std::optional<std::string> verify_feed_pass(const PublicationTrust &trust
             .limits = limits,
         });
         if (!is_valid_signature(result)) {
-            throw Refusal{
-                .reason = ErrorReason::SIGNATURE,
-                .detail = ErrorDetail::INVALID,
-                .message = "the signature of the feed is not valid with a pinned certificate",
-            };
+            throw signature_error(
+                ErrorDetail::INVALID,
+                "the signature of the feed is not valid with a pinned certificate");
         }
     }
     std::optional<std::string> text = root.attr("validUntil").transform(trim).transform(copy_text);
     std::optional<std::string> valid_until;
     if (text.has_value()) {
         if (!parse_utc_time(text.value()).has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::VALID_UNTIL,
-                .message = "the validUntil of the feed is not a time in UTC",
-            };
+            throw malformed_error(ErrorDetail::VALID_UNTIL,
+                                  "the validUntil of the feed is not a time in UTC");
         }
         valid_until = text.value();
     } else if (trust.require_valid_until) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::VALID_UNTIL,
-            .message = "the feed has no validUntil",
-        };
+        throw malformed_error(ErrorDetail::VALID_UNTIL, "the feed has no validUntil");
     }
     feed.document.reset();
     return valid_until;
@@ -208,11 +189,8 @@ static std::string skip_reason(const xml::FeedEntity &item,
                                std::optional<std::string> &valid_limit) {
     for (const std::string &text : item.group_valid_until) {
         if (!parse_utc_time(text).has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::VALID_UNTIL,
-                .message = "a validUntil of the feed is not a time in UTC",
-            };
+            throw malformed_error(ErrorDetail::VALID_UNTIL,
+                                  "a validUntil of the feed is not a time in UTC");
         }
         valid_limit = earliest_time(valid_limit, text);
     }
@@ -312,11 +290,8 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
         std::string final_hash =
             stage_descriptors(stage, open_feed_input(context, params.input), context.limits);
         if (final_hash != body_hash) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::BODY_CHANGED,
-                .message = "the body changed between the two passes",
-            };
+            throw malformed_error(ErrorDetail::BODY_CHANGED,
+                                  "the body changed between the two passes");
         }
         std::string descriptors_sha256 = sha256_hex(stage.descriptors_lines);
         write_store_file_atomically(
@@ -373,11 +348,7 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
 
 // A refusal for an entry of the store that the request names and that is not there.
 static Refusal missing_store_entry(const std::string &what) {
-    return Refusal{
-        .reason = ErrorReason::INVALID_PARAMS,
-        .detail = ErrorDetail::MISSING,
-        .message = "the store has no " + what,
-    };
+    return invalid_params(ErrorDetail::MISSING, "the store has no " + what);
 }
 
 // The MDRPI values of the request with the publisher of the settings. The request has the
@@ -387,12 +358,10 @@ static std::optional<MdrpiParams> mdrpi_of(const DescriptorSignParams &params,
     bool has_values = params.publication_id.has_value() || params.creation_instant.has_value();
     if (!context.mdrpi_publisher.has_value()) {
         if (has_values) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::NOT_PERMITTED,
-                .message = "the process has no mdrpi.publisher: a request has no publication_id "
-                           "and no creation_instant",
-            };
+            throw invalid_params(
+                ErrorDetail::NOT_PERMITTED,
+                "the process has no mdrpi.publisher: a request has no publication_id "
+                "and no creation_instant");
         }
         return std::nullopt;
     }
@@ -419,11 +388,8 @@ static std::string effective_valid_until(const DescriptorSignParams &params,
     std::optional<int64_t> not_before = parse_utc_time(context.certificate.not_before);
     std::optional<int64_t> not_after = parse_utc_time(context.certificate.not_after);
     if (!not_before.has_value() || !not_after.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::CERTIFICATE,
-            .message = "the publisher certificate has no validity time",
-        };
+        throw malformed_error(ErrorDetail::CERTIFICATE,
+                              "the publisher certificate has no validity time");
     }
     if (params.now < not_before.value() || params.now >= not_after.value()) {
         throw Refusal{
@@ -456,18 +422,11 @@ static std::string read_store_descriptor(const DescriptorSignParams &params,
     }
     std::optional<std::string> bytes = read_store_file(context.store, name, MAX_METADATA_BYTES);
     if (!bytes.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::DESCRIPTOR_TOO_LARGE,
-            .message = "the descriptor is larger than 1 MiB",
-        };
+        throw limit_error(ErrorDetail::DESCRIPTOR_TOO_LARGE, "the descriptor is larger than 1 MiB");
     }
     if (sha256_hex(bytes.value()) != params.descriptor_sha256) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::DESCRIPTOR_HASH,
-            .message = "the descriptor of the store does not have its content address",
-        };
+        throw internal_error(ErrorDetail::DESCRIPTOR_HASH,
+                             "the descriptor of the store does not have its content address");
     }
     return bytes.value();
 }
@@ -551,11 +510,8 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
     }
     VerifiedBundle verified = json::decode_verified_bundle(verified_text.value());
     if (verified.body_sha256 != params.body_sha256) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::BODY_HASH,
-            .message = "verified.json of the bundle names another body",
-        };
+        throw internal_error(ErrorDetail::BODY_HASH,
+                             "verified.json of the bundle names another body");
     }
     inputs.feed_publication = verified.publication;
     std::string input = read_store_descriptor(params, context, bundle);
@@ -564,22 +520,15 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
     xml::Node root = xml::root_of(document.get());
     std::string entity_id = root.attr("entityID").transform(trim).transform(copy_text).value_or("");
     if (entity_id.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ENTITY_ID,
-            .message = "the descriptor has no entityID",
-        };
+        throw malformed_error(ErrorDetail::ENTITY_ID, "the descriptor has no entityID");
     }
     std::optional<int64_t> descriptor_valid_until;
     std::optional<std::string> own = root.attr("validUntil").transform(trim).transform(copy_text);
     if (own.has_value()) {
         descriptor_valid_until = parse_utc_time(own.value());
         if (!descriptor_valid_until.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::VALID_UNTIL,
-                .message = "the validUntil of the descriptor is not a time in UTC",
-            };
+            throw malformed_error(ErrorDetail::VALID_UNTIL,
+                                  "the validUntil of the descriptor is not a time in UTC");
         }
     }
     inputs.valid_until = effective_valid_until(params, context, descriptor_valid_until);

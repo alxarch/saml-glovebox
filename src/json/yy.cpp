@@ -164,11 +164,7 @@ std::string result_response(yyjson_mut_doc *doc, const std::string &id, yyjson_m
     put_value(doc, response, "result", result);
     std::optional<std::string> line = write_document(doc, response);
     if (!line.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::RESPONSE,
-            .message = "the response cannot be written as JSON",
-        };
+        throw internal_error(ErrorDetail::RESPONSE, "the response cannot be written as JSON");
     }
     return line.value();
 }

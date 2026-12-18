@@ -416,6 +416,23 @@ A parameter struct names one operation or one group of values that belong togeth
 not carry the whole process state or unrelated settings. A function takes only the values
 that it reads or changes. A result with more than one value is a struct.
 
+## Refusals
+
+`src/refusal.hpp` has a function for each common kind of `Refusal`. The function returns it,
+and the caller throws it, so that the reader sees on one line that the code stops there:
+
+```cpp
+throw malformed_error(ErrorDetail::NUMBER, "an attribute is not a whole number");
+throw condition_error(ConditionCheck::ID, "an element has no correct ID");
+throw metadata_error({.cause = MetadataCause::NO_ENDPOINT, .entity = entity_id, .path = path},
+                     "the metadata of the entity has no endpoint for the binding");
+```
+
+The name gives the reason of the error. A check or a cause that is in the detail and in the
+data of the error is written once. `Refusal` is `[[nodiscard]]`: the compiler stops if a call
+has no `throw`. A kind that only one or two places have is a struct literal, `Refusal{...}`. A
+refusal that a file makes many times can have a `static` function of its own there.
+
 ## XML elements
 
 `src/xml/xml.hpp` has `xml::Node`: one element of a parsed document. The code out of
@@ -497,7 +514,7 @@ The method names tell what a method does:
 | `expect_text()`, `expect_texts(X)` | the text of an element that has only text | If it has an element in it |
 | `attr("ID")`, `attr(NS_XSI, "type")` | the value of an attribute, or nothing | Never |
 
-A method whose name starts with `expect_` throws a Refusal (`malformed`): a search for
+A method whose name starts with `expect_` throws a Refusal (`malformed_error`): a search for
 `expect_` finds each place where the shape of the XML refuses a message. The value of an
 attribute takes the methods of `std::optional`: `.value_or("")` for "" when it is absent,
 `.transform(trim)` for no white space around it.

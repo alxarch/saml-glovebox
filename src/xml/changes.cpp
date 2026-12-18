@@ -19,11 +19,7 @@ xmlNode *ensure_extensions(xmlDoc *document) {
     }
     xmlNode *extensions = xmlNewDocNode(document, root.raw->ns, BAD_CAST "Extensions", nullptr);
     if (extensions == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::EXTENSIONS,
-            .message = "libxml2 cannot make an element",
-        };
+        throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
     }
     xmlNode *last_signature = nullptr;
     xmlNode *first_other = nullptr;
@@ -80,11 +76,7 @@ void prepare_descriptor(xmlDoc *document, const std::string &valid_until) {
 void set_valid_until(xmlDoc *document, const std::string &valid_until) {
     if (xmlSetProp(root_of(document).raw, BAD_CAST "validUntil", BAD_CAST valid_until.c_str()) ==
         nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::VALID_UNTIL,
-            .message = "libxml2 cannot set validUntil",
-        };
+        throw internal_error(ErrorDetail::VALID_UNTIL, "libxml2 cannot set validUntil");
     }
 }
 
@@ -92,19 +84,11 @@ void set_valid_until(xmlDoc *document, const std::string &valid_until) {
 static xmlNode *new_mdrpi_element(xmlDoc *document, const char *local_name) {
     XmlNodeOwner element_owner(xmlNewDocNode(document, nullptr, BAD_CAST local_name, nullptr));
     if (element_owner == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::MDRPI,
-            .message = "libxml2 cannot make an element",
-        };
+        throw internal_error(ErrorDetail::MDRPI, "libxml2 cannot make an element");
     }
     xmlNs *ns = xmlNewNs(element_owner.get(), BAD_CAST NS_MDRPI, BAD_CAST "mdrpi");
     if (ns == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::MDRPI,
-            .message = "libxml2 cannot declare a namespace",
-        };
+        throw internal_error(ErrorDetail::MDRPI, "libxml2 cannot declare a namespace");
     }
     xmlSetNs(element_owner.get(), ns);
     return element_owner.release();
@@ -162,11 +146,7 @@ std::optional<PublicationValues> add_publication(xmlDoc *document, const Publica
     for (const PublicationValues &values : publications) {
         xmlNode *publication = xmlNewChild(path, path->ns, BAD_CAST "Publication", nullptr);
         if (publication == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::MDRPI,
-                .message = "libxml2 cannot make an element",
-            };
+            throw internal_error(ErrorDetail::MDRPI, "libxml2 cannot make an element");
         }
         set_publication_attributes(publication, values);
     }
@@ -252,11 +232,7 @@ static xmlNode *ensure_role_extensions(xmlDoc *document, Node parent) {
     }
     xmlNode *extensions = xmlNewDocNode(document, parent.raw->ns, BAD_CAST "Extensions", nullptr);
     if (extensions == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::EXTENSIONS,
-            .message = "libxml2 cannot make an element",
-        };
+        throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
     }
     xmlNode *last_signature = nullptr;
     xmlNode *first_other = nullptr;
@@ -304,46 +280,27 @@ void remove_conformance_claims(xmlDoc *document) {
 void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::string> &profiles) {
     std::optional<Node> role_element = role_element_for(document, role);
     if (!role_element.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NO_ROLE,
-            .message = "the entity descriptor has no SAML 2.0 role descriptor",
-        };
+        throw malformed_error(ErrorDetail::NO_ROLE,
+                              "the entity descriptor has no SAML 2.0 role descriptor");
     }
     xmlNode *extensions = ensure_role_extensions(document, role_element.value());
     XmlNodeOwner claim_owner(xmlNewDocNode(document, nullptr, BAD_CAST "ConformsTo", nullptr));
     if (claim_owner == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::EXTENSIONS,
-            .message = "libxml2 cannot make an element",
-        };
+        throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
     }
     xmlNode *claim = claim_owner.get();
     xmlNs *ns = xmlNewNs(claim, BAD_CAST NS_SG_METADATA, BAD_CAST "sg");
     if (ns == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::EXTENSIONS,
-            .message = "libxml2 cannot declare a namespace",
-        };
+        throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot declare a namespace");
     }
     xmlSetNs(claim, ns);
     if (xmlSetProp(claim, BAD_CAST "version", BAD_CAST "1") == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::EXTENSIONS,
-            .message = "libxml2 cannot set the version attribute",
-        };
+        throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot set the version attribute");
     }
     for (const std::string &profile : profiles) {
         xmlNode *child = xmlNewDocNode(document, ns, BAD_CAST "Profile", nullptr);
         if (child == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::EXTENSIONS,
-                .message = "libxml2 cannot make an element",
-            };
+            throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
         }
         xmlNodeAddContentLen(child, BAD_CAST profile.data(), static_cast<int32_t>(profile.size()));
         xmlAddChild(claim, child);

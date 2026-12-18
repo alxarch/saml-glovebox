@@ -21,11 +21,7 @@ std::string status_code(xml::Node root) {
                                  .transform(trim)
                                  .value_or("");
     if (value.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::STATUS,
-            .message = "the status code has no Value",
-        };
+        throw malformed_error(ErrorDetail::STATUS, "the status code has no Value");
     }
     return std::string(value);
 }
@@ -59,12 +55,7 @@ struct Walk {
 // long, and an issuer whose Format is not the entity format.
 static std::string issuer_of(xml::Node element) {
     if (element.count(xml::SAML.Issuer) > 1) {
-        throw Refusal{
-            .reason = ErrorReason::ISSUER,
-            .detail = ErrorDetail::TWO_ISSUERS,
-            .message = "an element has two issuers",
-            .data = IssuerErrorData{.entity = ""},
-        };
+        throw issuer_error(ErrorDetail::TWO_ISSUERS, "", "an element has two issuers");
     }
     std::optional<xml::Node> issuer_element = element.find_child(xml::SAML.Issuer);
     if (!issuer_element.has_value()) {
@@ -72,21 +63,12 @@ static std::string issuer_of(xml::Node element) {
     }
     std::string issuer = std::string(trim(issuer_element.value().expect_text()));
     if (issuer.empty() || issuer.size() > MAX_ENTITY_ID_BYTES) {
-        throw Refusal{
-            .reason = ErrorReason::ISSUER,
-            .detail = ErrorDetail::NOT_AN_ENTITY_ID,
-            .message = "an issuer is not an entity ID",
-            .data = IssuerErrorData{.entity = ""},
-        };
+        throw issuer_error(ErrorDetail::NOT_AN_ENTITY_ID, "", "an issuer is not an entity ID");
     }
     std::optional<std::string_view> format = issuer_element.value().attr("Format").transform(trim);
     if (format.has_value() && format.value() != ENTITY_FORMAT) {
-        throw Refusal{
-            .reason = ErrorReason::ISSUER,
-            .detail = ErrorDetail::FORMAT,
-            .message = "the format of an issuer is not the entity format",
-            .data = IssuerErrorData{.entity = issuer},
-        };
+        throw issuer_error(ErrorDetail::FORMAT, issuer,
+                           "the format of an issuer is not the entity format");
     }
     return issuer;
 }
@@ -134,19 +116,13 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     if (is_signed) {
         // Each signature canonicalizes all that is in its element, for each certificate.
         if (walk.signed_depth >= walk.policy.limits.nested_levels) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::SIGNED_DEPTH,
-                .message = "too many signed elements in signed elements",
-            };
+            throw limit_error(ErrorDetail::SIGNED_DEPTH,
+                              "too many signed elements in signed elements");
         }
         walk.signatures = walk.signatures + 1;
         if (walk.signatures > walk.policy.limits.signatures) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::TOO_MANY_SIGNATURES,
-                .message = "the message has too many signatures",
-            };
+            throw limit_error(ErrorDetail::TOO_MANY_SIGNATURES,
+                              "the message has too many signatures");
         }
 
         SignatureResult result;
@@ -172,18 +148,11 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
                 const std::optional<ErrorRule> rule =
                     profiles::algorithm_rule(walk.message.profile);
                 if (invalid->reason == SignatureReason::NOT_PERMITTED && rule.has_value()) {
-                    throw Refusal{
-                        .reason = ErrorReason::SIGNATURE,
-                        .detail = detail,
-                        .message = "the signature of the element " + name + " is not valid",
-                        .rule = rule,
-                    };
+                    throw signature_error(detail, rule,
+                                          "the signature of the element " + name + " is not valid");
                 }
-                throw Refusal{
-                    .reason = ErrorReason::SIGNATURE,
-                    .detail = detail,
-                    .message = "the signature of the element " + name + " is not valid",
-                };
+                throw signature_error(detail,
+                                      "the signature of the element " + name + " is not valid");
             }
             remove_element(walk, element, invalid->reason);
             return;
@@ -208,11 +177,8 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     bool root_required = walk.expectation.policy == SignaturePolicy::RESPONSE ||
                          walk.expectation.policy == SignaturePolicy::BOTH;
     if (is_root && !is_signed && !walk.message.root_signed && root_required) {
-        throw Refusal{
-            .reason = ErrorReason::SIGNATURE,
-            .detail = error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
-            .message = "the element " + name + " has no signature",
-        };
+        throw signature_error(error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
+                              "the element " + name + " has no signature");
     }
     if (top_assertion && !is_signed) {
         bool needs_signature = false;
@@ -243,36 +209,24 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
         // unauthenticated caller spend the work of a decryption.
         if (walk.expectation.encrypted_elements == EncryptedElementPolicy::SIGNED_REQUEST &&
             !walk.message.root_signed) {
-            throw Refusal{
-                .reason = ErrorReason::SIGNATURE,
-                .detail = error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
-                .message = "an encrypted element needs a signed request",
-            };
+            throw signature_error(error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
+                                  "an encrypted element needs a signed request");
         }
         // Every recognized encrypted element counts toward the limits before its shape is
         // examined: a malformed wrapper must not make the process do unbounded work.
         walk.signatures = walk.signatures + 1;
         if (walk.signatures > walk.policy.limits.signatures) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::TOO_MANY_SIGNATURES,
-                .message = "the message has too many signatures and encrypted elements",
-            };
+            throw limit_error(ErrorDetail::TOO_MANY_SIGNATURES,
+                              "the message has too many signatures and encrypted elements");
         }
         if (walk.encrypted_depth >= walk.policy.limits.nested_levels) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::ENCRYPTED_DEPTH,
-                .message = "too many encrypted elements in encrypted elements",
-            };
+            throw limit_error(ErrorDetail::ENCRYPTED_DEPTH,
+                              "too many encrypted elements in encrypted elements");
         }
         walk.encrypted_in_child = walk.encrypted_in_child + 1;
         if (walk.encrypted_in_child > walk.policy.limits.encrypted_in_child) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::TOO_MANY_ENCRYPTED,
-                .message = "too many encrypted elements in one child of the root",
-            };
+            throw limit_error(ErrorDetail::TOO_MANY_ENCRYPTED,
+                              "too many encrypted elements in one child of the root");
         }
         // An encrypted element has exactly one EncryptedData. Without it there is no
         // content that the process decrypted, so the element stays encrypted and none of
@@ -352,18 +306,11 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     message.root_name = root.local_name();
     if (root.name().namespace_uri != xml::NS_SAMLP ||
         !has_text(expectation.root_names, message.root_name)) {
-        throw Refusal{
-            .reason = ErrorReason::UNSUPPORTED,
-            .detail = ErrorDetail::MESSAGE_TYPE,
-            .message = "the message is not of a type that the method accepts",
-        };
+        throw unsupported_error(ErrorDetail::MESSAGE_TYPE,
+                                "the message is not of a type that the method accepts");
     }
     if (root.attr("Version").value_or("") != "2.0") {
-        throw Refusal{
-            .reason = ErrorReason::UNSUPPORTED,
-            .detail = ErrorDetail::VERSION,
-            .message = "the message is not SAML 2.0",
-        };
+        throw unsupported_error(ErrorDetail::VERSION, "the message is not SAML 2.0");
     }
 
     // 3. The issuer: that of the root, or that of the first assertion that is not
@@ -374,20 +321,11 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
         message.issuer = issuer_of(root.find_child(xml::SAML.Assertion).value_or(xml::MISSING));
     }
     if (message.issuer.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::ISSUER,
-            .detail = ErrorDetail::NO_ISSUER,
-            .message = "the message has no issuer",
-            .data = IssuerErrorData{.entity = ""},
-        };
+        throw issuer_error(ErrorDetail::NO_ISSUER, "", "the message has no issuer");
     }
     if (!expectation.expected_issuer.empty() && message.issuer != expectation.expected_issuer) {
-        throw Refusal{
-            .reason = ErrorReason::ISSUER,
-            .detail = ErrorDetail::NOT_EXPECTED,
-            .message = "the issuer of the message is not the expected issuer",
-            .data = IssuerErrorData{.entity = message.issuer},
-        };
+        throw issuer_error(ErrorDetail::NOT_EXPECTED, message.issuer,
+                           "the issuer of the message is not the expected issuer");
     }
 
     // 4. The profile of the issuer selects the stricter incoming rules. It comes from the
@@ -399,14 +337,10 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     SigningCertificates certificates = prepare_certificates(message.metadata.role.certificates);
     bool query_signed = redirect.has_value() && redirect.value().is_signed;
     if (certificates.entries.empty() && (query_signed || has_signature(root))) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::NO_CERTIFICATE,
-            .message = "the metadata of the entity has no signing certificate",
-            .data = MetadataErrorData{.cause = MetadataCause::NO_CERTIFICATE,
-                                      .entity = message.issuer,
-                                      .path = message.metadata.path},
-        };
+        throw metadata_error({.cause = MetadataCause::NO_CERTIFICATE,
+                              .entity = message.issuer,
+                              .path = message.metadata.path},
+                             "the metadata of the entity has no signing certificate");
     }
 
     // 6. The signature of the query string of a redirect. A valid one counts as a
@@ -418,20 +352,9 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
         bool valid = false;
         if (method.has_value() &&
             !profiles::permits_signature_method(message.profile, method.value())) {
-            const std::optional<ErrorRule> rule = profiles::algorithm_rule(message.profile);
-            if (rule.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::SIGNATURE,
-                    .detail = ErrorDetail::NOT_PERMITTED,
-                    .message = "the signature algorithm is not permitted",
-                    .rule = rule,
-                };
-            }
-            throw Refusal{
-                .reason = ErrorReason::SIGNATURE,
-                .detail = ErrorDetail::NOT_PERMITTED,
-                .message = "the signature algorithm is not permitted",
-            };
+            throw signature_error(ErrorDetail::NOT_PERMITTED,
+                                  profiles::algorithm_rule(message.profile),
+                                  "the signature algorithm is not permitted");
         }
         if (method.has_value()) {
             const SignatureValue signature = {
@@ -454,11 +377,8 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
             }
         }
         if (!valid) {
-            throw Refusal{
-                .reason = ErrorReason::SIGNATURE,
-                .detail = error_detail_from_signature_reason(SignatureReason::NOT_VERIFIED),
-                .message = "the signature of the query string is not valid",
-            };
+            throw signature_error(error_detail_from_signature_reason(SignatureReason::NOT_VERIFIED),
+                                  "the signature of the query string is not valid");
         }
         message.root_signed = true;
     }
@@ -478,12 +398,8 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     // 7. Each assertion of the message is of the issuer whose certificates verified it.
     for (xml::Node assertion : top_assertions(message)) {
         if (issuer_of(assertion) != message.issuer) {
-            throw Refusal{
-                .reason = ErrorReason::ISSUER,
-                .detail = ErrorDetail::ASSERTION_ISSUER,
-                .message = "an assertion has a different issuer than the message",
-                .data = IssuerErrorData{.entity = message.issuer},
-            };
+            throw issuer_error(ErrorDetail::ASSERTION_ISSUER, message.issuer,
+                               "an assertion has a different issuer than the message");
         }
     }
     return message;
@@ -493,26 +409,14 @@ VerifiedMessage verify_post_message(const std::string &encoded, const Expectatio
                                     const VerificationPolicy &policy) {
     // The size of the decoded message is examined again in xml::parse.
     if (encoded.size() > MAX_MESSAGE_BYTES * 2) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::MESSAGE_TOO_LARGE,
-            .message = "the message is too large",
-        };
+        throw limit_error(ErrorDetail::MESSAGE_TOO_LARGE, "the message is too large");
     }
     std::optional<std::string> xml = decode_base64(encoded);
     if (!xml.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::BASE64,
-            .message = "the message is not base64 text",
-        };
+        throw malformed_error(ErrorDetail::BASE64, "the message is not base64 text");
     }
     if (xml.value().size() > MAX_MESSAGE_BYTES) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::MESSAGE_TOO_LARGE,
-            .message = "the message is too large",
-        };
+        throw limit_error(ErrorDetail::MESSAGE_TOO_LARGE, "the message is too large");
     }
     return verify_message(xml.value(), expectation, std::nullopt, policy);
 }

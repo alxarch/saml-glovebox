@@ -26,33 +26,17 @@
 static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
     KeysManager manager(xmlSecKeysMngrCreate());
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEYS_MANAGER,
-            .message = "xmlsec cannot make a keys manager",
-        };
+        throw internal_error(ErrorDetail::KEYS_MANAGER, "xmlsec cannot make a keys manager");
     }
     XmlSecKey loaded = xmlsec_key(key.pkey);
     if (loaded == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEY,
-            .message = "xmlsec cannot use a private key",
-        };
+        throw internal_error(ErrorDetail::KEY, "xmlsec cannot use a private key");
     }
     if (xmlSecKeySetName(loaded.get(), BAD_CAST name.c_str()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEY,
-            .message = "xmlsec cannot name a private key",
-        };
+        throw internal_error(ErrorDetail::KEY, "xmlsec cannot name a private key");
     }
     if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), loaded.get()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEY,
-            .message = "xmlsec cannot use a private key",
-        };
+        throw internal_error(ErrorDetail::KEY, "xmlsec cannot use a private key");
     }
     // The manager owns the key after this line.
     (void)loaded.release();
@@ -798,11 +782,7 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
         XmlNodeOwner key_name_owner(xmlNewDocNode(recipient.value().raw->doc, nullptr,
                                                   BAD_CAST "KeyName", BAD_CAST name.c_str()));
         if (key_name_owner == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::DECRYPTION,
-                .message = "no memory for the recipient key name",
-            };
+            throw internal_error(ErrorDetail::DECRYPTION, "no memory for the recipient key name");
         }
         xmlNode *key_name = key_name_owner.get();
         xmlNs *namespace_uri = xmlSearchNsByHref(recipient.value().raw->doc, recipient.value().raw,
@@ -811,11 +791,7 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
             namespace_uri = xmlNewNs(key_name, BAD_CAST xml::NS_DSIG, nullptr);
         }
         if (namespace_uri == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::DECRYPTION,
-                .message = "no memory for the recipient key name",
-            };
+            throw internal_error(ErrorDetail::DECRYPTION, "no memory for the recipient key name");
         }
         xmlSetNs(key_name, namespace_uri);
         xmlAddChild(recipient.value().raw, key_name_owner.release());
@@ -891,11 +867,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     // original tree, so xmlsec examines the same names and references.
     xml::Doc working_document = xml::copy_to_own_document(element);
     if (working_document == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::DECRYPTION,
-            .message = "no memory for the copy of an encrypted element",
-        };
+        throw internal_error(ErrorDetail::DECRYPTION,
+                             "no memory for the copy of an encrypted element");
     }
     xml::Node working = xml::root_of(working_document.get());
     xml::register_ids(working_document.get());
@@ -926,11 +899,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         // private key operation, which takes much more time than other work.
         key_operations = key_operations + shape.encrypted_keys;
         if (key_operations > MAX_KEY_OPERATIONS) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::KEY_OPERATIONS,
-                .message = "the message needs too many private key operations",
-            };
+            throw limit_error(ErrorDetail::KEY_OPERATIONS,
+                              "the message needs too many private key operations");
         }
 
         if (shape.key_agreement) {
@@ -938,11 +908,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         }
         EncContext context(xmlSecEncCtxCreate(keys.keys[index].manager.get()));
         if (context == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::ENCRYPTION_CONTEXT,
-                .message = "xmlsec cannot make an encryption context",
-            };
+            throw internal_error(ErrorDetail::ENCRYPTION_CONTEXT,
+                                 "xmlsec cannot make an encryption context");
         }
         context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
         context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
@@ -960,11 +927,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
                         0 ||
                     xmlSecPtrListAdd(&context->keyInfoWriteCtx.enabledKeyData,
                                      (xmlSecPtr)key_data) < 0) {
-                    throw Refusal{
-                        .reason = ErrorReason::INTERNAL_ERROR,
-                        .detail = ErrorDetail::ENCRYPTION_CONTEXT,
-                        .message = "xmlsec cannot restrict the key data",
-                    };
+                    throw internal_error(ErrorDetail::ENCRYPTION_CONTEXT,
+                                         "xmlsec cannot restrict the key data");
                 }
             }
         }

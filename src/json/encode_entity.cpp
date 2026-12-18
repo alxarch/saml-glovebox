@@ -172,11 +172,7 @@ std::string encode_entity_file(const EntityFacts &facts) {
     yyjson_mut_val *file = entity_file_value(doc.get(), facts);
     std::optional<std::string> text = write_document(doc.get(), file);
     if (!text.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::JSON,
-            .message = "a JSON file cannot be written",
-        };
+        throw internal_error(ErrorDetail::JSON, "a JSON file cannot be written");
     }
     return text.value() + "\n";
 }
@@ -201,11 +197,7 @@ std::string encode_descriptor_sign_sidecar(const SignSidecar &sidecar, const Ent
     put_value(doc, object, "logos", logo_array);
     std::optional<std::string> text = write_document(doc, object, YYJSON_WRITE_PRETTY_TWO_SPACES);
     if (!text.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::JSON,
-            .message = "a JSON file cannot be written",
-        };
+        throw internal_error(ErrorDetail::JSON, "a JSON file cannot be written");
     }
     return text.value() + "\n";
 }

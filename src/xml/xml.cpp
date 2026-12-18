@@ -61,25 +61,14 @@ static void check_bytes(const std::string &bytes) {
         start = start + 1;
     }
     if (start == bytes.size() || bytes[start] != '<') {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the document is not XML",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the document is not XML");
     }
     if (bytes.find('\0') != std::string::npos) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ENCODING,
-            .message = "the encoding of the document is not permitted",
-        };
+        throw malformed_error(ErrorDetail::ENCODING,
+                              "the encoding of the document is not permitted");
     }
     if (bytes.find("<!DOCTYPE") != std::string::npos) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::DOCTYPE,
-            .message = "a document type declaration is not permitted",
-        };
+        throw malformed_error(ErrorDetail::DOCTYPE, "a document type declaration is not permitted");
     }
 }
 
@@ -92,18 +81,10 @@ void count_markup(std::string_view text, Counts &counts, const Limits &limits) {
         }
     }
     if (counts.tags > 2 * limits.elements) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_MANY_ELEMENTS,
-            .message = "the document has too many elements",
-        };
+        throw limit_error(ErrorDetail::TOO_MANY_ELEMENTS, "the document has too many elements");
     }
     if (counts.equals > 2 * limits.attributes) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_MANY_ATTRIBUTES,
-            .message = "the document has too many attributes",
-        };
+        throw limit_error(ErrorDetail::TOO_MANY_ATTRIBUTES, "the document has too many attributes");
     }
 }
 
@@ -118,40 +99,25 @@ struct TreeLevel {
 // for each level. It stops at MAX_ELEMENT_DEPTH, so it cannot use more stack than that.
 static void check_tree(xmlNode *element, TreeLevel level, Counts &counts, const Limits &limits) {
     if (level.depth > MAX_ELEMENT_DEPTH) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_DEEP,
-            .message = "the document has too many levels of elements",
-        };
+        throw limit_error(ErrorDetail::TOO_DEEP, "the document has too many levels of elements");
     }
 
     counts.elements = counts.elements + 1;
     if (counts.elements > limits.elements) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_MANY_ELEMENTS,
-            .message = "the document has too many elements",
-        };
+        throw limit_error(ErrorDetail::TOO_MANY_ELEMENTS, "the document has too many elements");
     }
 
     int64_t attributes = 0;
     for (xmlAttr *item = element->properties; item != nullptr; item = item->next) {
         attributes = attributes + 1;
         if (!is_one_text(item)) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::ATTRIBUTE,
-                .message = "the value of an attribute is not one text",
-            };
+            throw malformed_error(ErrorDetail::ATTRIBUTE,
+                                  "the value of an attribute is not one text");
         }
     }
     counts.attributes = counts.attributes + attributes;
     if (attributes > MAX_ELEMENT_ATTRIBUTES || counts.attributes > limits.attributes) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_MANY_ATTRIBUTES,
-            .message = "the document has too many attributes",
-        };
+        throw limit_error(ErrorDetail::TOO_MANY_ATTRIBUTES, "the document has too many attributes");
     }
 
     int64_t namespaces = level.namespaces_around;
@@ -159,19 +125,13 @@ static void check_tree(xmlNode *element, TreeLevel level, Counts &counts, const 
         namespaces = namespaces + 1;
         if (xmlStrlen(item->href) > limits.namespace_uri_bytes ||
             xmlStrlen(item->prefix) > limits.namespace_prefix_bytes) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::NAMESPACE_TOO_LONG,
-                .message = "a namespace declaration is too long",
-            };
+            throw limit_error(ErrorDetail::NAMESPACE_TOO_LONG,
+                              "a namespace declaration is too long");
         }
     }
     if (namespaces > limits.namespaces) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_MANY_NAMESPACES,
-            .message = "an element has too many namespace declarations",
-        };
+        throw limit_error(ErrorDetail::TOO_MANY_NAMESPACES,
+                          "an element has too many namespace declarations");
     }
 
     for (xmlNode *child = element->children; child != nullptr; child = child->next) {
@@ -199,42 +159,24 @@ static Doc parse_bytes(const std::string &bytes) {
     if (document == nullptr) {
         const xmlError *error = xmlGetLastError();
         if (error != nullptr && error->code == XML_ERR_RESOURCE_LIMIT) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::PARSER_LIMIT,
-                .message = "the document is over a limit of the XML parser",
-            };
+            throw limit_error(ErrorDetail::PARSER_LIMIT,
+                              "the document is over a limit of the XML parser");
         }
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the document is not XML",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the document is not XML");
     }
     if (document->intSubset != nullptr || document->extSubset != nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::DOCTYPE,
-            .message = "a document type declaration is not permitted",
-        };
+        throw malformed_error(ErrorDetail::DOCTYPE, "a document type declaration is not permitted");
     }
     // The parser gives a document also for an error that it can continue after, for
     // example a prefix with no namespace declaration. Such a document is refused: two
     // readers can understand it in two ways.
     const xmlError *warning = xmlGetLastError();
     if (warning != nullptr && warning->level >= XML_ERR_ERROR) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the document is not correct XML with namespaces",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML,
+                              "the document is not correct XML with namespaces");
     }
     if (xmlDocGetRootElement(document.get()) == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the document has no root element",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the document has no root element");
     }
     return document;
 }
@@ -242,11 +184,7 @@ static Doc parse_bytes(const std::string &bytes) {
 Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts,
                   const Limits &limits) {
     if (bytes.size() > max_bytes) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::DOCUMENT_TOO_LARGE,
-            .message = "the document is too large",
-        };
+        throw limit_error(ErrorDetail::DOCUMENT_TOO_LARGE, "the document is too large");
     }
     check_bytes(bytes);
     count_markup(bytes, counts, limits);
@@ -257,11 +195,7 @@ Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts,
 
 Doc parse_own(const std::string &bytes, size_t max_bytes) {
     if (bytes.size() > max_bytes) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::DOCUMENT_TOO_LARGE,
-            .message = "the document is too large",
-        };
+        throw limit_error(ErrorDetail::DOCUMENT_TOO_LARGE, "the document is too large");
     }
     check_bytes(bytes);
     return parse_bytes(bytes);
@@ -272,18 +206,10 @@ static void collect_ids(xmlNode *element, std::vector<xmlAttr *> &ids);
 DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts &counts,
                                   const Limits &limits) {
     if (text.find('\0') != std::string::npos) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ENCODING,
-            .message = "the encoding of the data is not permitted",
-        };
+        throw malformed_error(ErrorDetail::ENCODING, "the encoding of the data is not permitted");
     }
     if (text.find("<!DOCTYPE") != std::string::npos) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::DOCTYPE,
-            .message = "a document type declaration is not permitted",
-        };
+        throw malformed_error(ErrorDetail::DOCTYPE, "a document type declaration is not permitted");
     }
     count_markup(text, counts, limits);
 
@@ -295,21 +221,13 @@ DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts
                               xmlSecParserGetDefaultOptions(), &first);
     DetachedNodes content(first);
     if (result != XML_ERR_OK) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the data is not XML",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the data is not XML");
     }
     // The parser gives content also for an error that it can continue after, for example a
     // prefix with no namespace declaration. The rule for a document applies.
     const xmlError *warning = xmlGetLastError();
     if (warning != nullptr && warning->level >= XML_ERR_ERROR) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the data is not correct XML with namespaces",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the data is not correct XML with namespaces");
     }
 
     // The level of the new elements, and the namespace declarations of the elements around.
@@ -336,11 +254,7 @@ DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts
         }
         if (xmlGetID(item->doc, value.get()) != nullptr ||
             !values.insert(reinterpret_cast<const char *>(value.get())).second) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::DUPLICATE_ID,
-                .message = "two elements have the same ID",
-            };
+            throw malformed_error(ErrorDetail::DUPLICATE_ID, "two elements have the same ID");
         }
     }
     return content;
@@ -389,18 +303,10 @@ static void register_id(xmlAttr *item) {
     xmlAttr *other = xmlGetID(document, value.get());
     if (other == nullptr) {
         if (xmlAddID(nullptr, document, value.get(), item) == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::ID,
-                .message = "an ID attribute cannot be registered",
-            };
+            throw malformed_error(ErrorDetail::ID, "an ID attribute cannot be registered");
         }
     } else if (other != item) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::DUPLICATE_ID,
-            .message = "two elements have the same ID",
-        };
+        throw malformed_error(ErrorDetail::DUPLICATE_ID, "two elements have the same ID");
     }
 }
 
@@ -417,11 +323,7 @@ static void collect_ids(xmlNode *element, std::vector<xmlAttr *> &ids) {
         if (item->ns != nullptr) {
             if (xmlStrEqual(item->ns->href, BAD_CAST XML_NAMESPACE) == 1 &&
                 xmlStrEqual(item->name, BAD_CAST "id") == 1) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::XML_ID,
-                    .message = "an xml:id attribute is not permitted",
-                };
+                throw malformed_error(ErrorDetail::XML_ID, "an xml:id attribute is not permitted");
             }
             continue;
         }
@@ -535,11 +437,7 @@ static std::optional<std::string_view> attribute_value(const xmlAttr *attribute)
         return std::nullopt;
     }
     if (!is_one_text(attribute)) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::ATTRIBUTE,
-            .message = "the value of an attribute is not one text",
-        };
+        throw internal_error(ErrorDetail::ATTRIBUTE, "the value of an attribute is not one text");
     }
     if (attribute->children == nullptr || attribute->children->content == nullptr) {
         return std::string_view("");
@@ -639,12 +537,8 @@ std::optional<Node> Node::find_child(const Name &wanted) const {
 Node Node::expect_one_child(const Name &wanted, ErrorDetail reason) const {
     std::optional<Node> child = find_child(wanted);
     if (count(wanted) != 1 || !child.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = reason,
-            .message = "the element " + local_name() + " does not have one " +
-                       std::string(wanted.local_name),
-        };
+        throw malformed_error(reason, "the element " + local_name() + " does not have one " +
+                                          std::string(wanted.local_name));
     }
     return child.value();
 }
@@ -658,12 +552,8 @@ std::optional<Node> Node::find_one_child(const Name &wanted) const {
 
 std::optional<Node> Node::expect_at_most_one_child(const Name &wanted, ErrorDetail reason) const {
     if (count(wanted) > 1) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = reason,
-            .message = "the element " + local_name() + " has more than one " +
-                       std::string(wanted.local_name),
-        };
+        throw malformed_error(reason, "the element " + local_name() + " has more than one " +
+                                          std::string(wanted.local_name));
     }
     return find_child(wanted);
 }
@@ -681,11 +571,9 @@ std::optional<std::string_view> Node::attr(const Name &attribute) const {
 
 std::string Node::expect_text() const {
     if (count() > 0) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::TEXT,
-            .message = "an element that can have only text has an element in it: " + local_name(),
-        };
+        throw malformed_error(ErrorDetail::TEXT,
+                              "an element that can have only text has an element in it: " +
+                                  local_name());
     }
     return all_text();
 }

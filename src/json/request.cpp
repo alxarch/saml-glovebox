@@ -38,11 +38,7 @@ struct Envelope {
 // The refusal of a problem of a request line.
 static Refusal request_refusal(const RequestProblem &problem) {
     if (problem.code == CODE_INVALID_PARAMS) {
-        return Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = problem.detail,
-            .message = problem.message,
-        };
+        return invalid_params(problem.detail, problem.message);
     }
     return Refusal{
         .reason = ErrorReason::INVALID_REQUEST,
@@ -147,11 +143,7 @@ static std::optional<Envelope> read_envelope(const std::string &line) {
 
 Request read_request(const std::string &line) {
     if (json_depth(line) > MAX_JSON_DEPTH) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::JSON_DEPTH,
-            .message = "the JSON of the request has too many levels",
-        };
+        throw limit_error(ErrorDetail::JSON_DEPTH, "the JSON of the request has too many levels");
     }
     std::optional<Envelope> envelope = read_envelope(line);
     if (!envelope.has_value()) {
@@ -249,11 +241,8 @@ static Doc openrpc_document;
 void load_openrpc() {
     Doc document = read_document(openrpc_bytes());
     if (document == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SCHEMA,
-            .message = "the OpenRPC document of the executable is not JSON",
-        };
+        throw internal_error(ErrorDetail::SCHEMA,
+                             "the OpenRPC document of the executable is not JSON");
     }
     openrpc_document = std::move(document);
 }

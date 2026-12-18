@@ -1,7 +1,7 @@
 // The one error type of the program. A function throws a Refusal when it cannot do a
-// request. The request loop catches it and writes it as a JSON-RPC error. A Refusal is a
-// struct literal: no position of one value can be mistaken for another, because the stable
-// fields have their own types.
+// request. The request loop catches it and writes it as a JSON-RPC error. A function below
+// makes each common kind of Refusal: no position of one value can be mistaken for another,
+// because the stable fields have their own types. A rare kind is a struct literal.
 #pragma once
 
 #include <cstdint>
@@ -50,7 +50,8 @@ using RefusalData =
 // check or a rule ID when the detail names the rule.
 using RefusalDetail = std::variant<ErrorDetail, MetadataCause, ConditionCheck, ErrorRule>;
 
-struct Refusal {
+// [[nodiscard]]: a call of a function below without its `throw` does not compile.
+struct [[nodiscard]] Refusal {
     // The reason of the refusal, for example ErrorReason::LIMIT. It is `data.reason` of the
     // error, and it gives the JSON-RPC code.
     ErrorReason reason;
@@ -66,6 +67,49 @@ struct Refusal {
     // The fields of the error kind: nothing, metadata, condition or issuer.
     RefusalData data = NoErrorData{};
 };
+
+// ---- The common refusals ----
+//
+// Each function returns the Refusal, and the caller throws it: `throw malformed_error(...)`.
+// The form with `rule` is for a refusal that a rule with an ID causes; the rule is nothing when
+// the profile has no rule for it.
+
+// The process cannot do its own work: a library failed, or the process has a defect.
+Refusal internal_error(ErrorDetail detail, std::string message);
+Refusal internal_error(ErrorDetail detail, std::optional<ErrorRule> rule, std::string message);
+
+// The message, the metadata or the feed does not have the correct shape.
+Refusal malformed_error(ErrorDetail detail, std::string message);
+
+// A limit of the process is exceeded.
+Refusal limit_error(ErrorDetail detail, std::string message);
+
+// The message has a form that SAML permits and that the process does not support.
+Refusal unsupported_error(ErrorDetail detail, std::string message);
+
+// A signature is missing, not permitted or not correct.
+Refusal signature_error(ErrorDetail detail, std::string message);
+Refusal signature_error(ErrorDetail detail, std::optional<ErrorRule> rule, std::string message);
+
+// A parameter of the request is not correct.
+Refusal invalid_params(ErrorDetail detail, std::string message);
+Refusal invalid_params(ErrorDetail detail, std::optional<ErrorRule> rule, std::string message);
+
+// A parameter breaks the rule `rule`, and the detail is the ID of that rule.
+Refusal invalid_params_rule(ErrorRule rule, std::string message);
+
+// A verified message does not agree with the check `check`. The check is the detail and
+// `data.check`.
+Refusal condition_error(ConditionCheck check, std::string message);
+Refusal condition_error(ConditionCheck check, std::optional<ErrorRule> rule, std::string message);
+
+// The metadata of an entity cannot be used. The cause of `data` is the detail and
+// `data.cause`.
+Refusal metadata_error(MetadataErrorData data, std::string message);
+Refusal metadata_error(MetadataErrorData data, std::optional<ErrorRule> rule, std::string message);
+
+// The issuer `entity` of a message is not the correct one.
+Refusal issuer_error(ErrorDetail detail, std::string entity, std::string message);
 
 // The word of the detail in data.detail.
 std::string_view refusal_detail_text(const RefusalDetail &detail);

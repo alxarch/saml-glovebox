@@ -51,32 +51,16 @@ static void fail(StreamRead &read, ErrorDetail detail, const std::string &messag
 // Throws the Refusal of the cause that fail recorded.
 static void throw_failure(const StreamRead &read) {
     if (!read.failure_detail.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::PARSER,
-            .message = "the parser stopped without a cause",
-        };
+        throw internal_error(ErrorDetail::PARSER, "the parser stopped without a cause");
     }
     const ErrorDetail detail = read.failure_detail.value();
     if (detail == ErrorDetail::DOCTYPE || detail == ErrorDetail::ENCODING) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = detail,
-            .message = read.failure_message,
-        };
+        throw malformed_error(detail, read.failure_message);
     }
     if (detail == ErrorDetail::READ) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = detail,
-            .message = read.failure_message,
-        };
+        throw internal_error(detail, read.failure_message);
     }
-    throw Refusal{
-        .reason = ErrorReason::LIMIT,
-        .detail = detail,
-        .message = read.failure_message,
-    };
+    throw limit_error(detail, read.failure_message);
 }
 
 // Counts one part of the file and adds it to the SHA-256. Returns false, and records the
@@ -153,21 +137,13 @@ static std::unique_ptr<StreamRead> open_read(FileDescriptor file, const StreamLi
     std::unique_ptr<StreamRead> read = std::make_unique<StreamRead>();
     read->file = std::move(file);
     if (read->file.value < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::READ,
-            .message = "the feed file cannot be opened",
-        };
+        throw internal_error(ErrorDetail::READ, "the feed file cannot be opened");
     }
     read->limits = limits;
     read->digest = DigestContext(EVP_MD_CTX_new());
     if (read->digest == nullptr ||
         EVP_DigestInit_ex(read->digest.get(), EVP_sha256(), nullptr) != 1) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::DIGEST,
-            .message = "OpenSSL cannot start a SHA-256",
-        };
+        throw internal_error(ErrorDetail::DIGEST, "OpenSSL cannot start a SHA-256");
     }
     return read;
 }
@@ -184,11 +160,7 @@ static void drain(StreamRead &read) {
             got = ::read(read.file.value, buffer.data(), buffer.size());
         } while (got < 0 && errno == EINTR);
         if (got < 0) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::READ,
-                .message = "the feed file cannot be read",
-            };
+            throw internal_error(ErrorDetail::READ, "the feed file cannot be read");
         }
         if (got == 0) {
             return;
@@ -202,11 +174,7 @@ static std::string finish_digest(StreamRead &read) {
     std::array<uint8_t, EVP_MAX_MD_SIZE> digest = {};
     uint32_t size = 0;
     if (EVP_DigestFinal_ex(read.digest.get(), digest.data(), &size) != 1) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::DIGEST,
-            .message = "OpenSSL cannot finish a SHA-256",
-        };
+        throw internal_error(ErrorDetail::DIGEST, "OpenSSL cannot finish a SHA-256");
     }
     return hex_text(std::span(digest).first(size));
 }
@@ -216,38 +184,25 @@ static std::string finish_digest(StreamRead &read) {
 // The counts of the whole feed are the counts of the read function.
 static void check_feed_tree(xmlNode *element, int64_t depth, const StreamLimits &limits) {
     if (depth > MAX_ELEMENT_DEPTH) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_DEEP,
-            .message = "the feed has too many levels of elements",
-        };
+        throw limit_error(ErrorDetail::TOO_DEEP, "the feed has too many levels of elements");
     }
     int64_t attributes = 0;
     for (xmlAttr *item = element->properties; item != nullptr; item = item->next) {
         attributes = attributes + 1;
         if (!is_one_text(item)) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::ATTRIBUTE,
-                .message = "the value of an attribute is not one text",
-            };
+            throw malformed_error(ErrorDetail::ATTRIBUTE,
+                                  "the value of an attribute is not one text");
         }
     }
     if (attributes > MAX_ELEMENT_ATTRIBUTES) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::TOO_MANY_ATTRIBUTES,
-            .message = "an element of the feed has too many attributes",
-        };
+        throw limit_error(ErrorDetail::TOO_MANY_ATTRIBUTES,
+                          "an element of the feed has too many attributes");
     }
     for (xmlNs *item = element->nsDef; item != nullptr; item = item->next) {
         if (xmlStrlen(item->href) > limits.namespace_uri_bytes ||
             xmlStrlen(item->prefix) > limits.namespace_prefix_bytes) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::NAMESPACE_TOO_LONG,
-                .message = "a namespace declaration is too long",
-            };
+            throw limit_error(ErrorDetail::NAMESPACE_TOO_LONG,
+                              "a namespace declaration is too long");
         }
     }
     for (xmlNode *child = element->children; child != nullptr; child = child->next) {
@@ -261,11 +216,7 @@ FeedDocument parse_feed(FileDescriptor file, const StreamLimits &limits) {
     std::unique_ptr<StreamRead> read = open_read(std::move(file), limits);
     ParserContext context(xmlNewParserCtxt());
     if (context == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::PARSER,
-            .message = "libxml2 cannot make a parser",
-        };
+        throw internal_error(ErrorDetail::PARSER, "libxml2 cannot make a parser");
     }
     Doc document(xmlCtxtReadIO(context.get(), read_part, nullptr, read.get(), "feed.xml", nullptr,
                                feed_options()));
@@ -275,41 +226,22 @@ FeedDocument parse_feed(FileDescriptor file, const StreamLimits &limits) {
     const xmlError *error = xmlCtxtGetLastError(context.get());
     if (document == nullptr) {
         if (error != nullptr && error->code == XML_ERR_RESOURCE_LIMIT) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::PARSER_LIMIT,
-                .message = "the feed is over a limit of the XML parser",
-            };
+            throw limit_error(ErrorDetail::PARSER_LIMIT,
+                              "the feed is over a limit of the XML parser");
         }
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the feed is not XML",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the feed is not XML");
     }
     if (document->intSubset != nullptr || document->extSubset != nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::DOCTYPE,
-            .message = "a document type declaration is not permitted",
-        };
+        throw malformed_error(ErrorDetail::DOCTYPE, "a document type declaration is not permitted");
     }
     // A document is also given for an error that the parser can continue after, for example
     // a prefix with no namespace declaration. Two readers can understand it in two ways.
     if (error != nullptr && error->level >= XML_ERR_ERROR) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the feed is not correct XML with namespaces",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the feed is not correct XML with namespaces");
     }
     xmlNode *root = xmlDocGetRootElement(document.get());
     if (root == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_XML,
-            .message = "the feed has no root element",
-        };
+        throw malformed_error(ErrorDetail::NOT_XML, "the feed has no root element");
     }
     check_feed_tree(root, 1, read->limits);
     drain(*read);
@@ -341,11 +273,7 @@ FeedReader open_feed_reader(FileDescriptor file, const StreamLimits &limits) {
     feed.reader = TextReader(
         xmlReaderForIO(read_part, nullptr, feed.read.get(), "feed.xml", nullptr, feed_options()));
     if (feed.reader == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::PARSER,
-            .message = "libxml2 cannot make a reader",
-        };
+        throw internal_error(ErrorDetail::PARSER, "libxml2 cannot make a reader");
     }
     return feed;
 }
@@ -355,11 +283,7 @@ static void throw_reader_failure(const FeedReader &feed) {
     if (feed.read->failure_detail.has_value()) {
         throw_failure(*feed.read);
     }
-    throw Refusal{
-        .reason = ErrorReason::MALFORMED,
-        .detail = ErrorDetail::NOT_XML,
-        .message = "the feed is not XML",
-    };
+    throw malformed_error(ErrorDetail::NOT_XML, "the feed is not XML");
 }
 
 // The prefix of a namespace, or "" for the default namespace or no namespace.
@@ -437,11 +361,7 @@ static void inherit(const FeedReader &feed, xmlDoc *document, const Name &wanted
         }
         xmlNode *copy = xmlDocCopyNode(found.value().raw, document, 1);
         if (copy == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::INHERIT,
-                .message = "libxml2 cannot copy an element",
-            };
+            throw internal_error(ErrorDetail::INHERIT, "libxml2 cannot copy an element");
         }
         xmlAddChild(ensure_extensions(document), copy);
         return;
@@ -454,19 +374,11 @@ static FeedEntity make_entity(const FeedReader &feed, xmlNode *source) {
     FeedEntity entity;
     entity.document = Doc(xmlNewDoc(BAD_CAST "1.0"));
     if (entity.document == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::COPY,
-            .message = "libxml2 cannot make a document",
-        };
+        throw internal_error(ErrorDetail::COPY, "libxml2 cannot make a document");
     }
     xmlNode *copy = xmlDocCopyNode(source, entity.document.get(), 1);
     if (copy == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::COPY,
-            .message = "libxml2 cannot copy a descriptor",
-        };
+        throw internal_error(ErrorDetail::COPY, "libxml2 cannot copy a descriptor");
     }
     xmlDocSetRootElement(entity.document.get(), copy);
     // A namespace that an element of the copy uses and the copy does not declare is
@@ -549,11 +461,7 @@ std::optional<FeedEntity> next_entity(FeedReader &feed) {
             Doc holder(xmlNewDoc(BAD_CAST "1.0"));
             xmlNode *copy = xmlDocCopyNode(source, holder.get(), 1);
             if (holder == nullptr || copy == nullptr) {
-                throw Refusal{
-                    .reason = ErrorReason::INTERNAL_ERROR,
-                    .detail = ErrorDetail::COPY,
-                    .message = "libxml2 cannot copy an element",
-                };
+                throw internal_error(ErrorDetail::COPY, "libxml2 cannot copy an element");
             }
             xmlDocSetRootElement(holder.get(), copy);
             if (depth == 1) {

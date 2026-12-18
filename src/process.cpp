@@ -93,11 +93,7 @@ ContentPolicy make_content_policy() {
 
 SigningContext make_signing_context(int64_t now) {
     if (!state.key_plan.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNING_KEY,
-            .message = "the local entity has no signing key",
-        };
+        throw internal_error(ErrorDetail::SIGNING_KEY, "the local entity has no signing key");
     }
     return {
         .local_entity = state.entity,
@@ -341,22 +337,14 @@ PublishContext make_publish_context() {
 
 const PrivateKey &publisher_key() {
     if (!state.publisher_key.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNING_KEY,
-            .message = "the process has no publisher key",
-        };
+        throw internal_error(ErrorDetail::SIGNING_KEY, "the process has no publisher key");
     }
     return state.publisher_key.value();
 }
 
 const Certificate &publisher_certificate() {
     if (!state.publisher_certificate.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNING_KEY,
-            .message = "the process has no publisher certificate",
-        };
+        throw internal_error(ErrorDetail::SIGNING_KEY, "the process has no publisher certificate");
     }
     return state.publisher_certificate.value();
 }

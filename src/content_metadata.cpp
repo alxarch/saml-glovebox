@@ -1101,11 +1101,8 @@ EntityFacts entity_facts(xml::Node root, const std::string &entity_id) {
         root.attr("entityID").transform(trim).transform(copy_text).value_or("");
     if (root.name() != xml::MD.EntityDescriptor || in_document != entity_id || entity_id.empty() ||
         entity_id.size() > MAX_ENTITY_ID_BYTES) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ENTITY_ID,
-            .message = "the document is not the descriptor of the entity",
-        };
+        throw malformed_error(ErrorDetail::ENTITY_ID,
+                              "the document is not the descriptor of the entity");
     }
     bool idp = !saml2_role_elements(root, xml::MD.IDPSSODescriptor).empty();
     bool sp = !saml2_role_elements(root, xml::MD.SPSSODescriptor).empty();
@@ -1119,9 +1116,5 @@ EntityFacts entity_facts(xml::Node root, const std::string &entity_id) {
     if (sp) {
         return {.roles = EntitySpOnly{.sp = published_role(root, Role::SP)}};
     }
-    throw Refusal{
-        .reason = ErrorReason::MALFORMED,
-        .detail = ErrorDetail::NO_ROLE,
-        .message = "the document has no SAML 2.0 role descriptor",
-    };
+    throw malformed_error(ErrorDetail::NO_ROLE, "the document has no SAML 2.0 role descriptor");
 }

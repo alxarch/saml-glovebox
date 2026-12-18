@@ -217,11 +217,8 @@ FolderOpen open_file_beneath(int32_t folder, const std::string &name, FileDescri
 
 // Throws the internal error "io" with the cause of errno.
 static void throw_io(const std::string &what, const std::string &name) {
-    throw Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::IO,
-        .message = what + " " + name + " in the store: " + std::string(std::strerror(errno)),
-    };
+    throw internal_error(ErrorDetail::IO,
+                         what + " " + name + " in the store: " + std::string(std::strerror(errno)));
 }
 
 // True if `name` is one component: not empty, no slash, not "." or "..".
