@@ -15,6 +15,16 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 | `saml_glovebox.publication` | The artifact contract, content-addressed paths, atomic JSON/JSONL writes, channel config and publication process pool |
 | `scripts/prepare.py`, `scripts/publish.py`, `scripts/images.py` | Three separate `uv` host scripts with separate capabilities |
 
+## Versioning and compatibility
+
+The Python SDK and the executable are released independently. The SDK version is in
+`python/pyproject.toml`; it does not need to match the executable version. The shared
+compatibility boundary is the JSON-RPC `interface` reported by `process.describe`: this SDK
+supports interface `1`. Call `get_process_info()` when the host starts. It raises
+`InterfaceMismatch` if the executable reports another interface, and `UnexpectedResult` if
+the result has another mode or shape.
+See [CHANGELOG.md](CHANGELOG.md) for the SDK release notes.
+
 ## Methods
 
 Each role mode of the executable has its client. A client has the methods of the allowlist
@@ -32,7 +42,7 @@ not in the Python interface. A test compares the clients with the mode tags of
 
 A client does not start a process to check the mode of its command. Call
 `get_process_info` when the host starts: it raises `UnexpectedResult` if the process has
-another mode.
+another mode and `InterfaceMismatch` if the executable interface is not supported.
 
 The Python names are verb-first. The RPC method names do not change.
 

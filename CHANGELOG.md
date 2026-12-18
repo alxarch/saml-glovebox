@@ -3,7 +3,8 @@
 ## 0.2.0
 
 The first public release. This release is not compatible with the 0.1.x command line,
-settings or JSON-RPC interface.
+settings or JSON-RPC interface. The Python SDK is versioned independently; see
+[python/CHANGELOG.md](python/CHANGELOG.md).
 
 ### Breaking changes
 
@@ -16,10 +17,6 @@ settings or JSON-RPC interface.
 - Settings and descriptor files are mode-specific. A setting from another mode is refused.
 - `process.info` is replaced by `process.describe`. The JSON-RPC interface adds metadata,
   feed verification and descriptor signing methods; see `openrpc.json`.
-- The Python SDK provides one client for each role mode: `SpClient`, `IdpClient`,
-  `PeersClient`, `FeedClient` and `PublishClient`. The former `GloveboxClient` entry point
-  is removed.
-- The Python package version is 0.2.0 and requires Python 3.13 or later.
 
 ### Features
 
