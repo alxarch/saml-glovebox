@@ -78,7 +78,7 @@ Log events:
 | `start` | `info` | `version`, `request_ms`, `metadata_trust`, `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error response | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
-| `stop` | `info` | `cause`: `end of stdin`, `stdin error` or `stdout is closed` |
+| `stop` | `info`, or `error` for an exception | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id`, `method` and `message`: an exception that no code catches, before exit status 133 |
 | `max_requests` | `info` | `requests`; emitted before exit with status 0 |
 | `metadata_sign` | `info` | `sha256`, `conforms_to`, `valid_until` |
 

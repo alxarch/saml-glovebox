@@ -52,6 +52,16 @@ std::string stop_log_line(const LogHead &head, const StopLog &event) {
     return line_text(doc.get(), line);
 }
 
+std::string exception_log_line(const LogHead &head, const ExceptionLog &event) {
+    const MutDoc doc = new_document();
+    yyjson_mut_val *line = line_start(doc.get(), head, "stop");
+    put_text(doc.get(), line, "cause", "exception");
+    put_text(doc.get(), line, "id", event.id);
+    put_text(doc.get(), line, "method", event.method);
+    put_text(doc.get(), line, "message", event.message);
+    return line_text(doc.get(), line);
+}
+
 std::string max_requests_log_line(const LogHead &head, const MaxRequestsLog &event) {
     const MutDoc doc = new_document();
     yyjson_mut_val *line = line_start(doc.get(), head, "max_requests");

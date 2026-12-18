@@ -156,6 +156,15 @@ void log_stop(const std::string &cause) {
     write_log(json::stop_log_line(head("info"), {.cause = valid_utf8(cause)}));
 }
 
+void log_exception(const std::string &id, const std::string &method, std::string_view message) {
+    write_log(json::exception_log_line(
+        head("error"), {
+                           .id = request_text(id),
+                           .method = request_text(method),
+                           .message = valid_utf8(std::string(message.substr(0, 256))),
+                       }));
+}
+
 void log_max_requests(int64_t requests) {
     write_log(json::max_requests_log_line(head("info"), {.requests = requests}));
 }
