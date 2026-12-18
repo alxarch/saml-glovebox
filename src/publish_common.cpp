@@ -1,29 +1,12 @@
 #include "publish_common.hpp"
 
-#include <cstdint>
-
+#include "descriptor_forms.hpp"
 #include "files.hpp"
 #include "text.hpp"
 
 // The longest logo URL, and the longest data URL (section 13.5.14).
 static const size_t MAX_LOGO_URL_BYTES = 2048;
 static const size_t MAX_LOGO_DATA_URL_BYTES = size_t{1536} * 1024;
-
-// True if `text` is an http or https URL with a host part and no white space or control
-// character, of at most MAX_LOGO_URL_BYTES.
-static bool is_logo_url(std::string_view text) {
-    bool https = text.starts_with("https://") && text.size() > 8;
-    bool http = text.starts_with("http://") && text.size() > 7;
-    if (!(https || http) || text.size() > MAX_LOGO_URL_BYTES) {
-        return false;
-    }
-    for (char character : text) {
-        if (static_cast<uint8_t>(character) <= 0x20 || static_cast<uint8_t>(character) == 0x7f) {
-            return false;
-        }
-    }
-    return true;
-}
 
 // True if `type` is an image type that a data URL of a logo can have.
 static bool is_logo_image_type(std::string_view type) {
@@ -41,7 +24,7 @@ static bool is_base64_character(char character) {
 }
 
 std::optional<std::string> logo_path_text(std::string_view text) {
-    if (is_logo_url(text)) {
+    if (text.size() <= MAX_LOGO_URL_BYTES && is_http_url(text)) {
         return std::string(text);
     }
     if (!text.starts_with("data:") || text.size() > MAX_LOGO_DATA_URL_BYTES) {

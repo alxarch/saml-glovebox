@@ -657,6 +657,11 @@ class FeedModeTest(unittest.TestCase):
                 "wrong_type",
             ),
             (
+                "a source URL with the control character U+007F",
+                {**base, "url": FEED + "\x7f"},
+                "wrong_type",
+            ),
+            (
                 "a URL that the settings do not name",
                 {**base, "url": OTHER},
                 "not_permitted",

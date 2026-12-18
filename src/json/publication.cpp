@@ -12,12 +12,14 @@
 
 #include <yyjson.h>
 
+#include "../descriptor_forms.hpp"
 #include "../folder.hpp"
 #include "../keys.hpp"
 #include "../publication.hpp"
 #include "../refusal.hpp"
 #include "../times.hpp"
 #include "params.hpp"
+#include "results.hpp"
 #include "yy.hpp"
 
 namespace json {
@@ -37,22 +39,6 @@ static int64_t parse_time_param(const std::string &text, std::string_view name) 
         throw invalid_params(ErrorDetail::WRONG_TYPE, name_text + " is not a correct UTC time");
     }
     return seconds.value();
-}
-
-static bool is_source_url(const std::string &text) {
-    if (text.empty() || text.size() > 4096 || text.find('\0') != std::string::npos) {
-        return false;
-    }
-    if (!text.starts_with("https://") && !text.starts_with("http://") &&
-        !text.starts_with("file://")) {
-        return false;
-    }
-    for (char character : text) {
-        if (static_cast<unsigned char>(character) <= 0x20) {
-            return false;
-        }
-    }
-    return true;
 }
 
 // True if `text` is a SHA-256 as 64 lowercase hexadecimal digits: a content address of the
@@ -180,21 +166,6 @@ static std::string write_compact(yyjson_mut_doc *doc, yyjson_mut_val *root,
     return text.value();
 }
 
-static yyjson_mut_val *publication_json(yyjson_mut_doc *doc,
-                                        const PublicationInfoParams &publication) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_text(doc, object, "publisher", publication.publisher);
-    put_value(doc, object, "creation_instant",
-              publication.creation_instant.has_value()
-                  ? text_value(doc, publication.creation_instant.value())
-                  : yyjson_mut_null(doc));
-    put_value(doc, object, "publication_id",
-              publication.publication_id.has_value()
-                  ? text_value(doc, publication.publication_id.value())
-                  : yyjson_mut_null(doc));
-    return object;
-}
-
 std::string encode_feed_verify_result(const std::string &id, const FeedVerifyResult &result) {
     MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
@@ -250,7 +221,7 @@ std::string encode_publication_verified(const std::string &url, const std::strin
               feed_valid_until.has_value() ? text_value(doc, feed_valid_until.value())
                                            : yyjson_mut_null(doc));
     put_value(doc, value, "publication",
-              publication.has_value() ? publication_json(doc, publication.value())
+              publication.has_value() ? publication_info_value(doc, publication.value())
                                       : yyjson_mut_null(doc));
     yyjson_mut_val *skipped_value = yyjson_mut_obj(doc);
     for (const auto &[reason, count] : skipped) {

@@ -236,4 +236,9 @@ struct NodeChildren {
     NodePosition end() const;
 };
 
+// True if the value of the attribute is one text, or no text. libxml2 keeps a value as a
+// list of nodes. The list has more than one node, or a node that is not text, only for an
+// entity reference, and a document with a document type declaration is not accepted.
+bool is_one_text(const xmlAttr *attribute);
+
 } // namespace xml

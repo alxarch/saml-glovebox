@@ -267,8 +267,8 @@ The rules:
 - The Makefile has the list of the namespace directories (`NAMESPACES`). A new namespace
   is a new directory and one word in that list.
 
-`src/text.hpp` has `trim` and `copy_text` with no namespace: they are for text of each
-kind, and the chains on an attribute value use them in each file. `src/testing/` has the
+`src/text.hpp` has `trim`, `copy_text` and the other small functions for text with no
+namespace: they are for text of each kind, and each layer uses them. `src/testing/` has the
 C++ unit tests with no namespace.
 
 ## Dependencies
@@ -570,7 +570,7 @@ for "no value", so such a member is always there (`json/publication.cpp`).
 
 **One internal header for each document.** The parameters (`params.hpp`), the results
 (`results.hpp`) and the descriptor (`descriptor_parts.hpp`) each have their own internal
-header. The publication JSON includes `params.hpp` and `yy.hpp`. No file of the parameters,
+header. The publication JSON includes `params.hpp`, `results.hpp` and `yy.hpp`. No file of the parameters,
 of the results, of the settings or of the log includes `descriptor_parts.hpp` or
 `descriptor_model.hpp`, but `json/encode_metadata.cpp`, `json/encode_entity.cpp` and
 `json/publication.cpp` for the facts of the sidecar: a change of a struct of the descriptor

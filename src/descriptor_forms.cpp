@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "limits.hpp"
 #include "xml/names.hpp"
 
 // The namespaces that an extension element and the attribute of an extension element
@@ -144,6 +145,12 @@ bool is_http_url(std::string_view text) {
         return is_token(text.substr(7));
     }
     return false;
+}
+
+bool is_source_url(std::string_view text) {
+    bool known_scheme =
+        text.starts_with("https://") || text.starts_with("http://") || text.starts_with("file://");
+    return known_scheme && text.size() <= MAX_SOURCE_URL_BYTES && is_token(text);
 }
 
 // "mailto:" and a token.

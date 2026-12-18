@@ -8,6 +8,7 @@
 
 #include "../descriptor_forms.hpp"
 #include "../limits.hpp"
+#include "../text.hpp"
 
 namespace json {
 
@@ -18,13 +19,11 @@ static const char CODE_XML_TEXT[] = "descriptor-TEXT-02";
 
 // ---- Problems ----
 
-static DescriptorError form_error(const std::string &pointer, const std::string &message) {
+DescriptorError form_error(const std::string &pointer, const std::string &message) {
     return DescriptorError{{.code = CODE_FORM, .pointer = pointer, .message = message}};
 }
 
-// The JSON pointer of a member of the object at `pointer` (RFC 6901: "~" is "~0" and "/"
-// is "~1").
-static std::string member_pointer(const std::string &pointer, std::string_view name) {
+std::string member_pointer(const std::string &pointer, std::string_view name) {
     std::string result = pointer + "/";
     for (char character : name) {
         if (character == '~') {
@@ -38,24 +37,11 @@ static std::string member_pointer(const std::string &pointer, std::string_view n
     return result;
 }
 
-// The JSON pointer of an item of the array at `pointer`.
-static std::string item_pointer(const std::string &pointer, size_t index) {
+std::string item_pointer(const std::string &pointer, size_t index) {
     return pointer + "/" + std::to_string(index);
 }
 
 // ---- The forms of the values ----
-
-// The characters of a text that the schema counts: the code points of UTF-8, not the bytes.
-static size_t character_count(std::string_view text) {
-    size_t count = 0;
-    for (char character : text) {
-        uint8_t byte = static_cast<uint8_t>(character);
-        if ((byte & 0xC0) != 0x80) {
-            count = count + 1;
-        }
-    }
-    return count;
-}
 
 // descriptor-TEXT-01: a text is not more bytes than its maximum in characters; the schema
 // counts characters and the process counts bytes. descriptor-TEXT-02: no text has U+FFFE or
@@ -552,7 +538,7 @@ static void check_extension_head(const ExtensionNamespace &namespace_uri,
     expect_count(map.size(), 1, 16, attributes_pointer);
     for (const std::pair<const std::string, ExtensionValue> &attribute : map) {
         std::string attribute_pointer = member_pointer(attributes_pointer, attribute.first);
-        bool correct_name = character_count(attribute.first) <= 2400 &&
+        bool correct_name = text_characters(attribute.first) <= 2400 &&
                             is_extension_attribute_name(attribute.first);
         if (!correct_name) {
             throw form_error(attribute_pointer, "the attribute name is not permitted");

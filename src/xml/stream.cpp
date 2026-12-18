@@ -1,9 +1,11 @@
 #include "stream.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,6 +21,7 @@
 
 #include "../limits.hpp"
 #include "../refusal.hpp"
+#include "../text.hpp"
 #include "changes.hpp"
 #include "names.hpp"
 #include "xml.hpp"
@@ -196,34 +199,16 @@ static void drain(StreamRead &read) {
 
 // The SHA-256 of all the bytes that the read examined, as 64 hexadecimal digits.
 static std::string finish_digest(StreamRead &read) {
-    std::string digest(EVP_MAX_MD_SIZE, '\0');
+    std::array<uint8_t, EVP_MAX_MD_SIZE> digest = {};
     uint32_t size = 0;
-    if (EVP_DigestFinal_ex(read.digest.get(), reinterpret_cast<uint8_t *>(digest.data()), &size) !=
-        1) {
+    if (EVP_DigestFinal_ex(read.digest.get(), digest.data(), &size) != 1) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
             .detail = ErrorDetail::DIGEST,
             .message = "OpenSSL cannot finish a SHA-256",
         };
     }
-    static const char digits[] = "0123456789abcdef";
-    std::string text;
-    for (size_t i = 0; i < size; i++) {
-        uint8_t byte = static_cast<uint8_t>(digest[i]);
-        text += digits[byte / 16];
-        text += digits[byte % 16];
-    }
-    return text;
-}
-
-// True if the value of the attribute is one text, or no text. A list of nodes is only made
-// for an entity reference.
-static bool is_one_text(const xmlAttr *attribute) {
-    const xmlNode *value = attribute->children;
-    if (value == nullptr) {
-        return true;
-    }
-    return value->type == XML_TEXT_NODE && value->next == nullptr;
+    return hex_text(std::span(digest).first(size));
 }
 
 // Examines `element` and the elements in it: the levels, the attributes of one element,

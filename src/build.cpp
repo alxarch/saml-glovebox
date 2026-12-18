@@ -22,6 +22,7 @@
 #include "limits.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
+#include "text.hpp"
 #include "times.hpp"
 #include "xml/xml.hpp"
 
@@ -34,13 +35,7 @@ std::string new_id() {
             .message = "OpenSSL cannot make random bytes",
         };
     }
-    static const char digits[] = "0123456789abcdef";
-    std::string id = "_";
-    for (uint8_t byte : bytes) {
-        id += digits[byte / 16];
-        id += digits[byte % 16];
-    }
-    return id;
+    return "_" + hex_text(bytes);
 }
 
 std::string utc_text(int64_t now, int64_t offset_seconds) {

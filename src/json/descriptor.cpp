@@ -31,11 +31,11 @@
 #include "levels.hpp"
 
 #include "../limits.hpp"
+#include "../text.hpp"
 
 namespace json {
 
 static const char CODE_JSON_STRICT[] = "descriptor-JSON-01";
-static const char CODE_FORM[] = "descriptor-JSON-02";
 static const char CODE_VERSION[] = "descriptor-VERSION-01";
 static const char CODE_PROTOCOL[] = "descriptor-PROTOCOL-01";
 
@@ -44,33 +44,8 @@ static const char PROTOCOL_SAML[] = "saml";
 
 // ---- Errors ----
 
-static DescriptorError form_error(const std::string &pointer, const std::string &message) {
-    return DescriptorError{{.code = CODE_FORM, .pointer = pointer, .message = message}};
-}
-
 static DescriptorError strict_error(const std::string &message) {
     return DescriptorError{{.code = CODE_JSON_STRICT, .pointer = "", .message = message}};
-}
-
-// The JSON pointer of a member of the object at `pointer` (RFC 6901: "~" is "~0" and "/"
-// is "~1").
-static std::string member_pointer(const std::string &pointer, std::string_view name) {
-    std::string result = pointer + "/";
-    for (char character : name) {
-        if (character == '~') {
-            result += "~0";
-        } else if (character == '/') {
-            result += "~1";
-        } else {
-            result += character;
-        }
-    }
-    return result;
-}
-
-// The JSON pointer of an item of the array at `pointer`.
-static std::string item_pointer(const std::string &pointer, size_t index) {
-    return pointer + "/" + std::to_string(index);
 }
 
 // ---- Strict JSON ----

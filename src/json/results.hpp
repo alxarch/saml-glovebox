@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "../publication.hpp"
 #include "../types.hpp"
 #include "yy.hpp"
 
@@ -56,5 +57,10 @@ void put_verification(yyjson_mut_doc *doc, yyjson_mut_val *object,
 // `process.describe.replay`, and an object in `response.verify.replay_contract`.
 void put_replay_contract(yyjson_mut_doc *doc, yyjson_mut_val *object,
                          const ReplayContract &contract);
+
+// The publication information of a feed or a descriptor, for the CAS files. Unlike the other
+// shapes, a member with no value is null.
+yyjson_mut_val *publication_info_value(yyjson_mut_doc *doc,
+                                       const PublicationInfoParams &publication);
 
 } // namespace json

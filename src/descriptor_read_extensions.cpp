@@ -4,30 +4,17 @@
 
 #include "descriptor.hpp"
 #include "descriptor_forms.hpp"
+#include "limits.hpp"
 #include "text.hpp"
 
 static const char DISCOVERY_BINDING[] =
     "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
 
-// The limits of extension elements: SPECIFICATION.md, section 13.1.4.
-static const int64_t MAX_EXTENSION_LEVELS = 4;
-static const size_t MAX_EXTENSION_CHILDREN = 32;
-static const size_t MAX_EXTENSION_ATTRIBUTES = 16;
+// The limits of the texts of an extension element: SPECIFICATION.md, section 13.1.4. The
+// other limits of extension elements are in limits.hpp.
 static const size_t MAX_EXTENSION_VALUE_CHARACTERS = 4096;
 static const size_t MAX_EXTENSION_NAMESPACE_CHARACTERS = 2048;
 static const size_t MAX_EXTENSION_NAME_CHARACTERS = 256;
-static const size_t MAX_EXTENSION_ELEMENTS = 256;
-
-// The characters of UTF-8 text: the code points, not the bytes.
-static size_t character_count(std::string_view text) {
-    size_t count = 0;
-    for (char character : text) {
-        if ((static_cast<uint8_t>(character) & 0xC0) != 0x80) {
-            count = count + 1;
-        }
-    }
-    return count;
-}
 
 // ---- Extension elements ----
 
@@ -46,7 +33,7 @@ static void expect_no_qname(xml::Node element, const std::string &value) {
 }
 
 static void expect_extension_value(xml::Node element, const std::string &value) {
-    if (character_count(value) > MAX_EXTENSION_VALUE_CHARACTERS) {
+    if (text_characters(value) > MAX_EXTENSION_VALUE_CHARACTERS) {
         throw xml_error("13", "a value of an extension element is more than 4096 characters");
     }
     expect_no_qname(element, value);
@@ -77,8 +64,8 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
         throw xml_error("10", "the element " + name_text(name) +
                                   " is in a namespace that the descriptor reserves");
     }
-    if (character_count(name.namespace_uri) > MAX_EXTENSION_NAMESPACE_CHARACTERS ||
-        character_count(name.local_name) > MAX_EXTENSION_NAME_CHARACTERS) {
+    if (text_characters(name.namespace_uri) > MAX_EXTENSION_NAMESPACE_CHARACTERS ||
+        text_characters(name.local_name) > MAX_EXTENSION_NAME_CHARACTERS) {
         throw xml_error("13", "the name of an extension element is too long");
     }
     Marked marked = marked_parts(element);

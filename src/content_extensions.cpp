@@ -6,13 +6,8 @@
 #include <string>
 
 #include "descriptor_forms.hpp"
+#include "limits.hpp"
 #include "xml/parts.hpp"
-
-// The limits of extension elements: SPECIFICATION.md, section 13.1.4.
-static const int64_t MAX_EXTENSION_LEVELS = 4;
-static const size_t MAX_EXTENSION_CHILDREN = 32;
-static const size_t MAX_EXTENSION_ATTRIBUTES = 16;
-static const size_t MAX_EXTENSION_ELEMENTS = 256;
 
 // ---- Extension elements ----
 

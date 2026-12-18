@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 
+#include "../descriptor_forms.hpp"
 #include "../limits.hpp"
 #include "../refusal.hpp"
 #include "../settings.hpp"
@@ -132,26 +133,6 @@ static profiles::Selection read_profile_object(yyjson_val *value, const std::str
 
 // The most certificates that one feed source pins.
 static const size_t MAX_SOURCE_CERTIFICATES = 16;
-
-// The longest URL of a feed source.
-static const size_t MAX_SOURCE_URL_BYTES = 4096;
-
-// True if `url` is an http, https or file URL with no white space or control character. The
-// process never fetches it: it is the name of the source.
-static bool is_source_url(const std::string &url) {
-    if (url.size() > MAX_SOURCE_URL_BYTES ||
-        !(url.starts_with("https://") || url.starts_with("http://") ||
-          url.starts_with("file://"))) {
-        return false;
-    }
-    for (char character : url) {
-        if (static_cast<unsigned char>(character) <= 0x20 ||
-            static_cast<unsigned char>(character) == 0x7f) {
-            return false;
-        }
-    }
-    return true;
-}
 
 // The pinned certificate paths of a source: a list of 1 to 16 texts that are not empty.
 static std::vector<std::string> source_certificates(yyjson_val *value, const std::string &source) {

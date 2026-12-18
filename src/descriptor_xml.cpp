@@ -161,17 +161,6 @@ SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor,
 
 // ---- write ----
 
-std::string number_text(int64_t number) {
-    return std::to_string(number);
-}
-
-std::string bool_text(bool value) {
-    if (value) {
-        return "true";
-    }
-    return "false";
-}
-
 std::optional<std::string> optional_text(const std::optional<Text> &value) {
     if (!value.has_value()) {
         return std::nullopt;

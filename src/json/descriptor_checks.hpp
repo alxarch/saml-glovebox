@@ -14,6 +14,10 @@
 // - the bytes of a text: the schema counts characters, and the XML counts bytes.
 #pragma once
 
+#include <cstddef>
+#include <string>
+#include <string_view>
+
 #include "../descriptor_model.hpp"
 
 namespace json {
@@ -26,5 +30,15 @@ namespace json {
 //   descriptor-TEXT-01  a text is more bytes than its maximum in characters;
 //   descriptor-TEXT-02  a text has U+FFFE or U+FFFF.
 void check_descriptor(const SamlDescriptor &descriptor);
+
+// The error descriptor-JSON-02 for the value at `pointer`.
+DescriptorError form_error(const std::string &pointer, const std::string &message);
+
+// The JSON pointer of a member of the object at `pointer` (RFC 6901: "~" is "~0" and "/"
+// is "~1").
+std::string member_pointer(const std::string &pointer, std::string_view name);
+
+// The JSON pointer of an item of the array at `pointer`.
+std::string item_pointer(const std::string &pointer, size_t index);
 
 } // namespace json

@@ -9,28 +9,15 @@
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
+#include "text.hpp"
 #include "times.hpp"
 #include "words.hpp"
 #include "xml/xml.hpp"
 
 // ---- Small helpers ----
 
-// "true" or "false": the text of an xs:boolean attribute.
-static std::string bool_text(bool value) {
-    if (value) {
-        return "true";
-    }
-    return "false";
-}
-
 // The NameFormat of every eIDAS requested attribute.
 static constexpr char ATTRNAME_URI[] = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
-
-// The text of a whole number. std::to_string has more than one form, so `.transform()`
-// cannot call it.
-static std::string number_text(int64_t value) {
-    return std::to_string(value);
-}
 
 // `text`, or nothing if `text` is "": for an attribute that is not written for "".
 static std::optional<std::string> text_if_not_empty(const std::string &text) {

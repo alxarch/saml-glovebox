@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "../descriptor_forms.hpp"
+#include "../text.hpp"
 
 namespace json {
 
@@ -57,17 +58,6 @@ std::string read_string(yyjson_val *value, const std::string &context) {
         throw FormProblem{context + "Could not cast to string."};
     }
     return text.value();
-}
-
-size_t text_characters(std::string_view text) {
-    size_t count = 0;
-    for (char character : text) {
-        uint8_t byte = static_cast<uint8_t>(character);
-        if ((byte & 0xC0) != 0x80) {
-            count = count + 1;
-        }
-    }
-    return count;
 }
 
 // The first characters of a text for the message of a problem: 32 bytes at most, with "..."

@@ -17,6 +17,7 @@
 #include "../refusal.hpp"
 #include "descriptor_parts.hpp"
 #include "publication.hpp"
+#include "results.hpp"
 
 namespace json {
 
@@ -180,28 +181,6 @@ std::string encode_entity_file(const EntityFacts &facts) {
     return text.value() + "\n";
 }
 
-} // namespace json
-
-namespace json {
-
-namespace {
-
-yyjson_mut_val *publication_value(yyjson_mut_doc *doc, const PublicationInfoParams &publication) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_text(doc, object, "publisher", publication.publisher);
-    put_value(doc, object, "creation_instant",
-              publication.creation_instant.has_value()
-                  ? text_value(doc, publication.creation_instant.value())
-                  : yyjson_mut_null(doc));
-    put_value(doc, object, "publication_id",
-              publication.publication_id.has_value()
-                  ? text_value(doc, publication.publication_id.value())
-                  : yyjson_mut_null(doc));
-    return object;
-}
-
-} // namespace
-
 std::string encode_descriptor_sign_sidecar(const std::string &signed_sha256,
                                            const std::string &valid_until,
                                            const std::string &certificate_sha256,
@@ -217,7 +196,8 @@ std::string encode_descriptor_sign_sidecar(const std::string &signed_sha256,
     put_text(doc, sidecar, "certificate_sha256", certificate_sha256);
     put_text(doc, sidecar, "certificate_not_after", certificate_not_after);
     if (removed.has_value()) {
-        put_value(doc, sidecar, "removed_publication", publication_value(doc, removed.value()));
+        put_value(doc, sidecar, "removed_publication",
+                  publication_info_value(doc, removed.value()));
     } else {
         put_value(doc, sidecar, "removed_publication", yyjson_mut_null(doc));
     }

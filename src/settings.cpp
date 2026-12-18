@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <map>
 
+#include "descriptor_forms.hpp"
 #include "embedded.hpp"
 #include "files.hpp"
 #include "limits.hpp"
@@ -839,23 +840,6 @@ static void read_outgoing(const GivenSettings &given, Settings &settings) {
                          "response.encryption_algorithm is not AES-GCM: the eIDAS profile "
                          "encrypts the content with AES-128-GCM or AES-256-GCM"};
     }
-}
-
-// True if `text` is an http or https URL with a host and no white space or control
-// character.
-static bool is_http_url(const std::string &text) {
-    bool https = text.starts_with("https://") && text.size() > 8;
-    bool http = text.starts_with("http://") && text.size() > 7;
-    if (!https && !http) {
-        return false;
-    }
-    for (char character : text) {
-        if (static_cast<unsigned char>(character) <= 0x20 ||
-            static_cast<unsigned char>(character) == 0x7f) {
-            return false;
-        }
-    }
-    return true;
 }
 
 // The settings of the feed, store and publish modes.

@@ -94,6 +94,16 @@ const size_t MAX_PARAM_ITEMS = 256;
 // each element of md:Extensions with each name.
 const size_t MAX_EXTENSION_NAMES = 64;
 
+// The limits of the extension elements of a descriptor. SPECIFICATION.md, section 13.1.4.
+const int64_t MAX_EXTENSION_LEVELS = 4;
+const size_t MAX_EXTENSION_CHILDREN = 32;
+const size_t MAX_EXTENSION_ATTRIBUTES = 16;
+// The elements of one list, in all its levels (descriptor-EXT-01).
+const size_t MAX_EXTENSION_ELEMENTS = 256;
+
+// The bytes of the URL of a feed source.
+const size_t MAX_SOURCE_URL_BYTES = 4096;
+
 // The limits for the encrypted elements of one message. SPECIFICATION.md, section 6.7.
 const int64_t MAX_ENCRYPTED_KEYS = 8;
 // One operation takes about 2 ms, so 64 operations are about 0.15 s. A correct message

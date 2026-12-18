@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <span>
 
 #include <openssl/evp.h>
 
 #include "refusal.hpp"
+#include "text.hpp"
 
 std::string read_file(const std::filesystem::path &path, size_t max_bytes,
                       const std::string &what) {
@@ -44,13 +46,7 @@ static std::string digest_hex(const std::string &bytes, const EVP_MD *type) {
     if (EVP_Digest(bytes.data(), bytes.size(), digest.data(), &size, type, nullptr) != 1) {
         throw StartError{"OpenSSL cannot make a digest"};
     }
-    static const char digits[] = "0123456789abcdef";
-    std::string text;
-    for (uint32_t i = 0; i < size; i++) {
-        text += digits[digest[i] / 16];
-        text += digits[digest[i] % 16];
-    }
-    return text;
+    return hex_text(std::span(digest).first(size));
 }
 
 std::string sha256_hex(const std::string &bytes) {
