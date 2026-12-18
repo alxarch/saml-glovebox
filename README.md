@@ -59,6 +59,11 @@ Each GitHub release contains:
 Verify the downloaded executables with `sha256sum --check SHA256SUMS`. The executable
 reports its version with `saml-glovebox version`.
 
+The executable and Python SDK are versioned independently. The executable version is in
+[VERSION](VERSION); the SDK version is in [python/pyproject.toml](python/pyproject.toml)
+with its own [changelog](python/CHANGELOG.md). The shared compatibility boundary is the
+JSON-RPC `interface` reported by `process.describe`, currently `1`.
+
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
 of the request of the caller. It gives the verified content as JSON, or an error. If the
 error is `metadata`, `error.data.path` is the file where the caller writes the metadata of

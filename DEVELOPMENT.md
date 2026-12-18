@@ -272,33 +272,52 @@ The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release a
 checks pass. A push to `main` that changes a library version in the `Dockerfile` releases
 the next patch version. A manual run with the `version` input releases that explicit
 `MAJOR.MINOR.PATCH` version, for example `0.2.0`. Without `version`, a manual run releases
-the version in `python/pyproject.toml`. `saml-glovebox version` gives the version without
+the executable version in `VERSION`. `saml-glovebox version` gives the version without
 the `v`.
 
-### Versioned releases
+### Versioned executable releases
 
-A minor or major release, or any release that does not come from a library update, is made
-by hand:
+A minor or major executable release, or any release that does not come from a library
+update, is made by hand:
 
-1. Run `make release-version RELEASE_VERSION=0.2.0`, or `make release-version
-   RELEASE_BUMP=minor`. The underlying `tools/set-version.py` also accepts `0.2.0`,
-   `--bump major`, `--bump minor` and `--bump patch`. It updates `python/pyproject.toml`,
-   `python/uv.lock`, the examples in `openrpc.json` and the Python client test fixture. It
-   does not create a tag or a release.
+1. Run `make binary-version RELEASE_VERSION=0.2.0`, or `make binary-version
+   RELEASE_BUMP=minor`. The underlying `tools/set-version.py binary` also accepts `0.2.0`,
+   `--bump major`, `--bump minor` and `--bump patch`. It updates `VERSION` and the examples
+   in `openrpc.json`. It does not change the Python package or create a tag or a release.
 2. Add the `## 0.2.0` section to `CHANGELOG.md`.
 3. Merge the release preparation to `main`.
 4. Run the `release` workflow on `main`. Leave `version` empty to use the version from
-   `python/pyproject.toml`, or enter it without the `v`, for example `0.2.0`.
+   `VERSION`, or enter it without the `v`, for example `0.2.0`.
 
 The workflow checks that the requested version is a new `MAJOR.MINOR.PATCH` version newer
-than the last release and runs `tools/set-version.py --check 0.2.0` to confirm that the
-version files and `CHANGELOG.md` match. It then runs the full test and validation jobs
-before it creates the tag and the GitHub release. `tools/next-tag.sh 0.2.0` and
-`tools/set-version.py --check 0.2.0` perform the checks locally without creating anything.
+than the last release and runs `tools/set-version.py binary --check 0.2.0` to confirm that
+`VERSION`, the OpenRPC examples and `CHANGELOG.md` match. It then runs the full test and
+validation jobs before it creates the tag and the GitHub release. `tools/next-tag.sh 0.2.0`
+and `tools/set-version.py binary --check 0.2.0` perform the checks locally without creating
+anything.
 
 A library-update release still bumps only the executable patch version automatically. If
-that release should also update the Python package or published OpenRPC examples, run
-`make release-version RELEASE_BUMP=patch` on the library-update pull request before merging.
+that release should also update the OpenRPC examples, run `make binary-version
+RELEASE_BUMP=patch` on the library-update pull request before merging.
+
+### Python SDK releases
+
+The Python SDK has its own version in `python/pyproject.toml` and `python/uv.lock`. An
+executable release does not change it, and an SDK version bump does not require an
+executable release.
+
+1. Run `make sdk-version RELEASE_VERSION=0.2.0`, or `make sdk-version RELEASE_BUMP=minor`.
+   The underlying `tools/set-version.py sdk` updates `python/pyproject.toml` and
+   `python/uv.lock`. It does not change `VERSION`, `openrpc.json` or create a tag or a release.
+2. Add the matching `## 0.2.0` section to `python/CHANGELOG.md`.
+3. Test and package the SDK from `python/`: `uv run --locked pytest` and `uv build`.
+
+The shared compatibility boundary is the JSON-RPC `interface` reported by `process.describe`.
+The SDK declares its supported interfaces in `SUPPORTED_INTERFACES` and `get_process_info()`
+raises `InterfaceMismatch` for another interface. Change the interface when the JSON-RPC
+contract changes incompatibly. The executable release workflow tests the current SDK with
+the new executable; a future SDK release workflow should test the interface versions it
+claims to support, using a separate SDK tag such as `sdk-v0.2.0`.
 
 ### Updates of the libraries and of Fil-C
 

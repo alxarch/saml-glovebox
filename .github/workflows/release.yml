@@ -9,13 +9,13 @@ on:
     paths:
       - Dockerfile
   # By hand: run this workflow on main. With `version`, release that explicit
-  # MAJOR.MINOR.PATCH version. Without `version`, release the version in
-  # python/pyproject.toml. A push to main that changes the Dockerfile still releases
-  # the next patch when the library versions differ from the last release.
+  # MAJOR.MINOR.PATCH version. Without `version`, release the executable version in
+  # VERSION. A push to main that changes the Dockerfile still releases the next patch
+  # when the library versions differ from the last release.
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release as MAJOR.MINOR.PATCH; leave empty to use python/pyproject.toml"
+        description: "Executable version to release as MAJOR.MINOR.PATCH; leave empty to use VERSION"
         required: false
         type: string
 
@@ -55,7 +55,7 @@ jobs:
           requested="$REQUESTED_VERSION"
           check=""
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -z "$requested" ]; then
-            requested="$(python3 tools/set-version.py --current)"
+            requested="$(python3 tools/set-version.py binary --current)"
             check=1
           elif [ -n "$requested" ]; then
             check=1
@@ -63,7 +63,7 @@ jobs:
           tag="$(tools/next-tag.sh "$requested")"
           if [ -n "$tag" ]; then
             if [ -n "$check" ]; then
-              python3 tools/set-version.py --check "${tag#v}"
+              python3 tools/set-version.py binary --check "${tag#v}"
             fi
             echo "tag=$tag" >>"$GITHUB_OUTPUT"
             echo "version=${tag#v}" >>"$GITHUB_OUTPUT"

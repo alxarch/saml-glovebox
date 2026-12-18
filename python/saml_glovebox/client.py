@@ -79,6 +79,10 @@ ResultModel = TypeVar("ResultModel", bound=BaseModel)
 ParamsModel = TypeVar("ParamsModel", bound=BaseModel)
 InfoModel = TypeVar("InfoModel", bound=BaseModel)
 
+# The JSON-RPC interface versions this SDK can parse and use. Interface changes
+# are independent of the executable and SDK release versions.
+SUPPORTED_INTERFACES: frozenset[str] = frozenset({"1"})
+
 
 def _positive_timeout(value: Any, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -179,6 +183,19 @@ class UnexpectedResult(GloveboxError):
             f"{method}: the result does not have the expected shape: {detail}"
         )
         self.method = method
+
+
+class InterfaceMismatch(GloveboxError):
+    """The executable reports a JSON-RPC interface this SDK does not support."""
+
+    def __init__(self, actual: str, supported: frozenset[str]) -> None:
+        expected = ", ".join(sorted(supported))
+        super().__init__(
+            f"saml-glovebox interface {actual} is not supported; "
+            f"this SDK supports {expected}"
+        )
+        self.actual = actual
+        self.supported = supported
 
 
 class GloveboxRefusal(GloveboxError):
@@ -401,9 +418,14 @@ class RoleClient(Generic[InfoModel]):
 
         The result has the shape of the mode of this client. A process of another mode
         raises `UnexpectedResult`: call this method at start to find a wrong command.
+        An executable whose JSON-RPC `interface` is not in `SUPPORTED_INTERFACES`
+        raises `InterfaceMismatch`.
         """
         deadline = Deadline.after(self.timeout)
-        return self._typed("process.describe", None, self._info_model, deadline)
+        info = self._typed("process.describe", None, self._info_model, deadline)
+        if info.interface not in SUPPORTED_INTERFACES:
+            raise InterfaceMismatch(info.interface, SUPPORTED_INTERFACES)
+        return info
 
 
 class EntityClient(RoleClient[InfoModel]):
