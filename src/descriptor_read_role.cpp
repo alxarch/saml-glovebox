@@ -16,11 +16,6 @@ static std::string collapsed_text_of(const std::string &text) {
     return std::string(trim(text));
 }
 
-// xs:boolean of an attribute, for .transform().
-static bool read_boolean_value(const std::string &text) {
-    return read_boolean(text, "a flag of the role descriptor");
-}
-
 // The default index of an indexed list (SAML Metadata 2.2.3): the first item with
 // isDefault true; else the first one with no isDefault; else the first one. Two items with
 // isDefault true are refused (descriptor-XML-09).
@@ -51,7 +46,7 @@ static int64_t default_index(const std::vector<int64_t> &indexes,
 
 // The binding of an endpoint of SAML: post or redirect (descriptor-XML-04).
 static Binding read_binding(Marked &marked) {
-    std::string uri = collapsed_text(take_necessary(marked, {"Binding"}), "Binding");
+    std::string uri = take_collapsed(marked, {"Binding"});
     std::optional<Binding> binding = binding_from_uri(uri);
     if (!binding.has_value()) {
         throw xml_error("04", "the element " + marked.where + " has the binding " + uri +
@@ -105,7 +100,7 @@ static std::string read_key_info(xml::Node key_info) {
 static void read_encryption_method(xml::Node element, std::vector<EncryptionMethod> &content,
                                    std::vector<KeyTransportAlgorithm> &transport) {
     Marked marked = marked_parts(element);
-    std::string algorithm = collapsed_text(take_necessary(marked, {"Algorithm"}), "Algorithm");
+    std::string algorithm = take_collapsed(marked, {"Algorithm"});
     expect_all_taken(marked);
     expect_no_text(marked);
     std::optional<EncryptionMethod> data = encryption_method_from_uri(algorithm);
@@ -194,9 +189,10 @@ static SingleLogoutService read_single_logout_service(xml::Node element) {
     Marked marked = marked_parts(element);
     SingleLogoutService service = {
         .binding = read_binding(marked),
-        .location = {.text = collapsed_text(take_necessary(marked, {"Location"}), "Location")},
+        .location = {.text = take_collapsed(marked, {"Location"})},
     };
-    std::optional<std::string> response_location = take_uri(marked, {"ResponseLocation"});
+    std::optional<std::string> response_location =
+        take_optional_collapsed(marked, {"ResponseLocation"});
     if (response_location.has_value()) {
         service.response_location = HttpUrl{.text = response_location.value()};
     }
@@ -212,9 +208,9 @@ static AttributeConsumingService read_attribute_consuming_service(xml::Node elem
                                                                   std::optional<bool> &is_default) {
     Marked marked = marked_parts(element);
     AttributeConsumingService service = {
-        .index = {.number = read_number(take_necessary(marked, {"index"}), "index")},
+        .index = {.number = take_number(marked, {"index"})},
     };
-    is_default = take_is_default(marked);
+    is_default = take_optional_boolean(marked, {"isDefault"});
     expect_all_taken(marked);
     expect_no_text(marked);
     Children children = {.elements = marked.parts.elements};
@@ -250,13 +246,12 @@ static AssertionConsumerServices read_assertion_consumer_services(Children &chil
                                   "not HTTP-POST");
         }
         AssertionConsumerService service = {
-            .index = {.number = read_number(take_necessary(endpoint, {"index"}), "index")},
+            .index = {.number = take_number(endpoint, {"index"})},
             .binding = AssertionConsumerBinding::POST,
-            .location = {.text =
-                             collapsed_text(take_necessary(endpoint, {"Location"}), "Location")},
+            .location = {.text = take_collapsed(endpoint, {"Location"})},
         };
         indexes.push_back(service.index.number);
-        defaults.push_back(take_is_default(endpoint));
+        defaults.push_back(take_optional_boolean(endpoint, {"isDefault"}));
         expect_all_taken(endpoint);
         expect_no_text(endpoint);
         if (!endpoint.parts.elements.empty()) {
@@ -317,8 +312,7 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
         Marked endpoint = marked_parts(take_child(children));
         SingleSignOnService service = {
             .binding = read_binding(endpoint),
-            .location = {.text =
-                             collapsed_text(take_necessary(endpoint, {"Location"}), "Location")},
+            .location = {.text = take_collapsed(endpoint, {"Location"})},
         };
         expect_all_taken(endpoint);
         expect_no_text(endpoint);
@@ -362,13 +356,11 @@ SamlForm read_role(xml::Node element, CommonParts &common) {
     std::optional<bool> want_authn_requests_signed;
     switch (role) {
     case Role::SP:
-        authn_requests_signed = take(marked, {"AuthnRequestsSigned"}).transform(read_boolean_value);
-        want_assertions_signed =
-            take(marked, {"WantAssertionsSigned"}).transform(read_boolean_value);
+        authn_requests_signed = take_optional_boolean(marked, {"AuthnRequestsSigned"});
+        want_assertions_signed = take_optional_boolean(marked, {"WantAssertionsSigned"});
         break;
     case Role::IDP:
-        want_authn_requests_signed =
-            take(marked, {"WantAuthnRequestsSigned"}).transform(read_boolean_value);
+        want_authn_requests_signed = take_optional_boolean(marked, {"WantAuthnRequestsSigned"});
         break;
     }
     expect_all_taken(marked);
@@ -386,8 +378,7 @@ SamlForm read_role(xml::Node element, CommonParts &common) {
         common.single_logout_services.push_back(read_single_logout_service(take_child(children)));
     }
     while (next_is(children, xml::MD.NameIDFormat)) {
-        common.name_id_formats.push_back(
-            {.text = collapsed_text(plain_text_element(take_child(children)), "md:NameIDFormat")});
+        common.name_id_formats.push_back({.text = collapsed_element_text(take_child(children))});
     }
     common.ui_info = extensions.ui_info;
     common.role_extensions = extensions.elements;

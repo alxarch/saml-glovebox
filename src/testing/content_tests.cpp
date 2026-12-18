@@ -34,7 +34,7 @@ static Assertion parse_response_assertion_content(const std::string &xml) {
     if (!found.has_value()) {
         throw std::runtime_error("the test response has no assertion");
     }
-    return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE, xml::MISSING);
+    return Assertion::from_element(verified, found.value(), CoveredBy::OWN_SIGNATURE, std::nullopt);
 }
 
 TEST_CASE("authn request content") {

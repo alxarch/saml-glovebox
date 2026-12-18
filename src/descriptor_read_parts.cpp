@@ -28,6 +28,36 @@ std::string name_text(const xml::Name &name) {
     return "{" + std::string(name.namespace_uri) + "}" + std::string(name.local_name);
 }
 
+// The prefixes of the namespaces in the specifications, for display_name.
+struct NamespacePrefix {
+    std::string_view uri;
+    std::string_view prefix;
+};
+
+static constexpr NamespacePrefix NAMESPACE_PREFIXES[] = {
+    {.uri = xml::NS_SAML, .prefix = "saml"},     {.uri = xml::NS_SAMLP, .prefix = "samlp"},
+    {.uri = xml::NS_METADATA, .prefix = "md"},   {.uri = xml::NS_DSIG, .prefix = "ds"},
+    {.uri = xml::NS_DSIG11, .prefix = "dsig11"}, {.uri = xml::NS_XENC, .prefix = "xenc"},
+    {.uri = xml::NS_XENC11, .prefix = "xenc11"}, {.uri = xml::NS_XSI, .prefix = "xsi"},
+    {.uri = xml::NS_XML, .prefix = "xml"},       {.uri = xml::NS_SHIBMD, .prefix = "shibmd"},
+    {.uri = xml::NS_EIDAS, .prefix = "eidas"},   {.uri = xml::NS_ALG, .prefix = "alg"},
+    {.uri = xml::NS_MDRPI, .prefix = "mdrpi"},   {.uri = xml::NS_MDUI, .prefix = "mdui"},
+    {.uri = xml::NS_MDATTR, .prefix = "mdattr"}, {.uri = xml::NS_IDPDISC, .prefix = "idpdisc"},
+    {.uri = xml::NS_XS, .prefix = "xs"},
+};
+
+std::string display_name(const xml::Name &name) {
+    if (name.namespace_uri.empty()) {
+        return std::string(name.local_name);
+    }
+    for (const NamespacePrefix &entry : NAMESPACE_PREFIXES) {
+        if (entry.uri == name.namespace_uri) {
+            return std::string(entry.prefix) + ":" + std::string(name.local_name);
+        }
+    }
+    return name_text(name);
+}
+
 XmlPath::XmlPath(xml::Node element) : previous(current_path) {
     std::vector<std::string> names;
     for (xml::Node node = element; node.exists(); node = node.parent()) {
@@ -54,7 +84,7 @@ Marked marked_parts(xml::Node element) {
     Marked marked = {
         .element = element,
         .parts = xml::element_parts(element),
-        .where = name_text(element.name()),
+        .where = display_name(element.name()),
         .path = std::make_shared<XmlPath>(element),
     };
     marked.used.assign(marked.parts.attributes.size(), false);
@@ -83,7 +113,7 @@ std::string take_necessary(Marked &marked, const xml::Name &name) {
     std::optional<std::string> value = take(marked, name);
     if (!value.has_value()) {
         throw xml_error("16",
-                        "the element " + marked.where + " has no attribute " + name_text(name));
+                        "the element " + marked.where + " has no attribute " + display_name(name));
     }
     return value.value();
 }
@@ -99,7 +129,7 @@ void expect_all_taken(const Marked &marked) {
                                       std::string(name.local_name) + ", which it cannot have");
         }
         throw xml_error("01", "the element " + marked.where + " has the attribute " +
-                                  name_text(name) + ", which the descriptor cannot hold");
+                                  display_name(name) + ", which the descriptor cannot hold");
     }
 }
 
@@ -124,49 +154,142 @@ std::string only_text(const Marked &marked) {
     return marked.parts.text;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-std::string exact_text(const std::string &text, const std::string &where) {
-    if (text.empty()) {
-        throw xml_error("06", "the text of " + where + " is empty");
+// ---- The values of attributes and elements ----
+
+// A text that the reader examines, and the name of its place for a message: an attribute
+// and its element ("index of md:AssertionConsumerService"), or an element ("md:Company").
+struct PlacedText {
+    std::string text;
+    std::string where;
+};
+
+static PlacedText necessary_attribute(Marked &marked, const xml::Name &name) {
+    std::string text = take_necessary(marked, name);
+    return {.text = text, .where = display_name(name) + " of " + marked.where};
+}
+
+static std::optional<PlacedText> optional_attribute(Marked &marked, const xml::Name &name) {
+    std::optional<std::string> text = take(marked, name);
+    if (!text.has_value()) {
+        return std::nullopt;
     }
-    if (trim(text).size() != text.size()) {
-        throw xml_error("06", "the text of " + where + " has white space at its start or end");
+    return PlacedText{.text = text.value(), .where = display_name(name) + " of " + marked.where};
+}
+
+static PlacedText element_text(const Marked &marked) {
+    return {.text = only_text(marked), .where = marked.where};
+}
+
+static std::string exact_value(const PlacedText &value) {
+    if (value.text.empty()) {
+        throw xml_error("06", "the text of " + value.where + " is empty");
+    }
+    if (trim(value.text).size() != value.text.size()) {
+        throw xml_error("06",
+                        "the text of " + value.where + " has white space at its start or end");
+    }
+    return value.text;
+}
+
+static std::string collapsed_value(const PlacedText &value) {
+    std::string text(trim(value.text));
+    if (text.empty()) {
+        throw xml_error("06", "the value of " + value.where + " is empty");
     }
     return text;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-std::string collapsed_text(const std::string &text, const std::string &where) {
-    std::string value(trim(text));
-    if (value.empty()) {
-        throw xml_error("06", "the value of " + where + " is empty");
-    }
-    return value;
-}
-
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-bool read_boolean(const std::string &text, const std::string &where) {
-    std::string_view value = trim(text);
-    if (value == "true" || value == "1") {
+static bool boolean_value(const PlacedText &value) {
+    std::string_view text = trim(value.text);
+    if (text == "true" || text == "1") {
         return true;
     }
-    if (value == "false" || value == "0") {
+    if (text == "false" || text == "0") {
         return false;
     }
-    throw xml_error("07", "the value of " + where + " is not true, false, 1 or 0");
+    throw xml_error("07", "the value of " + value.where + " is not true, false, 1 or 0");
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-int64_t read_number(const std::string &text, const std::string &where) {
-    std::string value(trim(text));
-    bool digits = !value.empty() && value.find_first_not_of("0123456789") == std::string::npos;
-    if (!digits || (value.size() > 1 && value[0] == '0')) {
-        throw xml_error("07", "the value of " + where + " is not a number");
+static int64_t number_value(const PlacedText &value) {
+    std::string text(trim(value.text));
+    bool digits = !text.empty() && text.find_first_not_of("0123456789") == std::string::npos;
+    if (!digits || (text.size() > 1 && text[0] == '0')) {
+        throw xml_error("07", "the value of " + value.where + " is not a number");
     }
-    if (value.size() > 9) {
-        throw xml_error("16", "the value of " + where + " is out of range");
+    if (text.size() > 9) {
+        throw xml_error("16", "the value of " + value.where + " is out of range");
     }
-    return std::stoll(value);
+    return std::stoll(text);
+}
+
+static std::string time_value(const PlacedText &value) {
+    std::string text(trim(value.text));
+    std::string_view form = "0000-00-00T00:00:00Z";
+    bool correct = text.size() == form.size();
+    for (size_t i = 0; correct && i < form.size(); i++) {
+        if (form[i] == '0') {
+            correct = text[i] >= '0' && text[i] <= '9';
+        } else {
+            correct = text[i] == form[i];
+        }
+    }
+    if (!correct) {
+        throw xml_error("07", "the time of " + value.where +
+                                  " does not have the form 2026-12-06T10:00:00Z");
+    }
+    return text;
+}
+
+std::string take_exact(Marked &marked, const xml::Name &name) {
+    return exact_value(necessary_attribute(marked, name));
+}
+
+std::optional<std::string> take_optional_exact(Marked &marked, const xml::Name &name) {
+    return optional_attribute(marked, name).transform(exact_value);
+}
+
+std::string take_collapsed(Marked &marked, const xml::Name &name) {
+    return collapsed_value(necessary_attribute(marked, name));
+}
+
+std::optional<std::string> take_optional_collapsed(Marked &marked, const xml::Name &name) {
+    return optional_attribute(marked, name).transform(collapsed_value);
+}
+
+int64_t take_number(Marked &marked, const xml::Name &name) {
+    return number_value(necessary_attribute(marked, name));
+}
+
+std::optional<int64_t> take_optional_number(Marked &marked, const xml::Name &name) {
+    return optional_attribute(marked, name).transform(number_value);
+}
+
+std::optional<bool> take_optional_boolean(Marked &marked, const xml::Name &name) {
+    return optional_attribute(marked, name).transform(boolean_value);
+}
+
+std::optional<std::string> take_optional_time(Marked &marked, const xml::Name &name) {
+    return optional_attribute(marked, name).transform(time_value);
+}
+
+std::string exact_text(const Marked &marked) {
+    return exact_value(element_text(marked));
+}
+
+std::string collapsed_text(const Marked &marked) {
+    return collapsed_value(element_text(marked));
+}
+
+std::string exact_element_text(xml::Node element) {
+    Marked marked = marked_parts(element);
+    expect_all_taken(marked);
+    return exact_text(marked);
+}
+
+std::string collapsed_element_text(xml::Node element) {
+    Marked marked = marked_parts(element);
+    expect_all_taken(marked);
+    return collapsed_text(marked);
 }
 
 std::string take_lang(Marked &marked) {
@@ -191,7 +314,7 @@ xml::Node take_child(Children &children) {
 void expect_all_children_taken(const Children &children, const std::string &where) {
     if (children.next < children.elements.size()) {
         throw xml_error("01", "the element " + where + " has the child " +
-                                  name_text(children.elements[children.next].name()) +
+                                  display_name(children.elements[children.next].name()) +
                                   ", which the descriptor cannot hold at its place");
     }
 }
@@ -208,15 +331,14 @@ LocalizedText localized_text(xml::Node element) {
     Marked marked = marked_parts(element);
     std::string lang = take_lang(marked);
     expect_all_taken(marked);
-    return {.lang = {.text = lang}, .text = {.text = exact_text(only_text(marked), marked.where)}};
+    return {.lang = {.text = lang}, .text = {.text = exact_text(marked)}};
 }
 
 LocalizedUrl localized_url(xml::Node element) {
     Marked marked = marked_parts(element);
     std::string lang = take_lang(marked);
     expect_all_taken(marked);
-    return {.lang = {.text = lang},
-            .url = {.text = collapsed_text(only_text(marked), marked.where)}};
+    return {.lang = {.text = lang}, .url = {.text = collapsed_text(marked)}};
 }
 
 static DescriptorAttributeValue attribute_value(xml::Node element) {
@@ -257,29 +379,12 @@ static DescriptorAttributeValue attribute_value(xml::Node element) {
     };
 }
 
-std::optional<std::string> take_uri(Marked &marked, const xml::Name &name) {
-    std::optional<std::string> value = take(marked, name);
-    if (!value.has_value()) {
-        return std::nullopt;
-    }
-    return collapsed_text(value.value(), marked.where + " " + name_text(name));
-}
-
-// A value of an xs:string attribute that the element can have.
-static std::optional<std::string> take_string(Marked &marked, const xml::Name &name) {
-    std::optional<std::string> value = take(marked, name);
-    if (!value.has_value()) {
-        return std::nullopt;
-    }
-    return exact_text(value.value(), marked.where + " " + name_text(name));
-}
-
 static std::vector<DescriptorAttributeValue> attribute_values(const Marked &marked) {
     std::vector<DescriptorAttributeValue> values;
     for (xml::Node child : marked.parts.elements) {
         if (child.name() != xml::SAML.AttributeValue) {
             throw xml_error("01", "the element " + marked.where + " has the child " +
-                                      name_text(child.name()) +
+                                      display_name(child.name()) +
                                       ", which the descriptor cannot hold");
         }
         values.push_back(attribute_value(child));
@@ -290,14 +395,13 @@ static std::vector<DescriptorAttributeValue> attribute_values(const Marked &mark
 DescriptorAttribute read_attribute(xml::Node element) {
     Marked marked = marked_parts(element);
     DescriptorAttribute result = {
-        .name = {.text =
-                     exact_text(take_necessary(marked, {"Name"}), "the Name of saml:Attribute")},
+        .name = {.text = take_exact(marked, {"Name"})},
     };
-    std::optional<std::string> name_format = take_uri(marked, {"NameFormat"});
+    std::optional<std::string> name_format = take_optional_collapsed(marked, {"NameFormat"});
     if (name_format.has_value()) {
         result.name_format = Uri{.text = name_format.value()};
     }
-    std::optional<std::string> friendly_name = take_string(marked, {"FriendlyName"});
+    std::optional<std::string> friendly_name = take_optional_exact(marked, {"FriendlyName"});
     if (friendly_name.has_value()) {
         result.friendly_name = Text{.text = friendly_name.value()};
     }
@@ -323,21 +427,17 @@ AttributeDeclaration read_attribute_declaration(xml::Node element) {
 RequestedAttribute read_requested_attribute(xml::Node element) {
     Marked marked = marked_parts(element);
     RequestedAttribute result = {
-        .name = {.text = exact_text(take_necessary(marked, {"Name"}),
-                                    "the Name of md:RequestedAttribute")},
+        .name = {.text = take_exact(marked, {"Name"})},
     };
-    std::optional<std::string> name_format = take_uri(marked, {"NameFormat"});
+    std::optional<std::string> name_format = take_optional_collapsed(marked, {"NameFormat"});
     if (name_format.has_value()) {
         result.name_format = Uri{.text = name_format.value()};
     }
-    std::optional<std::string> friendly_name = take_string(marked, {"FriendlyName"});
+    std::optional<std::string> friendly_name = take_optional_exact(marked, {"FriendlyName"});
     if (friendly_name.has_value()) {
         result.friendly_name = Text{.text = friendly_name.value()};
     }
-    std::optional<std::string> required = take(marked, {"isRequired"});
-    if (required.has_value()) {
-        result.is_required = read_boolean(required.value(), "isRequired");
-    }
+    result.is_required = take_optional_boolean(marked, {"isRequired"}).value_or(false);
     expect_all_taken(marked);
     expect_no_text(marked);
     std::vector<DescriptorAttributeValue> values = attribute_values(marked);
@@ -345,12 +445,4 @@ RequestedAttribute read_requested_attribute(xml::Node element) {
         result.values = AttributeValues{.items = values};
     }
     return result;
-}
-
-std::optional<bool> take_is_default(Marked &marked) {
-    std::optional<std::string> value = take(marked, {"isDefault"});
-    if (!value.has_value()) {
-        return std::nullopt;
-    }
-    return read_boolean(value.value(), "isDefault");
 }

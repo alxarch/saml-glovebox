@@ -16,27 +16,6 @@
 #include "text.hpp"
 #include "json/descriptor.hpp"
 
-// A time in the form 2026-12-06T10:00:00Z (descriptor-XML-07).
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static std::string read_time(const std::string &text, const std::string &where) {
-    std::string value(trim(text));
-    std::string_view form = "0000-00-00T00:00:00Z";
-    bool correct = value.size() == form.size();
-    for (size_t i = 0; correct && i < form.size(); i++) {
-        if (form[i] == '0') {
-            correct = value[i] >= '0' && value[i] <= '9';
-        } else {
-            correct = value[i] == form[i];
-        }
-    }
-    if (!correct) {
-        throw xml_error("07", "the time of " + where +
-                                  " does not have the form "
-                                  "2026-12-06T10:00:00Z");
-    }
-    return value;
-}
-
 // ---- The entity descriptor ----
 
 static void read_entity_extensions(xml::Node element, CommonParts &common,
@@ -52,18 +31,16 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
     bool entity_attributes = false;
     for (xml::Node child : marked.parts.elements) {
         xml::Name name = child.name();
-        std::string where = name_text(name);
+        std::string where = display_name(name);
         if (name == xml::MDRPI.RegistrationInfo && !registration) {
             registration = true;
             Marked info = marked_parts(child);
             Registration value = {
-                .authority = {.text =
-                                  collapsed_text(take_necessary(info, {"registrationAuthority"}),
-                                                 "registrationAuthority")},
+                .authority = {.text = take_collapsed(info, {"registrationAuthority"})},
             };
-            std::optional<std::string> instant = take(info, {"registrationInstant"});
+            std::optional<std::string> instant = take_optional_time(info, {"registrationInstant"});
             if (instant.has_value()) {
-                value.instant = UtcTime{.text = read_time(instant.value(), "registrationInstant")};
+                value.instant = UtcTime{.text = instant.value()};
             }
             expect_all_taken(info);
             expect_no_text(info);
@@ -71,7 +48,7 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             for (xml::Node policy : info.parts.elements) {
                 if (policy.name() != xml::MDRPI.RegistrationPolicy) {
                     throw xml_error("01", "mdrpi:RegistrationInfo has the element " +
-                                              name_text(policy.name()));
+                                              display_name(policy.name()));
                 }
                 policies.push_back(localized_url(policy));
             }
@@ -98,13 +75,13 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             for (xml::Node item : attributes.parts.elements) {
                 if (item.name() != xml::SAML.Attribute) {
                     throw xml_error("01", "mdattr:EntityAttributes has the element " +
-                                              name_text(item.name()));
+                                              display_name(item.name()));
                 }
                 common.entity_attributes.push_back(read_attribute(item));
             }
         } else if (name == xml::ALG.DigestMethod || name == xml::ALG.SigningMethod) {
             Marked method = marked_parts(child);
-            std::string uri = collapsed_text(take_necessary(method, {"Algorithm"}), "Algorithm");
+            std::string uri = take_collapsed(method, {"Algorithm"});
             if (name == xml::ALG.DigestMethod) {
                 std::optional<DigestMethod> digest = digest_method_from_uri(uri);
                 if (!digest.has_value()) {
@@ -119,15 +96,13 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
                                           "descriptor does not have");
                 }
                 SigningMethodSupport entry = {.method = signature.value()};
-                std::optional<std::string> minimum = take(method, {"MinKeySize"});
+                std::optional<int64_t> minimum = take_optional_number(method, {"MinKeySize"});
                 if (minimum.has_value()) {
-                    entry.min_key_bits =
-                        KeyBits{.number = read_number(minimum.value(), "MinKeySize")};
+                    entry.min_key_bits = KeyBits{.number = minimum.value()};
                 }
-                std::optional<std::string> maximum = take(method, {"MaxKeySize"});
+                std::optional<int64_t> maximum = take_optional_number(method, {"MaxKeySize"});
                 if (maximum.has_value()) {
-                    entry.max_key_bits =
-                        KeyBits{.number = read_number(maximum.value(), "MaxKeySize")};
+                    entry.max_key_bits = KeyBits{.number = maximum.value()};
                 }
                 common.signing_methods.push_back(entry);
             }
@@ -166,7 +141,7 @@ static Organization read_organization(xml::Node element) {
 
 static Contact read_contact(xml::Node element) {
     Marked marked = marked_parts(element);
-    std::string type = collapsed_text(take_necessary(marked, {"contactType"}), "contactType");
+    std::string type = take_collapsed(marked, {"contactType"});
     std::optional<ContactType> contact_type = contact_type_from_text(type);
     if (!contact_type.has_value()) {
         throw xml_error("01", "an md:ContactPerson has the contactType " + type);
@@ -176,29 +151,24 @@ static Contact read_contact(xml::Node element) {
     Contact contact = {.type = contact_type.value()};
     Children children = {.elements = marked.parts.elements};
     if (next_is(children, xml::MD.Company)) {
-        contact.company =
-            Text{.text = exact_text(plain_text_element(take_child(children)), "md:Company")};
+        contact.company = Text{.text = exact_element_text(take_child(children))};
     }
     if (next_is(children, xml::MD.GivenName)) {
-        contact.given_name =
-            Text{.text = exact_text(plain_text_element(take_child(children)), "md:GivenName")};
+        contact.given_name = Text{.text = exact_element_text(take_child(children))};
     }
     if (next_is(children, xml::MD.SurName)) {
-        contact.sur_name =
-            Text{.text = exact_text(plain_text_element(take_child(children)), "md:SurName")};
+        contact.sur_name = Text{.text = exact_element_text(take_child(children))};
     }
     EmailAddresses email_addresses;
     while (next_is(children, xml::MD.EmailAddress)) {
-        email_addresses.items.push_back(
-            {.text = collapsed_text(plain_text_element(take_child(children)), "md:EmailAddress")});
+        email_addresses.items.push_back({.text = collapsed_element_text(take_child(children))});
     }
     if (!email_addresses.items.empty()) {
         contact.email_addresses = email_addresses;
     }
     TelephoneNumbers telephone_numbers;
     while (next_is(children, xml::MD.TelephoneNumber)) {
-        telephone_numbers.items.push_back(
-            {.text = exact_text(plain_text_element(take_child(children)), "md:TelephoneNumber")});
+        telephone_numbers.items.push_back({.text = exact_element_text(take_child(children))});
     }
     if (!telephone_numbers.items.empty()) {
         contact.telephone_numbers = telephone_numbers;
@@ -328,13 +298,10 @@ ReadDescriptor read_descriptor(xml::Node root, const std::vector<profiles::Profi
     }
     Marked marked = marked_parts(root);
     ReadDescriptor result;
-    std::string entity_id = collapsed_text(take_necessary(marked, {"entityID"}), "entityID");
-    std::optional<std::string> valid_until = take(marked, {"validUntil"});
-    if (valid_until.has_value()) {
-        result.issuance.valid_until = read_time(valid_until.value(), "validUntil");
-    }
-    result.issuance.cache_duration = take_uri(marked, {"cacheDuration"});
-    result.issuance.id = take_uri(marked, {"ID"});
+    std::string entity_id = take_collapsed(marked, {"entityID"});
+    result.issuance.valid_until = take_optional_time(marked, {"validUntil"});
+    result.issuance.cache_duration = take_optional_collapsed(marked, {"cacheDuration"});
+    result.issuance.id = take_optional_collapsed(marked, {"ID"});
     expect_all_taken(marked);
     expect_no_text(marked);
 

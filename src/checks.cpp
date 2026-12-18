@@ -107,10 +107,10 @@ static void check_in_response_to(xml::Node element, const std::string &request_i
 // The saml:Conditions of an assertion: the times and the audience.
 static void check_conditions(xml::Node assertion, const CheckPolicy &policy) {
     int64_t restrictions = 0;
-    xml::Node conditions =
-        assertion.expect_at_most_one_child(xml::SAML.Conditions, ErrorDetail::CONDITIONS)
-            .value_or(xml::MISSING);
-    if (conditions.exists()) {
+    std::optional<xml::Node> found_conditions =
+        assertion.expect_at_most_one_child(xml::SAML.Conditions, ErrorDetail::CONDITIONS);
+    if (found_conditions.has_value()) {
+        xml::Node conditions = found_conditions.value();
         std::optional<int64_t> not_before =
             conditions.attr("NotBefore").transform(trim).transform(expect_unix_seconds);
         if (not_before.has_value() && not_before.value() > policy.now + policy.clock_skew_seconds) {

@@ -107,14 +107,17 @@ void count_markup(std::string_view text, Counts &counts, const Limits &limits) {
     }
 }
 
-// Examines an element and the elements in it, after the parser. `depth` is 1 for the root.
+// The level of an element in its document: `depth` is 1 for the root, and
 // `namespaces_around` is the number of namespace declarations of the elements around it.
-// The function calls itself for each level. It stops at MAX_ELEMENT_DEPTH, so it cannot
-// use more stack than that.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static void check_tree(xmlNode *element, int64_t depth, int64_t namespaces_around, Counts &counts,
-                       const Limits &limits) {
-    if (depth > MAX_ELEMENT_DEPTH) {
+struct TreeLevel {
+    int64_t depth = 1;
+    int64_t namespaces_around = 0;
+};
+
+// Examines an element and the elements in it, after the parser. The function calls itself
+// for each level. It stops at MAX_ELEMENT_DEPTH, so it cannot use more stack than that.
+static void check_tree(xmlNode *element, TreeLevel level, Counts &counts, const Limits &limits) {
+    if (level.depth > MAX_ELEMENT_DEPTH) {
         throw Refusal{
             .reason = ErrorReason::LIMIT,
             .detail = ErrorDetail::TOO_DEEP,
@@ -151,7 +154,7 @@ static void check_tree(xmlNode *element, int64_t depth, int64_t namespaces_aroun
         };
     }
 
-    int64_t namespaces = namespaces_around;
+    int64_t namespaces = level.namespaces_around;
     for (xmlNs *item = element->nsDef; item != nullptr; item = item->next) {
         namespaces = namespaces + 1;
         if (xmlStrlen(item->href) > limits.namespace_uri_bytes ||
@@ -173,7 +176,8 @@ static void check_tree(xmlNode *element, int64_t depth, int64_t namespaces_aroun
 
     for (xmlNode *child = element->children; child != nullptr; child = child->next) {
         if (child->type == XML_ELEMENT_NODE) {
-            check_tree(child, depth + 1, namespaces, counts, limits);
+            check_tree(child, {.depth = level.depth + 1, .namespaces_around = namespaces}, counts,
+                       limits);
         }
     }
 }
@@ -247,7 +251,7 @@ Doc parse_counted(const std::string &bytes, size_t max_bytes, Counts &counts,
     check_bytes(bytes);
     count_markup(bytes, counts, limits);
     Doc document = parse_bytes(bytes);
-    check_tree(xmlDocGetRootElement(document.get()), 1, 0, counts, limits);
+    check_tree(xmlDocGetRootElement(document.get()), TreeLevel{}, counts, limits);
     return document;
 }
 
@@ -309,19 +313,18 @@ DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts
     }
 
     // The level of the new elements, and the namespace declarations of the elements around.
-    int64_t depth = 1;
-    int64_t namespaces_around = 0;
+    TreeLevel level;
     for (xmlNode *around = parent; around != nullptr && around->type == XML_ELEMENT_NODE;
          around = around->parent) {
-        depth = depth + 1;
+        level.depth = level.depth + 1;
         for (xmlNs *item = around->nsDef; item != nullptr; item = item->next) {
-            namespaces_around = namespaces_around + 1;
+            level.namespaces_around = level.namespaces_around + 1;
         }
     }
     std::vector<xmlAttr *> ids;
     for (xmlNode *node = content.get(); node != nullptr; node = node->next) {
         if (node->type == XML_ELEMENT_NODE) {
-            check_tree(node, depth, namespaces_around, counts, limits);
+            check_tree(node, level, counts, limits);
             collect_ids(node, ids);
         }
     }
@@ -564,6 +567,13 @@ bool Node::exists() const {
     return raw != nullptr;
 }
 
+std::optional<Node> Node::if_exists() const {
+    if (raw == nullptr) {
+        return std::nullopt;
+    }
+    return *this;
+}
+
 Name Node::name() const {
     Name result;
     if (raw == nullptr) {
@@ -771,14 +781,23 @@ std::optional<std::string> Node::namespace_of_prefix(const std::string &prefix) 
     return std::nullopt;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void declare_namespaces_in_scope(Node source, Node copy) {
-    for (Node current = source; current.exists(); current = current.parent()) {
+Doc copy_to_own_document(Node element) {
+    Doc document(xmlNewDoc(BAD_CAST "1.0"));
+    if (document == nullptr) {
+        return nullptr;
+    }
+    xmlNode *copy = xmlDocCopyNode(element.raw, document.get(), 1);
+    if (copy == nullptr) {
+        return nullptr;
+    }
+    xmlDocSetRootElement(document.get(), copy);
+    for (Node current = element; current.exists(); current = current.parent()) {
         for (xmlNs *item = current.raw->nsDef; item != nullptr; item = item->next) {
             // xmlNewNs does nothing for a prefix that `copy` has.
-            xmlNewNs(copy.raw, item->href, item->prefix);
+            xmlNewNs(copy, item->href, item->prefix);
         }
     }
+    return document;
 }
 
 Node NodePosition::operator*() const {

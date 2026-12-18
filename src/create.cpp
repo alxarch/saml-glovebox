@@ -167,8 +167,9 @@ static EncodedMessage encode_message(const MessageToEncode &message,
         // The signature of this binding is for the query string. The XML has none.
         std::string xml = serialize(message.document);
         check_own_message(xml, RootSignature::ALLOW_ABSENT, signing);
-        result.query =
-            encode_redirect(xml, message.form_field, message.relay_state, query_signature, signing);
+        result.query = encode_redirect(
+            {.xml = xml, .field = message.form_field, .relay_state = message.relay_state},
+            query_signature, signing);
     }
     return result;
 }
@@ -446,7 +447,7 @@ struct AttributeValueElement {
         // xsi:type is a prefix and a name. The namespace of the type gets the prefix "xs".
         // pysaml2 writes the value again with only the declaration of "xs", so a different
         // prefix is not declared in the result.
-        xml::check_xml_text(value.type.name, "type");
+        xml::check_xml_text({.text = value.type.name, .what = "type"});
         if (value.type.namespace_uri.empty() || value.type.name.empty() ||
             value.type.name.find(':') != std::string::npos) {
             throw Refusal{
@@ -467,13 +468,19 @@ static xml::Element attribute_value_element(const AttributeValue &value) {
     return std::visit(AttributeValueElement{}, value);
 }
 
+// Where a response goes, and the request that it answers.
+struct ResponseTarget {
+    std::string destination;
+    // The ID of the request. "" for a response with no request.
+    std::string in_response_to;
+};
+
 // saml:Subject: the name ID, and one bearer confirmation for the destination.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static xml::Element subject_element(const SubjectInput &subject, const std::string &destination,
-                                    const std::string &in_response_to, int64_t now) {
+static xml::Element subject_element(const SubjectInput &subject, const ResponseTarget &target,
+                                    int64_t now) {
     std::string recipient = subject.confirmation.recipient;
     if (recipient.empty()) {
-        recipient = destination;
+        recipient = target.destination;
     }
     xml::Element data = {
         .name = xml::SAML.SubjectConfirmationData,
@@ -481,7 +488,7 @@ static xml::Element subject_element(const SubjectInput &subject, const std::stri
             {
                 {{"Recipient"}, recipient},
                 {{"NotOnOrAfter"}, utc_text(now, subject.confirmation.lifetime_seconds)},
-                {{"InResponseTo"}, text_if_not_empty(in_response_to)},
+                {{"InResponseTo"}, text_if_not_empty(target.in_response_to)},
                 {{"Address"}, subject.confirmation.address},
             },
     };
@@ -600,8 +607,7 @@ static xml::Element authn_statement_element(const AuthnStatementInput &statement
 
 // One saml:Assertion with the ID `id`.
 static xml::Element assertion_element(const AssertionInput &input, const std::string &id,
-                                      const std::string &destination,
-                                      const std::string &in_response_to,
+                                      const ResponseTarget &target,
                                       const CreationContext &context) {
     xml::Element assertion = {
         .name = xml::SAML.Assertion,
@@ -614,7 +620,7 @@ static xml::Element assertion_element(const AssertionInput &input, const std::st
         .children =
             {
                 issuer_element(context),
-                subject_element(input.subject, destination, in_response_to, context.signing.now),
+                subject_element(input.subject, target, context.signing.now),
                 conditions_element(input.conditions, context.signing.now),
             },
     };
@@ -645,12 +651,10 @@ static xml::Element assertion_element(const AssertionInput &input, const std::st
 }
 
 // The assertion consumer service with HTTP-POST in the metadata of the service provider
-// that gets the response: the one with the location `destination`, or the default one if
-// `destination` is "".
-static std::string
-peer_consumer_service(const PeerMetadata &metadata,
-                      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-                      const std::string &destination, const std::string &sp) {
+// that gets the response: the one with the location `params.destination`, or the default
+// one if that is "".
+static std::string peer_consumer_service(const PeerMetadata &metadata,
+                                         const ResponseCreateParams &params) {
     std::vector<Endpoint> services;
     for (const Endpoint &endpoint : metadata.role.endpoints) {
         if (endpoint.kind == EndpointKind::ASSERTION_CONSUMER_SERVICE &&
@@ -659,14 +663,14 @@ peer_consumer_service(const PeerMetadata &metadata,
         }
     }
     std::string location;
-    if (destination.empty()) {
+    if (params.destination.empty()) {
         std::optional<Endpoint> service = default_endpoint(services);
         if (service.has_value()) {
             location = service.value().location;
         }
     } else {
         for (const Endpoint &endpoint : services) {
-            if (endpoint.location == destination) {
+            if (endpoint.location == params.destination) {
                 location = endpoint.location;
             }
         }
@@ -677,7 +681,7 @@ peer_consumer_service(const PeerMetadata &metadata,
             .detail = MetadataCause::NO_ENDPOINT,
             .message = "the destination is not an assertion consumer service of the entity",
             .data = MetadataErrorData{.cause = MetadataCause::NO_ENDPOINT,
-                                      .entity = sp,
+                                      .entity = params.sp,
                                       .path = metadata.path},
         };
     }
@@ -743,7 +747,7 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
     // The destination must be an assertion consumer service of the metadata of the service
     // provider: the caller cannot send a response to a different URL.
     PeerMetadata metadata = load_peer_metadata(params.sp, context.metadata);
-    std::string location = peer_consumer_service(metadata, params.destination, params.sp);
+    std::string location = peer_consumer_service(metadata, params);
 
     // What to sign and if to encrypt, from the settings and the metadata.
     // A response with no assertion has no assertion to sign: sign the root with each
@@ -803,12 +807,12 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
                                      .caller_content = caller_content_of(params.extensions)});
     }
     response.children.push_back(status_element(params.status));
+    ResponseTarget target = {.destination = location, .in_response_to = params.in_response_to};
     std::vector<std::string> assertion_ids;
     for (const AssertionInput &input : params.assertions) {
         std::string assertion_id = new_id();
         assertion_ids.push_back(assertion_id);
-        response.children.push_back(
-            assertion_element(input, assertion_id, location, params.in_response_to, context));
+        response.children.push_back(assertion_element(input, assertion_id, target, context));
     }
     xml::Doc document = xml::build_document(response, context.signing.limits);
 

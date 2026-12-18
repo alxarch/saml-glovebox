@@ -9,12 +9,14 @@
 #include "../descriptor_xml.hpp"
 #include "../profiles/profiles.hpp"
 
-void expect_decode_error(const std::string &text, const std::string &code);
-void expect_rule_problem(const std::string &text, const std::string &code);
+// The code of the error for a JSON text, or "" if the decoder accepts it.
+std::string decode_error_code(const std::string &text);
+// The codes of the rules that a descriptor breaks.
+std::vector<std::string> rule_problem_codes(const std::string &text);
 SamlDescriptor saml_of(const Descriptor &descriptor);
 ReadDescriptor read_xml(const std::string &text, const std::vector<profiles::Profile> &profiles);
-void expect_xml_error(const std::string &text, const std::string &code,
-                      const std::vector<profiles::Profile> &profiles);
+// The code of the error for an XML text, or "" if the reader accepts it.
+std::string xml_error_code(const std::string &text, const std::vector<profiles::Profile> &profiles);
 std::string written_xml(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance);
 
 struct ValidFixture {

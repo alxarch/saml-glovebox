@@ -618,21 +618,36 @@ struct EncryptedShape {
     bool eidas_rsa_oaep = false;
 };
 
+// An encrypted element (saml:EncryptedAssertion, saml:EncryptedID, saml:EncryptedAttribute)
+// and its one xenc:EncryptedData.
+struct EncryptedElement {
+    xml::Node element;
+    xml::Node data;
+};
+
+// The xenc:EncryptedData of an encrypted element, or nothing if it does not have one.
+static std::optional<EncryptedElement> encrypted_element(xml::Node element) {
+    std::optional<xml::Node> data = element.find_one_child(xml::XENC.EncryptedData);
+    if (!data.has_value()) {
+        return std::nullopt;
+    }
+    return EncryptedElement{.element = element, .data = data.value()};
+}
+
 // Examines an encrypted element before xmlsec gets it. Returns true if the element has the
 // shape that SAML uses: one xenc:EncryptedData, with encrypted keys that are in the same
 // element. Fills `shape` with the number of encrypted keys and the transport properties.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static bool encrypted_permitted(xml::Node element, xml::Node data, profiles::Profile profile,
+static bool encrypted_permitted(const EncryptedElement &encrypted, profiles::Profile profile,
                                 EncryptedShape &shape) {
     // The children of the element: one xenc:EncryptedData, and encrypted keys.
-    for (xml::Node child : element.children()) {
-        if (child != data && child.name() != xml::XENC.EncryptedKey) {
+    for (xml::Node child : encrypted.element.children()) {
+        if (child != encrypted.data && child.name() != xml::XENC.EncryptedKey) {
             return false;
         }
     }
 
     EncryptedParts parts;
-    if (!examine_tree(element, parts, profile)) {
+    if (!examine_tree(encrypted.element, parts, profile)) {
         return false;
     }
     shape.encrypted_keys = parts.encrypted_keys;
@@ -645,7 +660,7 @@ static bool encrypted_permitted(xml::Node element, xml::Node data, profiles::Pro
     }
     // An eIDAS key transport or key agreement follows the eIDAS content encryption
     // rules: AES-GCM with 128 or 256 bits.
-    if (shape.eidas_transport && !eidas_content_permitted(data, parts.key_wraps)) {
+    if (shape.eidas_transport && !eidas_content_permitted(encrypted.data, parts.key_wraps)) {
         return false;
     }
 
@@ -663,11 +678,11 @@ static bool encrypted_permitted(xml::Node element, xml::Node data, profiles::Pro
 
     // The ds:KeyInfo of the encrypted data tells where the key is: encrypted keys, or one
     // reference to an encrypted key. A key name or a key value there is not used.
-    if (data.count(xml::DSIG.KeyInfo) > 1) {
+    if (encrypted.data.count(xml::DSIG.KeyInfo) > 1) {
         return false;
     }
     // With no ds:KeyInfo, the loop runs zero times.
-    xml::Node key_info = data.find_child(xml::DSIG.KeyInfo).value_or(xml::MISSING);
+    xml::Node key_info = encrypted.data.find_child(xml::DSIG.KeyInfo).value_or(xml::MISSING);
     int64_t retrieval_methods = 0;
     for (xml::Node child : key_info.children()) {
         if (child.name() == xml::DSIG.RetrievalMethod) {
@@ -815,16 +830,15 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
 //
 // The change stays if no key decrypts the data. An element that stays encrypted is never
 // read again, so the change has no effect on a result.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static void move_keys_into_key_info(xml::Node element, xml::Node data) {
-    std::optional<xml::Node> key_info = data.find_one_child(xml::DSIG.KeyInfo);
-    if (element.count(xml::XENC.EncryptedKey) == 0 || !key_info.has_value()) {
+static void move_keys_into_key_info(const EncryptedElement &encrypted) {
+    std::optional<xml::Node> key_info = encrypted.data.find_one_child(xml::DSIG.KeyInfo);
+    if (encrypted.element.count(xml::XENC.EncryptedKey) == 0 || !key_info.has_value()) {
         return;
     }
     for (xml::Node retrieval : key_info.value().children(xml::DSIG.RetrievalMethod)) {
         xml::remove_node(retrieval.raw);
     }
-    for (xml::Node key : element.children(xml::XENC.EncryptedKey)) {
+    for (xml::Node key : encrypted.element.children(xml::XENC.EncryptedKey)) {
         xmlUnlinkNode(key.raw);
         xmlAddChild(key_info.value().raw, key.raw);
     }
@@ -859,15 +873,15 @@ static bool is_one_element(xmlNode *first, const xml::Name &expected) {
 
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
                      const DecryptionKeys &keys, const DecryptionRules &rules) {
-    std::optional<xml::Node> found_data = element.find_one_child(xml::XENC.EncryptedData);
-    if (!found_data.has_value()) {
+    std::optional<EncryptedElement> original = encrypted_element(element);
+    if (!original.has_value()) {
         return false;
     }
-    xml::Node data = found_data.value();
+    xml::Node data = original.value().data;
 
     // The element is examined one time, before xmlsec gets it.
     EncryptedShape shape;
-    if (!encrypted_permitted(element, data, rules.profile, shape)) {
+    if (!encrypted_permitted(original.value(), rules.profile, shape)) {
         return false;
     }
 
@@ -875,7 +889,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     // in the document as it was, and the sanitizing below moves and removes nodes. The
     // copy has its own document, with the namespace declarations that are in scope in the
     // original tree, so xmlsec examines the same names and references.
-    xml::Doc working_document(xmlNewDoc(BAD_CAST "1.0"));
+    xml::Doc working_document = xml::copy_to_own_document(element);
     if (working_document == nullptr) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
@@ -883,26 +897,16 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
             .message = "no memory for the copy of an encrypted element",
         };
     }
-    xmlNode *working_root = xmlDocCopyNode(element.raw, working_document.get(), 1);
-    if (working_root == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::DECRYPTION,
-            .message = "no memory for the copy of an encrypted element",
-        };
-    }
-    xmlDocSetRootElement(working_document.get(), working_root);
-    xml::Node working(working_root);
-    xml::declare_namespaces_in_scope(element, working);
+    xml::Node working = xml::root_of(working_document.get());
     xml::register_ids(working_document.get());
-    std::optional<xml::Node> working_data = working.find_one_child(xml::XENC.EncryptedData);
-    if (!working_data.has_value()) {
+    std::optional<EncryptedElement> working_encrypted = encrypted_element(working);
+    if (!working_encrypted.has_value()) {
         return false;
     }
 
     // Move keys that the message put beside the data into its KeyInfo, then sanitize each
     // key wherever it is. The collect is after the move, so a moved key is included.
-    move_keys_into_key_info(working, working_data.value());
+    move_keys_into_key_info(working_encrypted.value());
     std::vector<xml::Node> encrypted_key_nodes;
     collect_encrypted_keys(working, encrypted_key_nodes);
     remove_encrypted_key_key_info(encrypted_key_nodes);
@@ -967,7 +971,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
 
         // The decrypted data goes to a buffer and not to the document, so that the limits
         // apply before the XML parser reads it. The context owns the buffer.
-        xmlSecBuffer *buffer = xmlSecEncCtxDecryptToBuffer(context.get(), working_data.value().raw);
+        xmlSecBuffer *buffer =
+            xmlSecEncCtxDecryptToBuffer(context.get(), working_encrypted.value().data.raw);
         if (buffer == nullptr || context->type == nullptr) {
             continue;
         }

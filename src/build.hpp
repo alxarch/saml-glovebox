@@ -136,9 +136,18 @@ enum class QuerySignature : uint8_t {
     SIGNED,
 };
 
-// The query string of the HTTP-Redirect binding: the deflated message as `field`
-// ("SAMLRequest" or "SAMLResponse"), `relay_state` if it is not "", and, with SIGNED,
-// SigAlg and Signature with the signing key of the local entity.
-std::string encode_redirect(const std::string &xml, const std::string &field,
-                            const std::string &relay_state, QuerySignature signature,
+// What encode_redirect gets: the parts of the query string.
+struct RedirectToEncode {
+    // The XML of the message.
+    std::string xml;
+    // "SAMLRequest" or "SAMLResponse": the name of the parameter that has the message.
+    std::string field;
+    // "" for no relay state.
+    std::string relay_state;
+};
+
+// The query string of the HTTP-Redirect binding: the deflated message, the relay state if
+// there is one, and, with SIGNED, SigAlg and Signature with the signing key of the local
+// entity.
+std::string encode_redirect(const RedirectToEncode &message, QuerySignature signature,
                             const SigningContext &context);

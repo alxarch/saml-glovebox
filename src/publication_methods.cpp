@@ -253,12 +253,13 @@ static void stage_descriptor(FeedStage &stage, xml::FeedEntity &item) {
     std::string bytes = serialize(item.document.get());
     std::string descriptor_hash = sha256_hex(bytes);
     if (!store_entry_exists(stage.descriptors.value, descriptor_hash + ".xml")) {
-        write_new_store_file(stage.descriptors.value, descriptor_hash + ".xml", bytes);
+        write_new_store_file(stage.descriptors.value,
+                             {.name = descriptor_hash + ".xml", .bytes = bytes});
     }
     if (!store_entry_exists(stage.descriptors.value, descriptor_hash + ".json")) {
         EntityFacts facts = entity_facts(xml::root_of(item.document.get()), item.entity_id);
-        write_new_store_file(stage.descriptors.value, descriptor_hash + ".json",
-                             json::encode_entity_file(facts));
+        write_new_store_file(stage.descriptors.value, {.name = descriptor_hash + ".json",
+                                                       .bytes = json::encode_entity_file(facts)});
     }
     std::vector<PublishedLogo> logos = logo_entries_of(item.document.get());
     for (const PublishedLogo &logo : logos) {
@@ -318,10 +319,12 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
             };
         }
         std::string descriptors_sha256 = sha256_hex(stage.descriptors_lines);
-        write_store_file_atomically(stage.directory.value, "descriptors.jsonl",
-                                    stage.descriptors_lines);
-        write_store_file_atomically(stage.directory.value, "logos.jsonl",
-                                    json::encode_publication_logo_lines(stage.logo_sources));
+        write_store_file_atomically(
+            stage.directory.value, {.name = "descriptors.jsonl", .bytes = stage.descriptors_lines});
+        write_store_file_atomically(
+            stage.directory.value,
+            {.name = "logos.jsonl",
+             .bytes = json::encode_publication_logo_lines(stage.logo_sources)});
         std::string verified_text = json::encode_publication_verified({
             .url = params.url,
             .body_sha256 = body_hash,
@@ -332,12 +335,14 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
             .descriptor_count = stage.descriptor_count,
             .descriptors_sha256 = descriptors_sha256,
         });
-        write_store_file_atomically(stage.directory.value, "verified.json", verified_text);
+        write_store_file_atomically(stage.directory.value,
+                                    {.name = "verified.json", .bytes = verified_text});
         FileDescriptor body_directory = make_store_directory(context.store, "feeds/" + body_hash);
         if (store_entry_exists(body_directory.value, verify_key)) {
             remove_store_tree(context.store, stage_name);
         } else {
-            rename_store_entry(context.store, stage_name, body_directory.value, verify_key);
+            rename_store_entry({.directory = context.store, .name = stage_name},
+                               {.directory = body_directory.value, .name = verify_key});
         }
         FileDescriptor logos;
         if (!stage.logo_sources.empty()) {
@@ -345,7 +350,7 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
         }
         for (const auto &[path, text] : stage.logo_sources) {
             if (!store_entry_exists(logos.value, path + ".source")) {
-                write_new_store_file(logos.value, path + ".source", text);
+                write_new_store_file(logos.value, {.name = path + ".source", .bytes = text});
             }
         }
         return {
@@ -589,7 +594,9 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
     xml::put_root_signature(document.get(), signature);
     sign_template(signature, context.key, context.certificate);
     std::string signed_bytes = serialize(document.get());
-    check_metadata_document(signed_bytes, entity_id, {context.certificate}, context.limits);
+    check_metadata_document(
+        {.bytes = signed_bytes, .entity_id = entity_id, .trust = {context.certificate}},
+        context.limits);
     std::string signed_sha256 = sha256_hex(signed_bytes);
     EntityFacts facts = entity_facts(xml::root_of(document.get()), entity_id);
     std::string sidecar = json::encode_descriptor_sign_sidecar(
@@ -626,7 +633,7 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
         result.result_sha256 = sha256_hex(existing_result.value());
         return result;
     }
-    write_store_file_atomically(out.value, "signed.xml", signed_bytes);
-    write_store_file_atomically(out.value, "result.json", sidecar);
+    write_store_file_atomically(out.value, {.name = "signed.xml", .bytes = signed_bytes});
+    write_store_file_atomically(out.value, {.name = "result.json", .bytes = sidecar});
     return result;
 }

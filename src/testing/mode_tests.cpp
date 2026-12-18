@@ -385,7 +385,7 @@ TEST_CASE("the folders of the process") {
         CHECK(make_store_directory(store.value, "feeds/a/b").value >= 0);
         CHECK_THROWS_AS((void)make_store_directory(store.value, "../escape"), Refusal);
         CHECK_THROWS_AS((void)make_store_directory(store.value, "/tmp"), Refusal);
-        write_new_store_file(store.value, "file.txt", "bytes");
+        write_new_store_file(store.value, {.name = "file.txt", .bytes = "bytes"});
         CHECK_EQ(read_store_file(store.value, "file.txt", 100).value_or(""), "bytes");
         CHECK_FALSE(read_store_file(store.value, "../file.txt", 100).has_value());
     }

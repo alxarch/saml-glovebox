@@ -195,10 +195,9 @@ static std::optional<SpType> read_sp_type(xml::Node parent, const std::string &w
 // Reads the eIDAS extensions: NodeCountry of the role descriptor (eIDAS SAML Message Format
 // 4.2), and SPType of the entity descriptor or of the role descriptor. Format 4.1 names no
 // level for SPType, and its Connector example has it in the entity descriptor. Two levels
-// with different values are refused.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static void read_eidas_extensions(xml::Node root, xml::Node role_element, RoleDescriptor &role) {
-    std::optional<SpType> entity_sp_type = read_sp_type(root, "entity descriptor");
+// with different values are refused. `entity_sp_type` is the SPType of the entity descriptor.
+static void read_eidas_extensions(std::optional<SpType> entity_sp_type, xml::Node role_element,
+                                  RoleDescriptor &role) {
     role.sp_type = read_sp_type(role_element, "role descriptor");
     if (entity_sp_type.has_value()) {
         if (role.sp_type.has_value() && role.sp_type != entity_sp_type) {
@@ -384,7 +383,7 @@ RoleDescriptor read_role_descriptor(xml::Node root, std::optional<Role> role) {
     }
     read_certificates(element, result);
     read_scopes(element, result);
-    read_eidas_extensions(root, element, result);
+    read_eidas_extensions(read_sp_type(root, "entity descriptor"), element, result);
     return result;
 }
 

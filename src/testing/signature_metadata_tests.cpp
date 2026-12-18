@@ -35,8 +35,7 @@ static Settings signed_metadata_settings(const std::vector<std::string> &certifi
 }
 
 // Checks that verification refuses metadata with the expected cause, entity and path.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static void expect_metadata_refused(const std::string &encoded, const std::string &cause,
+static void expect_metadata_refused(const std::string &encoded, MetadataCause cause,
                                     const std::string &entity) {
     bool caught = false;
     try {
@@ -44,11 +43,11 @@ static void expect_metadata_refused(const std::string &encoded, const std::strin
     } catch (const Refusal &refusal) {
         caught = true;
         CHECK_EQ(static_cast<int32_t>(error_code(refusal.reason)), CODE_METADATA);
-        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), cause);
+        CHECK_EQ(std::string(refusal_detail_text(refusal.detail)), metadata_cause_text(cause));
         const MetadataErrorData *data = std::get_if<MetadataErrorData>(&refusal.data);
         CHECK(data != nullptr);
         if (data != nullptr) {
-            CHECK_EQ(std::string(metadata_cause_text(data->cause)), cause);
+            CHECK_EQ(metadata_cause_text(data->cause), metadata_cause_text(cause));
             CHECK_EQ(data->entity, entity);
             CHECK_EQ(data->path, metadata_path(process_state().metadata_dir, entity));
         }
@@ -211,7 +210,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
 
     SUBCASE("missing metadata file") {
         std::remove(metadata_file.c_str());
-        expect_metadata_refused(encode_base64(signed_response), "missing", idp_entity_id);
+        expect_metadata_refused(encode_base64(signed_response), MetadataCause::MISSING,
+                                idp_entity_id);
         write_file(metadata_file, idp_metadata);
         VerifiedMessage recovered =
             verify_post_message(encode_base64(signed_response), response_expectation());
@@ -225,7 +225,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
             .fragment = issuer,
         };
         expect_metadata_refused(encode_base64(mutate_test_xml(response_minimal, {hostile_issuer})),
-                                "missing", issuer);
+                                MetadataCause::MISSING, issuer);
         const std::string issuer_path = metadata_path(process_state().metadata_dir, issuer);
         CHECK_EQ(issuer_path.find(issuer), std::string::npos);
         const std::string basename = issuer_path.substr(issuer_path.rfind('/') + 1);
@@ -244,19 +244,22 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         for (const std::string &wrong_name : wrong_names) {
             write_file(wrong_name, idp_metadata);
         }
-        expect_metadata_refused(encode_base64(signed_response), "missing", idp_entity_id);
+        expect_metadata_refused(encode_base64(signed_response), MetadataCause::MISSING,
+                                idp_entity_id);
         for (const std::string &wrong_name : wrong_names) {
             std::remove(wrong_name.c_str());
         }
 
         std::remove(metadata_file.c_str());
-        expect_metadata_refused(encode_base64(response_minimal), "missing", idp_entity_id);
+        expect_metadata_refused(encode_base64(response_minimal), MetadataCause::MISSING,
+                                idp_entity_id);
         write_file(metadata_file, idp_metadata);
     }
 
     SUBCASE("metadata file age") {
         set_metadata_age(metadata_file, std::time(nullptr) - 3700);
-        expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
+        expect_metadata_refused(encode_base64(signed_response), MetadataCause::STALE,
+                                idp_entity_id);
         set_metadata_age(metadata_file, std::time(nullptr) - 3500);
         expect_verify_ok(encode_base64(signed_response));
         set_metadata_age(metadata_file, std::time(nullptr) - 3700);
@@ -267,7 +270,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         Settings age_sixty = base;
         age_sixty.metadata_max_age_seconds = 60;
         start_process(age_sixty, Mode::SP);
-        expect_metadata_refused(encode_base64(signed_response), "stale", idp_entity_id);
+        expect_metadata_refused(encode_base64(signed_response), MetadataCause::STALE,
+                                idp_entity_id);
         start_process(base, Mode::SP);
     }
 
@@ -295,18 +299,18 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     struct RefusedValidUntilCase {
         const char *name;
         const char *value;
-        const char *cause;
+        MetadataCause cause;
     };
     const std::vector<RefusedValidUntilCase> refused_valid_until_cases = {
-        {"expired validUntil", "2020-01-01T00:00:00.5Z", "expired"},
-        {"validUntil without time", "2099-01-01", "invalid"},
-        {"validUntil without zone", "2099-01-01T00:00:00", "invalid"},
-        {"validUntil with a zone offset", "2099-01-01T00:00:00+01:00", "invalid"},
-        {"validUntil with text", "soon", "invalid"},
-        {"validUntil with month 13", "2099-13-01T00:00:00Z", "invalid"},
-        {"validUntil with February 30", "2099-02-30T00:00:00Z", "invalid"},
-        {"validUntil with April 31", "2099-04-31T00:00:00Z", "invalid"},
-        {"validUntil in a non-leap year", "2100-02-29T00:00:00Z", "invalid"},
+        {"expired validUntil", "2020-01-01T00:00:00.5Z", MetadataCause::EXPIRED},
+        {"validUntil without time", "2099-01-01", MetadataCause::INVALID},
+        {"validUntil without zone", "2099-01-01T00:00:00", MetadataCause::INVALID},
+        {"validUntil with a zone offset", "2099-01-01T00:00:00+01:00", MetadataCause::INVALID},
+        {"validUntil with text", "soon", MetadataCause::INVALID},
+        {"validUntil with month 13", "2099-13-01T00:00:00Z", MetadataCause::INVALID},
+        {"validUntil with February 30", "2099-02-30T00:00:00Z", MetadataCause::INVALID},
+        {"validUntil with April 31", "2099-04-31T00:00:00Z", MetadataCause::INVALID},
+        {"validUntil in a non-leap year", "2100-02-29T00:00:00Z", MetadataCause::INVALID},
     };
     for (const RefusedValidUntilCase &row : refused_valid_until_cases) {
         SUBCASE(row.name) {
@@ -327,7 +331,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         Settings require_valid_until = base;
         require_valid_until.metadata_require_valid_until = true;
         start_process(require_valid_until, Mode::SP);
-        expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
+        expect_metadata_refused(encode_base64(signed_response), MetadataCause::INVALID,
+                                idp_entity_id);
         const XmlMutation mutation = {
             .action = Action::SET_ATTRIBUTE,
             .xpath = {"/md:EntityDescriptor"},
@@ -353,14 +358,15 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
     for (const InvalidMetadataCase &row : invalid_metadata_cases) {
         SUBCASE(row.name) {
             write_file(metadata_file, row.content);
-            expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
+            expect_metadata_refused(encode_base64(signed_response), MetadataCause::INVALID,
+                                    idp_entity_id);
         }
     }
 
     struct MetadataMutationCase {
         const char *name;
         std::vector<XmlMutation> mutations;
-        const char *cause;
+        MetadataCause cause;
     };
     const std::vector<MetadataMutationCase> metadata_mutation_cases = {
         {"metadata entityID mismatch",
@@ -370,19 +376,19 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
              .name = "entityID",
              .value = "https://evil.example.org/idp",
          }},
-         "invalid"},
+         MetadataCause::INVALID},
         {"missing IDP role",
          {{
              .action = Action::REMOVE,
              .xpath = {"//md:IDPSSODescriptor"},
          }},
-         "no_role"},
+         MetadataCause::NO_ROLE},
         {"two IDP roles",
          {{
              .action = Action::DUPLICATE,
              .xpath = {"//md:IDPSSODescriptor"},
          }},
-         "invalid"},
+         MetadataCause::INVALID},
         {"encryption-only key descriptor",
          {{
              .action = Action::SET_ATTRIBUTE,
@@ -390,7 +396,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
              .name = "use",
              .value = "encryption",
          }},
-         "no_certificate"},
+         MetadataCause::NO_CERTIFICATE},
     };
     for (const MetadataMutationCase &row : metadata_mutation_cases) {
         SUBCASE(row.name) {

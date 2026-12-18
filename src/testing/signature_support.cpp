@@ -73,12 +73,8 @@ xml::Element transform_element(const std::string &algorithm,
     return element;
 }
 
-// NOLINTBEGIN(bugprone-easily-swappable-parameters): distinct roles.
-xml::Element signature_element(
-    const std::string &reference_id, const std::string &canonicalization, const std::string &method,
-    const std::string &digest, const std::optional<std::string> &transforms,
-    const std::optional<std::string> &uri) { // NOLINTEND(bugprone-easily-swappable-parameters)
-    const std::string effective_uri = uri.has_value() ? uri.value() : "#" + reference_id;
+xml::Element signature_element(const std::string &reference_id,
+                               const std::optional<std::string> &transforms) {
     xml::Element transforms_element = {.name = xml::DSIG.Transforms};
     if (!transforms.has_value()) {
         transforms_element.children.push_back(transform_element(ENVELOPED, std::nullopt));
@@ -86,11 +82,11 @@ xml::Element signature_element(
     }
     xml::Element reference = {
         .name = xml::DSIG.Reference,
-        .attributes = {{{"URI"}, effective_uri}},
+        .attributes = {{{"URI"}, "#" + reference_id}},
         .children =
             {
                 std::move(transforms_element),
-                {.name = xml::DSIG.DigestMethod, .attributes = {{{"Algorithm"}, digest}}},
+                {.name = xml::DSIG.DigestMethod, .attributes = {{{"Algorithm"}, DIGEST_SHA256}}},
                 {.name = xml::DSIG.DigestValue, .text = "AAAA"},
             },
     };
@@ -102,9 +98,9 @@ xml::Element signature_element(
                  .children =
                      {
                          {.name = xml::DSIG.CanonicalizationMethod,
-                          .attributes = {{{"Algorithm"}, canonicalization}}},
+                          .attributes = {{{"Algorithm"}, EXCLUSIVE}}},
                          {.name = xml::DSIG.SignatureMethod,
-                          .attributes = {{{"Algorithm"}, method}}},
+                          .attributes = {{{"Algorithm"}, RSA_SHA256}}},
                          std::move(reference),
                      }},
                 {.name = xml::DSIG.SignatureValue, .text = "AAAA"},
@@ -113,16 +109,12 @@ xml::Element signature_element(
     };
 }
 
-std::string signature_fragment(const std::string &reference_id, const std::string &canonicalization,
-                               const std::string &method, const std::string &digest,
-                               const std::optional<std::string> &transforms,
-                               const std::optional<std::string> &uri,
-                               const std::string &more_references, const std::string &more) {
+std::string signature_fragment(const std::string &reference_id,
+                               const std::optional<std::string> &transforms) {
     const xml::Element wrapper = {
         .name = {"wrapper", ""},
         .namespaces = {{"ds", xml::NS_DSIG}, {"saml", xml::NS_SAML}},
-        .children = {signature_element(reference_id, canonicalization, method, digest, transforms,
-                                       uri)},
+        .children = {signature_element(reference_id, transforms)},
     };
     xml::Doc document = build_test_document(wrapper);
     std::vector<XmlMutation> mutations;
@@ -131,20 +123,6 @@ std::string signature_fragment(const std::string &reference_id, const std::strin
             .action = XmlMutation::Action::APPEND_FRAGMENT,
             .xpath = {"//ds:Reference/ds:Transforms"},
             .fragment = transforms.value(),
-        });
-    }
-    if (!more_references.empty()) {
-        mutations.push_back({
-            .action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = {"//ds:Signature/ds:SignedInfo"},
-            .fragment = more_references,
-        });
-    }
-    if (!more.empty()) {
-        mutations.push_back({
-            .action = XmlMutation::Action::APPEND_FRAGMENT,
-            .xpath = {"//ds:Signature"},
-            .fragment = more,
         });
     }
     apply_xml_mutations(document.get(), mutations);
@@ -157,13 +135,9 @@ std::string transform(const std::string &algorithm, const std::optional<xml::Ele
                                         {{"ds", xml::NS_DSIG}});
 }
 
-std::string fake_signature(const std::string &reference_id, const std::string &canonicalization,
-                           const std::string &method, const std::string &digest,
-                           const std::optional<std::string> &transforms,
-                           const std::optional<std::string> &uri,
-                           const std::string &more_references, const std::string &more) {
-    return signature_fragment(reference_id, canonicalization, method, digest, transforms, uri,
-                              more_references, more);
+std::string fake_signature(const std::string &reference_id,
+                           const std::optional<std::string> &transforms) {
+    return signature_fragment(reference_id, transforms);
 }
 
 std::string signed_element(const std::string &id, const std::vector<std::string> &signatures,

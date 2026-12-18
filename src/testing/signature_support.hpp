@@ -31,13 +31,11 @@ inline VerifiedMessage verify_post_message(const std::string &encoded,
 std::string transform(const std::string &algorithm,
                       const std::optional<xml::Element> &content = std::nullopt);
 
+// A ds:Signature with permitted algorithms and values that are not valid, for the element
+// with the ID `reference_id`. `transforms` is the content of its ds:Transforms: with nothing,
+// the enveloped signature and the exclusive canonicalization.
 std::string fake_signature(const std::string &reference_id,
-                           const std::string &canonicalization = EXCLUSIVE,
-                           const std::string &method = RSA_SHA256,
-                           const std::string &digest = DIGEST_SHA256,
-                           const std::optional<std::string> &transforms = std::nullopt,
-                           const std::optional<std::string> &uri = std::nullopt,
-                           const std::string &more_references = "", const std::string &more = "");
+                           const std::optional<std::string> &transforms = std::nullopt);
 
 // A signed element for the tests of the generic signed element rules: an optional ID, the
 // signature fragments, and text after them.

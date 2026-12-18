@@ -263,11 +263,12 @@ struct Subject {
     // checks did not examine: in the advice, or with no signature.
     std::optional<SubjectConfirmation> confirmation;
 
-    // The content of a verified saml:Subject element. `confirmation` is the confirmation
-    // that passed the checks, or xml::MISSING. Adds 1 to `not_decrypted` for an encrypted
-    // name ID that stays encrypted. Throws a Refusal for two identifiers.
+    // The content of a verified saml:Subject element. `passed_confirmation` is the
+    // confirmation that passed the checks, if there is one. Adds 1 to `not_decrypted` for an
+    // encrypted name ID that stays encrypted. Throws a Refusal for two identifiers.
     static Subject from_element(const VerifiedMessage &message, xml::Node element,
-                                xml::Node confirmation, int64_t &not_decrypted);
+                                std::optional<xml::Node> passed_confirmation,
+                                int64_t &not_decrypted);
 };
 
 struct Conditions {
@@ -328,11 +329,11 @@ struct Assertion {
     int64_t not_decrypted = 0;
 
     // The content of a saml:Assertion element. `covered_by` is the member of the same
-    // name, and `confirmation` the confirmation of the subject that passed the checks, or
-    // xml::MISSING. Throws a Refusal if the assertion breaks a rule of SPECIFICATION.md,
+    // name, and `confirmation` the confirmation of the subject that passed the checks,
+    // if there is one. Throws a Refusal if the assertion breaks a rule of SPECIFICATION.md,
     // section 7.
     static Assertion from_element(const VerifiedMessage &message, xml::Node element,
-                                  CoveredBy covered_by, xml::Node confirmation);
+                                  CoveredBy covered_by, std::optional<xml::Node> confirmation);
 };
 
 // ---- The results of the methods for incoming messages ----

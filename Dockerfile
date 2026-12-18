@@ -149,7 +149,7 @@ RUN fetch openssl \
     && make install_sw
 
 # libxml2 with only the parts that saml-glovebox and xmlsec use: the tree, the push parser, the
-# reader (saml-glovebox publish), XPath, XPointer (the XPointer transform of xmlsec calls
+# reader (saml-glovebox feed), XPath, XPointer (the XPointer transform of xmlsec calls
 # xmlXPtrEval), canonicalization and output. The parts that can load a resource or read a
 # DTD are not in the library: catalogs, XInclude, DTD validation, XML Schemas, RELAX NG and
 # Schematron (with their regular expressions and patterns). HTML, SAX1 and the xmlWriter
@@ -333,7 +333,7 @@ WORKDIR /project
 # outside the image. The Makefile compiles src/embedded.cpp (#embed) with no ccache.
 FROM libraries AS build
 ARG VERSION=0.0.0
-COPY Makefile openrpc.json descriptor.schema.json settings.schema.json metadata-methods.schema.json publish-methods.schema.json /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json feed-methods.schema.json publish-methods.schema.json /project/
 COPY src /project/src
 COPY sql /project/sql
 RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
@@ -372,7 +372,7 @@ COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
 COPY --from=doctest /src/doctest/include /src/doctest/include
 WORKDIR /project
-COPY Makefile openrpc.json descriptor.schema.json settings.schema.json metadata-methods.schema.json publish-methods.schema.json .clang-format .clang-tidy .clang-tidy-fast /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json feed-methods.schema.json publish-methods.schema.json .clang-format .clang-tidy .clang-tidy-fast /project/
 COPY tools/lint-file.sh /project/tools/
 COPY src /project/src
 COPY sql /project/sql
@@ -439,7 +439,7 @@ FROM test-base AS test-runtime
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY test /test
 COPY sql /test/sql
-COPY openrpc.json settings.schema.json descriptor.schema.json metadata-methods.schema.json publish-methods.schema.json entity.schema.json /test/
+COPY openrpc.json settings.schema.json descriptor.schema.json feed-methods.schema.json publish-methods.schema.json entity.schema.json /test/
 ARG VERSION=0.0.0
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
 ARG MUTATION_ROUNDS=4000
@@ -496,7 +496,7 @@ FROM test-base AS smoke
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY test /test
 COPY sql /test/sql
-COPY openrpc.json settings.schema.json descriptor.schema.json metadata-methods.schema.json publish-methods.schema.json entity.schema.json /test/
+COPY openrpc.json settings.schema.json descriptor.schema.json feed-methods.schema.json publish-methods.schema.json entity.schema.json /test/
 ARG VERSION=0.0.0
 RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \

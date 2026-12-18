@@ -870,8 +870,8 @@ static NameIdFormats name_id_formats_of(const std::vector<std::string> &formats)
 }
 
 static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescriptor &role,
-                                xml::Node role_element, xml::Node extensions,
-                                const ValuePrefixCoverage &coverage) {
+                                xml::Node role_element, const ValuePrefixCoverage &coverage) {
+    xml::Node extensions = role_element.find_child(xml::MD.Extensions).value_or(xml::MISSING);
     SpDescriptor sp = {
         .entity_id = {.text = common.entity_id},
         .authn_requests_signed = role.authn_requests_signed,
@@ -909,10 +909,9 @@ static SpDescriptor describe_sp(const DescribedCommon &common, const RoleDescrip
     return sp;
 }
 
-static IdpDescriptor
-describe_idp(const DescribedCommon &common, const RoleDescriptor &role,
-             // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-             xml::Node role_element, xml::Node extensions, const ValuePrefixCoverage &coverage) {
+static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescriptor &role,
+                                  xml::Node role_element, const ValuePrefixCoverage &coverage) {
+    xml::Node extensions = role_element.find_child(xml::MD.Extensions).value_or(xml::MISSING);
     IdpDescriptor idp = {
         .entity_id = {.text = common.entity_id},
         .want_authn_requests_signed = role.want_authn_requests_signed,
@@ -1004,10 +1003,10 @@ static SamlDescriptor describe_descriptor(xml::Node root, const RoleDescriptor &
     // The compiler stops if a role has no `case` here.
     switch (role.role) {
     case Role::SP:
-        descriptor.form = describe_sp(common, role, role_element, role_extensions, coverage);
+        descriptor.form = describe_sp(common, role, role_element, coverage);
         break;
     case Role::IDP:
-        descriptor.form = describe_idp(common, role, role_element, role_extensions, coverage);
+        descriptor.form = describe_idp(common, role, role_element, coverage);
         break;
     }
     return descriptor;

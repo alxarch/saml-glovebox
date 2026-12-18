@@ -127,6 +127,10 @@ struct Node {
 
     // True if the Node is an element.
     bool exists() const;
+    // The Node, or nothing for no element. Use it for a Node that can be MISSING, such as one
+    // from a pointer of libxml2. A MISSING that becomes a std::optional<Node> without this
+    // method is an optional with a value.
+    std::optional<Node> if_exists() const;
     // The name of the element: `if (child.name() == SAML.Assertion)`. Two empty texts for
     // no element, which is equal to no name of xml_names.hpp. The texts are in the document.
     Name name() const;
@@ -201,10 +205,10 @@ struct NodeContent {
     std::string text;
 };
 
-// Gives `copy` each namespace declaration that is in scope for `source`: those of `source`
-// and of the elements around it, the nearest first. A prefix that `copy` has already stays
-// as it is.
-void declare_namespaces_in_scope(Node source, Node copy);
+// A document with a copy of `element` as its root. The copy has each namespace declaration
+// that is in scope for `element`: its own and those of the elements around it, the nearest
+// first. nullptr if there is no memory for the copy.
+Doc copy_to_own_document(Node element);
 
 // The root element of a document.
 Node root_of(xmlDoc *document);

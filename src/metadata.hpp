@@ -77,13 +77,22 @@ struct PeerDocument {
 PeerDocument load_peer_document(const std::string &entity_id, Role peer,
                                 const MetadataPolicy &policy);
 
+// What check_metadata_document gets: a document, and what it must agree with.
+struct MetadataToCheck {
+    // The XML of the document.
+    std::string bytes;
+    // The entity ID that the root must have.
+    std::string entity_id;
+    // The certificates that can have signed the root.
+    std::vector<Certificate> trust;
+};
+
 // Examines a metadata document with the rules that the process uses for the file of a peer
 // (SPECIFICATION.md, sections 9.4 and 9.6), with the limits of the settings: the XML rules,
-// a root md:EntityDescriptor with the entity ID `entity_id`, a SAML 2.0 role descriptor
+// a root md:EntityDescriptor with the necessary entity ID, a SAML 2.0 role descriptor
 // that read_role_descriptor accepts (each one that the document has), a validUntil that is
-// a time in UTC, and a valid signature of the root with one of `trust`. Throws a Refusal for
-// the first rule that the document breaks. `descriptor.sign` calls it for each file that it
+// a time in UTC, and a valid signature of the root with one of the certificates. Throws a Refusal
+// for the first rule that the document breaks. `descriptor.sign` calls it for each file that it
 // signs (SPECIFICATION.md, section 13.5.2), so that it never publishes a file that the
 // process refuses.
-void check_metadata_document(const std::string &bytes, const std::string &entity_id,
-                             const std::vector<Certificate> &trust, const Limits &limits);
+void check_metadata_document(const MetadataToCheck &metadata, const Limits &limits);
