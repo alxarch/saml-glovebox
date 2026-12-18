@@ -451,7 +451,7 @@ static std::string canonical_signed_info(xml::Node signed_info) {
     // the namespace declarations that are in scope for ds:SignedInfo, the nearest first.
     // Exclusive canonicalization
     // writes only the declarations that are used or that the prefix list names.
-    xml::Doc copy_document(xmlNewDoc(BAD_CAST "1.0"));
+    xml::Doc copy_document = xml::copy_to_own_document(signed_info);
     if (copy_document == nullptr) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
@@ -459,16 +459,6 @@ static std::string canonical_signed_info(xml::Node signed_info) {
             .message = "no memory for the canonical form",
         };
     }
-    xmlNode *copy = xmlDocCopyNode(signed_info.raw, copy_document.get(), 1);
-    if (copy == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::CANONICALIZATION,
-            .message = "no memory for the canonical form",
-        };
-    }
-    xmlDocSetRootElement(copy_document.get(), copy);
-    xml::declare_namespaces_in_scope(signed_info, xml::Node(copy));
 
     XmlOutputBuffer output(xmlAllocOutputBuffer(nullptr));
     if (output == nullptr) {
@@ -637,11 +627,14 @@ SignatureResult verify_signature(const SignatureCheck &check) {
     if (!signature_value.has_value()) {
         return InvalidSignature{.reason = SignatureReason::NOT_VERIFIED};
     }
-    std::string signed_bytes =
-        canonical_signed_info(signature.find_child(xml::DSIG.SignedInfo).value_or(xml::MISSING));
+    const SignatureValue examined_value = {
+        .method = examined.method,
+        .value = signature_value.value(),
+        .signed_bytes = canonical_signed_info(
+            signature.find_child(xml::DSIG.SignedInfo).value_or(xml::MISSING)),
+    };
     for (const SigningCertificate &entry : certificates.entries) {
-        if (!signature_value_valid(examined.method, signature_value.value(), signed_bytes,
-                                   entry.certificate)) {
+        if (!signature_value_valid(examined_value, entry.certificate)) {
             continue;
         }
         XmlsecVerdict verdict = verify_with(entry.manager.get(), signature, id, position);

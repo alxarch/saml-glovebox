@@ -226,8 +226,8 @@ void put_root_signature(xmlDoc *document, xmlNode *signature) {
     xmlAddChild(root.raw, signature);
 }
 
-// The SAML 2.0 role element of `role` in `document`, or MISSING.
-static Node role_element_for(xmlDoc *document, Role role) {
+// The SAML 2.0 role element of `role` in `document`, or nothing.
+static std::optional<Node> role_element_for(xmlDoc *document, Role role) {
     const Name wanted = role == Role::IDP ? MD.IDPSSODescriptor : MD.SPSSODescriptor;
     for (Node child : root_of(document).children(wanted)) {
         std::string protocols = child.attr("protocolSupportEnumeration")
@@ -240,7 +240,7 @@ static Node role_element_for(xmlDoc *document, Role role) {
             }
         }
     }
-    return MISSING;
+    return std::nullopt;
 }
 
 // The md:Extensions child of the role element `parent`. Makes it after each ds:Signature
@@ -283,11 +283,11 @@ static xmlNode *ensure_role_extensions(xmlDoc *document, Node parent) {
 void remove_conformance_claims(xmlDoc *document) {
     std::vector<xmlNode *> remove;
     for (Role role : {Role::IDP, Role::SP}) {
-        Node role_element = role_element_for(document, role);
-        if (!role_element.exists()) {
+        std::optional<Node> role_element = role_element_for(document, role);
+        if (!role_element.has_value()) {
             continue;
         }
-        for (Node extensions : role_element.children(MD.Extensions)) {
+        for (Node extensions : role_element.value().children(MD.Extensions)) {
             for (Node claim : extensions.children(SG_METADATA.ConformsTo)) {
                 remove.push_back(claim.raw);
             }
@@ -302,15 +302,15 @@ void remove_conformance_claims(xmlDoc *document) {
 }
 
 void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::string> &profiles) {
-    Node role_element = role_element_for(document, role);
-    if (!role_element.exists()) {
+    std::optional<Node> role_element = role_element_for(document, role);
+    if (!role_element.has_value()) {
         throw Refusal{
             .reason = ErrorReason::MALFORMED,
             .detail = ErrorDetail::NO_ROLE,
             .message = "the entity descriptor has no SAML 2.0 role descriptor",
         };
     }
-    xmlNode *extensions = ensure_role_extensions(document, role_element);
+    xmlNode *extensions = ensure_role_extensions(document, role_element.value());
     XmlNodeOwner claim_owner(xmlNewDocNode(document, nullptr, BAD_CAST "ConformsTo", nullptr));
     if (claim_owner == nullptr) {
         throw Refusal{

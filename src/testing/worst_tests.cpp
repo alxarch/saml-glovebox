@@ -17,22 +17,20 @@
 #include "signature_support.hpp"
 #include "xml_test_support.hpp"
 
-// Appends content to the minimal response fixture.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static std::string append_response_content(const std::string &response,
-                                           const std::string &content) {
+// The minimal response fixture with `content` at its end.
+static std::string response_with(const std::string &content) {
+    static const char response_minimal[] = {
+#embed "fixtures/response_minimal.xml" suffix(, '\0')
+    };
     const XmlMutation mutation = {
         .action = XmlMutation::Action::APPEND_FRAGMENT,
         .xpath = {"/samlp:Response"},
         .fragment = content,
     };
-    return mutate_test_xml(response, {mutation});
+    return mutate_test_xml(response_minimal, {mutation});
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
-    static const char response_minimal[] = {
-#embed "fixtures/response_minimal.xml" suffix(, '\0')
-    };
     prepare_signature_environment();
     Settings settings = fixture_settings();
     settings.metadata_max_age_seconds = 0;
@@ -42,12 +40,11 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
     SUBCASE("message size") {
         const std::string small_content =
             xml_element_fragment({.name = {"a", ""}, .text = std::string(2090000, 'x')});
-        expect_verify_ok(encode_base64(append_response_content(response_minimal, small_content)));
+        expect_verify_ok(encode_base64(response_with(small_content)));
         const std::string large_content =
             xml_element_fragment({.name = {"a", ""}, .text = std::string(2097152, 'x')});
-        expect_verify_refused(
-            encode_base64(append_response_content(response_minimal, large_content)), CODE_LIMIT,
-            "message_too_large");
+        expect_verify_refused(encode_base64(response_with(large_content)), CODE_LIMIT,
+                              "message_too_large");
     }
 
     SUBCASE("parser elements") {
@@ -56,12 +53,12 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
         for (int number = 0; number < 9990; number++) {
             content += element;
         }
-        expect_verify_ok(encode_base64(append_response_content(response_minimal, content)));
+        expect_verify_ok(encode_base64(response_with(content)));
         for (int number = 0; number < 10000; number++) {
             content += element;
         }
-        expect_verify_refused(encode_base64(append_response_content(response_minimal, content)),
-                              CODE_LIMIT, "too_many_elements");
+        expect_verify_refused(encode_base64(response_with(content)), CODE_LIMIT,
+                              "too_many_elements");
     }
 
     SUBCASE("parser attributes") {
@@ -73,8 +70,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
         for (int number = 0; number < 64; number++) {
             one_element.attributes.push_back({{attribute_names[static_cast<size_t>(number)]}, "x"});
         }
-        expect_verify_ok(encode_base64(
-            append_response_content(response_minimal, xml_element_fragment(one_element))));
+        expect_verify_ok(encode_base64(response_with(xml_element_fragment(one_element))));
         xml::Element many_element = {.name = {"a", ""}};
         for (int attribute = 0; attribute < 60; attribute++) {
             many_element.attributes.push_back(
@@ -85,8 +81,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
         for (int number = 0; number < 450; number++) {
             content += attribute_element;
         }
-        expect_verify_refused(encode_base64(append_response_content(response_minimal, content)),
-                              CODE_LIMIT, "too_many_attributes");
+        expect_verify_refused(encode_base64(response_with(content)), CODE_LIMIT,
+                              "too_many_attributes");
     }
 
     SUBCASE("parser depth") {
@@ -98,7 +94,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
         for (int level = 0; level < 62; level++) {
             nested += "</a>";
         }
-        expect_verify_ok(encode_base64(append_response_content(response_minimal, nested)));
+        expect_verify_ok(encode_base64(response_with(nested)));
 
         std::string deep;
         for (int level = 0; level < 64; level++) {
@@ -107,8 +103,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
         for (int level = 0; level < 64; level++) {
             deep += "</a>";
         }
-        expect_verify_refused(encode_base64(append_response_content(response_minimal, deep)),
-                              CODE_LIMIT, "too_deep");
+        expect_verify_refused(encode_base64(response_with(deep)), CODE_LIMIT, "too_deep");
     }
 
     SUBCASE("parser namespaces") {
@@ -119,15 +114,13 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst message limits") {
         }
         const std::string many_namespaces =
             xml_element_fragment({.name = {"a", ""}, .namespaces = namespaces});
-        expect_verify_refused(
-            encode_base64(append_response_content(response_minimal, many_namespaces)), CODE_LIMIT,
-            "too_many_namespaces");
+        expect_verify_refused(encode_base64(response_with(many_namespaces)), CODE_LIMIT,
+                              "too_many_namespaces");
         const xml::Element long_namespace = {
             .name = {"a", ""},
             .namespaces = {{"p", "urn:" + std::string(1000000, 'u')}},
         };
-        expect_verify_refused(encode_base64(append_response_content(
-                                  response_minimal, xml_element_fragment(long_namespace))),
+        expect_verify_refused(encode_base64(response_with(xml_element_fragment(long_namespace))),
                               CODE_LIMIT, "namespace_too_long");
     }
 }
@@ -238,9 +231,6 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signed element removal reasons") {
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "worst signature limits") {
-    static const char response_minimal[] = {
-#embed "fixtures/response_minimal.xml" suffix(, '\0')
-    };
     prepare_signature_environment();
     Settings settings = fixture_settings();
     settings.metadata_max_age_seconds = 0;
@@ -259,9 +249,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signature limits") {
             elements.push_back(signed_element(id, {signature}, inner));
         }
         const std::string extensions = signed_extensions(elements);
-        VerifiedMessage result = verify_post_message(
-            encode_base64(append_response_content(response_minimal, extensions)),
-            response_expectation());
+        VerifiedMessage result =
+            verify_post_message(encode_base64(response_with(extensions)), response_expectation());
         CHECK_EQ(result.removed.size(), 60);
         for (const RemovedElement &element : result.removed) {
             CHECK_EQ(element.reason, SignatureReason::NOT_VERIFIED);
@@ -275,8 +264,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signature limits") {
             elements.push_back(signed_element(id, {fake_signature(id)}));
         }
         const std::string extensions = signed_extensions(elements);
-        expect_verify_refused(encode_base64(append_response_content(response_minimal, extensions)),
-                              CODE_LIMIT, "too_many_signatures");
+        expect_verify_refused(encode_base64(response_with(extensions)), CODE_LIMIT,
+                              "too_many_signatures");
     }
 
     SUBCASE("63 signatures with a wrong reference") {
@@ -286,9 +275,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signature limits") {
             elements.push_back(signed_element(id, {fake_signature("_other")}));
         }
         const std::string extensions = signed_extensions(elements);
-        VerifiedMessage result = verify_post_message(
-            encode_base64(append_response_content(response_minimal, extensions)),
-            response_expectation());
+        VerifiedMessage result =
+            verify_post_message(encode_base64(response_with(extensions)), response_expectation());
         CHECK_EQ(result.removed.size(), 63);
         for (const RemovedElement &element : result.removed) {
             CHECK_EQ(element.reason, SignatureReason::WRONG_REFERENCE);
@@ -309,13 +297,11 @@ TEST_CASE_FIXTURE(SignatureFixture, "worst signature limits") {
             .namespaces = {{"ec", xml::NS_EXC_C14N}},
         };
         const std::string transforms = transform(ENVELOPED) + transform(EXCLUSIVE, includes);
-        const std::string signature =
-            fake_signature("_s1", EXCLUSIVE, RSA_SHA256, DIGEST_SHA256, transforms);
+        const std::string signature = fake_signature("_s1", transforms);
         const std::string signed_element_xml = signed_element("_s1", {signature});
         const std::string extensions = signed_extensions({signed_element_xml});
-        VerifiedMessage result = verify_post_message(
-            encode_base64(append_response_content(response_minimal, extensions)),
-            response_expectation());
+        VerifiedMessage result =
+            verify_post_message(encode_base64(response_with(extensions)), response_expectation());
         CHECK_EQ(result.removed.size(), 1);
         for (const RemovedElement &element : result.removed) {
             CHECK_EQ(element.reason, SignatureReason::NOT_PERMITTED);

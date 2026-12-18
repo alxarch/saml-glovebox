@@ -434,9 +434,13 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
             };
         }
         if (method.has_value()) {
+            const SignatureValue signature = {
+                .method = method.value(),
+                .value = redirect.value().signature,
+                .signed_bytes = redirect.value().signed_text,
+            };
             for (const SigningCertificate &entry : certificates.entries) {
-                if (signature_value_valid(method.value(), redirect.value().signature,
-                                          redirect.value().signed_text, entry.certificate)) {
+                if (signature_value_valid(signature, entry.certificate)) {
                     VerifiedSignature record = {
                         .element = "query",
                         .algorithm = method.value(),

@@ -2,6 +2,7 @@
 // the executable directly, not through JSON-RPC or the command line.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <format>
 #include <memory>
@@ -230,7 +231,7 @@ TEST_CASE("descriptor JSON and XML") {
         for (const InvalidTextCase &row : invalid_text) {
             const std::string case_name = std::format("descriptor JSON refuses {}", row.name);
             SUBCASE(case_name.c_str()) {
-                expect_decode_error(row.text, row.code);
+                CHECK_EQ(decode_error_code(row.text), row.code);
             }
         }
         struct InvalidPatchCase {
@@ -262,7 +263,7 @@ TEST_CASE("descriptor JSON and XML") {
         for (const InvalidPatchCase &row : invalid_patch) {
             const std::string case_name = std::format("descriptor JSON refuses {}", row.name);
             SUBCASE(case_name.c_str()) {
-                expect_decode_error(apply_test_patch(base, row.patch), row.code);
+                CHECK_EQ(decode_error_code(apply_test_patch(base, row.patch)), row.code);
             }
         }
     }
@@ -273,7 +274,9 @@ TEST_CASE("descriptor JSON and XML") {
              .path = "/assertion_consumer_services/default_index",
              .value = 7},
         };
-        expect_rule_problem(apply_test_patch(valid_sp_web_sso_json, patch), "descriptor-INDEX-02");
+        const std::vector<std::string> codes =
+            rule_problem_codes(apply_test_patch(valid_sp_web_sso_json, patch));
+        CHECK(std::ranges::find(codes, "descriptor-INDEX-02") != codes.end());
     }
 
     SUBCASE("descriptor JSON error pointer names the array item and the field") {
@@ -309,8 +312,8 @@ TEST_CASE("descriptor JSON and XML") {
                      .path = "/role_extensions/2/text",
                      .value = value},
                 };
-                expect_decode_error(apply_test_patch(roundtrip_sp_all_members_json, patch),
-                                    "descriptor-JSON-02");
+                CHECK_EQ(decode_error_code(apply_test_patch(roundtrip_sp_all_members_json, patch)),
+                         "descriptor-JSON-02");
             }
         }
     }

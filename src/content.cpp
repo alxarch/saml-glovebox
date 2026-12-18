@@ -432,9 +432,9 @@ Attribute Attribute::from_element(const VerifiedMessage &message, xml::Node elem
 }
 
 // A saml:Subject. `not_decrypted` counts an encrypted name ID that stays encrypted.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
 Subject Subject::from_element(const VerifiedMessage &message, xml::Node subject,
-                              xml::Node confirmation, int64_t &not_decrypted) {
+                              std::optional<xml::Node> passed_confirmation,
+                              int64_t &not_decrypted) {
     Subject result;
     Identifier identifier = subject_identifier(message, subject);
     result.name_id = std::move(identifier.name_id);
@@ -442,7 +442,8 @@ Subject Subject::from_element(const VerifiedMessage &message, xml::Node subject,
         not_decrypted = not_decrypted + 1;
     }
     // Only the confirmation that passed the checks: an other one was not examined.
-    if (confirmation.exists()) {
+    if (passed_confirmation.has_value()) {
+        xml::Node confirmation = passed_confirmation.value();
         expect_attributes(confirmation, {"Method"}, ErrorDetail::SUBJECT_CONFIRMATION);
         for (xml::Node child : confirmation.children()) {
             if (child.name() == xml::SAML.SubjectConfirmationData ||
@@ -650,13 +651,13 @@ Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
     };
     for (xml::Node child : advice.children()) {
         // The assertion of this child: the child itself, the decrypted assertion of an
-        // encrypted assertion, or xml::MISSING for each other element.
-        xml::Node inner = xml::MISSING;
+        // encrypted assertion, or nothing for each other element.
+        std::optional<xml::Node> inner;
         if (child.name() == xml::SAML.Assertion) {
             inner = child;
         } else if (child.name() == xml::SAML.EncryptedAssertion) {
-            inner = decrypted_child(message, child, xml::SAML.Assertion).value_or(xml::MISSING);
-            if (!inner.exists()) {
+            inner = decrypted_child(message, child, xml::SAML.Assertion);
+            if (!inner.has_value()) {
                 throw Refusal{
                     .reason = ErrorReason::UNSUPPORTED,
                     .detail = ErrorDetail::ADVICE,
@@ -664,16 +665,16 @@ Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
                 };
             }
         }
-        if (inner.exists()) {
+        if (inner.has_value()) {
             // An assertion in the advice is covered by the signature of the assertion
             // around it, or by its own verified signature.
             CoveredBy covered_by = CoveredBy::ENCLOSING_ASSERTION;
-            if (has_verified_signature(message, inner)) {
+            if (has_verified_signature(message, inner.value())) {
                 covered_by = CoveredBy::OWN_SIGNATURE;
             }
             // The checks do not examine an assertion in the advice: it has no confirmation.
             result.assertions.push_back(
-                Assertion::from_element(message, inner, covered_by, xml::MISSING));
+                Assertion::from_element(message, inner.value(), covered_by, std::nullopt));
         } else if (child.name() == xml::SAML.AssertionIDRef ||
                    child.name() == xml::SAML.AssertionURIRef) {
             expect_attributes(child, {}, ErrorDetail::ADVICE);
@@ -702,7 +703,7 @@ static bool advice_has_no_shape(const Refusal &refusal) {
 // A saml:Assertion in the shape `Assertion`. The function calls itself for an assertion in
 // the advice: the depth of the document has a limit.
 Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node assertion,
-                                  CoveredBy covered_by, xml::Node confirmation) {
+                                  CoveredBy covered_by, std::optional<xml::Node> confirmation) {
     expect_attributes(assertion, {"ID", "Version", "IssueInstant"}, ErrorDetail::ASSERTION);
     std::optional<std::string> id = assertion.attr("ID").transform(trim).transform(copy_text);
     std::optional<std::string> issuer =

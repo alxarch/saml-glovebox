@@ -62,12 +62,17 @@ bool store_entry_exists(int32_t directory, const std::string &name);
 std::optional<std::string> read_store_file(int32_t folder, const std::string &name,
                                            size_t max_bytes);
 
-// Writes a new file `name` in `directory` and syncs it. Refuses an entry that exists.
-void write_new_store_file(int32_t directory, const std::string &name, const std::string &bytes);
+// A file to write. `bytes` is a view: it is for the argument of one call.
+struct StoreFile {
+    std::string name;
+    std::string_view bytes;
+};
 
-// Writes the file `name` in `directory` with a temporary file and a rename.
-void write_store_file_atomically(int32_t directory, const std::string &name,
-                                 const std::string &bytes);
+// Writes a new file in `directory` and syncs it. Refuses an entry that exists.
+void write_new_store_file(int32_t directory, const StoreFile &file);
+
+// Writes a file in `directory` with a temporary file and a rename.
+void write_store_file_atomically(int32_t directory, const StoreFile &file);
 
 // Makes a new directory in `directory` with a name that starts with `prefix`, and returns
 // its name.
@@ -76,6 +81,11 @@ std::string make_store_temporary_directory(int32_t directory, const std::string 
 // Removes the entry `name` of `directory`, and all of its content if it is a directory.
 void remove_store_tree(int32_t directory, const std::string &name);
 
-// Renames the entry `from_name` of `from` to `to_name` of `to`.
-void rename_store_entry(int32_t from, const std::string &from_name, int32_t to,
-                        const std::string &to_name);
+// An entry of a directory.
+struct StoreEntry {
+    int32_t directory = -1;
+    std::string name;
+};
+
+// Renames the entry `from` to `to`, which can be in a different directory.
+void rename_store_entry(const StoreEntry &from, const StoreEntry &to);
