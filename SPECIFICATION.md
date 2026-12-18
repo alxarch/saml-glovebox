@@ -1039,7 +1039,7 @@ given, because the process did not verify that signature.
 | `Advice` | `{assertion_id_refs, assertion_uri_refs, assertions: [Assertion], elements: [Element]}` |
 | `Status` | `{code, sub_codes: [...], message, detail: [Element]}` |
 | `Extensions` | `[Element]` |
-| `RequestedAuthnContext` | `{comparison, class_refs, decl_refs}` |
+| `RequestedAuthnContext` | `{comparison, class_refs, decl_refs}`. A request that the process read can have each `Comparison` of SAML. In `authn_request.create`, `comparison` is `exact` or `minimum`: the process has no check of a response for `maximum` and `better`, so it does not ask for them |
 | `NameIDPolicy` | `{format, sp_name_qualifier, allow_create}` |
 | `Scoping` | `{proxy_count, idp_list: [{provider_id, name, loc}], requester_ids}` |
 

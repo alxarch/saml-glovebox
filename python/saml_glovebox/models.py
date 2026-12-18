@@ -188,6 +188,15 @@ class RequestedAuthnContext(Closed):
     decl_refs: Optional[list[str]] = None
 
 
+class RequestedAuthnContextOptions(Closed):
+    """The requested context of `authn_request.create`. `maximum` and `better` are not in
+    it: `response.verify` has no check of a response for them."""
+
+    comparison: Optional[Literal["exact", "minimum"]] = None
+    class_refs: Optional[list[str]] = None
+    decl_refs: Optional[list[str]] = None
+
+
 class IdpEntry(Closed):
     provider_id: str
     name: Optional[str] = None
@@ -364,7 +373,7 @@ class AuthnRequestOptions(Closed):
     is_passive: Optional[bool] = None
     provider_name: Optional[str] = None
     name_id_policy: Optional[NameIdPolicy] = None
-    requested_authn_context: Optional[RequestedAuthnContext] = None
+    requested_authn_context: Optional[RequestedAuthnContextOptions] = None
     scoping: Optional[Scoping] = None
     subject_name_id: Optional[NameId] = None
     attribute_consuming_service_index: Optional[int] = None

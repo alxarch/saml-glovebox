@@ -401,6 +401,19 @@ class AuthnRequestCreateTest(unittest.TestCase):
             response["error"]["data"]["path"], saml.metadata_file_path(IDP)
         )
 
+    def test_comparison_that_a_response_has_no_check_for_is_refused(self):
+        # SAML also has `maximum` and `better`. response.verify has no check of a
+        # response for them, so the process does not ask an identity provider for them.
+        for word in ("maximum", "better", "Exact"):
+            with self.subTest(word=word):
+                context = {"comparison": word, "class_refs": ["urn:a"]}
+                response = self.create({"options": {"requested_authn_context": context}})
+                check_error(self, response, -32602, "comparison", 1)
+        for word in ("exact", "minimum"):
+            with self.subTest(word=word):
+                context = {"comparison": word, "class_refs": ["urn:a"]}
+                self.result({"options": {"requested_authn_context": context}})
+
     def test_options(self):
         options = {
             "force_authn": True,
