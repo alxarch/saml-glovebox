@@ -1,4 +1,4 @@
-"""`GloveboxClient` with a fake `RpcTransport` that gives prepared replies, and with saml-glovebox."""
+"""The role clients with a fake `RpcTransport` that gives prepared replies, and with saml-glovebox."""
 
 import hashlib
 import json
@@ -14,21 +14,25 @@ from saml_glovebox import client as saml_glovebox_client
 from saml_glovebox.client import (
     ConditionFailed,
     Deadline,
-    GloveboxClient,
+    FeedClient,
     GloveboxError,
     GloveboxRefusal,
     GloveboxUnavailable,
+    IdpClient,
     InternalError,
     InvalidRequest,
     IssuerRefused,
     LimitExceeded,
     MalformedMessage,
     MetadataUnusable,
+    PeersClient,
+    PublishClient,
     ReplayProtectedClient,
     ReplayProtectedResponse,
     ReplayRefused,
     ReplayUnavailable,
     SignatureRefused,
+    SpClient,
     UnexpectedResult,
     Unsupported,
     UsageError,
@@ -52,7 +56,6 @@ from saml_glovebox.models import (
     NameIdPolicy,
     PeersProcessInfo,
     PostMessage,
-    ProcessInfo,
     PublishProcessInfo,
     RedirectMessage,
     ReplayContract,
@@ -178,11 +181,12 @@ ENCODED = {
 }
 
 LIBRARIES = {"libxml2": "2.15.4", "xmlsec": "1.3.13", "openssl": "4.1.1"}
+VERSION = "0.2.0"
 
 PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "sp",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -271,7 +275,7 @@ FIXED_LIMITS = {
 PEERS_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "peers",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -293,7 +297,7 @@ PEERS_PROCESS_INFO = {
 FEED_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "feed",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {**FIXED_LIMITS, "feed_bytes": 16},
@@ -313,7 +317,7 @@ FEED_PROCESS_INFO = {
 PUBLISH_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "publish",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -452,9 +456,9 @@ class FakeTransport:
         return reply
 
 
-def client_with(*replies, timeout=4.0):
+def client_with(*replies, role=SpClient, timeout=4.0):
     transport = FakeTransport(*replies)
-    return GloveboxClient(transport, timeout), transport
+    return role(transport, timeout), transport
 
 
 class FakeReplayGuard:
@@ -477,19 +481,53 @@ UNSOLICITED = UnsolicitedRequirement(
 POST = PostMessage(binding="post", encoded="PHI=")
 
 CALLS = [
-    ("get_process_info", {}, "process.describe", None, PROCESS_INFO, ProcessInfo),
-    ("get_process_info", {}, "process.describe", None, IDP_PROCESS_INFO, ProcessInfo),
-    ("get_process_info", {}, "process.describe", None, PEERS_PROCESS_INFO, ProcessInfo),
-    ("get_process_info", {}, "process.describe", None, FEED_PROCESS_INFO, ProcessInfo),
     (
+        SpClient,
+        "get_process_info",
+        {},
+        "process.describe",
+        None,
+        PROCESS_INFO,
+        SpProcessInfo,
+    ),
+    (
+        IdpClient,
+        "get_process_info",
+        {},
+        "process.describe",
+        None,
+        IDP_PROCESS_INFO,
+        IdpProcessInfo,
+    ),
+    (
+        PeersClient,
+        "get_process_info",
+        {},
+        "process.describe",
+        None,
+        PEERS_PROCESS_INFO,
+        PeersProcessInfo,
+    ),
+    (
+        FeedClient,
+        "get_process_info",
+        {},
+        "process.describe",
+        None,
+        FEED_PROCESS_INFO,
+        FeedProcessInfo,
+    ),
+    (
+        PublishClient,
         "get_process_info",
         {},
         "process.describe",
         None,
         PUBLISH_PROCESS_INFO,
-        ProcessInfo,
+        PublishProcessInfo,
     ),
     (
+        FeedClient,
         "verify_feed",
         {"version": 1, "url": "https://feed.example.org/feed.xml", "input": "a.xml"},
         "feed.verify",
@@ -498,6 +536,7 @@ CALLS = [
         FeedVerifyResult,
     ),
     (
+        PublishClient,
         "sign_descriptor",
         {
             "version": 1,
@@ -518,6 +557,7 @@ CALLS = [
         DescriptorSignResult,
     ),
     (
+        PublishClient,
         "sign_descriptor",
         {
             "version": 1,
@@ -541,8 +581,9 @@ CALLS = [
         DESCRIPTOR_SIGN_RESULT,
         DescriptorSignResult,
     ),
-    ("discover_rpc", {}, "rpc.discover", None, {"openrpc": "1.3.2"}, dict),
+    (SpClient, "discover_rpc", {}, "rpc.discover", None, {"openrpc": "1.3.2"}, dict),
     (
+        SpClient,
         "get_self_metadata",
         {},
         "metadata.sign",
@@ -555,6 +596,7 @@ CALLS = [
         SelfMetadata,
     ),
     (
+        SpClient,
         "verify_response",
         {
             "message": PostMessage(binding="post", encoded="PHI="),
@@ -579,6 +621,7 @@ CALLS = [
         VerifiedResponse,
     ),
     (
+        SpClient,
         "verify_response",
         {
             "message": PostMessage(binding="post", encoded="PHI="),
@@ -598,6 +641,7 @@ CALLS = [
         VerifiedResponse,
     ),
     (
+        IdpClient,
         "decode_authn_request",
         {"message": RedirectMessage(binding="redirect", query="SAMLRequest=x&a=b")},
         "authn_request.decode",
@@ -606,6 +650,7 @@ CALLS = [
         DecodedAuthnRequest,
     ),
     (
+        IdpClient,
         "decode_authn_request",
         {"message": PostMessage(binding="post", encoded="PHE=")},
         "authn_request.decode",
@@ -614,6 +659,7 @@ CALLS = [
         DecodedAuthnRequest,
     ),
     (
+        SpClient,
         "verify_logout_request",
         {
             "message": RedirectMessage(binding="redirect", query="SAMLRequest=x"),
@@ -628,6 +674,7 @@ CALLS = [
         VerifiedLogoutRequest,
     ),
     (
+        SpClient,
         "verify_logout_request",
         {
             "message": PostMessage(binding="post", encoded="PHg="),
@@ -639,6 +686,7 @@ CALLS = [
         VerifiedLogoutRequest,
     ),
     (
+        SpClient,
         "verify_logout_response",
         {
             "message": RedirectMessage(binding="redirect", query="SAMLResponse=x"),
@@ -655,6 +703,7 @@ CALLS = [
         VerifiedLogoutResponse,
     ),
     (
+        SpClient,
         "create_authn_request",
         {
             "idp": "https://idp",
@@ -675,6 +724,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
+        SpClient,
         "create_authn_request",
         {"idp": "https://idp"},
         "authn_request.create",
@@ -683,6 +733,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
+        IdpClient,
         "create_response",
         {
             "sp": "https://sp",
@@ -713,6 +764,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
+        IdpClient,
         "create_response",
         {
             "sp": "https://sp",
@@ -727,6 +779,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
+        SpClient,
         "create_logout_request",
         {
             "peer": "https://idp",
@@ -743,6 +796,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
+        SpClient,
         "create_logout_response",
         {"peer": "https://idp", "in_response_to": "_l1", "binding": "post"},
         "logout_response.create",
@@ -751,6 +805,7 @@ CALLS = [
         EncodedRedirectMessage,
     ),
     (
+        SpClient,
         "describe_metadata",
         {
             "entity": "https://sp",
@@ -765,6 +820,7 @@ CALLS = [
         MetadataDescription,
     ),
     (
+        PeersClient,
         "describe_metadata",
         {"entity": "https://idp", "role": "idp"},
         "metadata.describe",
@@ -776,10 +832,10 @@ CALLS = [
 
 
 @pytest.mark.parametrize(
-    ("function", "arguments", "method", "params", "result", "model"), CALLS
+    ("role", "function", "arguments", "method", "params", "result", "model"), CALLS
 )
-def test_request_and_result(function, arguments, method, params, result, model):
-    client, transport = client_with(result)
+def test_request_and_result(role, function, arguments, method, params, result, model):
+    client, transport = client_with(result, role=role)
     value = getattr(client, function)(**arguments)
     called, sent, timeout = transport.calls[0]
     assert (called, sent) == (method, params)
@@ -849,7 +905,7 @@ def test_a_deadline_reports_the_remaining_time(monkeypatch):
 @pytest.mark.parametrize("timeout", [0, -1, True, "5", float("inf"), float("nan")])
 def test_the_client_time_limit_must_be_a_positive_number(timeout):
     with pytest.raises(UsageError):
-        GloveboxClient(FakeTransport(), timeout)
+        SpClient(FakeTransport(), timeout)
     with pytest.raises(UsageError):
         Deadline.after(timeout)
 
@@ -863,7 +919,7 @@ def test_the_time_limit_covers_the_transport(monkeypatch):
             now[0] += 5.0
             return validate(PROCESS_INFO) if validate is not None else PROCESS_INFO
 
-    client = GloveboxClient(SlowTransport(), 4.0)
+    client = SpClient(SlowTransport(), 4.0)
     with pytest.raises(GloveboxUnavailable):
         client.get_process_info()
 
@@ -880,7 +936,7 @@ def test_the_time_limit_covers_the_replay_guard(monkeypatch):
 
     guard = SlowGuard()
     client = ReplayProtectedClient(
-        GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
         guard,
     )
     with pytest.raises(ReplayUnavailable):
@@ -893,17 +949,17 @@ def test_the_client_gives_the_transport_a_validator():
         def call(self, method, params, timeout, *, validate=None):
             assert validate is not None
             result = validate(PROCESS_INFO)
-            assert isinstance(result, ProcessInfo)
+            assert isinstance(result, SpProcessInfo)
             return result
 
-    client = GloveboxClient(ValidatingTransport(), 4.0)
-    assert isinstance(client.get_process_info(), ProcessInfo)
+    client = SpClient(ValidatingTransport(), 4.0)
+    assert isinstance(client.get_process_info(), SpProcessInfo)
 
 
 def test_the_replay_guard_reserves_the_entries():
     guard = FakeReplayGuard()
     client = ReplayProtectedClient(
-        GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
         guard,
     )
     verified = client.verify_login_response(message=POST, require=UNSOLICITED)
@@ -921,7 +977,7 @@ def test_the_replay_guard_reserves_the_entries():
 def test_the_replay_guard_is_not_called_for_no_entries():
     guard = FakeReplayGuard()
     client = ReplayProtectedClient(
-        GloveboxClient(FakeTransport(VERIFIED_RESPONSE), 4.0), guard
+        SpClient(FakeTransport(VERIFIED_RESPONSE), 4.0), guard
     )
     client.verify_login_response(message=POST, require=UNSOLICITED)
     assert guard.calls == []
@@ -937,7 +993,7 @@ def test_the_replay_guard_is_not_called_for_no_entries():
 def test_a_replay_error_refuses_the_login(error):
     guard = FakeReplayGuard(error)
     client = ReplayProtectedClient(
-        GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
         guard,
     )
     with pytest.raises(type(error)) as raised:
@@ -946,14 +1002,14 @@ def test_a_replay_error_refuses_the_login(error):
 
 
 def test_verify_response_does_not_reserve_replay_entries():
-    client = GloveboxClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0)
+    client = SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0)
     verified = client.verify_response(message=POST, require=UNSOLICITED)
     assert type(verified) is VerifiedResponse
 
 
 def test_the_protected_client_does_not_expose_verify_response():
     guard = FakeReplayGuard()
-    base = GloveboxClient(FakeTransport(VERIFIED_RESPONSE), 4.0)
+    base = SpClient(FakeTransport(VERIFIED_RESPONSE), 4.0)
     client = ReplayProtectedClient(base, guard)
     assert not hasattr(client, "verify_response")
 
@@ -972,26 +1028,42 @@ def test_verify_logout_request_requires_the_issuer():
 
 def test_extra_limits_are_kept():
     client, _ = client_with(PROCESS_INFO)
-    assert client.get_process_info().root.limits.model_extra == {"other_limit": 14}
+    assert client.get_process_info().limits.model_extra == {"other_limit": 14}
 
 
 @pytest.mark.parametrize(
-    ("result", "shape", "absent"),
+    ("role", "result", "shape", "absent"),
     [
-        (PROCESS_INFO, SpProcessInfo, ["sources", "publisher", "store_dir"]),
-        (IDP_PROCESS_INFO, IdpProcessInfo, ["sources", "publisher", "store_dir"]),
-        (PEERS_PROCESS_INFO, PeersProcessInfo, ["entity", "policy", "replay"]),
-        (FEED_PROCESS_INFO, FeedProcessInfo, ["entity", "metadata_dir", "profile"]),
+        (SpClient, PROCESS_INFO, SpProcessInfo, ["sources", "publisher", "store_dir"]),
         (
+            IdpClient,
+            IDP_PROCESS_INFO,
+            IdpProcessInfo,
+            ["sources", "publisher", "store_dir"],
+        ),
+        (
+            PeersClient,
+            PEERS_PROCESS_INFO,
+            PeersProcessInfo,
+            ["entity", "policy", "replay"],
+        ),
+        (
+            FeedClient,
+            FEED_PROCESS_INFO,
+            FeedProcessInfo,
+            ["entity", "metadata_dir", "profile"],
+        ),
+        (
+            PublishClient,
             PUBLISH_PROCESS_INFO,
             PublishProcessInfo,
             ["entity", "metadata_dir", "sources"],
         ),
     ],
 )
-def test_process_info_has_one_shape_for_each_mode(result, shape, absent):
-    client, _ = client_with(result)
-    info = client.get_process_info().root
+def test_process_info_has_one_shape_for_each_mode(role, result, shape, absent):
+    client, _ = client_with(result, role=role)
+    info = client.get_process_info()
     assert isinstance(info, shape)
     assert info.mode == result["mode"]
     for member in absent:
@@ -1003,30 +1075,60 @@ def test_process_info_refuses_the_policy_of_the_other_side():
     # of a response. The sp mode builds no response: its policy has no response member.
     sp_policy = PROCESS_INFO["policy"]
     idp_policy = IDP_PROCESS_INFO["policy"]
-    for result in [
-        {
-            **IDP_PROCESS_INFO,
-            "policy": {**idp_policy, "verification": sp_policy["verification"]},
-        },
-        {**IDP_PROCESS_INFO, "policy": {**idp_policy, "checks": sp_policy["checks"]}},
-        {**PROCESS_INFO, "policy": {**sp_policy, "response": idp_policy["response"]}},
+    for role, info, policy in [
+        (
+            IdpClient,
+            IDP_PROCESS_INFO,
+            {**idp_policy, "verification": sp_policy["verification"]},
+        ),
+        (IdpClient, IDP_PROCESS_INFO, {**idp_policy, "checks": sp_policy["checks"]}),
+        (SpClient, PROCESS_INFO, {**sp_policy, "response": idp_policy["response"]}),
     ]:
-        client, _ = client_with(result)
+        client, _ = client_with({**info, "policy": policy}, role=role)
         with pytest.raises(UnexpectedResult):
             client.get_process_info()
 
 
 def test_process_info_refuses_the_members_of_another_mode():
-    client, _ = client_with({**FEED_PROCESS_INFO, "entity": PROCESS_INFO["entity"]})
+    client, _ = client_with(
+        {**FEED_PROCESS_INFO, "entity": PROCESS_INFO["entity"]}, role=FeedClient
+    )
     with pytest.raises(UnexpectedResult):
         client.get_process_info()
-    client, _ = client_with({**PROCESS_INFO, "mode": "feed"})
+    client, _ = client_with({**PROCESS_INFO, "mode": "feed"}, role=FeedClient)
     with pytest.raises(UnexpectedResult):
         client.get_process_info()
+
+
+PROCESS_INFOS = {
+    SpClient: PROCESS_INFO,
+    IdpClient: IDP_PROCESS_INFO,
+    PeersClient: PEERS_PROCESS_INFO,
+    FeedClient: FEED_PROCESS_INFO,
+    PublishClient: PUBLISH_PROCESS_INFO,
+}
+
+
+@pytest.mark.parametrize("role", PROCESS_INFOS)
+def test_process_info_refuses_a_process_of_another_mode(role):
+    for other, result in PROCESS_INFOS.items():
+        if other is not role:
+            client, _ = client_with(result, role=role)
+            with pytest.raises(UnexpectedResult):
+                client.get_process_info()
+
+
+def test_peers_describe_metadata_requires_the_role():
+    client, transport = client_with(role=PeersClient)
+    with pytest.raises(TypeError):
+        client.describe_metadata(entity="https://idp")
+    with pytest.raises(UsageError):
+        client.describe_metadata(entity="https://idp", role=None)
+    assert transport.calls == []
 
 
 def test_feed_verify_has_no_trust_parameters():
-    client, _ = client_with(FEED_VERIFY_RESULT)
+    client, _ = client_with(FEED_VERIFY_RESULT, role=FeedClient)
     with pytest.raises(TypeError):
         client.verify_feed(
             version=1,
@@ -1034,6 +1136,10 @@ def test_feed_verify_has_no_trust_parameters():
             input="a.xml",
             source={"url": "https://feed.example.org/feed.xml"},
         )
+
+
+def test_descriptor_sign_has_no_signature_method():
+    client, _ = client_with(DESCRIPTOR_SIGN_RESULT, role=PublishClient)
     with pytest.raises(TypeError):
         client.sign_descriptor(
             version=1,
@@ -1166,7 +1272,7 @@ def test_invalid_parameters_are_refused_before_the_call():
 
 
 def test_invalid_sequences_are_usage_errors_before_the_call():
-    client, transport = client_with()
+    client, transport = client_with(role=IdpClient)
     with pytest.raises(UsageError):
         client.create_response(sp="https://sp", assertions=5)
     with pytest.raises(UsageError):
@@ -1294,14 +1400,14 @@ def real_client(tmp_path):
         slots=2,
         logger="saml-glovebox.test.real",
     )
-    yield GloveboxClient(transport, 5.0), transport, metadata_dir
+    yield SpClient(transport, 5.0), transport, metadata_dir
 
 
 @needs_saml_glovebox
 def test_real_process_info(real_client, caplog):
     client, transport, metadata_dir = real_client
     caplog.set_level(logging.DEBUG, logger="saml-glovebox.test.real")
-    info = client.get_process_info().root
+    info = client.get_process_info()
     assert info.name == "saml-glovebox"
     assert info.entity.entity_id == "https://sp.example.org/sp"
     assert info.entity.role == "sp"
@@ -1331,14 +1437,38 @@ def test_real_refusals(real_client):
     assert missing.value.path.startswith(str(metadata_dir))
     with pytest.raises(MetadataUnusable):
         client.describe_metadata(entity="https://idp.example.org/idp")
-    # A method outside the mode allowlist is a fault of the deployment.
+    # A client of another mode than the process is a fault of the deployment.
+    idp_client = IdpClient(transport, 5.0)
+    with pytest.raises(UnexpectedResult):
+        idp_client.get_process_info()
     with pytest.raises(InvalidRequest) as wrong_role:
-        client.decode_authn_request(message=PostMessage(binding="post", encoded="PHg+"))
+        idp_client.decode_authn_request(
+            message=PostMessage(binding="post", encoded="PHg+")
+        )
     assert (wrong_role.value.code, wrong_role.value.detail) == (
         -32601,
         "method_not_found",
     )
     # A refusal is a reply: each call had its own process, which stopped with status 0.
+
+
+@needs_saml_glovebox
+def test_real_peers_client(tmp_path):
+    metadata_dir = tmp_path / "metadata"
+    metadata_dir.mkdir()
+    client = PeersClient(
+        ProcessTransport(
+            [SAML_GLOVEBOX, "peers", "jsonrpc", "--metadata-dir", str(metadata_dir)]
+            + ["--metadata-trust", "source"],
+            slots_dir=str(tmp_path / "slots"),
+        )
+    )
+    info = client.get_process_info()
+    assert info.mode == "peers"
+    assert info.methods == ["rpc.discover", "process.describe", "metadata.describe"]
+    with pytest.raises(MetadataUnusable) as missing:
+        client.describe_metadata(entity="https://idp.example.org/idp", role="idp")
+    assert missing.value.cause == "missing"
 
 
 # The PostgresReplayGuard tests against a live PostgreSQL server. They run only if
@@ -1526,7 +1656,7 @@ def test_the_postgres_guard_reserves_a_login_through_the_client(
     entry = postgres_entry()
     reply = verified_with_replay([entry.model_dump(mode="json")])
     client = ReplayProtectedClient(
-        GloveboxClient(FakeTransport(reply, reply), 5.0),
+        SpClient(FakeTransport(reply, reply), 5.0),
         make_guard(namespace),
     )
     verified = client.verify_login_response(message=POST, require=UNSOLICITED)

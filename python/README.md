@@ -8,7 +8,7 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 
 | Module | Content |
 | --- | --- |
-| `saml_glovebox.client` | `GloveboxClient`: one typed function for each method; `ReplayProtectedClient`: login verification that reserves replay entries; one exception class for each error code |
+| `saml_glovebox.client` | `SpClient`, `IdpClient`, `PeersClient`, `FeedClient` and `PublishClient`: one client for each role mode; `ReplayProtectedClient`: login verification that reserves replay entries; one exception class for each error code |
 | `saml_glovebox.models` | The parameters and the results of the methods as pydantic models. A test compares them with `openrpc.json` |
 | `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in a PostgreSQL transaction |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
@@ -17,41 +17,58 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 
 ## Methods
 
+Each role mode of the executable has its client. A client has the methods of the allowlist
+of its mode and no other, so a call that the process would refuse with `method_not_found` is
+not in the Python interface. A test compares the clients with the mode tags of
+`openrpc.json`.
+
+| Command | Client | `get_process_info` gives |
+| --- | --- | --- |
+| `saml-glovebox sp jsonrpc` | `SpClient` | `SpProcessInfo` |
+| `saml-glovebox idp jsonrpc` | `IdpClient` | `IdpProcessInfo` |
+| `saml-glovebox peers jsonrpc` | `PeersClient` | `PeersProcessInfo` |
+| `saml-glovebox feed jsonrpc` | `FeedClient` | `FeedProcessInfo` |
+| `saml-glovebox publish jsonrpc` | `PublishClient` | `PublishProcessInfo` |
+
+A client does not start a process to check the mode of its command. Call
+`get_process_info` when the host starts: it raises `UnexpectedResult` if the process has
+another mode.
+
 The Python names are verb-first. The RPC method names do not change.
 
-| RPC method | Python method |
-| --- | --- |
-| `rpc.discover` | `GloveboxClient.discover_rpc` |
-| `process.describe` | `GloveboxClient.get_process_info` |
-| `response.verify` | `GloveboxClient.verify_response`, `ReplayProtectedClient.verify_login_response` |
-| `authn_request.decode` | `GloveboxClient.decode_authn_request` |
-| `logout_request.verify` | `GloveboxClient.verify_logout_request` |
-| `logout_response.verify` | `GloveboxClient.verify_logout_response` |
-| `authn_request.create` | `GloveboxClient.create_authn_request` |
-| `response.create` | `GloveboxClient.create_response` |
-| `logout_request.create` | `GloveboxClient.create_logout_request` |
-| `logout_response.create` | `GloveboxClient.create_logout_response` |
-| `metadata.sign` | `GloveboxClient.get_self_metadata` |
-| `metadata.describe` | `GloveboxClient.describe_metadata` |
-| `feed.verify` | `GloveboxClient.verify_feed` |
-| `descriptor.sign` | `GloveboxClient.sign_descriptor` |
+| RPC method | Python method | Clients |
+| --- | --- | --- |
+| `rpc.discover` | `discover_rpc` | all |
+| `process.describe` | `get_process_info` | all |
+| `response.verify` | `verify_response`, `ReplayProtectedClient.verify_login_response` | `SpClient` |
+| `authn_request.create` | `create_authn_request` | `SpClient` |
+| `authn_request.decode` | `decode_authn_request` | `IdpClient` |
+| `response.create` | `create_response` | `IdpClient` |
+| `logout_request.verify` | `verify_logout_request` | `SpClient`, `IdpClient` |
+| `logout_response.verify` | `verify_logout_response` | `SpClient`, `IdpClient` |
+| `logout_request.create` | `create_logout_request` | `SpClient`, `IdpClient` |
+| `logout_response.create` | `create_logout_response` | `SpClient`, `IdpClient` |
+| `metadata.sign` | `get_self_metadata` | `SpClient`, `IdpClient` |
+| `metadata.describe` | `describe_metadata` | `SpClient`, `IdpClient`, `PeersClient` (`role` is necessary) |
+| `feed.verify` | `verify_feed` | `FeedClient` |
+| `descriptor.sign` | `sign_descriptor` | `PublishClient` |
 
-`GloveboxClient.verify_response` does not reserve replay entries. Use
+`SpClient.verify_response` does not reserve replay entries. Use
 `ReplayProtectedClient.verify_login_response` before accepting a login.
 
 ## Use
 
 ```python
 from saml_glovebox import (
-    GloveboxClient,
     MetadataUnusable,
     ProcessTransport,
     ReplayProtectedClient,
+    SpClient,
 )
 from saml_glovebox.models import PostMessage, SolicitedRequirement
 from saml_glovebox.postgres import PostgresReplayGuard
 
-client = GloveboxClient(
+client = SpClient(
     ProcessTransport(
         ["saml-glovebox", "sp", "jsonrpc", "--descriptor", "sp.json",
          "--active-keys", "keys/active",
@@ -86,7 +103,7 @@ except MetadataUnusable as error:
 
 The SDK does not get metadata. The caller does this work
 ([docs/assumptions-of-use.md](../docs/assumptions-of-use.md)). Replay protection is opt-in:
-`ReplayProtectedClient` takes a `ReplayGuard`. A guard has a
+`ReplayProtectedClient` takes an `SpClient` and a `ReplayGuard`. A guard has a
 `lock(contract, entries, deadline)` method: it reserves every entry in the transaction that
 accepts the login, raises `ReplayRefused` if an entry was already reserved, and raises
 `ReplayUnavailable` if it cannot reserve them. The `deadline` is the deadline of the login
@@ -100,9 +117,9 @@ own.
 transaction, and refuses a login on `P0001`, on a database error, and on a contract that is
 not PostgreSQL version 1. Its connection settings come from its arguments or from `PGHOST`
 (default `localhost`), `PGPORT` (default `5432`), `PGUSER`, `PGPASSWORD` and `PGDATABASE`.
-Use the wrapped `GloveboxClient` for the other methods.
+Use the wrapped `SpClient` for the other methods.
 
-`GloveboxClient(timeout=...)` is a best-effort deadline for the whole Python call. It covers
+The `timeout` of a client is a best-effort deadline for the whole Python call. It covers
 the wait for a slot, the process, validation, and for `ReplayProtectedClient` the replay
 guard. The transport's wait for a slot is a cap inside that deadline. NoSlot means that no
 slot was free and no process was started; GloveboxUnavailable means the request may have
@@ -198,3 +215,9 @@ From the repository root, `devcontainer exec --workspace-folder . make test-sdk`
 suite in the dev container with the executable of `build/saml-glovebox`, including the
 `ReplayProtectedClient` tests. `tools/test-postgres.sh` runs the `PostgresReplayGuard`
 tests against PostgreSQL 16, 17 and 18 and the SQL replay tests.
+
+## License
+
+Copyright 2026 Alexandros Sigalas.
+
+The package is licensed under the [Apache License, Version 2.0](LICENSE) and [NOTICE](NOTICE).

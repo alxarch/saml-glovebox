@@ -143,7 +143,7 @@ scripts, incremental image state, local-filesystem imgproxy, release reuse and p
 | --- | --- |
 | 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py`; per-mode settings, refusals and help: `test_publication_methods.py`, `test_start.py`, `StartTest.test_the_help_of_each_mode_names_only_its_settings`, `src/testing/mode_tests.cpp` |
 | 4.1.1 locked folders, the time rule and one secret for each mode | `src/testing/mode_tests.cpp` (folder names, `..`, absolute names, symbolic links, a writable store, `mode_reads_clock`); `test_publication_methods.py`, `FeedModeTest`, `PublishModeTest` |
-| 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover`, `test_methods_of_other_modes_fail_before_parameter_decoding`; `test_metadata_self.py`; mode tags against the mode table: `src/testing/mode_tests.cpp` |
+| 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover`, `test_methods_of_other_modes_fail_before_parameter_decoding`; `test_metadata_self.py`; mode tags against the mode table: `src/testing/mode_tests.cpp`; SDK clients against the mode tags: `python/tests/test_saml_glovebox_models.py` |
 | 9.8 `metadata.describe` in `peers` mode | `test_publication_methods.py`, `PeersModeTest` |
 | 13.3 the settings column, `feed.sources` and the publisher policy settings | `src/testing/mode_tests.cpp`; `test_start.py`; `test_publication_methods.py` |
 | 13.4.3 the signature method table of the three descriptor signers | `src/testing/mode_tests.cpp`; `test_metadata_self.py`; `test_publication_methods.py`, `PublishModeTest` |

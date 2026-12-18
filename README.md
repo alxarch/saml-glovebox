@@ -46,6 +46,19 @@ saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --meta
 echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-keys keys/active --metadata-trust source
 ```
 
+## Releases
+
+Each GitHub release contains:
+
+- `saml_glovebox_<version>_linux_amd64` and `saml_glovebox_<version>_linux_arm64`:
+  statically linked executables for Linux;
+- `SHA256SUMS`: SHA-256 hashes of the executables;
+- `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and `licenses.tar.gz`: the project and
+  third-party license notices.
+
+Verify the downloaded executables with `sha256sum --check SHA256SUMS`. The executable
+reports its version with `saml-glovebox version`.
+
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
 of the request of the caller. It gives the verified content as JSON, or an error. If the
 error is `metadata`, `error.data.path` is the file where the caller writes the metadata of
@@ -84,6 +97,7 @@ with neither the process refuses to start. `process.describe` gives the effectiv
 
 | File | Content |
 | --- | --- |
+| [CHANGELOG.md](CHANGELOG.md) | Release changes and breaking-change notes |
 | [docs/getting-started.md](docs/getting-started.md) | Descriptor, keys, metadata trust, first process and first verified response |
 | [docs/integration-guide.md](docs/integration-guide.md) | Login and logout flow, metadata reconciliation, errors and replay protection |
 | [docs/operator-guide.md](docs/operator-guide.md) | Process pools, timeouts, stderr, memory limits, file permissions, logs and upgrades |
@@ -147,12 +161,21 @@ namespace for each directory with its prefix at each use.
 
 ## Python SDK
 
-[python/](python/README.md) has the Python package `saml_glovebox`: a typed client of the JSON-RPC
-interface, the publication artifact module, and three host scripts. The client needs only
-pydantic; the publication scripts also use `httpx`. The optional `postgres` extra adds the
-replay guard. `saml-glovebox sql migrations` writes the SQL for the replay function.
+[python/](python/README.md) has the Python package `saml_glovebox`: a typed client for each
+role mode of the JSON-RPC interface, the publication artifact module, and three host scripts.
+The clients need only pydantic; the publication scripts also use `httpx`. The optional
+`postgres` extra adds the replay guard. `saml-glovebox sql migrations` writes the SQL for the
+replay function.
 
 ## Development
 
 [DEVELOPMENT.md](DEVELOPMENT.md) has the development environment, build, test, source-check,
 editor, CI and release instructions.
+
+## License
+
+Copyright 2026 Alexandros Sigalas.
+
+The repository is licensed under the [Apache License, Version 2.0](LICENSE). Third-party
+components included in release binaries remain under their own licenses; see
+[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) and the license texts in [licenses/](licenses/).

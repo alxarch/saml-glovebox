@@ -1,7 +1,9 @@
 """Typed JSON-RPC clients for saml-glovebox.
 
-`GloveboxClient` has one verb-first Python method for each method of saml-glovebox.
-`ReplayProtectedClient` wraps a `GloveboxClient` with a caller-supplied `ReplayGuard` and
+Each role mode of saml-glovebox has its client: `SpClient`, `IdpClient`, `PeersClient`,
+`FeedClient` and `PublishClient`. A client has one verb-first Python method for each method
+of the allowlist of its mode, and no other (SPECIFICATION.md, section 5).
+`ReplayProtectedClient` wraps an `SpClient` with a caller-supplied `ReplayGuard` and
 has only the login verification that reserves replay entries.
 
 The clients talk only to an `RpcTransport`. They do not know processes, and they do not
@@ -23,7 +25,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from time import monotonic
-from typing import Any, Optional, Protocol, TypeVar
+from typing import Any, Generic, Optional, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -43,8 +45,10 @@ from .models import (
     EncodedRedirectMessage,
     ErrorData,
     ExtensionName,
+    FeedProcessInfo,
     FeedVerifyParams,
     FeedVerifyResult,
+    IdpProcessInfo,
     IncomingMessage,
     LogoutRequestCreateParams,
     LogoutRequestVerifyParams,
@@ -53,8 +57,9 @@ from .models import (
     MetadataDescribeParams,
     MetadataDescription,
     NameId,
+    PeersProcessInfo,
     PostMessage,
-    ProcessInfo,
+    PublishProcessInfo,
     ReplayContract,
     ReplayEntry,
     Requirement,
@@ -62,6 +67,7 @@ from .models import (
     ResponseVerifyParams,
     Role,
     SelfMetadata,
+    SpProcessInfo,
     Status,
     VerifiedLogoutRequest,
     VerifiedLogoutResponse,
@@ -71,6 +77,7 @@ from .transport import NoReply, NoSlot, RpcError, RpcTransport
 
 ResultModel = TypeVar("ResultModel", bound=BaseModel)
 ParamsModel = TypeVar("ParamsModel", bound=BaseModel)
+InfoModel = TypeVar("InfoModel", bound=BaseModel)
 
 
 def _positive_timeout(value: Any, name: str) -> float:
@@ -281,17 +288,20 @@ def refusal(error: RpcError) -> GloveboxRefusal:
     return cls(error.code, reason, detail, error.message, error.data)
 
 
-class GloveboxClient:
-    """The methods of saml-glovebox, with types, through one `RpcTransport`.
+class RoleClient(Generic[InfoModel]):
+    """The base of the clients of the five role modes: the methods that each mode has.
 
-    The Python method names are verb-first, as Python names are; each docstring names the
-    RPC method. `verify_response` does not reserve replay entries: use
-    `ReplayProtectedClient.verify_login_response` to accept a login.
+    Use the client of the mode of the process: `SpClient`, `IdpClient`, `PeersClient`,
+    `FeedClient` or `PublishClient`. The Python method names are verb-first, as Python
+    names are; each docstring names the RPC method.
 
     `timeout` is the best-effort wall-clock deadline of one Python call in seconds. It covers
     the wait for a slot, the process, validation and, for `ReplayProtectedClient`, the replay
     guard. `NoSlot` means the wait for a slot ended before a process started.
     """
+
+    # The shape of `process.describe` in the mode of the client.
+    _info_model: type[InfoModel]
 
     def __init__(
         self,
@@ -386,47 +396,18 @@ class GloveboxClient:
 
         return self._call("rpc.discover", None, deadline, validate)
 
-    def get_process_info(self) -> ProcessInfo:
+    def get_process_info(self) -> InfoModel:
         """Returns the facts and settings of the process (`process.describe`).
 
-        `root` is the shape of the mode of the process, tagged by `mode`.
+        The result has the shape of the mode of this client. A process of another mode
+        raises `UnexpectedResult`: call this method at start to find a wrong command.
         """
         deadline = Deadline.after(self.timeout)
-        return self._typed("process.describe", None, ProcessInfo, deadline)
+        return self._typed("process.describe", None, self._info_model, deadline)
 
-    def _verify_response(
-        self,
-        *,
-        message: PostMessage,
-        require: Requirement,
-        deadline: Deadline,
-    ) -> VerifiedResponse:
-        params = _params(ResponseVerifyParams, message=message, require=require)
-        return self._typed("response.verify", params, VerifiedResponse, deadline)
 
-    def verify_response(
-        self,
-        *,
-        message: PostMessage,
-        require: Requirement,
-    ) -> VerifiedResponse:
-        """Verifies a response (`response.verify`).
-
-        This method does **not** reserve replay entries. To accept a login, use
-        `ReplayProtectedClient.verify_login_response`.
-        """
-        deadline = Deadline.after(self.timeout)
-        return self._verify_response(
-            message=message, require=require, deadline=deadline
-        )
-
-    def decode_authn_request(self, *, message: IncomingMessage) -> DecodedAuthnRequest:
-        """Decodes an authentication request (`authn_request.decode`)."""
-        deadline = Deadline.after(self.timeout)
-        params = _params(AuthnRequestDecodeParams, message=message)
-        return self._typed(
-            "authn_request.decode", params, DecodedAuthnRequest, deadline
-        )
+class EntityClient(RoleClient[InfoModel]):
+    """The base of `SpClient` and `IdpClient`: the methods of a local entity with its keys."""
 
     def verify_logout_request(
         self, *, message: IncomingMessage, issuer: str
@@ -452,50 +433,6 @@ class GloveboxClient:
         return self._typed(
             "logout_response.verify", params, VerifiedLogoutResponse, deadline
         )
-
-    def create_authn_request(
-        self,
-        *,
-        idp: str,
-        binding: Optional[Binding] = None,
-        relay_state: Optional[str] = None,
-        options: Optional[AuthnRequestOptions] = None,
-    ) -> EncodedPostMessage | EncodedRedirectMessage:
-        """Creates an authentication request (`authn_request.create`)."""
-        deadline = Deadline.after(self.timeout)
-        params = _params(
-            AuthnRequestCreateParams,
-            idp=idp,
-            binding=binding,
-            relay_state=relay_state,
-            options=options,
-        )
-        return self._typed(
-            "authn_request.create", params, EncodedMessage, deadline
-        ).root
-
-    def create_response(
-        self,
-        *,
-        sp: str,
-        destination: Optional[str] = None,
-        in_response_to: Optional[str] = None,
-        status: Optional[Status] = None,
-        assertions: Optional[Sequence[AssertionInput]] = None,
-        extensions: Optional[Sequence[Element]] = None,
-    ) -> EncodedPostMessage | EncodedRedirectMessage:
-        """Creates a response (`response.create`)."""
-        deadline = Deadline.after(self.timeout)
-        params = _params(
-            ResponseCreateParams,
-            sp=sp,
-            destination=destination,
-            in_response_to=in_response_to,
-            status=status,
-            assertions=_sequence("assertions", assertions),
-            extensions=_sequence("extensions", extensions),
-        )
-        return self._typed("response.create", params, EncodedMessage, deadline).root
 
     def create_logout_request(
         self,
@@ -552,7 +489,10 @@ class GloveboxClient:
         role: Optional[Role] = None,
         extension_names: Optional[Sequence[ExtensionName]] = None,
     ) -> MetadataDescription:
-        """Describes the metadata of a peer for one role (`metadata.describe`)."""
+        """Describes the metadata of a peer for one role (`metadata.describe`).
+
+        Without `role`, it is the role opposite to the local entity.
+        """
         deadline = Deadline.after(self.timeout)
         params = _params(
             MetadataDescribeParams,
@@ -570,6 +510,134 @@ class GloveboxClient:
         deadline = Deadline.after(self.timeout)
         return self._typed("metadata.sign", None, SelfMetadata, deadline)
 
+
+class SpClient(EntityClient[SpProcessInfo]):
+    """The client of `saml-glovebox sp jsonrpc`: the local service provider.
+
+    `verify_response` does not reserve replay entries: use
+    `ReplayProtectedClient.verify_login_response` to accept a login.
+    """
+
+    _info_model = SpProcessInfo
+
+    def create_authn_request(
+        self,
+        *,
+        idp: str,
+        binding: Optional[Binding] = None,
+        relay_state: Optional[str] = None,
+        options: Optional[AuthnRequestOptions] = None,
+    ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates an authentication request (`authn_request.create`)."""
+        deadline = Deadline.after(self.timeout)
+        params = _params(
+            AuthnRequestCreateParams,
+            idp=idp,
+            binding=binding,
+            relay_state=relay_state,
+            options=options,
+        )
+        return self._typed(
+            "authn_request.create", params, EncodedMessage, deadline
+        ).root
+
+    def _verify_response(
+        self,
+        *,
+        message: PostMessage,
+        require: Requirement,
+        deadline: Deadline,
+    ) -> VerifiedResponse:
+        params = _params(ResponseVerifyParams, message=message, require=require)
+        return self._typed("response.verify", params, VerifiedResponse, deadline)
+
+    def verify_response(
+        self,
+        *,
+        message: PostMessage,
+        require: Requirement,
+    ) -> VerifiedResponse:
+        """Verifies a response (`response.verify`).
+
+        This method does **not** reserve replay entries. To accept a login, use
+        `ReplayProtectedClient.verify_login_response`.
+        """
+        deadline = Deadline.after(self.timeout)
+        return self._verify_response(
+            message=message, require=require, deadline=deadline
+        )
+
+
+class IdpClient(EntityClient[IdpProcessInfo]):
+    """The client of `saml-glovebox idp jsonrpc`: the local identity provider."""
+
+    _info_model = IdpProcessInfo
+
+    def decode_authn_request(self, *, message: IncomingMessage) -> DecodedAuthnRequest:
+        """Decodes an authentication request (`authn_request.decode`)."""
+        deadline = Deadline.after(self.timeout)
+        params = _params(AuthnRequestDecodeParams, message=message)
+        return self._typed(
+            "authn_request.decode", params, DecodedAuthnRequest, deadline
+        )
+
+    def create_response(
+        self,
+        *,
+        sp: str,
+        destination: Optional[str] = None,
+        in_response_to: Optional[str] = None,
+        status: Optional[Status] = None,
+        assertions: Optional[Sequence[AssertionInput]] = None,
+        extensions: Optional[Sequence[Element]] = None,
+    ) -> EncodedPostMessage | EncodedRedirectMessage:
+        """Creates a response (`response.create`)."""
+        deadline = Deadline.after(self.timeout)
+        params = _params(
+            ResponseCreateParams,
+            sp=sp,
+            destination=destination,
+            in_response_to=in_response_to,
+            status=status,
+            assertions=_sequence("assertions", assertions),
+            extensions=_sequence("extensions", extensions),
+        )
+        return self._typed("response.create", params, EncodedMessage, deadline).root
+
+
+class PeersClient(RoleClient[PeersProcessInfo]):
+    """The client of `saml-glovebox peers jsonrpc`: peer metadata lookup, with no private key."""
+
+    _info_model = PeersProcessInfo
+
+    def describe_metadata(
+        self,
+        *,
+        entity: str,
+        role: Role,
+        extension_names: Optional[Sequence[ExtensionName]] = None,
+    ) -> MetadataDescription:
+        """Describes the metadata of a peer for one role (`metadata.describe`).
+
+        `role` is necessary: the process has no local entity that gives it.
+        """
+        if role is None:
+            raise UsageError("metadata.describe needs a role in the peers mode")
+        deadline = Deadline.after(self.timeout)
+        params = _params(
+            MetadataDescribeParams,
+            entity=entity,
+            role=role,
+            extension_names=_sequence("extension_names", extension_names),
+        )
+        return self._typed("metadata.describe", params, MetadataDescription, deadline)
+
+
+class FeedClient(RoleClient[FeedProcessInfo]):
+    """The client of `saml-glovebox feed jsonrpc`: feed verification, with no private key."""
+
+    _info_model = FeedProcessInfo
+
     def verify_feed(
         self,
         *,
@@ -586,6 +654,12 @@ class GloveboxClient:
         deadline = Deadline.after(self.timeout)
         params = _params(FeedVerifyParams, version=version, url=url, input=input)
         return self._typed("feed.verify", params, FeedVerifyResult, deadline)
+
+
+class PublishClient(RoleClient[PublishProcessInfo]):
+    """The client of `saml-glovebox publish jsonrpc`: descriptor signing with the publisher key."""
+
+    _info_model = PublishProcessInfo
 
     def sign_descriptor(
         self,
@@ -631,14 +705,14 @@ class ReplayProtectedClient:
     """Reserves replay entries when a response is accepted as a login.
 
     This client is opt-in because the guard needs a persistence layer that the SDK does not
-    provide. It exposes only `verify_login_response`; use the wrapped `GloveboxClient` for
-    every other method. `GloveboxClient.verify_response` does not reserve replay entries.
+    provide. It exposes only `verify_login_response`; use the wrapped `SpClient` for
+    every other method. `SpClient.verify_response` does not reserve replay entries.
 
     One deadline covers the verification and the replay guard. The guard must use the
     remaining time for its persistence-layer timeout.
     """
 
-    def __init__(self, client: GloveboxClient, replay_guard: ReplayGuard) -> None:
+    def __init__(self, client: SpClient, replay_guard: ReplayGuard) -> None:
         self._client = client
         self._replay_guard = replay_guard
 

@@ -45,17 +45,23 @@ jobs:
           retention-days: 5
 
   # The PostgreSQL replay tests. The test image and PostgreSQL run in containers on
-  # one Docker network, as in the README, so this runs on the self-hosted runner.
+  # one Docker network, as in the README, so this runs on the self-hosted runner. They test
+  # the executable of the job `test`.
   postgres:
     needs: test
     runs-on: [self-hosted, Linux, X64, docker]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: saml-glovebox-arm64
+          path: bin
       - name: Test PostgreSQL 16, 17 and 18
         env:
           # The Docker daemon runs on the arm64 host.
           DOCKER_PLATFORM: linux/arm64
+          TEST_POSTGRES_EXECUTABLE: bin/saml-glovebox
         run: tools/test-postgres.sh
 
   # The tests of the Python SDK, with the executable of the job `test`.
