@@ -8,13 +8,20 @@
 # uses (--gc-sections), so a function that is in the executable has a user. Fil-C gives
 # the name pizlonated_NAME to the compiled function NAME.
 #
-# The Fil-C runtime is not checked: it has a native entry for each system call, also
-# for socket, with or without a user. The check is for the code that Fil-C compiles: the
-# C library, the libraries and the code of this project.
+# The Fil-C runtime has an entry for each system call, pizlonated_zsys_NAME, also for
+# socket, with or without a user. Code can call an entry with no C library function, so
+# the script also reads the machine code: no function outside the runtime reaches an
+# entry for a socket or a process, directly or through other functions. Code that Fil-C compiles has no other way to the kernel: Fil-C refuses a
+# system call instruction in inline assembly, and its syscall function calls the entry
+# of a number from its own list, so this check sees those calls too.
+#
+# Not checked: a call through a pointer to an entry, and the code of the Fil-C runtime.
 #
 # The script first links a small program that calls socket and fork with COMPILER, and
-# looks for the two names in it. If it does not find them, the names of Fil-C changed and
-# the check would pass for each executable: that is a failure.
+# looks for the names and the calls in it. If it does not find them, the names of Fil-C
+# changed and the check would pass for each executable: that is a failure.
+#
+# OBJDUMP names the objdump for the executable (default: objdump).
 #
 # `make check-symbols` and the build stage of the Dockerfile run the script.
 set -eu
@@ -36,9 +43,71 @@ gethostbyaddr_r res_init res_query res_search res_send getifaddrs if_nameindex"
 process="fork vfork execve execv execvp execvpe execl execlp execle fexecve
 posix_spawn posix_spawnp system popen dlopen"
 
+# The entries of the runtime for the same work.
+entries="socket socketpair connect bind listen accept accept4 shutdown
+sendto sendmsg sendmmsg recvfrom recvmsg recvmmsg
+getsockopt setsockopt getsockname getpeername
+fork fork_impl execve fexecve dlopen"
+
 # The names of the functions of an executable, one on each line.
 names_of() {
     nm "$1" | awk '{ print $NF }'
+}
+
+# The functions of an executable that reach an entry of `entries`, one on each line,
+# with no function of the runtime. Fil-C gives a compiled function NAME the names
+# pizlonated_NAME and pizlonatedF<letters><number>_NAME; the script uses NAME for both.
+# It reads each instruction that names a function, and goes from each entry to the
+# functions that name it, and to the functions that name those. A function zsys_NAME is
+# an entry of the runtime or the function of a header that calls one: the runtime has
+# entries that call other entries, for example zsys_fork calls zsys_fork_impl. So only a
+# function with a different name shows that code outside the runtime uses an entry.
+reaching_functions_of() {
+    "${OBJDUMP:-objdump}" --disassemble --no-show-raw-insn "$1" | awk -v entries="$entries" '
+        function plain(symbol) {
+            gsub(/^<|>:?$/, "", symbol)
+            if (symbol !~ /^pizlonated/ || symbol ~ /\+0x/) {
+                return ""
+            }
+            if (sub(/^pizlonatedF[A-Z]+[0-9]+_/, "", symbol) == 0) {
+                sub(/^pizlonated_/, "", symbol)
+            }
+            return symbol
+        }
+        /^[0-9a-f]+ <.*>:$/ { current = plain($2); next }
+        />$/ {
+            target = plain($NF)
+            if (current != "" && target != "" && target != current &&
+                !((target, current) in edge)) {
+                edge[target, current] = 1
+                users[target] = users[target] " " current
+            }
+        }
+        END {
+            count = split(entries, list, /[ \n]+/)
+            last = 0
+            for (i = 1; i <= count; i++) {
+                if (list[i] != "") {
+                    name = "zsys_" list[i]
+                    reached[name] = 1
+                    queue[++last] = name
+                }
+            }
+            for (i = 1; i <= last; i++) {
+                found = split(users[queue[i]], user, " ")
+                for (j = 1; j <= found; j++) {
+                    if (!(user[j] in reached)) {
+                        reached[user[j]] = 1
+                        queue[++last] = user[j]
+                    }
+                }
+            }
+            for (name in reached) {
+                if (name !~ /^zsys_/) {
+                    print name
+                }
+            }
+        }' | sort
 }
 
 work=$(mktemp -d)
@@ -58,6 +127,14 @@ for name in socket fork; do
         exit 1
     fi
 done
+reaching_functions_of "$work/control" > "$work/control.reaching"
+for name in socket fork main; do
+    if ! grep --quiet --line-regexp "$name" "$work/control.reaching"; then
+        echo "check-symbols: the control program does not show that $name reaches an" \
+            "entry of the runtime: the check cannot read the calls of this compiler" >&2
+        exit 1
+    fi
+done
 
 names_of "$executable" > "$work/names"
 if ! grep --quiet --line-regexp "pizlonated_main" "$work/names"; then
@@ -72,6 +149,13 @@ for name in $network $process; do
         failed=1
     fi
 done
+reaching_functions_of "$executable" > "$work/reaching"
+if [ -s "$work/reaching" ]; then
+    echo "check-symbols: these functions of $executable reach a runtime entry for a" \
+        "socket or a process:" >&2
+    head -n 20 "$work/reaching" >&2
+    failed=1
+fi
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
