@@ -390,6 +390,31 @@ class AuthnRequestCreateTest(unittest.TestCase):
         )
         check_error(self, self.create({"binding": "soap"}), -32602, "binding", 1)
 
+    def test_endpoint_with_a_location_that_is_not_a_web_url(self):
+        # The caller puts `destination` in a redirect or in the action of a form: metadata
+        # with a different scheme there is invalid, also with a second endpoint that is
+        # good. The process does not choose a different endpoint in its place.
+        post = f'<md:SingleSignOnService Binding="{BINDING_POST}" Location="https://idp.example.org/sso-post"/>'
+        for location in [
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "/sso",
+            "ftp://idp.example.org/sso",
+            "https://idp.example.org/s so",
+            "https://idp.example.org/" + "a" * 2048,
+        ]:
+            with self.subTest(location=location):
+                bad = f'<md:SingleSignOnService Binding="{BINDING_REDIRECT}" Location="{location}"/>'
+                for endpoints in (bad, bad + post):
+                    self.write_idp_metadata(endpoints=endpoints)
+                    response = self.create({})
+                    self.assertEqual(
+                        (response["error"]["code"], response["error"]["data"]["cause"]),
+                        (-32004, "invalid"),
+                        response,
+                    )
+                    self.assertIn("Location", response["error"]["message"])
+
     def test_identity_provider_that_is_not_known(self):
         saml.clear_metadata()
         response = self.create({})
@@ -1891,6 +1916,24 @@ class LogoutCreateTest(IdpTestCase):
                 "out_of_range",
                 1,
             )
+
+    def test_response_location_that_is_not_a_web_url(self):
+        endpoints = (
+            f'<md:SingleLogoutService Binding="{BINDING_REDIRECT}"'
+            ' Location="https://sp.example.org/slo" ResponseLocation="javascript:alert(1)"/>'
+            f'<md:AssertionConsumerService Binding="{BINDING_POST}" Location="https://sp.example.org/acs" index="0"/>'
+        )
+        role = sp_role(key_descriptor(self.sp.certificate), "", endpoints)
+        saml.write_metadata([], entity_id=SP, role=role)
+        response = self.as_idp(
+            "logout_response.create", {"peer": SP, "in_response_to": "_request1"}
+        )
+        self.assertEqual(
+            (response["error"]["code"], response["error"]["data"]["cause"]),
+            (-32004, "invalid"),
+            response,
+        )
+        self.assertIn("ResponseLocation", response["error"]["message"])
 
     def test_identity_provider_logout_request_may_omit_session_index(self):
         # A session authority may terminate all sessions of the principal.
