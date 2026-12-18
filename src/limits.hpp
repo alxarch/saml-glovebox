@@ -121,12 +121,6 @@ const int64_t MAX_KDF_INFO_BYTES = 64;
 const int32_t MIN_EIDAS_RSA_BITS = 3072;
 const int32_t MIN_EC_BITS = 256;
 
-// The configured time limit for one request, enforced by the caller, and the range that a
-// setting can give.
-const int64_t DEFAULT_REQUEST_MS = 500;
-const int64_t MIN_REQUEST_MS = 50;
-const int64_t MAX_REQUEST_MS = 5000;
-
 // The exit status of a process that stops after an exception that is not a Refusal. The
 // state of the process after such an exception is not known.
 const int32_t EXIT_UNEXPECTED = 133;

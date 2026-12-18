@@ -33,8 +33,8 @@ enum class SettingType {
 };
 
 struct SettingDefinition {
-    // The place of the setting in the file, with dots: "limits.request_ms". The option is
-    // the same text with `-` in the place of `.` and `_`: --limits-request-ms.
+    // The place of the setting in the file, with dots: "process.max_requests". The option is
+    // the same text with `-` in the place of `.` and `_`: --process-max-requests.
     std::string path;
     SettingType type;
     // The value if no option and no file gives one. "" is "no value".
@@ -71,7 +71,6 @@ struct Settings {
     // The key directories. "" for no retired key directory.
     std::string active_keys;
     std::string retired_keys;
-    int64_t request_ms = 0;
     Limits limits;
     // The requests after which the process stops. 0 is no limit.
     int64_t max_requests = 0;

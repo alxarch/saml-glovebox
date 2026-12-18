@@ -62,20 +62,12 @@ static yyjson_mut_val *libraries_value(yyjson_mut_doc *doc,
 
 static yyjson_mut_val *limits_value(yyjson_mut_doc *doc, const ProcessInfo &info) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
-    // request_ms first, then the fixed limits, then the other limits of the settings of the
-    // mode.
-    for (const auto &[name, value] : info.setting_limits) {
-        if (name == "request_ms") {
-            put_integer(doc, object, "request_ms", value);
-        }
-    }
+    // The fixed limits, then the limits of the settings of the mode.
     for (const auto &[name, value] : info.fixed_limits) {
         put_named(doc, object, name, yyjson_mut_uint(doc, value));
     }
     for (const auto &[name, value] : info.setting_limits) {
-        if (name != "request_ms") {
-            put_named(doc, object, name, yyjson_mut_sint(doc, value));
-        }
+        put_named(doc, object, name, yyjson_mut_sint(doc, value));
     }
     return object;
 }

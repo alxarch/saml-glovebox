@@ -1271,8 +1271,7 @@ class ResponseCreateTest(IdpTestCase):
             "never",
         ]
         saml.write_metadata([pss])
-        # The 3072-bit PSS signature is the subject of the test, not the time limit.
-        with Process(*options, "--limits-request-ms", "5000", entity=False) as process:
+        with Process(*options, entity=False) as process:
             result = process.request(
                 "response.create",
                 {"sp": SP, "in_response_to": "_request1", "assertions": [ASSERTION]},

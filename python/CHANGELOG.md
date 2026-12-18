@@ -13,6 +13,8 @@ interface 1.
 - The former `GloveboxClient` entry point is removed.
 - `get_process_info()` raises `InterfaceMismatch` when the executable reports an interface
   that the installed SDK does not support.
+- The limits of the process information do not have `request_ms`: the executable has no such
+  setting. The `timeout` of a client is the time limit of a call, as before.
 - `VerifiedSignature.element` and `RemovedElement.name` have the element name in Clark
   notation, `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`, and not the local name
   `Assertion`. The value `query`, for the signature of a redirect query string, does not

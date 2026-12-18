@@ -74,14 +74,6 @@ const std::vector<SettingDefinition> &setting_definitions() {
          "that the process cannot enforce refuses the start. The setting is only in the "
          "settings file; it has no command line option.",
          ONLINE_MODES},
-        {"limits.request_ms",
-         SettingType::INTEGER,
-         std::to_string(DEFAULT_REQUEST_MS),
-         MIN_REQUEST_MS,
-         MAX_REQUEST_MS,
-         {},
-         "The time limit for one request, in milliseconds.",
-         ROLE_MODES},
         {"limits.elements",
          SettingType::INTEGER,
          std::to_string(DEFAULT_ELEMENTS),
@@ -453,8 +445,8 @@ const std::vector<SettingDefinition> &setting_definitions() {
 // A setting that is not a list has one value.
 using GivenValues = std::map<std::string, std::vector<std::string>>;
 
-// The name of the command line option of a setting: "--limits-request-ms" for
-// "limits.request_ms".
+// The name of the command line option of a setting: "--process-max-requests" for
+// "process.max_requests".
 static std::string option_name(const std::string &path) {
     std::string name = "--";
     for (char character : path) {
@@ -740,7 +732,6 @@ static std::vector<std::string> given_paths(const GivenSettings &given) {
 
 // The limits and the process settings.
 static void read_limits(const GivenSettings &given, Settings &settings) {
-    settings.request_ms = integer_in(given, "limits.request_ms");
     settings.limits.elements = integer_in(given, "limits.elements");
     settings.limits.attributes = integer_in(given, "limits.attributes");
     settings.limits.namespaces = integer_in(given, "limits.namespaces");

@@ -9,7 +9,7 @@
     {
       "name": "process.describe",
       "summary": "Version, limits, mode and the local entity",
-      "description": "Gives the version of the executable and of this interface, the mode, the effective limits and the context of the mode, fixed at start. The result has one shape for each mode, tagged by `mode`: `sp` and `idp` have the local entity with its certificates and endpoints, the peer metadata folder and its trust, the policy, the replay interlock and the profiles; `peers` has the peer metadata folder, its trust and the profiles; `feed` has the feed sources, the input folder and the store; `publish` has the publisher certificate, the store and the publisher policy. `limits` has the fixed limits and the limits settings of the mode. The caller uses `limits.request_ms` for its own timer. The result has no private key. `replay` is the startup interlock: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept before it sends a login. `process.describe.methods` gives the effective methods of this process: the mode and the settings decide the list. `rpc.discover` gives the static interface with the methods of the current mode.",
+      "description": "Gives the version of the executable and of this interface, the mode, the effective limits and the context of the mode, fixed at start. The result has one shape for each mode, tagged by `mode`: `sp` and `idp` have the local entity with its certificates and endpoints, the peer metadata folder and its trust, the policy, the replay interlock and the profiles; `peers` has the peer metadata folder, its trust and the profiles; `feed` has the feed sources, the input folder and the store; `publish` has the publisher certificate, the store and the publisher policy. `limits` has the fixed limits and the limits settings of the mode. The process has no time limit for a request: the caller must have its own timer. The result has no private key. `replay` is the startup interlock: `mode` is `report`, and the contract gives the backend and the versions that the gate must accept before it sends a login. `process.describe.methods` gives the effective methods of this process: the mode and the settings decide the list. `rpc.discover` gives the static interface with the methods of the current mode.",
       "tags": [
         {
           "name": "process"
@@ -68,7 +68,6 @@
               "version": "0.2.0",
               "interface": "1",
               "limits": {
-                "request_ms": 500,
                 "request_bytes": 4194304,
                 "response_bytes": 8388608,
                 "message_bytes": 2097152,
@@ -192,7 +191,6 @@
                 "yyjson": "0.11.1"
               },
               "limits": {
-                "request_ms": 500,
                 "request_bytes": 4194304,
                 "response_bytes": 8388608,
                 "metadata_bytes": 1048576,
@@ -241,7 +239,6 @@
                 "yyjson": "0.11.1"
               },
               "limits": {
-                "request_ms": 500,
                 "request_bytes": 4194304,
                 "response_bytes": 8388608,
                 "feed_bytes": 167772160,
@@ -293,7 +290,6 @@
                 "yyjson": "0.11.1"
               },
               "limits": {
-                "request_ms": 500,
                 "request_bytes": 4194304,
                 "response_bytes": 8388608,
                 "metadata_bytes": 1048576,
@@ -6094,10 +6090,6 @@
           "type": "integer"
         },
         "properties": {
-          "request_ms": {
-            "type": "integer",
-            "description": "The time limit for one request."
-          },
           "request_bytes": {
             "type": "integer",
             "description": "The limit for a request line."
@@ -6156,7 +6148,6 @@
           }
         },
         "required": [
-          "request_ms",
           "request_bytes",
           "response_bytes",
           "message_bytes",
@@ -6180,10 +6171,6 @@
           "type": "integer"
         },
         "properties": {
-          "request_ms": {
-            "type": "integer",
-            "description": "The time limit for one request."
-          },
           "request_bytes": {
             "type": "integer",
             "description": "The limit for a request line."
@@ -6226,7 +6213,6 @@
           }
         },
         "required": [
-          "request_ms",
           "request_bytes",
           "response_bytes",
           "metadata_bytes",
@@ -6246,10 +6232,6 @@
           "type": "integer"
         },
         "properties": {
-          "request_ms": {
-            "type": "integer",
-            "description": "The time limit for one request."
-          },
           "request_bytes": {
             "type": "integer",
             "description": "The limit for a request line."
@@ -6276,7 +6258,6 @@
           }
         },
         "required": [
-          "request_ms",
           "request_bytes",
           "response_bytes",
           "feed_bytes",
@@ -6292,10 +6273,6 @@
           "type": "integer"
         },
         "properties": {
-          "request_ms": {
-            "type": "integer",
-            "description": "The time limit for one request."
-          },
           "request_bytes": {
             "type": "integer",
             "description": "The limit for a request line."
@@ -6334,7 +6311,6 @@
           }
         },
         "required": [
-          "request_ms",
           "request_bytes",
           "response_bytes",
           "metadata_bytes",

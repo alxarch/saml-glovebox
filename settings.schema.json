@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "saml-glovebox settings",
-  "description": "The file of `--settings FILE` for a command that uses settings, for example `saml-glovebox sp jsonrpc --settings FILE`. The `mode` field names the mode of the file, and each mode has its own settings: definitions/modes has one schema for each mode, and definitions/settings has each setting. Most fields are also a command line option: `limits.request_ms` is `--limits-request-ms`. The `mode`, `profile` and `feed.sources` fields have no command line option. An option overrides the file. A relative path is relative to the directory of the file.",
+  "description": "The file of `--settings FILE` for a command that uses settings, for example `saml-glovebox sp jsonrpc --settings FILE`. The `mode` field names the mode of the file, and each mode has its own settings: definitions/modes has one schema for each mode, and definitions/settings has each setting. Most fields are also a command line option: `process.max_requests` is `--process-max-requests`. The `mode`, `profile` and `feed.sources` fields have no command line option. An option overrides the file. A relative path is relative to the directory of the file.",
   "oneOf": [
     {
       "$ref": "#/definitions/modes/sp"
@@ -50,9 +50,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "request_ms": {
-                "$ref": "#/definitions/settings/limits.request_ms"
-              },
               "elements": {
                 "$ref": "#/definitions/settings/limits.elements"
               },
@@ -213,9 +210,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "request_ms": {
-                "$ref": "#/definitions/settings/limits.request_ms"
-              },
               "elements": {
                 "$ref": "#/definitions/settings/limits.elements"
               },
@@ -367,9 +361,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "request_ms": {
-                "$ref": "#/definitions/settings/limits.request_ms"
-              },
               "elements": {
                 "$ref": "#/definitions/settings/limits.elements"
               },
@@ -444,9 +435,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "request_ms": {
-                "$ref": "#/definitions/settings/limits.request_ms"
-              },
               "namespace_uri_bytes": {
                 "$ref": "#/definitions/settings/limits.namespace_uri_bytes"
               },
@@ -510,9 +498,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "request_ms": {
-                "$ref": "#/definitions/settings/limits.request_ms"
-              },
               "elements": {
                 "$ref": "#/definitions/settings/limits.elements"
               },
@@ -656,13 +641,6 @@
             }
           }
         }
-      },
-      "limits.request_ms": {
-        "description": "The time limit for one request, in milliseconds.",
-        "type": "integer",
-        "minimum": 50,
-        "maximum": 5000,
-        "default": 500
       },
       "limits.elements": {
         "description": "The elements of one message, with decrypted data.",

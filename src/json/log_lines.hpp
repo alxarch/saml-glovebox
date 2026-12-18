@@ -19,7 +19,6 @@ struct LogHead {
 
 struct StartLog {
     std::string version;
-    int64_t request_ms = 0;
     std::string metadata_trust;
     size_t metadata_trust_certificates = 0;
 };

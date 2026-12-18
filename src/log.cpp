@@ -127,12 +127,10 @@ static void write_log(const std::string &text) {
     }
 }
 
-void log_start(int64_t request_ms, std::string_view metadata_trust,
-               size_t metadata_trust_certificates) {
+void log_start(std::string_view metadata_trust, size_t metadata_trust_certificates) {
     write_log(json::start_log_line(head("info"),
                                    {
                                        .version = saml_glovebox_version(),
-                                       .request_ms = request_ms,
                                        .metadata_trust = valid_utf8(std::string(metadata_trust)),
                                        .metadata_trust_certificates = metadata_trust_certificates,
                                    }));

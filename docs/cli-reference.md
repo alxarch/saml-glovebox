@@ -70,7 +70,7 @@ Options and settings:
   relative to the directory of the file.
 - `--SETTING VALUE`: one setting as an option. An option overrides the same setting
   in the file. The option name is the setting path with `-` in the place of `.` and
-  `_`. For example, `limits.request_ms` is `--limits-request-ms 500` and
+  `_`. For example, `limits.elements` is `--limits-elements 10000` and
   `metadata.trust` is `--metadata-trust signed`.
 
 Each file of a key directory is named `spki-sha256-HASH.pem`, where `HASH` is the

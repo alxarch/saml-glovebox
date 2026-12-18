@@ -230,7 +230,7 @@ class MetadataSelfTest(unittest.TestCase):
                     ]
                 )
                 options = self.options(value, *more, keys=[self.main.path, signer.path])
-                result = self.result(*options, "--limits-request-ms", "5000")
+                result = self.result(*options)
                 document = result["xml"].encode()
                 if method == saml.RSA_PSS_SHA256:
                     # The xmlsec1 command of Debian has no RSA-PSS: the openssl command

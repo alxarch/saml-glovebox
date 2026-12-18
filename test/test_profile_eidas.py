@@ -463,8 +463,6 @@ class ResponseRulesTest(unittest.TestCase):
             metadata_dir(),
             "--metadata-trust",
             "source",
-            "--limits-request-ms",
-            "5000",
             entity=False,
         ) as process:
             return process.request("response.verify", params)
@@ -502,8 +500,6 @@ class ResponseRulesTest(unittest.TestCase):
             metadata_dir(),
             "--metadata-trust",
             "source",
-            "--limits-request-ms",
-            "5000",
             entity=False,
         ) as process:
             response = process.request("response.create", params)

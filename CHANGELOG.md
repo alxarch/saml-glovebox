@@ -17,6 +17,10 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 - Settings and descriptor files are mode-specific. A setting from another mode is refused.
 - `process.info` is replaced by `process.describe`. The JSON-RPC interface adds metadata,
   feed verification and descriptor signing methods; see `openrpc.json`.
+- The `limits.request_ms` setting and its option `--limits-request-ms` are removed, and
+  `process.describe` and the `start` log line do not have `request_ms`. The process never
+  enforced the value. A settings file that has it is refused. The caller must have its own
+  timer for each request; 500 ms is the recommended value.
 - The element names in `signatures[].element` and `removed[].name` of a result are in Clark
   notation, `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`, and not the local name
   `Assertion`. The value `query`, for the signature of a redirect query string, does not

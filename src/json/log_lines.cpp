@@ -28,7 +28,6 @@ std::string start_log_line(const LogHead &head, const StartLog &event) {
     const MutDoc doc = new_document();
     yyjson_mut_val *line = line_start(doc.get(), head, "start");
     put_text(doc.get(), line, "version", event.version);
-    put_integer(doc.get(), line, "request_ms", event.request_ms);
     put_text(doc.get(), line, "metadata_trust", event.metadata_trust);
     yyjson_mut_obj_add_uint(doc.get(), line, "metadata_trust_certificates",
                             event.metadata_trust_certificates);

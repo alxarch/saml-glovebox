@@ -160,10 +160,10 @@ TEST_CASE("the column of each mode in the table of the settings") {
             CHECK_FALSE(definition.modes.empty());
         }
     }
-    SUBCASE("each mode has the limits of a request and process.max_requests") {
+    SUBCASE("each mode has the limits of a namespace and process.max_requests") {
         for (Mode mode : MODES) {
             INFO("mode: " << mode_text(mode));
-            CHECK(mode_uses_setting(mode, "limits.request_ms"));
+            CHECK(mode_uses_setting(mode, "limits.namespace_uri_bytes"));
             CHECK(mode_uses_setting(mode, "process.max_requests"));
         }
     }
@@ -286,7 +286,7 @@ TEST_CASE("each mode needs its own settings") {
     CHECK(has_text(settings_error(Mode::SP, {}).value_or(""), "--descriptor"));
     CHECK(has_text(settings_error(Mode::FEED, {}).value_or(""), "feed.sources"));
     CHECK(has_text(settings_error(Mode::PUBLISH, {}).value_or(""), "--publisher-key"));
-    CHECK_FALSE(settings_error(Mode::PEERS, {"--metadata-trust", "source", "--limits-request-ms",
+    CHECK_FALSE(settings_error(Mode::PEERS, {"--metadata-trust", "source", "--limits-elements",
                                              "250", "--process-max-requests", "10"})
                     .has_value());
     // The publisher policy without its maximum validity is a start error.
@@ -309,7 +309,7 @@ TEST_CASE("the help of each mode names only its settings") {
         for (CommandName name : {CommandName::PEERS_JSONRPC, CommandName::PEERS_CHECK}) {
             std::string text = help_text(name);
             CHECK(has_text(text, "  --metadata-dir "));
-            CHECK(has_text(text, "  --limits-request-ms "));
+            CHECK(has_text(text, "  --limits-elements "));
             CHECK_FALSE(has_text(text, "  --descriptor "));
             CHECK_FALSE(has_text(text, "  --active-keys "));
             CHECK_FALSE(has_text(text, "  --retired-keys "));
