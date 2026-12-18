@@ -89,6 +89,9 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
+              },
+              "sandbox": {
+                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
@@ -249,6 +252,9 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
+              },
+              "sandbox": {
+                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
@@ -391,6 +397,9 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
+              },
+              "sandbox": {
+                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
@@ -453,6 +462,9 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
+              },
+              "sandbox": {
+                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
@@ -525,6 +537,9 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
+              },
+              "sandbox": {
+                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
@@ -718,6 +733,11 @@
         "minimum": 0,
         "maximum": 1000000,
         "default": 0
+      },
+      "process.sandbox": {
+        "description": "If true, the process restricts its system calls before it reads the first request (a seccomp filter): no socket, no new process, and only the calls of the mode. The process does not start if the kernel refuses the filter. Default: true.",
+        "type": "boolean",
+        "default": true
       },
       "metadata.dir": {
         "description": "The folder with the metadata files of the peers. Default: saml-glovebox-UID/metadata in the temporary directory of the system.",

@@ -729,6 +729,8 @@ struct ProcessInfo {
     // "sp", "idp", "peers", "feed" or "publish".
     std::string mode;
     std::vector<LibraryInfo> libraries;
+    // True if the system call filter of process.sandbox is on the process.
+    bool sandbox_system_calls = false;
     // The limit settings that the column of the mode has (settings.cpp), with their values.
     std::vector<std::pair<std::string, int64_t>> setting_limits;
 

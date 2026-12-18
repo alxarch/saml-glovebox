@@ -56,6 +56,9 @@ the message string as XML and must not parse it.
 - Uniform refusal of message faults and uniform decryption failure.
 - Fail-stop on an exception that is not a `Refusal`.
 - No network access in any mode.
+- A system call filter on the process before the first request (`process.sandbox`,
+  default `true`). It does not restrict the files that the process can read, and it is
+  not on the first thread, which the Fil-C runtime keeps.
 - No file writes in `sp` and `idp` JSON-RPC modes, except creating the default metadata
   directory. The `peers` mode writes no file. The `feed` and `publish` JSON-RPC modes
   write only their fixed content-addressed paths in the store folder that they open at

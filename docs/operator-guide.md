@@ -54,8 +54,9 @@ For each request:
 - If no complete response arrives before the timer ends, send SIGKILL to the
   process group and report the request as failed.
 - Report a process exit with status 1 (I/O failure) or status 133 (uncaught exception),
-  or a process that SIGTRAP stopped (Fil-C safety stop; a shell shows status 133), as a
-  failed request, then start a new process.
+  or a process that SIGTRAP stopped (Fil-C safety stop; a shell shows status 133) or
+  that SIGSYS stopped (a system call that the filter refuses; a shell shows status 159),
+  as a failed request, then start a new process.
 - Do not parse a partial stdout line as a response.
 - A response with an ID that is not the request ID is a protocol error. Stop the
   process.
@@ -94,6 +95,20 @@ Show the same page to the user for every refusal of a SAML message. Send
 The process cannot limit its own memory. Fil-C reserves about 1.25 GB of address
 space at start, and `RLIMIT_AS` and `RLIMIT_DATA` do not work with the Fil-C
 runtime.
+
+The process restricts its own system calls before the first request
+(`process.sandbox`, default `true`; `SPECIFICATION.md`, section 4.7). It then has no
+socket call, cannot start a process or a program, and in the `sp`, `idp` and `peers`
+modes writes only to stdout and stderr. `process.describe` reports it in
+`sandbox.system_calls`.
+
+- The filter does not restrict the files that the process can read. Run the process as
+  a user that can read only its descriptor, keys and metadata, or give it a mount
+  namespace or a container with only those files.
+- A process does not start if the kernel refuses the filter. Set
+  `process.sandbox=false` only where seccomp is not available, and record the reason.
+- A supervisor that puts its own seccomp filter on the process must permit `prctl`
+  at the start.
 
 Give each process an outside memory limit:
 
@@ -157,6 +172,8 @@ certificate, store and policy.
 ## Logging and monitoring
 
 - Alert on process exits with status 133. A hostile message can cause it.
+- Alert on a process that SIGSYS stopped (status 159 in a shell). The process made a
+  system call that its filter refuses. It is an attack or a defect: report it.
   Repeated values indicate an attack or a defect.
 - Track `code` in `request` events. Message faults (`-32001` to `-32007`) are
   callers or attacks. `-32603` is a library failure.

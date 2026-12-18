@@ -637,6 +637,15 @@ class ProcessReplay(Closed):
     script_sha256: Optional[str] = None
 
 
+class ProcessSandbox(Closed):
+    """The restrictions that the process put on itself before the first request: the
+    setting `process.sandbox`."""
+
+    system_calls: bool
+    """True if a seccomp filter is on the process: no socket, no new process, and only the
+    system calls of the mode."""
+
+
 class EntityProcessInfo(Closed):
     """The members of `process.describe` in the sp and idp modes."""
 
@@ -645,6 +654,7 @@ class EntityProcessInfo(Closed):
     interface: str
     libraries: dict[str, str]
     limits: Limits
+    sandbox: ProcessSandbox
     entity: LocalEntity
     metadata_dir: str
     metadata_max_age_seconds: int
@@ -678,6 +688,7 @@ class PeersProcessInfo(Closed):
     mode: Literal["peers"]
     libraries: dict[str, str]
     limits: PeersLimits
+    sandbox: ProcessSandbox
     metadata_dir: str
     metadata_max_age_seconds: int
     metadata_trust: Literal["signed", "source"]
@@ -704,6 +715,7 @@ class FeedProcessInfo(Closed):
     mode: Literal["feed"]
     libraries: dict[str, str]
     limits: FeedLimits
+    sandbox: ProcessSandbox
     sources: list[FeedSourceInfo]
     input_dir: str
     store_dir: str
@@ -719,6 +731,7 @@ class PublishProcessInfo(Closed):
     mode: Literal["publish"]
     libraries: dict[str, str]
     limits: PublishLimits
+    sandbox: ProcessSandbox
     publisher: KeyCertificate
     store_dir: str
     mdrpi_publisher: Optional[str] = None

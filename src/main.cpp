@@ -25,6 +25,7 @@
 #include "rpc/dispatch.hpp"
 #include "rpc/rpc.hpp"
 #include "rpc/transport.hpp"
+#include "sandbox.hpp"
 #include "selftest.hpp"
 #include "settings.hpp"
 #include "version.hpp"
@@ -62,6 +63,11 @@ static int32_t serve(Mode mode) {
     // JSON.
     int64_t requests = 0;
     rpc::load_schema();
+    // The start is done: the descriptor, the keys, the settings and the schema are read.
+    // From here the process reads lines that an attacker can write.
+    if (process_state().settings.sandbox) {
+        restrict_system_calls(mode);
+    }
     log_start(metadata_trust_text(process_state().settings.metadata_trust),
               process_state().metadata_trust.size());
 

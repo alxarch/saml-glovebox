@@ -213,7 +213,8 @@ TEST_CASE("the column of each mode in the table of the settings") {
             const std::string &path = definition.path;
             INFO("setting: " << path);
             CHECK((path == "profile" || path == "process.max_requests" ||
-                   path.starts_with("limits.") || path.starts_with("metadata.")));
+                   path == "process.sandbox" || path.starts_with("limits.") ||
+                   path.starts_with("metadata.")));
         }
     }
 }

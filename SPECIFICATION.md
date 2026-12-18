@@ -73,7 +73,7 @@ smaller part are memory errors in C libraries.
 | Zig, Rust or Go that binds to xmlsec | Good language for the new code | The libraries stay normal C. The memory risk is in the libraries, so this does not remove it |
 | Java with OpenSAML and Apache Santuario | The reference implementation of SAML. Memory safe. The most complete | A Java virtual machine for each pod: more than 200 MB and a slow start. Not one static file. It has its own history of XML defects (external entities, signature wrapping). A different language to maintain |
 | Python with pysaml2 and the `xmlsec1` command | It exists today in many deployments | XML is parsed in the service process. One process for each operation. The checks are in many places |
-| A sandbox for normal C code (seccomp, a separate container) | Limits what a memory error can do | Does not stop the error. It is an addition to this project, not a replacement: see section 16 |
+| A sandbox for normal C code (seccomp, a separate container) | Limits what a memory error can do | Does not stop the error. It is an addition to this project, not a replacement: see sections 4.7 and 16 |
 
 Conclusion: C++ with Fil-C is the only option that keeps the proven libraries and makes
 all the code memory safe. Its cost is performance, size and a dependency on a young
@@ -311,7 +311,9 @@ their time values in the request and keep no hidden clock.
   it. A Fil-C safety error stops the process with the signal SIGTRAP (signal 5). The
   process then has no exit status: a shell shows 133 (128 + 5), and a caller that starts
   the process itself gets the signal (`WTERMSIG` of `waitpid`; return code -5 in Python).
-  The process cannot catch a safety error. Status 133 is an exception that no code
+  The process cannot catch a safety error. A system call that the filter of section 4.7
+  refuses stops the process with the signal SIGSYS (signal 31): a shell shows 159, and
+  Python gives the return code -31. Status 133 is an exception that no code
   catches: the log has a `stop` line with the cause `exception` before it (section 12.3). Status 1 is an I/O failure: stdout is closed, or stdin could not be read. The
   caller reports an error for the request in progress and starts a new process. The caller
   does not send the same message again automatically.
@@ -379,6 +381,51 @@ A program in front of the process must give stdin, stdout and stderr to it with 
 stop with its exit status (section 4.4), and stop it when the caller stops the program.
 
 The process does not read `/proc`.
+
+### 4.7 Restriction of system calls
+
+After the start and before it reads the first request, a process of a mode puts a seccomp
+filter on itself. The start is over at that point: the process has read the descriptor,
+the keys and the settings, and it has opened its store. The filter stays to the end of the
+process, and no code can remove it. The setting `process.sandbox` is `true` by default.
+
+With the filter:
+
+- The process has only the system calls of a list: reads, memory, threads of the Fil-C
+  runtime, signals, the clock, random bytes and the end of the process. The kernel stops
+  the process with the signal SIGSYS (signal 31) at a different system call. The filter
+  refuses a call of a different architecture.
+- No call makes a socket or uses one.
+- No call starts a process or a program. `clone` makes only a thread.
+- No call maps memory that can run as code.
+- In the modes `sp`, `idp` and `peers`, `write` and `writev` go only to stdout and stderr,
+  `openat` opens only for reading, and no call makes, renames or removes a file.
+- The modes `feed` and `publish` also have the calls that write their store: a write to a
+  file, `fsync`, `mkdirat`, `renameat`, `unlinkat` and the calls that read a directory.
+
+The limits of the filter:
+
+- It does not restrict the files that the process can read. A filter cannot read the path
+  of an open. A restriction by path needs Landlock, a mount namespace or the access
+  rights of the user of the process: this is for the deployment (section 16).
+- The process opens most files with `openat2`. Its flags are in memory, where a filter
+  cannot read them, so the filter permits each `openat2`. In the modes `sp`, `idp` and
+  `peers` such an open can make an empty file where the user of the process can write.
+  It cannot write data to it.
+- The Fil-C runtime keeps the first thread of the process, and the code of the project
+  runs on other threads. The filter is on each thread that runs code of a request and on
+  each thread that starts later. It is not on the first thread. Fil-C does not give the
+  system call `seccomp`, which can put a filter on each thread.
+- The filter is an addition to the memory safety of Fil-C, not a replacement. It limits
+  what a defect in the Fil-C runtime or compiler can do.
+
+A process does not start if the kernel refuses the filter: the start fails with status 1
+and names the setting. `process.sandbox=false` starts the process with no filter. Use it
+only where seccomp is not available. `process.describe` reports the state in
+`sandbox.system_calls`.
+
+The commands that are not a mode process (`check`, `self-test`, `help`, `schema`, `sql`,
+`version` and the `metadata` commands) have no filter. They read no request.
 
 ## 5. Methods
 
@@ -2051,6 +2098,7 @@ and `_`:
 | `{"metadata": {"dir": "/var/lib/saml-glovebox/metadata"}}` | `--metadata-dir /var/lib/saml-glovebox/metadata` |
 | `{"metadata": {"trust": "source"}}` | `--metadata-trust source` |
 | `{"process": {"max_requests": 10000}}` | `--process-max-requests 10000` |
+| `{"process": {"sandbox": false}}` | `--process-sandbox false` |
 | `{"active_keys": "/etc/saml-glovebox/keys"}` | `--active-keys /etc/saml-glovebox/keys` |
 | `{"metadata": {"trust_certificate": ["a.pem", "b.pem"]}}` | `--metadata-trust-certificate a.pem --metadata-trust-certificate b.pem` |
 
@@ -2080,7 +2128,7 @@ and `_`:
   | `response.*` | `idp` |
   | `metadata.*`, `profile`, `limits.certificates` | `sp`, `idp`, `peers` |
   | `limits.elements`, `limits.attributes`, `limits.namespaces` | `sp`, `idp`, `peers`, `publish` |
-  | `limits.namespace_uri_bytes`, `limits.namespace_prefix_bytes`, `limits.inclusive_prefixes`, `process.max_requests` | all five |
+  | `limits.namespace_uri_bytes`, `limits.namespace_prefix_bytes`, `limits.inclusive_prefixes`, `process.max_requests`, `process.sandbox` | all five |
   | `feed.sources`, `feed.input_dir` | `feed` |
   | `store.dir` | `feed`, `publish` |
   | `publisher.key`, `publisher.certificate`, `publish.max_validity_seconds`, `mdrpi.publisher`, `assets_base_url` | `publish` |
@@ -2541,8 +2589,8 @@ machine code: no function outside the runtime reaches an entry for a socket or a
 process, directly or through other functions. Compiled code has no other way to the
 kernel: Fil-C refuses a system call instruction in inline assembly, and its `syscall`
 function calls only the entries of its own list. Not checked: a call through a pointer
-to an entry, and the code of the runtime. The process does not enforce the property
-with a sandbox (section 16).
+to an entry, and the code of the runtime. The filter of section 4.7 also stops a process
+that calls for a socket.
 
 ### 14.3 What an attacker can still do
 
@@ -2674,10 +2722,12 @@ executable.
   itself. The integration replaces the parts of pysaml2 that read and write messages
   (`response.py`, `request.py`, `entity.py`, `sigver.py`, `mdstore.py`) with calls to this
   interface, or SATOSA front ends and back ends call the interface directly.
-- A sandbox for the process (seccomp, Landlock, no network, a read-only file system). No
-  mode needs network access. `sp`, `idp` and `peers` write no file, `feed` and
-  `publish` write only their fixed CAS paths in the store, and `sign-metadata` writes only stdout, so a
-  strict mode-specific sandbox is possible. It is a good addition, in the deployment.
+- A sandbox for the process by path or by namespace (Landlock, no network namespace, a
+  read-only file system). The process restricts its own system calls (section 4.7), but
+  it does not restrict the files that it can read. No mode needs network access. `sp`,
+  `idp` and `peers` write no file, `feed` and `publish` write only their fixed CAS paths
+  in the store, and `sign-metadata` writes only stdout, so a strict mode-specific sandbox
+  is possible. It is a good addition, in the deployment.
 - OCI packaging, registry state, tags and push. The host writes artifact directories under
   `out`; a separate packager owns them.
 - The code of the caller that gets metadata files and limits its requests (section 9.3).

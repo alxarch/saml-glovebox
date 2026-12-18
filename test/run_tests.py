@@ -35,6 +35,7 @@ GROUPS = {
         "test_modes.py",
         "test_version.py",
         "test_max_requests.py",
+        "test_sandbox.py",
         "test_replay.py",
         "test_key_files.py",
         "test_schema_checker.py",

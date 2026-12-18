@@ -83,6 +83,9 @@
                 "encrypted_in_child": 8,
                 "certificates": 8
               },
+              "sandbox": {
+                "system_calls": true
+              },
               "entity": {
                 "entity_id": "https://proxy.example.org/sp",
                 "role": "sp",
@@ -202,6 +205,9 @@
                 "inclusive_prefixes": 64,
                 "certificates": 8
               },
+              "sandbox": {
+                "system_calls": true
+              },
               "metadata_dir": "/var/lib/saml-glovebox/metadata",
               "metadata_max_age_seconds": 3600,
               "metadata_trust": "signed",
@@ -245,6 +251,9 @@
                 "namespace_uri_bytes": 2048,
                 "namespace_prefix_bytes": 64,
                 "inclusive_prefixes": 64
+              },
+              "sandbox": {
+                "system_calls": true
               },
               "sources": [
                 {
@@ -299,6 +308,9 @@
                 "namespace_uri_bytes": 2048,
                 "namespace_prefix_bytes": 64,
                 "inclusive_prefixes": 64
+              },
+              "sandbox": {
+                "system_calls": true
               },
               "publisher": {
                 "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
@@ -6322,6 +6334,20 @@
           "inclusive_prefixes"
         ]
       },
+      "ProcessSandbox": {
+        "type": "object",
+        "description": "The restrictions that the process put on itself before the first request (the setting `process.sandbox`).",
+        "additionalProperties": false,
+        "required": [
+          "system_calls"
+        ],
+        "properties": {
+          "system_calls": {
+            "type": "boolean",
+            "description": "True if a seccomp filter is on the process: no socket, no new process, no memory that runs as code, and only the system calls of the mode. The modes `sp`, `idp` and `peers` then write only to stdout and stderr. The filter does not restrict the files that the process can read."
+          }
+        }
+      },
       "ProcessInfoSp": {
         "type": "object",
         "description": "The process.describe result of the sp mode: the local entity, the peer metadata, the policy, the replay interlock and the profiles.",
@@ -6354,6 +6380,9 @@
           },
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsEntity"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/ProcessSandbox"
           },
           "entity": {
             "$ref": "#/components/schemas/LocalEntity",
@@ -6447,6 +6476,7 @@
           "libraries",
           "mode",
           "limits",
+          "sandbox",
           "entity",
           "metadata_dir",
           "metadata_max_age_seconds",
@@ -6490,6 +6520,9 @@
           },
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsEntity"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/ProcessSandbox"
           },
           "entity": {
             "$ref": "#/components/schemas/LocalEntity",
@@ -6583,6 +6616,7 @@
           "libraries",
           "mode",
           "limits",
+          "sandbox",
           "entity",
           "metadata_dir",
           "metadata_max_age_seconds",
@@ -6807,6 +6841,9 @@
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsPeers"
           },
+          "sandbox": {
+            "$ref": "#/components/schemas/ProcessSandbox"
+          },
           "metadata_dir": {
             "type": "string",
             "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
@@ -6888,6 +6925,7 @@
           "libraries",
           "mode",
           "limits",
+          "sandbox",
           "metadata_dir",
           "metadata_max_age_seconds",
           "metadata_trust",
@@ -6974,6 +7012,9 @@
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsFeed"
           },
+          "sandbox": {
+            "$ref": "#/components/schemas/ProcessSandbox"
+          },
           "sources": {
             "type": "array",
             "description": "The feed sources of the settings, by URL.",
@@ -7004,6 +7045,7 @@
           "libraries",
           "mode",
           "limits",
+          "sandbox",
           "sources",
           "input_dir",
           "store_dir",
@@ -7044,6 +7086,9 @@
           },
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsPublish"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/ProcessSandbox"
           },
           "publisher": {
             "$ref": "#/components/schemas/KeyCertificate"
@@ -7086,6 +7131,7 @@
           "libraries",
           "mode",
           "limits",
+          "sandbox",
           "publisher",
           "store_dir",
           "max_validity_seconds",
