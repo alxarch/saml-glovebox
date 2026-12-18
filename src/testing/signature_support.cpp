@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "../keys.hpp"
 #include "../libraries.hpp"
 #include "../limits.hpp"
 #include "../profiles/profiles.hpp"
@@ -313,8 +314,21 @@ void prepare_signature_environment() {
     }
     fixture_directory = temporary_directory();
     write_file(fixture_directory + "/descriptor.json", local_descriptor_fixture());
-    write_file(fixture_directory + "/key.pem", local_key_fixture());
-    if (chmod((fixture_directory + "/key.pem").c_str(), 0600) != 0) {
+    // key.pem is a file that is not a certificate for the tests of the trust certificates. The
+    // active key directory has the same key under the name of the hash of its public key.
+    const std::string key_directory = fixture_directory + "/keys";
+    if (mkdir(key_directory.c_str(), 0700) != 0) {
+        throw std::runtime_error("cannot make the key directory");
+    }
+    const std::string staged_key = fixture_directory + "/key.pem";
+    write_file(staged_key, local_key_fixture());
+    if (chmod(staged_key.c_str(), 0600) != 0) {
+        throw std::runtime_error("cannot set the key permissions");
+    }
+    const std::string key_path = key_directory + "/spki-sha256-" +
+                                 public_key_sha256(load_private_key(staged_key).pkey) + ".pem";
+    write_file(key_path, local_key_fixture());
+    if (chmod(key_path.c_str(), 0600) != 0) {
         throw std::runtime_error("cannot set the key permissions");
     }
     const std::string metadata_directory = fixture_directory + "/metadata";
@@ -334,7 +348,7 @@ void start_signature_fixture() {
 Settings fixture_settings() {
     Settings settings;
     settings.descriptor = fixture_directory + "/descriptor.json";
-    settings.keys = {fixture_directory + "/key.pem"};
+    settings.active_keys = fixture_directory + "/keys";
     settings.metadata_dir = fixture_directory + "/metadata";
     settings.metadata_trust = MetadataTrust::SOURCE;
     settings.metadata_max_age_seconds = 3600;

@@ -69,12 +69,7 @@ static MetadataFileStatus open_contained(std::int32_t directory, const std::stri
             int32_t opened =
                 openat(current, part.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
             if (opened >= 0) {
-                FileDescriptor candidate(opened);
-                struct stat status = {};
-                if (fstat(candidate.value, &status) != 0 || !S_ISREG(status.st_mode)) {
-                    return MetadataFileStatus::UNREADABLE;
-                }
-                file = std::move(candidate);
+                file = FileDescriptor(opened);
                 return MetadataFileStatus::OK;
             }
             if (errno == ENOENT) {
@@ -86,8 +81,7 @@ static MetadataFileStatus open_contained(std::int32_t directory, const std::stri
         }
         int32_t opened = openat(current, part.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
         if (opened < 0) {
-            return errno == ENOENT ? MetadataFileStatus::MISSING
-                                   : MetadataFileStatus::UNREADABLE;
+            return errno == ENOENT ? MetadataFileStatus::MISSING : MetadataFileStatus::UNREADABLE;
         }
         FileDescriptor node(opened);
         struct stat status = {};
@@ -125,9 +119,8 @@ static MetadataFileStatus open_contained(std::int32_t directory, const std::stri
     return MetadataFileStatus::UNREADABLE;
 }
 
-MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
-                                std::size_t max_bytes) {
-    MetadataFile result;
+MetadataFileStatus open_beneath(std::int32_t directory, const std::string &name,
+                                FileDescriptor &file) {
     struct open_how how = {};
     how.flags = static_cast<std::uint64_t>(O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     // RESOLVE_BENEATH: a symbolic link is followed only if its target is under the metadata
@@ -137,23 +130,26 @@ MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
     how.resolve = static_cast<std::uint64_t>(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS);
     errno = 0;
     long opened = syscall(SYS_openat2, directory, name.c_str(), &how, sizeof(how));
-    FileDescriptor file;
     if (opened < 0 || opened > std::numeric_limits<std::int32_t>::max()) {
         // Fil-C returns the error value as an unsigned 32-bit value, not -1.
         int error = errno;
         if (error == ENOSYS) {
-            MetadataFileStatus fallback = open_contained(directory, name, file);
-            if (fallback != MetadataFileStatus::OK) {
-                result.status = fallback;
-                return result;
-            }
-        } else {
-            result.status =
-                error == ENOENT ? MetadataFileStatus::MISSING : MetadataFileStatus::UNREADABLE;
-            return result;
+            return open_contained(directory, name, file);
         }
-    } else {
-        file = FileDescriptor(static_cast<std::int32_t>(opened));
+        return error == ENOENT ? MetadataFileStatus::MISSING : MetadataFileStatus::UNREADABLE;
+    }
+    file = FileDescriptor(static_cast<std::int32_t>(opened));
+    return MetadataFileStatus::OK;
+}
+
+MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
+                                std::size_t max_bytes) {
+    MetadataFile result;
+    FileDescriptor file;
+    MetadataFileStatus opened = open_beneath(directory, name, file);
+    if (opened != MetadataFileStatus::OK) {
+        result.status = opened;
+        return result;
     }
     struct stat status = {};
     if (fstat(file.value, &status) != 0 || !S_ISREG(status.st_mode)) {

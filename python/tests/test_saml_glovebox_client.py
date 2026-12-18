@@ -1,5 +1,6 @@
 """`GloveboxClient` with a fake `RpcTransport` that gives prepared replies, and with saml-glovebox."""
 
+import hashlib
 import json
 import logging
 import os
@@ -967,6 +968,17 @@ def real_client(tmp_path):
         check=True,
         capture_output=True,
     )
+    # The active key directory: the key file is named by the SHA-256 of its public key.
+    public_key = subprocess.run(
+        ["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    keys = tmp_path / "keys"
+    keys.mkdir(mode=0o700)
+    key_file = keys / ("spki-sha256-" + hashlib.sha256(public_key).hexdigest() + ".pem")
+    shutil.copyfile(key, key_file)
+    key_file.chmod(0o600)
     descriptor = tmp_path / "sp.json"
     descriptor.write_text(
         json.dumps(
@@ -1007,8 +1019,8 @@ def real_client(tmp_path):
         "jsonrpc",
         "--descriptor",
         str(descriptor),
-        "--key",
-        str(key),
+        "--active-keys",
+        str(keys),
         "--metadata-dir",
         str(metadata_dir),
         "--metadata-trust",

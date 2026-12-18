@@ -77,18 +77,16 @@ has the rules.
 ### 4.1 Start
 
 ```
-saml-glovebox sp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
-                     [--retired-key FILE ...]
+saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR [--retired-keys DIR]
                      [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox sp check --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox sp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox sp check --descriptor FILE --active-keys DIR --metadata-trust signed|source ...
+saml-glovebox sp self-test --descriptor FILE --active-keys DIR --metadata-trust signed|source ...
 saml-glovebox sp sign-metadata --descriptor FILE --signing-key FILE
                      --valid-until TIME [--now TIME]
-saml-glovebox idp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
-                     [--retired-key FILE ...]
+saml-glovebox idp jsonrpc --descriptor FILE --active-keys DIR [--retired-keys DIR]
                      [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox idp check --descriptor FILE --key FILE --metadata-trust signed|source ...
-saml-glovebox idp self-test --descriptor FILE --key FILE --metadata-trust signed|source ...
+saml-glovebox idp check --descriptor FILE --active-keys DIR --metadata-trust signed|source ...
+saml-glovebox idp self-test --descriptor FILE --active-keys DIR --metadata-trust signed|source ...
 saml-glovebox idp sign-metadata --descriptor FILE --signing-key FILE
                      --valid-until TIME [--now TIME]
 saml-glovebox metadata jsonrpc [--settings FILE] [--SETTING VALUE ...]
@@ -161,7 +159,8 @@ certificates and the signature flags. Thus the process and the published metadat
 be different. Section 13 has the rules.
 
 For `sp` and `idp`, all that does not change between requests comes from the descriptor,
-the key files and the settings (command line options, which a JSON file can also give).
+the key directories and the settings (command line options, which a JSON file can also
+give).
 A request has only the data of one operation. The `metadata` and `publish` modes get their
 fixed context from their own options. A request cannot change a mode context.
 
@@ -1387,8 +1386,10 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 
 ### 10.1 Keys
 
-- The certificates of the local entity are those of the descriptor. The private keys are
-  files (PEM) that the `--key` options name. The process has no certificate files.
+- The certificates of the local entity are those of the descriptor. The private keys of
+  `sp` and `idp` are the files (PEM) of two key directories (section 10.1.1): the active
+  keys of `--active-keys DIR` and the retired keys of `--retired-keys DIR`. The process has
+  no certificate files.
 - At start the process pairs each private key with the certificates of the descriptor that
   have the same public key. It checks that the key size is sufficient (RSA 2048 bits or
   more, EC P-256 or more). Section 13.2 has the rules for a key or a certificate that has
@@ -1400,7 +1401,9 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   `self-test` and `sign-metadata` subcommands, and `publish` in the `jsonrpc`, `check` and
   `self-test` subcommands) has the same rules for the key file. It is a regular file of
   64 KiB at most, with one PEM private key with no password. A symbolic link to such a file
-  is permitted: each file of a Kubernetes secret is a symbolic link. The `metadata` mode
+  is permitted: each file of a Kubernetes secret is a symbolic link. In a key directory the
+  link must resolve inside the directory (section 10.1.1); `--signing-key` and
+  `--publisher-key` name one file, and their link can resolve anywhere. The `metadata` mode
   opens no private key.
 - If the group or other users have a permission for the key file, the log has the warning
   `key_permissions`, and the command continues. It is not an error, because a Kubernetes
@@ -1410,20 +1413,82 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 - The key that signs is the key of the first signing certificate of the descriptor, in
   document order, that has a private key.
 - Key rotation for signatures: add the new certificate to the descriptor as the second
-  signing certificate and give its key. Publish. Wait until the peers have the new
-  metadata. Move the new certificate to the first place. Wait. Remove the old certificate
-  and its key.
+  signing certificate and put its key file in the active key directory. Publish. Wait
+  until the peers have the new metadata. Move the new certificate to the first place.
+  Wait. Remove the old certificate and its key file.
 - Each key that has an encryption certificate in the descriptor is tried for decryption,
   and each retired key (section 13.2).
+- Key rotation for encryption: add the new encryption certificate to the descriptor and put
+  its key file in the active key directory. Publish. When the peers have the new metadata,
+  remove the old certificate from the descriptor and move its key file from the active to
+  the retired key directory: the name of the file does not change. Publish. When no peer
+  can have the old metadata, remove the file from the retired key directory.
 - The process has no limit for the number of keys. The limits are for what a message or
   the metadata of a peer controls.
+
+#### 10.1.1 Key directories
+
+`--active-keys DIR` is necessary for `sp` and `idp`. `--retired-keys DIR` is optional; with
+no option the process has no retired key. The settings `active_keys` and `retired_keys`
+are the same (section 13.3). Each one is one directory, not a list. At start, for each
+directory:
+
+- The process opens the directory, and refuses the start if it cannot (it does not exist,
+  it is not a directory, or the user of the process cannot read it). The path of the
+  directory can be a symbolic link.
+- It reads the names of the entries. It ignores `.` and each name that starts with `..`:
+  a Kubernetes secret volume has the entries `..data` and `..<time>` of its present
+  version, and no key of an operator has such a name. Each other entry must have the name
+  of a key file, and the process refuses the start otherwise, also for a hidden file or a
+  temporary file: a file that is in the directory by mistake is not silently left there.
+- The name of a key file is `spki-sha256-`, 64 lowercase hexadecimal digits, and `.pem`:
+
+  ```
+  key-file-name = "spki-sha256-" 64HEXLC ".pem"
+  HEXLC         = "0"-"9" / "a"-"f"
+  ```
+
+  The digits are the SHA-256 of the DER bytes of the SubjectPublicKeyInfo of the public
+  key of the private key in the file: `openssl pkey -in KEY -pubout -outform DER | sha256sum`.
+  The name has no other form: no uppercase digit, no prefix of the hash, no other suffix.
+- The process opens each key file inside the directory. A symbolic link is followed only
+  if it resolves inside the directory, as the files of a Kubernetes secret do (`NAME` is a
+  link to `..data/NAME`, and `..data` is a link to `..<time>`). An absolute link, and a
+  link that goes out of the directory, refuse the start.
+- The file has the rules of a key file (section 10.1): a regular file of 64 KiB at most,
+  one PEM private key with no password, RSA of 2048 bits or EC of 256 bits at least, and
+  the warning `key_permissions` for a file that the group or other users can access. A
+  file with a certificate or a public key is refused: it is not a private key.
+- The process computes the SHA-256 of the SubjectPublicKeyInfo of the key and refuses the
+  start if it is not the hash of the name. Thus the name says which key a file has, and an
+  operator can find the file of a certificate of the descriptor from the hash of its
+  public key.
+- The keys are in the order of their names.
+
+After that:
+
+- The active key directory must have one key at least. An empty directory refuses the
+  start. The retired key directory can be empty.
+- The active keys are paired with the certificates of the descriptor (section 13.2), and
+  the retired keys are checked against them (`descriptor-PAIR-04`).
+- A key that is in both directories refuses the start. The name of a key file comes from
+  its key, so the same key has the same name in both directories. Key rotation moves the
+  file from one directory to the other; it never copies it.
+- Two files of one directory cannot have the same key, because they would have the same
+  name.
+
+Reason: one directory for each role makes rotation a move of a file, and a Kubernetes
+secret can be mounted as a directory with no list of files in the command line. The name
+of a file is checked against its key, so a wrong file or a wrong name is an error at
+start and not a key that the process uses by mistake.
 
 ### 10.2 What is never in a result or a log
 
 - Private keys, and bytes of them.
 - Decrypted session keys.
-- The paths of key files in a result. An error at start and the warning `key_permissions`
-  have the path, on stderr. The log line `start` does not have it.
+- The paths of key files and key directories in a result. An error at start and the
+  warning `key_permissions` have the path, on stderr. The log line `start` does not have
+  it.
 - The content of a message in a log.
 
 `process.describe` gives the names of the keys and their certificates. For `sp` and `idp`
@@ -1834,34 +1899,36 @@ call.
 
 | At start | Action |
 | --- | --- |
-| A `--key` whose public key is in no certificate of the descriptor | Error. The process would use a key that the peers do not know |
+| An active key whose public key is in no certificate of the descriptor | Error. The process would use a key that the peers do not know |
 | An encryption certificate (the use `encryption`, or no use) with no key | Error. A peer would encrypt for a key that the process does not have |
 | A signing certificate with no key | Permitted, with a log line. It is the usual state for the new certificate at the start of a rotation, before the key is deployed. One signing certificate at least must have a key |
 | `signature.rsa_padding=pss` and a signing key that is not RSA | Error. PSS describes an RSA signature; an ECDSA key cannot make one |
-| A `--retired-key` whose public key is in a certificate of the descriptor | Error. A retired key is one that the descriptor does not have |
+| A retired key whose public key is in a certificate of the descriptor | Error. A retired key is one that the descriptor does not have |
+| A retired key that is also an active key | Error. A key has one role: rotation moves its file from one directory to the other |
 
-`--retired-key FILE` names a private key that is used only to decrypt, and that no
-certificate of the descriptor has. It is for the time after an encryption certificate left
-the descriptor: peers with old metadata encrypt for that certificate for some time. The
-operator removes the option when that time is over.
+An active key is a key file of `--active-keys DIR`, and a retired key is a key file of
+`--retired-keys DIR` (section 10.1.1). A retired key is used only to decrypt, and no
+certificate of the descriptor has it. It is for the time after an encryption certificate
+left the descriptor: peers with old metadata encrypt for that certificate for some time.
+The operator removes the file when that time is over.
 
 A certificate of the descriptor is the certificate of a key of `keys` (section 13.1). The
 rows have these codes:
 
 | At start | Code |
 | --- | --- |
-| A `--key` whose public key is in no certificate of the descriptor | `descriptor-PAIR-01` |
+| An active key whose public key is in no certificate of the descriptor | `descriptor-PAIR-01` |
 | A certificate of a key that encrypts, with no private key | `descriptor-PAIR-02` |
 | No certificate of a key that signs has a private key | `descriptor-PAIR-03` |
-| A `--retired-key` whose public key is in a certificate of the descriptor | `descriptor-PAIR-04` |
+| A retired key whose public key is in a certificate of the descriptor | `descriptor-PAIR-04` |
 | A certificate two times in keys that have a use in common | `descriptor-CERT-02` |
 
 `saml-glovebox sp|idp sign-metadata` (section 13.4) has one more code: `descriptor-PAIR-05`, a `--signing-key`
 whose public key is in no certificate, or in more than one certificate, of the keys that
 sign.
 
-The private keys stay in the settings (`key`, `retired_key`). The descriptor has public
-content only.
+The private keys stay in the key directories of the settings (`active_keys`,
+`retired_keys`). The descriptor has public content only.
 
 ### 13.3 Settings
 
@@ -1880,16 +1947,17 @@ and `_`:
 | `{"metadata": {"dir": "/var/lib/saml-glovebox/metadata"}}` | `--metadata-dir /var/lib/saml-glovebox/metadata` |
 | `{"metadata": {"trust": "source"}}` | `--metadata-trust source` |
 | `{"process": {"max_requests": 10000}}` | `--process-max-requests 10000` |
-| `{"key": ["a.key", "b.key"]}` | `--key a.key --key b.key` |
+| `{"active_keys": "/etc/saml-glovebox/keys"}` | `--active-keys /etc/saml-glovebox/keys` |
+| `{"metadata": {"trust_certificate": ["a.pem", "b.pem"]}}` | `--metadata-trust-certificate a.pem --metadata-trust-certificate b.pem` |
 
 - A setting that is a list is an option that can be given more than one time. If the
   command line has it, its values replace the list of the file.
-- The descriptor and the keys are settings too: `descriptor`, `key` (a list) and
-  `retired_key` (a list) in the file are the same as `--descriptor`, `--key` and
-  `--retired-key`. Thus one file can have the full configuration, and a
-  process can start with no file.
+- The descriptor and the key directories are settings too: `descriptor`, `active_keys`
+  and `retired_keys` in the file are the same as `--descriptor`, `--active-keys` and
+  `--retired-keys`. Each one is one path, not a list. Thus one file can have the full
+  configuration, and a process can start with no file.
 - `sp` and `idp` read the full settings. `metadata jsonrpc` and `metadata check` read the
-  same table without `descriptor`, `key` and `retired_key`; those options and fields are
+  same table without `descriptor`, `active_keys` and `retired_keys`; those options and fields are
   refused. `publish` reads only `--publisher-key` and `--certificate`; it reads no settings file.
   `sign-metadata` reads no settings.
 - The trust decision is not implicit: `metadata.trust` is `signed` or `source`. A trust
@@ -2209,7 +2277,7 @@ a local-filesystem imgproxy without a publisher key. The scripts write releases,
 | What | Why |
 | --- | --- |
 | The caller, and each request field that is not the message (`message`) | It is our code, in the same pod. A caller with a defect is a risk that the strict schema decreases, but the process does not defend against a hostile caller |
-| The descriptor, the key files, the command line and the settings file | The operator writes them. Kubernetes secrets and config maps |
+| The descriptor, the key directories, the command line and the settings file | The operator writes them. Kubernetes secrets and config maps |
 | The metadata directory, in `metadata.trust: source` mode | The caller writes it, with the bytes of a source that the caller selected. The process trusts that the content is true, and does not trust its form (section 9.5) |
 | The clock | |
 | `metadata.trust_certificate`, in `signed` mode | |
@@ -2288,6 +2356,7 @@ the release build the `test` target, and take the executable only after it passe
 | Metadata | Files in a test directory: no file, an old file, an expired document, a document for a different entity, a file of more than 1 MiB, a file that breaks each XML rule, a file with no certificate for the role, more than 8 certificates, a name that is not the SHA-1. Each `metadata` error has the correct `cause` and `path`. A file that the test writes after a `missing` answer is used by the same request, sent again. With `metadata.trust: signed` and a trust certificate: a good and a bad signature. The start refuses no trust decision, signed with no certificate, and source with a certificate; certificates without the setting mean signed; `process.describe` and the start log give the effective mode and count. With no `metadata.dir`: two processes give the same directory in `process.describe`, and the process refuses a default directory that is a symbolic link, that a different user owns, or that other users can write. The directory is the same after the tests: the process wrote nothing |
 | Start | Each code of the descriptor (section 13.1) at start: the form, the version, the protocol, the profiles of `conforms_to`, the certificates and law 1 of section 13.1.5. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.describe` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
 | Key files and memory | `test/test_key_files.py`, for each command that reads a private key: the permissions that give the warning, the symbolic links of a Kubernetes secret, a pipe, a directory, a file that does not exist, the maximum size, and no bytes of a key in the output of a correct run or of an error. A different process of the same user cannot open the memory of the process |
+| Key directories | `test/test_key_files.py`, `KeyDirectoryTest`, and `src/testing/key_tests.cpp` for the grammar of the name: a certificate or a public key under a key name, a name whose hash is not the hash of the key, each name that is not a key name, the names that start with `..`, a link that resolves outside the directory, an empty active directory, a path that is not a directory, an empty or absent retired directory, the rules of a retired directory, a retired key that is an active key, the removed `--key` and `--retired-key`, and the directories in the settings file. The active keys pair with the certificates of the descriptor (`KeyPairingTest`, `SigningKeyTest`, `test_decrypt.py`) |
 | Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for the setting and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |

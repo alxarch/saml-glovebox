@@ -32,6 +32,8 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
+    key_directory,
+    key_directory_with,
     metadata_dir,
     schema_path,
     signing_and_encryption_key,
@@ -116,8 +118,8 @@ class StartTest(unittest.TestCase):
             "self-test",
             "--descriptor",
             main_sp("self-test-sp.json"),
-            "--key",
-            main.path,
+            "--active-keys",
+            key_directory(main.path),
             "--metadata-trust",
             "source",
         )
@@ -129,7 +131,7 @@ class StartTest(unittest.TestCase):
         descriptor = main_sp(authn_requests_signed=True, want_assertions_signed=True)
         with open(descriptor, "rb") as file:
             content = file.read()
-        result = info("--descriptor", descriptor, "--key", main.path)
+        result = info("--descriptor", descriptor, "--active-keys", key_directory(main.path))
         entity = result["entity"]
         self.assertEqual(entity["entity_id"], "https://sp.example.org/sp")
         self.assertEqual(entity["role"], "sp")
@@ -211,10 +213,10 @@ class StartTest(unittest.TestCase):
             result = info(
                 "--descriptor",
                 descriptor_file("schema.json", value),
-                "--key",
-                main.path,
-                "--retired-key",
-                key("other").path,
+                "--active-keys",
+                key_directory(main.path),
+                "--retired-keys",
+                key_directory(key("other").path),
             )
             self.assertEqual(result["entity"]["role"], role)
             self.assertEqual(
@@ -230,7 +232,7 @@ class StartTest(unittest.TestCase):
 
     def test_info_has_no_key_and_no_path_of_a_key(self):
         main = key("main")
-        text = json.dumps(info("--descriptor", main_sp(), "--key", main.path))
+        text = json.dumps(info("--descriptor", main_sp(), "--active-keys", key_directory(main.path)))
         self.assertNotIn(main.path, text)
         self.assertNotIn("PRIVATE", text)
         with open(main.path) as file:
@@ -245,7 +247,7 @@ class StartTest(unittest.TestCase):
             want_authn_requests_signed=True,
         )
         result = info(
-            "--descriptor", descriptor_file("idp.json", value), "--key", main.path
+            "--descriptor", descriptor_file("idp.json", value), "--active-keys", key_directory(main.path)
         )
         entity = result["entity"]
         self.assertEqual(entity["role"], "idp")
@@ -264,19 +266,19 @@ class StartTest(unittest.TestCase):
         descriptor = descriptor_file(
             "ec.json", sp_descriptor([signing_and_encryption_key(ec.certificate)])
         )
-        self.assertEqual(check("--descriptor", descriptor, "--key", ec.path)[0], 0)
+        self.assertEqual(check("--descriptor", descriptor, "--active-keys", key_directory(ec.path))[0], 0)
 
     def test_check_gives_status_0_and_does_not_read_stdin(self):
         main = key("main")
         descriptor = main_sp()
-        status, error, output = check("--descriptor", descriptor, "--key", main.path)
+        status, error, output = check("--descriptor", descriptor, "--active-keys", key_directory(main.path))
         self.assertEqual((status, error), (0, ""))
         self.assertIn("correct", output)
         # The flags of the earlier command line are not commands and not options.
         for old in ["--check", "--self-test", "--schema", "--version", "--help"]:
             self.assert_start_error(start(old), "the command is not known: " + old)
         self.assert_start_error(
-            check("--descriptor", descriptor, "--key", main.path, "--check"),
+            check("--descriptor", descriptor, "--active-keys", key_directory(main.path), "--check"),
             "the option is not known: --check",
         )
 
@@ -284,13 +286,20 @@ class StartTest(unittest.TestCase):
         main = key("main")
         descriptor = main_sp()
         self.assert_start_error(start("sp", "jsonrpc"), "--descriptor is necessary")
-        self.assert_start_error(check("--key", main.path), "--descriptor is necessary")
-        self.assert_start_error(check("--descriptor", descriptor), "--key")
+        keys = key_directory(main.path)
         self.assert_start_error(
-            check("--descriptor", "/no/such/file", "--key", main.path), "cannot be read"
+            check("--active-keys", keys), "--descriptor is necessary"
         )
         self.assert_start_error(
-            check("--descriptor", descriptor, "--key", "/no/such/key"), "cannot be read"
+            check("--descriptor", descriptor), "--active-keys is necessary"
+        )
+        self.assert_start_error(
+            check("--descriptor", "/no/such/file", "--active-keys", keys),
+            "cannot be read",
+        )
+        self.assert_start_error(
+            check("--descriptor", descriptor, "--active-keys", "/no/such/keys"),
+            "the key directory cannot be opened: /no/such/keys",
         )
 
 
@@ -334,7 +343,7 @@ class CommandLineTest(unittest.TestCase):
         status, error, output = start("sp", "jsonrpc", "--help")
         self.assertEqual((status, error), (0, ""))
         self.assertIn(
-            "usage: saml-glovebox sp jsonrpc --descriptor FILE --key FILE", output
+            "usage: saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR", output
         )
         self.assertIn("--limits-request-ms", output)
         self.assertNotIn("saml-glovebox schema NAME", output)
@@ -386,19 +395,19 @@ class RoleTest(unittest.TestCase):
             (idp_descriptor(self.keys), "idp"),
         ]:
             descriptor = descriptor_file("role.json", value)
-            result = info("--descriptor", descriptor, "--key", self.main.path)
+            result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
             self.assertEqual(result["entity"]["role"], role)
 
     def test_role_option_is_removed(self):
         descriptor = descriptor_file("sp.json", sp_descriptor(self.keys))
         status, error, _ = check(
-            "--descriptor", descriptor, "--key", self.main.path, "--role", "sp"
+            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path), "--role", "sp"
         )
         self.assertEqual(status, 2, error)
         self.assertIn("the option is not known: --role", error)
         path = write_file("settings.json", json.dumps({"role": "sp"}))
         status, error, _ = check(
-            "--descriptor", descriptor, "--key", self.main.path, "--settings", path
+            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path), "--settings", path
         )
         self.assertEqual(status, 2, error)
         self.assertIn("has a field that is not known: role", error)
@@ -409,7 +418,7 @@ class RoleTest(unittest.TestCase):
         sp = descriptor_file("settings-role-sp.json", sp_descriptor(self.keys))
         idp = descriptor_file("settings-role-idp.json", idp_descriptor(self.keys))
         result = check(
-            "--descriptor", sp, "--key", self.main.path, "--response-signing", "both"
+            "--descriptor", sp, "--active-keys", key_directory(self.main.path), "--response-signing", "both"
         )
         self.assertEqual(result[0], 2, result[1])
         self.assertIn("response.signing is only for the idp mode", result[1])
@@ -418,12 +427,12 @@ class RoleTest(unittest.TestCase):
             json.dumps({"response": {"encryption": "if_supported"}}),
         )
         result = check(
-            "--descriptor", sp, "--key", self.main.path, "--settings", path
+            "--descriptor", sp, "--active-keys", key_directory(self.main.path), "--settings", path
         )
         self.assertEqual(result[0], 2, result[1])
         self.assertIn("response.encryption is only for the idp mode", result[1])
         result = check(
-            "--descriptor", idp, "--key", self.main.path, "--response-signing", "both"
+            "--descriptor", idp, "--active-keys", key_directory(self.main.path), "--response-signing", "both"
         )
         self.assertEqual(result[0], 0, result[1])
 
@@ -451,17 +460,15 @@ class KeyPairingTest(unittest.TestCase):
         result = check(
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
-            "--key",
-            self.other.path,
+            "--active-keys",
+            key_directory(self.main.path, self.other.path),
         )
         self.assert_error(
             result,
             "saml-glovebox: descriptor-PAIR-01: no certificate of the descriptor has the public "
             "key of the key",
         )
-        result = check("--descriptor", descriptor, "--key", self.other.path)
+        result = check("--descriptor", descriptor, "--active-keys", key_directory(self.other.path))
         self.assert_error(result, "descriptor-PAIR-01")
 
     def test_encryption_certificate_with_no_key(self):
@@ -471,7 +478,7 @@ class KeyPairingTest(unittest.TestCase):
         ]:
             keys = [signing_key(self.main.certificate), second]
             descriptor = self.descriptor("enc.json", keys)
-            result = check("--descriptor", descriptor, "--key", self.main.path)
+            result = check("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
             self.assert_error(
                 result,
                 "saml-glovebox: descriptor-PAIR-02: the descriptor has an encryption",
@@ -485,7 +492,7 @@ class KeyPairingTest(unittest.TestCase):
             signing_key(self.second.certificate),
         ]
         descriptor = self.descriptor("rotation.json", keys)
-        result = info("--descriptor", descriptor, "--key", self.main.path)
+        result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
         signing = result["entity"]["signing"]
         self.assertEqual(
             [certificate["has_key"] for certificate in signing], [True, False]
@@ -501,8 +508,8 @@ class KeyPairingTest(unittest.TestCase):
             result = check(
                 "--descriptor",
                 descriptor,
-                "--key",
-                signer.path,
+                "--active-keys",
+                key_directory(signer.path),
                 "--signature-rsa-padding",
                 "pss",
             )
@@ -514,7 +521,7 @@ class KeyPairingTest(unittest.TestCase):
             signing_key(self.second.certificate),
         ]
         descriptor = self.descriptor("nosign.json", keys)
-        result = check("--descriptor", descriptor, "--key", self.main.path)
+        result = check("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
         self.assert_error(
             result,
             "saml-glovebox: descriptor-PAIR-03: no signing certificate of the descriptor has a key",
@@ -529,10 +536,8 @@ class KeyPairingTest(unittest.TestCase):
         result = info(
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
-            "--key",
-            self.second.path,
+            "--active-keys",
+            key_directory(self.main.path, self.second.path),
         )
         self.assertEqual(
             result["entity"]["signing"][0]["certificate"], self.main.certificate
@@ -547,7 +552,7 @@ class KeyPairingTest(unittest.TestCase):
             encryption_key(self.main.certificate),
         ]
         descriptor = self.descriptor("twice.json", keys)
-        result = info("--descriptor", descriptor, "--key", self.main.path)
+        result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
         self.assertEqual(len(result["entity"]["signing"]), 1)
         self.assertEqual(len(result["entity"]["decryption"]), 1)
 
@@ -560,8 +565,8 @@ class KeyPairingTest(unittest.TestCase):
         result = check(
             "--descriptor",
             self.descriptor("common.json", keys),
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
         )
         self.assert_error(result, "saml-glovebox: descriptor-CERT-02: at /keys/1")
         # descriptor-CERT-02 on the DER bytes: a file and an inline copy of the certificate.
@@ -573,8 +578,8 @@ class KeyPairingTest(unittest.TestCase):
         result = check(
             "--descriptor",
             self.descriptor("common.json", keys),
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
         )
         self.assert_error(result, "saml-glovebox: descriptor-CERT-02: at /keys/1")
 
@@ -585,10 +590,10 @@ class KeyPairingTest(unittest.TestCase):
         result = info(
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
-            "--retired-key",
-            self.other.path,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--retired-keys",
+            key_directory(self.other.path),
         )
         self.assertEqual(result["entity"]["retired_keys"], 1)
 
@@ -601,24 +606,15 @@ class KeyPairingTest(unittest.TestCase):
         result = check(
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
-            "--retired-key",
-            self.second.path,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--retired-keys",
+            key_directory(self.second.path),
         )
         self.assert_error(
             result,
             "saml-glovebox: descriptor-PAIR-04: a certificate of the descriptor has the retired key",
         )
-
-    def test_key_given_two_times(self):
-        descriptor = self.descriptor(
-            "one.json", [signing_and_encryption_key(self.main.certificate)]
-        )
-        result = check(
-            "--descriptor", descriptor, "--key", self.main.path, "--key", self.main.path
-        )
-        self.assert_error(result, "one key is given two times")
 
     def test_key_that_is_too_small(self):
         small = key("small", "rsa:1024")
@@ -626,7 +622,7 @@ class KeyPairingTest(unittest.TestCase):
             "small.json", [signing_and_encryption_key(small.certificate)]
         )
         self.assert_error(
-            check("--descriptor", descriptor, "--key", small.path),
+            check("--descriptor", descriptor, "--active-keys", key_directory(small.path)),
             "the RSA key is too small",
         )
 
@@ -636,7 +632,7 @@ class KeyPairingTest(unittest.TestCase):
             "ed.json", [signing_and_encryption_key(ed.certificate)]
         )
         self.assert_error(
-            check("--descriptor", descriptor, "--key", ed.path),
+            check("--descriptor", descriptor, "--active-keys", key_directory(ed.path)),
             "not an RSA key or an EC key",
         )
 
@@ -649,9 +645,9 @@ class KeyPairingTest(unittest.TestCase):
             "not a key",
             "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
         ]:
-            path = write_file("bad.key", content)
+            directory = key_directory_with(self.main.path, content)
             self.assert_error(
-                check("--descriptor", descriptor, "--key", path),
+                check("--descriptor", descriptor, "--active-keys", directory),
                 "not a PEM private key",
             )
 
@@ -675,8 +671,10 @@ class KeyPairingTest(unittest.TestCase):
         descriptor = self.descriptor(
             "one.json", [signing_and_encryption_key(self.main.certificate)]
         )
+        with open(encrypted) as file:
+            directory = key_directory_with(self.main.path, file.read())
         self.assert_error(
-            check("--descriptor", descriptor, "--key", encrypted),
+            check("--descriptor", descriptor, "--active-keys", directory),
             "not a PEM private key",
         )
 
@@ -692,7 +690,7 @@ class DescriptorFileTest(unittest.TestCase):
 
     def start_with(self, value, *options, name="descriptor.json"):
         descriptor = descriptor_file(name, value)
-        return check("--descriptor", descriptor, "--key", self.main.path, *options)
+        return check("--descriptor", descriptor, "--active-keys", key_directory(self.main.path), *options)
 
     def assert_refused(self, value, code, *options):
         status, error, output = self.start_with(value, *options)
@@ -804,7 +802,7 @@ class DescriptorFileTest(unittest.TestCase):
             [{"use": "signing_and_encryption", "certificate": source}]
         )
         descriptor = descriptor_file("relative/sp.json", value)
-        result = info("--descriptor", descriptor, "--key", self.main.path)
+        result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
         self.assertEqual(
             result["entity"]["signing"][0]["certificate"], self.main.certificate
         )
@@ -814,8 +812,8 @@ class DescriptorFileTest(unittest.TestCase):
             "check",
             "--descriptor",
             descriptor_file("other/sp.json", value),
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
             "--metadata-dir",
             metadata_dir(),
             "--metadata-trust",
@@ -834,11 +832,12 @@ class DescriptorFileTest(unittest.TestCase):
             ("rich-idp", rich_idp(), "rsa:3072", ["--signature-rsa-padding", "pss"]),
         ]:
             with self.subTest(name=name):
-                options = list(settings)
+                paths = []
                 for index, item in enumerate(value["keys"]):
                     pair = key(f"{name}-{index}", algorithm)
                     item["certificate"] = certificate_source(pair.certificate)
-                    options += ["--key", pair.path]
+                    paths.append(pair.path)
+                options = [*settings, "--active-keys", key_directory(*paths)]
                 descriptor = descriptor_file(name + ".json", value)
                 status, error, _ = check("--descriptor", descriptor, *options)
                 self.assertEqual(status, 0, error)
@@ -1031,7 +1030,7 @@ class SettingsTest(unittest.TestCase):
         self.main = key("main")
         # conforms_to has saml2int: the settings of a test can name that profile.
         self.descriptor = main_sp(conforms_to=["saml2int"])
-        self.base = ["--descriptor", self.descriptor, "--key", self.main.path]
+        self.base = ["--descriptor", self.descriptor, "--active-keys", key_directory(self.main.path)]
 
     def assert_error(self, result, text):
         self.assertEqual(result[0], 2, result[1])
@@ -1085,8 +1084,8 @@ class SettingsTest(unittest.TestCase):
         result = info(
             "--descriptor",
             idp,
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
             "--limits-request-ms",
             "250",
             "--limits-elements",
@@ -1167,10 +1166,8 @@ class SettingsTest(unittest.TestCase):
                 result = info(
                     "--descriptor",
                     descriptor,
-                    "--key",
-                    eidas.path,
-                    "--key",
-                    encryption.path,
+                    "--active-keys",
+                    key_directory(eidas.path, encryption.path),
                     "--settings",
                     settings,
                 )
@@ -1246,8 +1243,8 @@ class SettingsTest(unittest.TestCase):
             check(
                 "--descriptor",
                 descriptor,
-                "--key",
-                self.main.path,
+                "--active-keys",
+                key_directory(self.main.path),
                 "--settings",
                 settings,
             ),
@@ -1260,10 +1257,8 @@ class SettingsTest(unittest.TestCase):
         result = info(
             "--descriptor",
             descriptor,
-            "--key",
-            eidas.path,
-            "--key",
-            encryption.path,
+            "--active-keys",
+            key_directory(eidas.path, encryption.path),
             "--settings",
             settings,
         )
@@ -1279,10 +1274,8 @@ class SettingsTest(unittest.TestCase):
                 check(
                     "--descriptor",
                     port,
-                    "--key",
-                    signer.path,
-                    "--key",
-                    encryption.path,
+                    "--active-keys",
+                    key_directory(signer.path, encryption.path),
                     "--settings",
                     settings,
                 ),
@@ -1316,7 +1309,7 @@ class SettingsTest(unittest.TestCase):
     def test_file_with_all_the_settings(self):
         settings = {
             "descriptor": "sp.json",
-            "key": ["main.key"],
+            "active_keys": os.path.basename(key_directory(key("main").path)),
             "limits": {"request_ms": 300},
             "metadata": {"dir": "metadata", "max_age_seconds": 60},
         }
@@ -1332,7 +1325,7 @@ class SettingsTest(unittest.TestCase):
     def test_option_overrides_the_file(self):
         path = write_file(
             "settings.json",
-            json.dumps({"limits": {"request_ms": 300}, "key": ["/no/such/key"]}),
+            json.dumps({"limits": {"request_ms": 300}, "active_keys": "/no/such/keys"}),
         )
         result = info(*self.base, "--settings", path, "--limits-request-ms", "400")
         self.assertEqual(result["limits"]["request_ms"], 400)
@@ -1429,8 +1422,13 @@ class SettingsTest(unittest.TestCase):
             ({"limits": {"request_ms": 5.5}}, "must be a whole number"),
             ({"limits": {"request_ms": -5}}, "must be a whole number"),
             ({"limits": {"request_ms": 10}}, "must be from 50 to 5000"),
-            ({"key": "main.key"}, "key of the settings file must be a list of text"),
-            ({"key": [1]}, "must be a list of text"),
+            ({"active_keys": ["keys"]}, "active_keys of the settings file must be text"),
+            ({"retired_keys": ""}, "must not be empty"),
+            (
+                {"metadata": {"trust_certificate": "a.pem"}},
+                "metadata.trust_certificate of the settings file must be a list of text",
+            ),
+            ({"metadata": {"trust_certificate": [1]}}, "must be a list of text"),
             (
                 {"signature": {"rsa_padding": "any"}},
                 "must be one of: pkcs1, pss",
@@ -1467,7 +1465,7 @@ class SettingsTest(unittest.TestCase):
     def test_help_has_each_setting(self):
         status, error, output = start("help")
         self.assertEqual((status, error), (0, ""))
-        for option in ["--descriptor", "--key", "--retired-key", "--limits-request-ms",
+        for option in ["--descriptor", "--active-keys", "--retired-keys", "--limits-request-ms",
                        "--metadata-dir", "--metadata-trust", "--metadata-max-age-seconds",
                        "--verification-signature-policy", "--response-signing",
                        "--response-encryption", "--response-encryption-algorithm",
@@ -1563,8 +1561,8 @@ class MetadataDirectoryTest(unittest.TestCase):
         self.base = [
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
             "--metadata-trust",
             "source",
         ]
@@ -1672,8 +1670,8 @@ class MetadataTrustTest(unittest.TestCase):
         self.base = [
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]

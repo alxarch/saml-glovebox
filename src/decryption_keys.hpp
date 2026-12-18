@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "descriptor.hpp"
 #include "handles.hpp"
 #include "keys.hpp"
 
@@ -29,9 +28,7 @@ struct DecryptionKeys {
     mutable size_t last_used = 0;
 };
 
-// Makes the decryption keys of the local entity: each key that has an encryption
-// certificate in `entity`, and each retired key. Throws an internal error if xmlsec cannot
-// use a key.
-DecryptionKeys make_decryption_keys(const std::vector<PrivateKey> &private_keys,
-                                    const std::vector<PrivateKey> &retired_keys,
-                                    const RoleDescriptor &entity);
+// Makes the decryption keys of the local entity from its key plan: each active key that
+// has an encryption certificate and each retired key. Throws an internal error if xmlsec
+// cannot use a key.
+DecryptionKeys make_decryption_keys(const PrivateKeySet &private_keys, const KeyPlan &plan);

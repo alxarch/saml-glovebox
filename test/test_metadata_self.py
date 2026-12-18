@@ -28,6 +28,7 @@ from harness import (
     encryption_key,
     idp_descriptor,
     key,
+    key_directory,
     metadata_dir,
     signing_and_encryption_key,
     signing_key,
@@ -100,9 +101,10 @@ class MetadataSelfTest(unittest.TestCase):
         self.main = key("main")
         self.value = sp_descriptor([signing_and_encryption_key(self.main.certificate)])
 
-    def options(self, value=None, *more, period=PERIOD):
+    def options(self, value=None, *more, period=PERIOD, keys=None):
         descriptor = descriptor_file("self.json", value or self.value)
-        options = ["--descriptor", descriptor, "--key", self.main.path]
+        paths = keys or [self.main.path]
+        options = ["--descriptor", descriptor, "--active-keys", key_directory(*paths)]
         options += ["--metadata-dir", metadata_dir()]
         if period is not None:
             options += ["--self-metadata-valid-for-seconds", str(period)]
@@ -224,7 +226,7 @@ class MetadataSelfTest(unittest.TestCase):
                         encryption_key(self.main.certificate),
                     ]
                 )
-                options = self.options(value, "--key", signer.path, *more)
+                options = self.options(value, *more, keys=[self.main.path, signer.path])
                 result = self.result(*options, "--limits-request-ms", "5000")
                 document = result["xml"].encode()
                 if method == saml.RSA_PSS_SHA256:
@@ -387,8 +389,8 @@ class SigningMethodRuleTest(unittest.TestCase):
                 "check",
                 "--descriptor",
                 descriptor_file("alg.json", value),
-                "--key",
-                main.path,
+                "--active-keys",
+                key_directory(main.path),
                 "--metadata-dir",
                 metadata_dir(),
                 "--metadata-trust",

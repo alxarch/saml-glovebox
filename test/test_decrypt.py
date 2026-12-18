@@ -16,6 +16,7 @@ from harness import (
     encryption_key,
     key,
     key_descriptor,
+    key_directory,
     metadata_dir,
     signing_key,
     sp_descriptor,
@@ -157,8 +158,8 @@ class DecryptTest(DecryptTestCase):
     def test_retired_key_decrypts(self):
         result = self.result(
             self.encrypted_response(recipient=self.other),
-            "--retired-key",
-            self.other.path,
+            "--retired-keys",
+            key_directory(self.other.path),
         )
         self.assertEqual(len(result["assertions"]), 1)
 
@@ -169,10 +170,8 @@ class DecryptTest(DecryptTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
-            "--key",
-            second.path,
+            "--active-keys",
+            key_directory(self.main.path, second.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -185,6 +184,28 @@ class DecryptTest(DecryptTestCase):
                     self.assertEqual(len(answer["result"]["assertions"]), 1)
                 else:
                     self.assertEqual(answer["error"]["code"], -32003, answer)
+
+    def test_multiple_active_encryption_keys(self):
+        second = key("second")
+        keys = [
+            signing_key(self.main.certificate),
+            encryption_key(second.certificate),
+            encryption_key(self.other.certificate),
+        ]
+        descriptor = descriptor_file("multiple-encryption.json", sp_descriptor(keys))
+        options = [
+            "--descriptor",
+            descriptor,
+            "--active-keys",
+            key_directory(self.main.path, second.path, self.other.path),
+            "--metadata-dir",
+            metadata_dir(),
+        ]
+        for recipient in (second, self.other):
+            with self.subTest(recipient=recipient.path):
+                document = self.encrypted_response(recipient=recipient)
+                result = self.result(document, *options, entity=False)
+                self.assertEqual(len(result["assertions"]), 1)
 
     def test_signed_response_with_an_encrypted_assertion(self):
         document = login_response(

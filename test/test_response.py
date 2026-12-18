@@ -19,6 +19,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
+    key_directory,
     metadata_dir,
     signing_and_encryption_key,
     sp_descriptor,
@@ -1246,8 +1247,8 @@ class PolicyAndRoleTest(ResponseTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -1395,8 +1396,8 @@ class PolicyAndRoleTest(ResponseTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]

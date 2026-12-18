@@ -141,8 +141,8 @@ TEST_CASE("metadata mode settings") {
                 metadata_settings_error({"--metadata-trust", "source", option, value});
             CHECK(error.value_or("").find("is not for the metadata mode") != std::string::npos);
         }
-        std::optional<std::string> key_error =
-            metadata_settings_error({"--metadata-trust", "source", "--key", "/no/such.key"});
+        std::optional<std::string> key_error = metadata_settings_error(
+            {"--metadata-trust", "source", "--active-keys", "/no/such/keys"});
         CHECK_EQ(key_error.value_or(""), "the metadata mode has no descriptor or key option");
     }
     SUBCASE("the settings that the mode uses are accepted") {
@@ -156,7 +156,8 @@ TEST_CASE("metadata mode settings") {
             CHECK(text.find("  --metadata-dir ") != std::string::npos);
             CHECK(text.find("  --limits-request-ms ") != std::string::npos);
             CHECK(text.find("  --descriptor ") == std::string::npos);
-            CHECK(text.find("  --key ") == std::string::npos);
+            CHECK(text.find("  --active-keys ") == std::string::npos);
+            CHECK(text.find("  --retired-keys ") == std::string::npos);
             CHECK(text.find("  --response-signing ") == std::string::npos);
         }
         // The help of a key-bearing mode still names each setting.

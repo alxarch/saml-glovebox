@@ -130,8 +130,8 @@ It must return the process exit status and stop the process when the caller stop
 Use these offline subcommands at deployment and in health checks:
 
 ```sh
-saml-glovebox sp check --descriptor sp.json --key sp.key --metadata-trust source
-saml-glovebox sp self-test --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-trust source
 saml-glovebox metadata check --metadata-trust-certificate feed.crt
 saml-glovebox publish check --publisher-key publisher.key --certificate publisher.crt
 ```
@@ -173,10 +173,18 @@ decision. See `docs/integration-guide.md` and `docs/assumptions-of-use.md`.
 - The process reads the descriptor, keys and settings only at start. Start new
   processes and stop old ones to apply a change.
 - **Signing key rotation**: add the new certificate as the second signing
-  certificate and deploy its key. Publish the new metadata. Wait until peers have
-  the new metadata. Move the new certificate to the first position. Wait. Remove
-  the old certificate and its key.
-- **Encryption key rotation**: after an encryption certificate leaves the
-  descriptor, keep its key with `--retired-key` while peers can still use old
-  metadata. Remove `--retired-key` when that period ends.
+  certificate and put its key file in the active key directory. Publish the new
+  metadata. Wait until peers have the new metadata. Move the new certificate to the
+  first position. Wait. Remove the old certificate and its key file.
+- **Encryption key rotation**: add the new encryption certificate and put its key
+  file in the active key directory. Publish. When peers have the new metadata, remove
+  the old certificate and move its key file from the active key directory
+  (`--active-keys`) to the retired key directory (`--retired-keys`); the file keeps
+  its name. Delete the file when peers can no longer use old metadata. A key in both
+  directories refuses the start.
+- **Key directories**: each file is `spki-sha256-HASH.pem`, where `HASH` is the
+  SHA-256 of the DER SubjectPublicKeyInfo (`openssl pkey -in KEY -pubout -outform DER |
+  sha256sum`). A Kubernetes secret can be mounted as the directory: its `..data`
+  entries are ignored, and its links resolve inside the directory. Any other file
+  name refuses the start.
 - Check `saml-glovebox version` and the log `start` fields after an upgrade.

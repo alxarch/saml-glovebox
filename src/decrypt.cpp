@@ -59,28 +59,18 @@ static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
     return manager;
 }
 
-// Each key that has an encryption certificate in the descriptor, and each retired key.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-DecryptionKeys make_decryption_keys(const std::vector<PrivateKey> &private_keys,
-                                    const std::vector<PrivateKey> &retired_keys,
-                                    const RoleDescriptor &entity) {
+static void add_decryption_key(DecryptionKeys &keys, const PrivateKey &key) {
+    std::string name = "key" + std::to_string(keys.keys.size());
+    keys.keys.push_back({.manager = key_manager(key, name), .name = name, .bits = key.bits});
+}
+
+DecryptionKeys make_decryption_keys(const PrivateKeySet &private_keys, const KeyPlan &plan) {
     DecryptionKeys keys;
-    for (const PrivateKey &key : private_keys) {
-        bool for_encryption = false;
-        for (const Certificate &certificate : entity.certificates) {
-            if (certificate.for_encryption && key_matches_certificate(key, certificate)) {
-                for_encryption = true;
-            }
-        }
-        if (for_encryption) {
-            std::string name = "key" + std::to_string(keys.keys.size());
-            keys.keys.push_back(
-                {.manager = key_manager(key, name), .name = name, .bits = key.bits});
-        }
+    for (size_t index : plan.encryption_keys) {
+        add_decryption_key(keys, private_keys.keys[index]);
     }
-    for (const PrivateKey &key : retired_keys) {
-        std::string name = "key" + std::to_string(keys.keys.size());
-        keys.keys.push_back({.manager = key_manager(key, name), .name = name, .bits = key.bits});
+    for (size_t index : plan.retired_keys) {
+        add_decryption_key(keys, private_keys.retired_keys[index]);
     }
     return keys;
 }

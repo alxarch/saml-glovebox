@@ -24,6 +24,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
+    key_directory,
     metadata_dir,
     mode_word,
     signing_and_encryption_key,
@@ -192,9 +193,10 @@ class StartRulesTest(unittest.TestCase):
         self.idp_key = eidas_idp()
 
     def check(self, descriptor, key_item, encryption_key=None, **changes):
-        options = ["--descriptor", descriptor, "--key", key_item.path]
+        paths = [key_item.path]
         if encryption_key is not None:
-            options += ["--key", encryption_key.path]
+            paths.append(encryption_key.path)
+        options = ["--descriptor", descriptor, "--active-keys", key_directory(*paths)]
         with open(descriptor) as file:
             role = json.load(file)["role"]
         make_settings = idp_settings if role == "idp" else settings
@@ -266,8 +268,8 @@ class StartRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             descriptor,
-            "--key",
-            self.sp_key.path,
+            "--active-keys",
+            key_directory(self.sp_key.path),
             "--settings",
             settings(signature={}),
         )
@@ -451,10 +453,8 @@ class ResponseRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.sp_descriptor,
-            "--key",
-            self.sp_key.path,
-            "--key",
-            self.sp_encryption.path,
+            "--active-keys",
+            key_directory(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -492,8 +492,8 @@ class ResponseRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.idp_descriptor,
-            "--key",
-            self.idp_key.path,
+            "--active-keys",
+            key_directory(self.idp_key.path),
             "--settings",
             settings_override or idp_settings(),
             "--metadata-dir",
@@ -677,10 +677,8 @@ class ResponseRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.sp_descriptor,
-            "--key",
-            self.sp_key.path,
-            "--key",
-            self.sp_encryption.path,
+            "--active-keys",
+            key_directory(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -825,10 +823,8 @@ class CreateRequestRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             descriptor or self.sp_descriptor,
-            "--key",
-            self.sp_key.path,
-            "--key",
-            self.sp_encryption.path,
+            "--active-keys",
+            key_directory(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -950,10 +946,8 @@ class CreateRequestRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             sp_descriptor(self.sp_key, sp_type=None),
-            "--key",
-            self.sp_key.path,
-            "--key",
-            self.sp_encryption.path,
+            "--active-keys",
+            key_directory(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
         )
@@ -1046,8 +1040,8 @@ class ResponseCreateRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.idp_descriptor,
-            "--key",
-            self.idp_key.path,
+            "--active-keys",
+            key_directory(self.idp_key.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -1127,10 +1121,8 @@ class CoverageTest(unittest.TestCase):
         result = info(
             "--descriptor",
             sp_descriptor(),
-            "--key",
-            eidas_sp().path,
-            "--key",
-            eidas_sp_encryption().path,
+            "--active-keys",
+            key_directory(eidas_sp().path, eidas_sp_encryption().path),
             "--settings",
             settings(signature={}),
         )

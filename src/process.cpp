@@ -101,7 +101,7 @@ ContentPolicy make_content_policy() {
 }
 
 SigningContext make_signing_context(int64_t now) {
-    if (!state.signing.has_value()) {
+    if (!state.key_plan.has_value()) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
             .detail = ErrorDetail::SIGNING_KEY,
@@ -110,8 +110,8 @@ SigningContext make_signing_context(int64_t now) {
     }
     return {
         .local_entity = state.entity,
-        .keys = state.keys,
-        .signing_pair = state.signing.value(),
+        .keys = state.private_keys.keys,
+        .signing_pair = state.key_plan.value().signing,
         .rsa_padding = state.settings.signature_rsa_padding,
         .limits = state.settings.limits,
         .now = now,
@@ -235,10 +235,16 @@ void start_process(const Settings &settings, Mode mode) {
             "the descriptor has no endpoint with the HTTP-POST or the HTTP-Redirect binding"};
     }
 
-    state.keys = load_private_keys(paths_of(state.settings.keys));
-    state.retired_keys = load_private_keys(paths_of(state.settings.retired_keys));
-    state.signing = pair_keys(state.entity, state.keys, state.retired_keys);
-    state.decryption = make_decryption_keys(state.keys, state.retired_keys, state.entity);
+    state.private_keys.keys = load_key_directory(std::filesystem::path(state.settings.active_keys));
+    if (state.private_keys.keys.empty()) {
+        throw StartError{"the active key directory has no key file: " + state.settings.active_keys};
+    }
+    if (!state.settings.retired_keys.empty()) {
+        state.private_keys.retired_keys =
+            load_key_directory(std::filesystem::path(state.settings.retired_keys));
+    }
+    state.key_plan = plan_keys(state.entity, state.private_keys);
+    state.decryption = make_decryption_keys(state.private_keys, state.key_plan.value());
     profiles::check_start(state.settings, state.entity);
     if (state.settings.signature_rsa_padding == RsaPadding::PSS &&
         !signing_key_suits_pss(state.entity)) {

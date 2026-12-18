@@ -29,6 +29,7 @@ from harness import (
     DIRECTORY,
     EXECUTABLE,
     key,
+    key_directory,
     metadata_dir,
     write_file,
 )
@@ -179,13 +180,17 @@ def check_settings(conforms_to, role, key_item):
 def check(signed):
     """`saml-glovebox sp|idp check` with the descriptor and the signing key of `signed`. The key of
     each certificate that encrypts is a key of the process too (descriptor-PAIR-02)."""
+    paths = [signed.keys[0].path]
+    for index, item in enumerate(signed.keys):
+        if index > 0 and signed.value["keys"][index]["use"] != "signing":
+            paths.append(item.path)
     options = [
         signed.value["role"],
         "check",
         "--descriptor",
         signed.path,
-        "--key",
-        signed.keys[0].path,
+        "--active-keys",
+        key_directory(*paths),
         "--metadata-dir",
         metadata_dir(),
         "--metadata-trust",
@@ -195,9 +200,6 @@ def check(signed):
             signed.value["conforms_to"], signed.value["role"], signed.keys[0]
         ),
     ]
-    for index, item in enumerate(signed.keys):
-        if index > 0 and signed.value["keys"][index]["use"] != "signing":
-            options += ["--key", item.path]
     return run(*options)
 
 

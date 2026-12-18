@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "descriptor.hpp"
@@ -23,10 +24,25 @@ struct PrivateKey {
     int32_t bits = 0;
 };
 
-// The private key and the certificate that sign: indexes of the lists that pair_keys got.
+// The private key and the certificate that sign: indexes of the lists that plan_keys got.
 struct SigningPair {
     size_t key = 0;
     size_t certificate = 0;
+};
+
+// The active private keys of the local entity and the retired keys that only decrypt.
+struct PrivateKeySet {
+    std::vector<PrivateKey> keys;
+    std::vector<PrivateKey> retired_keys;
+};
+
+// The roles of the local entity's keys after pairing them with its descriptor.
+struct KeyPlan {
+    SigningPair signing;
+    // Indexes in `PrivateKeySet::keys` of the active keys that have an encryption certificate.
+    std::vector<size_t> encryption_keys;
+    // Indexes in `PrivateKeySet::retired_keys` of the retired keys that only decrypt.
+    std::vector<size_t> retired_keys;
 };
 
 // A key file that cannot be opened or read.
@@ -39,6 +55,23 @@ struct KeyFileError {
 // RSA of MIN_RSA_BITS or EC of MIN_EC_BITS at least. Writes the warning `key_permissions` to
 // the log if the group or other users have a permission for the file.
 PrivateKey load_private_key(const std::filesystem::path &path);
+
+// The SHA-256 of the DER SubjectPublicKeyInfo of the public key of `key`, as 64 lowercase
+// hexadecimal digits: the hash in the name of a key file of a key directory. "" if OpenSSL
+// cannot encode the public key.
+std::string public_key_sha256(const Pkey &key);
+
+// The hash in `name` if it is the name of a key file of a key directory:
+// `spki-sha256-` with 64 lowercase hexadecimal digits and `.pem`. SPECIFICATION.md,
+// section 10.1.
+std::optional<std::string> key_file_name_hash(std::string_view name);
+
+// Reads the key files of a key directory (--active-keys, --retired-keys). Each entry of the
+// directory, other than the names that start with "..", must be a key file of
+// key_file_name_hash, a regular file or a symbolic link that resolves inside the directory,
+// with the rules of load_private_key, and the hash of its name must be public_key_sha256 of
+// its key. Throws StartError for each failure. The keys are in the order of their names.
+std::vector<PrivateKey> load_key_directory(const std::filesystem::path &path);
 
 // Reads the private key files with load_private_key. Throws StartError for each failure, and
 // if one key is in the list two times.
@@ -68,7 +101,7 @@ bool signing_key_is_rsa(const RoleDescriptor &entity);
 // True if the first signing certificate of the descriptor that has a key has an RSA public
 // key of MIN_EIDAS_RSA_BITS bits at least: a key that can make an RSA-PSS signature of the
 // eIDAS cryptographic profile. That is the certificate whose key signs a message
-// (build.cpp). pair_keys has set has_key of each certificate before this function is called.
+// (build.cpp). plan_keys has set has_key of each certificate before this function is called.
 bool signing_key_suits_pss(const RoleDescriptor &entity);
 
 // The first certificate of PEM text, as a signing certificate. Nothing if OpenSSL cannot
@@ -79,13 +112,14 @@ std::optional<Certificate> certificate_from_pem(const std::string &pem);
 // is a signing certificate. Throws StartError if a file is not one PEM certificate.
 std::vector<Certificate> load_certificate_files(const std::vector<std::filesystem::path> &paths);
 
-// Pairs the keys with the certificates of the local entity, and sets has_key of each
-// certificate that has a key. Returns the first signing certificate that has a key, in
-// document order, and its key: they sign each message. Throws StartError for each state that
-// SPECIFICATION.md, section 13.2, refuses. The message starts with the code:
+// Pairs the active and retired keys with the certificates of the local entity, and sets
+// has_key of each certificate that has a key. Returns the first signing certificate that
+// has a key, in document order, with its key, the active keys that decrypt, and the retired
+// keys that decrypt. Throws StartError for each state that SPECIFICATION.md, section 13.2,
+// refuses. The message starts with the code:
 // - descriptor-PAIR-01: a key that no certificate of the descriptor has,
 // - descriptor-PAIR-02: an encryption certificate with no key,
 // - descriptor-PAIR-03: no signing certificate with a key,
 // - descriptor-PAIR-04: a retired key that a certificate of the descriptor has.
-SigningPair pair_keys(RoleDescriptor &entity, const std::vector<PrivateKey> &keys,
-                      const std::vector<PrivateKey> &retired_keys);
+// It also refuses a retired key that is an active key.
+KeyPlan plan_keys(RoleDescriptor &entity, const PrivateKeySet &private_keys);

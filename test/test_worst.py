@@ -20,6 +20,7 @@ from harness import (
     Process,
     descriptor_file,
     key,
+    key_directory,
     metadata_dir,
     signing_and_encryption_key,
     sp_descriptor,
@@ -335,9 +336,14 @@ class WorstEncryptedMessageTest(unittest.TestCase):
         cls.keys = [key(f"extra{number}") for number in range(7)] + [key("main")]
         keys = [signing_and_encryption_key(item.certificate) for item in cls.keys]
         descriptor = descriptor_file("eight-keys.json", sp_descriptor(keys))
-        cls.options = ["--descriptor", descriptor, "--metadata-dir", metadata_dir()]
-        for item in cls.keys:
-            cls.options += ["--key", item.path]
+        cls.options = [
+            "--descriptor",
+            descriptor,
+            "--active-keys",
+            key_directory(*[item.path for item in cls.keys]),
+            "--metadata-dir",
+            metadata_dir(),
+        ]
 
     def root_signed(self, content="", *, carrier=False):
         carrier_xml = ""
