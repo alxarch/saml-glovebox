@@ -16,7 +16,8 @@ process:
 - The code is C++ compiled with Fil-C. A memory error stops the process. It cannot change
   the process into a tool of the attacker.
 - The executable uses xmlsec, libxml2 and OpenSSL as libraries. It does not use the
-  `xmlsec1` command and it does not change those libraries.
+  `xmlsec1` command. The libraries are the released sources. The only changes are the
+  patches in `patches/`: each one is a change of the library that is not in a release yet.
 - The executable gives a library only the work that the rules of this document permit.
 - Each JSON-RPC request has one time limit. The caller stops a process that goes over the
   limit.
@@ -2530,7 +2531,9 @@ source.
 | The form of a metadata file | The administrator of that entity, and the source of the caller | The same XML rules. 8 certificates for a role and use | 1 MiB |
 | Certificates in metadata | The peer | Parsed by OpenSSL only. No chain is built, and no CRL, OCSP or AIA request is made | |
 
-No mode opens a socket. No input can make the executable use the network.
+No mode opens a socket. No input can make the executable use the network. This is a
+property of the code and of the build: libxml2 has no HTTP code, and OpenSSL has no socket
+code. The process does not enforce it with a sandbox (section 16).
 
 ### 14.3 What an attacker can still do
 
