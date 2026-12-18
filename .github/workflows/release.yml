@@ -115,6 +115,8 @@ jobs:
           pattern: saml-glovebox-*
           merge-multiple: true
           path: dist
+      - name: Include license
+        run: cp LICENSE dist/LICENSE
       - name: Tag
         env:
           TAG: ${{ needs.tag.outputs.tag }}

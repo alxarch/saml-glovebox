@@ -215,3 +215,7 @@ From the repository root, `devcontainer exec --workspace-folder . make test-sdk`
 suite in the dev container with the executable of `build/saml-glovebox`, including the
 `ReplayProtectedClient` tests. `tools/test-postgres.sh` runs the `PostgresReplayGuard`
 tests against PostgreSQL 16, 17 and 18 and the SQL replay tests.
+
+## License
+
+The package is licensed under the [Apache License, Version 2.0](LICENSE).
