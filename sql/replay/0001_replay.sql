@@ -26,8 +26,8 @@ CREATE TABLE IF NOT EXISTS saml_glovebox.replay (
 
 CREATE INDEX IF NOT EXISTS saml_glovebox_replay_expires_at_idx ON saml_glovebox.replay (expires_at);
 
--- The gate checks this row against process.info.replay.schema_version and refuses to
--- start on a mismatch. The row is monotonic: a later migration can only raise it.
+-- The gate checks this row against process.describe.replay.schema_version and refuses
+-- to start on a mismatch. The row is monotonic: a later migration can only raise it.
 CREATE TABLE IF NOT EXISTS saml_glovebox.schema_version (
     component text PRIMARY KEY,
     version integer NOT NULL
