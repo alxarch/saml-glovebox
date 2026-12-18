@@ -275,6 +275,10 @@ analyze:
 check-dependencies:
 	$(PYTHON) tools/check-dependencies.py
 
+# The third-party notices have the library versions of the Dockerfile. It needs Python 3.
+check-notices:
+	$(PYTHON) tools/check-notices.py
+
 binary-version:
 	@if [ -n "$(RELEASE_VERSION)" ]; then \
 	  $(PYTHON) tools/set-version.py binary "$(RELEASE_VERSION)"; \
@@ -326,6 +330,6 @@ compile-commands:
 clean:
 	rm -rf build
 
-.PHONY: all analyze check-dependencies clean compile-commands editor-flags lint lint-changed \
+.PHONY: all analyze check-dependencies check-notices clean compile-commands editor-flags lint lint-changed \
   lint-fast lint-full format check unit-tests test test-integration test-sdk build profile \
   binary-version sdk-version

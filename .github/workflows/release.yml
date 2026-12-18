@@ -177,6 +177,17 @@ jobs:
       - name: Check
         run: python3 tools/check-dependencies.py
 
+  # The third-party notices have the library versions of the Dockerfile.
+  notices:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, apple-container]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        run: python3 tools/check-notices.py
+
   # Static checks of the sources: format, analyzer, clang-tidy and cppcheck.
   lint:
     needs: tag
@@ -195,7 +206,7 @@ jobs:
             LINT_CACHE=
 
   release:
-    needs: [tag, build, postgres, python, schema, dependencies, lint]
+    needs: [tag, build, postgres, python, schema, dependencies, notices, lint]
     if: needs.tag.outputs.tag != ''
     runs-on: [self-hosted, apple-container]
     permissions:

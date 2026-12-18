@@ -263,10 +263,11 @@ Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 | `test`, `test` | By hand | The default target, on amd64 and on arm64 |
 | `test`, `postgres` | By hand | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | By hand | `docs/check-schema.py` |
+| `test`, `notices` | By hand | `tools/check-notices.py` |
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
-| `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency and static lint checks; then the tag and the release |
+| `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the tag and the release |
 
 The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release after all
 checks pass. A push to `main` that changes a library version in the `Dockerfile` releases
@@ -327,7 +328,11 @@ A new release of OpenSSL, libxml2, xmlsec, zlib, yyjson or Fil-C becomes a relea
 1. The workflow `update` runs `tools/update-library.py` for each library. The script checks
    the archive, writes the version and the SHA-256 to the `Dockerfile`, and deletes a patch
    that the release has. The workflow opens the pull request.
-2. A person reads the release notes and checks the pull request locally, and merges.
+2. A person reads the release notes and checks the pull request locally, and merges. Before
+   the merge, the person compares the license of the new version with the file in `licenses/`,
+   renames that file to the new version, and updates `THIRD_PARTY_NOTICES`.
+   `make check-notices` checks the versions and the file names, not the license texts. The
+   workflow `release` makes no release if this check fails.
 3. The workflow `release` runs the default target on amd64 and arm64 and the postgres tests.
    If they pass, it makes the tag of the next patch version and the release. The release has
    all of `main`, not only the update.
