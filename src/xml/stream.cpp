@@ -333,10 +333,14 @@ FeedDocument parse_feed(FileDescriptor file, const StreamLimits &limits) {
 }
 
 std::optional<PublicationValues> publication_values(xmlNode *element) {
-    Node node(element);
+    std::optional<Node> found = Node(element).if_exists();
+    if (!found.has_value()) {
+        return std::nullopt;
+    }
+    Node node = found.value();
     std::optional<std::string> publisher =
         node.attr("publisher").transform(trim).transform(copy_text);
-    if (!node.exists() || !publisher.has_value()) {
+    if (!publisher.has_value()) {
         return std::nullopt;
     }
     return PublicationValues{

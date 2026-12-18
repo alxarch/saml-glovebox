@@ -358,7 +358,7 @@ TEST_CASE("descriptor XML cases") {
         SUBCASE(test_case.name) {
             const std::string xml = mutate_test_xml(test_case.base, test_case.mutations);
             if (test_case.expectation.error.has_value()) {
-                expect_xml_error(xml, std::string(*test_case.expectation.error), conforms_to);
+                CHECK_EQ(xml_error_code(xml, conforms_to), *test_case.expectation.error);
             } else {
                 const ReadDescriptor read = read_xml(xml, conforms_to);
                 const std::string written = written_xml(read.descriptor, read.issuance);
@@ -419,4 +419,81 @@ TEST_CASE("descriptor XML errors keep the XML path and the wrapped rule") {
         CHECK(!error.problem.pointer.empty());
     }
     CHECK(refused_rule);
+}
+
+TEST_CASE("descriptor XML errors name the attribute or the element of the value") {
+    static const char descriptor_sp_all_members[] = {
+#embed "fixtures/descriptor_xml/sp_all_members.xml" suffix(, '\0')
+    };
+    struct Row {
+        std::string name;
+        std::string xpath;
+        std::string attribute;
+        std::string value;
+        std::string code;
+        std::string message;
+    };
+    const std::vector<Row> rows = {
+        {.name = "number",
+         .xpath = "(//md:AssertionConsumerService)[2]",
+         .attribute = "index",
+         .value = "x",
+         .code = "descriptor-XML-07",
+         .message = "the value of index of md:AssertionConsumerService is not a number"},
+        {.name = "boolean",
+         .xpath = "//md:SPSSODescriptor",
+         .attribute = "WantAssertionsSigned",
+         .value = "yes",
+         .code = "descriptor-XML-07",
+         .message = "the value of WantAssertionsSigned of md:SPSSODescriptor is not true, false, "
+                    "1 or 0"},
+        {.name = "time",
+         .xpath = "/md:EntityDescriptor",
+         .attribute = "validUntil",
+         .value = "tomorrow",
+         .code = "descriptor-XML-07",
+         .message = "the time of validUntil of md:EntityDescriptor does not have the form "
+                    "2026-12-06T10:00:00Z"},
+        {.name = "collapsed",
+         .xpath = "/md:EntityDescriptor",
+         .attribute = "entityID",
+         .value = " ",
+         .code = "descriptor-XML-06",
+         .message = "the value of entityID of md:EntityDescriptor is empty"},
+    };
+    for (const Row &row : rows) {
+        CAPTURE(row.name);
+        const XmlMutation mutation = {
+            .action = XmlMutation::Action::SET_ATTRIBUTE,
+            .xpath = {row.xpath},
+            .name = row.attribute,
+            .value = row.value,
+        };
+        const std::string text = mutate_test_xml(descriptor_sp_all_members, {mutation});
+        bool refused = false;
+        try {
+            (void)read_xml(text, {profiles::WEB_SSO});
+        } catch (const DescriptorError &error) {
+            refused = true;
+            CHECK_EQ(error.problem.code, row.code);
+            CHECK_EQ(error.problem.message, row.message);
+        }
+        CHECK(refused);
+    }
+
+    // The message for the text of an element names the element.
+    const XmlMutation empty_format = {
+        .action = XmlMutation::Action::INSERT_BEFORE_FRAGMENT,
+        .xpath = {"(/md:EntityDescriptor/md:SPSSODescriptor/md:NameIDFormat)[1]"},
+        .fragment = "<md:NameIDFormat> </md:NameIDFormat>",
+    };
+    bool refused = false;
+    try {
+        (void)read_xml(mutate_test_xml(descriptor_sp_all_members, {empty_format}),
+                       {profiles::WEB_SSO});
+    } catch (const DescriptorError &error) {
+        refused = true;
+        CHECK_EQ(error.problem.message, "the value of md:NameIDFormat is empty");
+    }
+    CHECK(refused);
 }

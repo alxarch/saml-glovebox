@@ -466,27 +466,27 @@ static std::string option_name(const std::string &path) {
     return name;
 }
 
-// Checks one value of a setting. `source` names the option or the field in the error.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static void check_value(const SettingDefinition &definition, const std::string &value,
-                        const std::string &source) {
+// What is wrong with a value of a setting, for a message after the name of the option or of
+// the field ("must be true or false"). Nothing for a correct value.
+static std::optional<std::string> value_problem(const SettingDefinition &definition,
+                                                const std::string &value) {
     if (definition.type == SettingType::INTEGER) {
         bool digits = !value.empty() && value.size() <= 9 &&
                       value.find_first_not_of("0123456789") == std::string::npos;
         if (!digits) {
-            throw StartError{source + " must be a whole number"};
+            return "must be a whole number";
         }
         int64_t number = std::stol(value);
         if (number < definition.minimum || number > definition.maximum) {
-            throw StartError{source + " must be from " + std::to_string(definition.minimum) +
-                             " to " + std::to_string(definition.maximum)};
+            return "must be from " + std::to_string(definition.minimum) + " to " +
+                   std::to_string(definition.maximum);
         }
     } else if (definition.type == SettingType::BOOLEAN) {
         if (value != "true" && value != "false") {
-            throw StartError{source + " must be true or false"};
+            return "must be true or false";
         }
     } else if (definition.type == SettingType::PROFILE || definition.type == SettingType::SOURCES) {
-        throw StartError{source + " is only in the settings file"};
+        return "is only in the settings file";
     } else if (definition.type == SettingType::CHOICE) {
         bool known = false;
         std::string all;
@@ -500,11 +500,12 @@ static void check_value(const SettingDefinition &definition, const std::string &
             all += choice;
         }
         if (!known) {
-            throw StartError{source + " must be one of: " + all};
+            return "must be one of: " + all;
         }
     } else if (value.empty()) {
-        throw StartError{source + " must not be empty"};
+        return "must not be empty";
     }
+    return std::nullopt;
 }
 
 // True if `name` is --settings or the option of a setting.
@@ -553,7 +554,10 @@ static std::filesystem::path read_options(const std::vector<std::string> &option
                 definition.type == SettingType::SOURCES) {
                 throw StartError{"the setting is only in the settings file: " + name};
             }
-            check_value(definition, value, name);
+            std::optional<std::string> problem = value_problem(definition, value);
+            if (problem.has_value()) {
+                throw StartError{name + " " + problem.value()};
+            }
             if (definition.type != SettingType::PATH_LIST && given.count(definition.path) > 0) {
                 throw StartError{"the option is given two times: " + name};
             }
@@ -620,7 +624,10 @@ static void read_settings_file(const std::filesystem::path &path, Mode mode, Giv
             std::string source = "the field " + definition.path + " of the settings file";
             std::vector<std::string> values = setting.second;
             for (std::string &text : values) {
-                check_value(definition, text, source);
+                std::optional<std::string> problem = value_problem(definition, text);
+                if (problem.has_value()) {
+                    throw StartError{source + " " + problem.value()};
+                }
                 if (definition.type == SettingType::PATH ||
                     definition.type == SettingType::PATH_LIST) {
                     text = file_path(text, directory).string();

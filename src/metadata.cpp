@@ -264,16 +264,14 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
     return result;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void check_metadata_document(const std::string &bytes, const std::string &entity_id,
-                             const std::vector<Certificate> &trust, const Limits &limits) {
-    xml::Doc document = xml::parse(bytes, MAX_METADATA_BYTES, limits);
+void check_metadata_document(const MetadataToCheck &metadata, const Limits &limits) {
+    xml::Doc document = xml::parse(metadata.bytes, MAX_METADATA_BYTES, limits);
     xml::Node root = xml::root_of(document.get());
     std::vector<Role> roles;
     for (Role role : {Role::SP, Role::IDP}) {
         try {
             RoleDescriptor descriptor = read_role_descriptor(root, role);
-            if (descriptor.entity_id != entity_id) {
+            if (descriptor.entity_id != metadata.entity_id) {
                 throw Refusal{
                     .reason = ErrorReason::MALFORMED,
                     .detail = ErrorDetail::ENTITY_ID,
@@ -311,7 +309,7 @@ void check_metadata_document(const std::string &bytes, const std::string &entity
             .message = "the document has no signature of its root",
         };
     }
-    SigningCertificates certificates = prepare_certificates(trust);
+    SigningCertificates certificates = prepare_certificates(metadata.trust);
     SignatureResult result = verify_signature({
         .element = root,
         .signature = signature.value(),

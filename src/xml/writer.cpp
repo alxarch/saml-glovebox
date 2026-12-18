@@ -7,15 +7,15 @@
 
 namespace xml {
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void check_xml_text(std::string_view text, std::string_view what) {
-    for (char character : text) {
+void check_xml_text(const NamedText &value) {
+    for (char character : value.text) {
         uint8_t byte = static_cast<uint8_t>(character);
         if (byte < 0x20 && character != '\t' && character != '\n' && character != '\r') {
             throw Refusal{
                 .reason = ErrorReason::INVALID_PARAMS,
                 .detail = ErrorDetail::XML_CHARACTER,
-                .message = "a value has a character that XML cannot have: " + std::string(what),
+                .message =
+                    "a value has a character that XML cannot have: " + std::string(value.what),
             };
         }
     }
@@ -24,7 +24,7 @@ void check_xml_text(std::string_view text, std::string_view what) {
 // Adds text to an element. The text becomes a text node: `<` and `&` in it are written
 // with an escape when the document is serialized.
 static void add_text(xmlNode *element, const std::string &text) {
-    check_xml_text(text, reinterpret_cast<const char *>(element->name));
+    check_xml_text({.text = text, .what = reinterpret_cast<const char *>(element->name)});
     xmlNode *node =
         xmlNewDocTextLen(element->doc, BAD_CAST text.data(), static_cast<int32_t>(text.size()));
     if (node == nullptr || xmlAddChild(element, node) == nullptr) {
@@ -127,7 +127,7 @@ static void add_caller_attributes(xmlNode *element, const std::vector<ElementAtt
                 .message = "the name of an attribute is not an XML name",
             };
         }
-        check_xml_text(attribute_uri, "namespace");
+        check_xml_text({.text = attribute_uri, .what = "namespace"});
         if (attribute_uri == "http://www.w3.org/2000/xmlns/" ||
             static_cast<int64_t>(attribute_uri.size()) > limits.namespace_uri_bytes) {
             throw Refusal{
@@ -136,7 +136,7 @@ static void add_caller_attributes(xmlNode *element, const std::vector<ElementAtt
                 .message = "the namespace of an attribute is not permitted",
             };
         }
-        check_xml_text(attribute.value, attribute.name);
+        check_xml_text({.text = attribute.value, .what = attribute.name});
         xmlNs *attribute_namespace = nullptr;
         if (!attribute_uri.empty()) {
             attribute_namespace = namespace_for(element, attribute_uri);
@@ -179,7 +179,7 @@ void add_element(xmlNode *parent, const CallerElement &value, const Limits &limi
             .message = "an element of XML Signature or XML Encryption is not permitted",
         };
     }
-    check_xml_text(uri, "namespace");
+    check_xml_text({.text = uri, .what = "namespace"});
 
     xmlNode *element = xmlNewDocNode(parent->doc, nullptr, BAD_CAST name.c_str(), nullptr);
     if (element == nullptr || xmlAddChild(parent, element) == nullptr) {
@@ -265,7 +265,7 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
     }
 
     for (const Namespace &declaration : value.namespaces) {
-        check_xml_text(declaration.uri, "namespace");
+        check_xml_text({.text = declaration.uri, .what = "namespace"});
         if (xmlNewNs(element, BAD_CAST declaration.uri.c_str(),
                      BAD_CAST declaration.prefix.c_str()) == nullptr) {
             throw Refusal{
@@ -283,7 +283,7 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
         if (!attribute.value.has_value()) {
             continue;
         }
-        check_xml_text(attribute.value.value(), attribute.name.local_name);
+        check_xml_text({.text = attribute.value.value(), .what = attribute.name.local_name});
         xmlNs *attribute_namespace = nullptr;
         if (!attribute.name.namespace_uri.empty()) {
             attribute_namespace = namespace_in_scope(element, attribute.name.namespace_uri);

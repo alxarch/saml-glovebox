@@ -302,37 +302,35 @@ std::optional<std::string> read_store_file(int32_t folder, const std::string &na
     }
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void write_new_store_file(int32_t directory, const std::string &name, const std::string &bytes) {
-    int32_t opened =
-        open_component(directory, name, O_WRONLY | O_CREAT | O_EXCL, static_cast<uint32_t>(0644));
+void write_new_store_file(int32_t directory, const StoreFile &file) {
+    int32_t opened = open_component(directory, file.name, O_WRONLY | O_CREAT | O_EXCL,
+                                    static_cast<uint32_t>(0644));
     if (opened < 0) {
-        throw_io("cannot make the file", name);
+        throw_io("cannot make the file", file.name);
     }
-    FileDescriptor file(opened);
+    FileDescriptor descriptor(opened);
     size_t written = 0;
-    while (written < bytes.size()) {
-        ssize_t count = write(file.value, bytes.data() + written, bytes.size() - written);
+    while (written < file.bytes.size()) {
+        ssize_t count =
+            write(descriptor.value, file.bytes.data() + written, file.bytes.size() - written);
         if (count < 0 && errno == EINTR) {
             continue;
         }
         if (count <= 0) {
-            throw_io("cannot write the file", name);
+            throw_io("cannot write the file", file.name);
         }
         written = written + static_cast<size_t>(count);
     }
-    if (fsync(file.value) != 0) {
-        throw_io("cannot sync the file", name);
+    if (fsync(descriptor.value) != 0) {
+        throw_io("cannot sync the file", file.name);
     }
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void write_store_file_atomically(int32_t directory, const std::string &name,
-                                 const std::string &bytes) {
-    std::string temporary = "." + name + "." + std::to_string(getpid()) + ".tmp";
+void write_store_file_atomically(int32_t directory, const StoreFile &file) {
+    std::string temporary = "." + file.name + "." + std::to_string(getpid()) + ".tmp";
     unlinkat(directory, temporary.c_str(), 0);
-    write_new_store_file(directory, temporary, bytes);
-    if (renameat(directory, temporary.c_str(), directory, name.c_str()) != 0) {
+    write_new_store_file(directory, {.name = temporary, .bytes = file.bytes});
+    if (renameat(directory, temporary.c_str(), directory, file.name.c_str()) != 0) {
         unlinkat(directory, temporary.c_str(), 0);
         throw_io("cannot rename the file", temporary);
     }
@@ -398,14 +396,12 @@ void remove_store_tree(int32_t directory, const std::string &name) {
     unlinkat(directory, name.c_str(), AT_REMOVEDIR);
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void rename_store_entry(int32_t from, const std::string &from_name, int32_t to,
-                        const std::string &to_name) {
-    if (!is_component(from_name) || !is_component(to_name)) {
+void rename_store_entry(const StoreEntry &from, const StoreEntry &to) {
+    if (!is_component(from.name) || !is_component(to.name)) {
         errno = EINVAL;
-        throw_io("cannot rename", from_name);
+        throw_io("cannot rename", from.name);
     }
-    if (renameat(from, from_name.c_str(), to, to_name.c_str()) != 0) {
-        throw_io("cannot rename", from_name);
+    if (renameat(from.directory, from.name.c_str(), to.directory, to.name.c_str()) != 0) {
+        throw_io("cannot rename", from.name);
     }
 }

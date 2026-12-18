@@ -300,11 +300,9 @@ static std::string ecdsa_der(const std::string &raw) {
     return result;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-bool signature_value_valid(SignatureMethod method, const std::string &signature_value,
-                           const std::string &signed_bytes, const Certificate &certificate) {
-    bool elliptic = signature_method_is_elliptic(method);
-    const EVP_MD *digest = digest_of(method);
+bool signature_value_valid(const SignatureValue &signature, const Certificate &certificate) {
+    bool elliptic = signature_method_is_elliptic(signature.method);
+    const EVP_MD *digest = digest_of(signature.method);
     if (digest == nullptr) {
         return false;
     }
@@ -325,14 +323,15 @@ bool signature_value_valid(SignatureMethod method, const std::string &signature_
     if ((elliptic && type != EVP_PKEY_EC) || (!elliptic && type != EVP_PKEY_RSA)) {
         return false;
     }
-    if (signature_method_is_pss(method) && EVP_PKEY_get_bits(key.get()) < MIN_EIDAS_RSA_BITS) {
+    if (signature_method_is_pss(signature.method) &&
+        EVP_PKEY_get_bits(key.get()) < MIN_EIDAS_RSA_BITS) {
         return false;
     }
 
-    std::string signature = signature_value;
+    std::string value = signature.value;
     if (elliptic) {
-        signature = ecdsa_der(signature_value);
-        if (signature.empty()) {
+        value = ecdsa_der(signature.value);
+        if (value.empty()) {
             return false;
         }
     }
@@ -342,16 +341,17 @@ bool signature_value_valid(SignatureMethod method, const std::string &signature_
         return false;
     }
     bool valid = EVP_DigestVerifyInit(context.get(), nullptr, digest, nullptr, key.get()) == 1;
-    if (valid && signature_method_is_pss(method)) {
+    if (valid && signature_method_is_pss(signature.method)) {
         EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context.get());
         valid = padding != nullptr &&
                 EVP_PKEY_CTX_set_rsa_padding(padding, RSA_PKCS1_PSS_PADDING) == 1 &&
                 EVP_PKEY_CTX_set_rsa_pss_saltlen(padding, RSA_PSS_SALTLEN_DIGEST) == 1 &&
                 EVP_PKEY_CTX_set_rsa_mgf1_md(padding, digest) == 1;
     }
-    valid = valid && EVP_DigestVerify(
-                         context.get(), reinterpret_cast<const uint8_t *>(signature.data()),
-                         signature.size(), reinterpret_cast<const uint8_t *>(signed_bytes.data()),
-                         signed_bytes.size()) == 1;
+    valid =
+        valid && EVP_DigestVerify(context.get(), reinterpret_cast<const uint8_t *>(value.data()),
+                                  value.size(),
+                                  reinterpret_cast<const uint8_t *>(signature.signed_bytes.data()),
+                                  signature.signed_bytes.size()) == 1;
     return valid;
 }

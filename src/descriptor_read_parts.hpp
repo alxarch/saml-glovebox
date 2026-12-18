@@ -84,9 +84,14 @@ struct CommonParts {
 // The error of a code of the reader: "01" is descriptor-XML-01.
 DescriptorError xml_error(const std::string &number, const std::string &message);
 
-// The text that names an element in a message: "md:KeyDescriptor" is
+// The text that names an element in the XML path of an error:
 // "{urn:oasis:names:tc:SAML:2.0:metadata}KeyDescriptor".
 std::string name_text(const xml::Name &name);
+
+// The text that names an element or an attribute in a message, with the prefix that the
+// specifications use: "md:KeyDescriptor", "index". A namespace with no such prefix gives
+// the form of name_text.
+std::string display_name(const xml::Name &name);
 
 // ---- The parts of one element ----
 
@@ -113,20 +118,39 @@ void expect_no_text(const Marked &marked);
 // The text of an element that has only text, as the XML has it.
 std::string only_text(const Marked &marked);
 
-// A text of the type xs:string that is necessary: not empty, and no white space at its
-// ends. The reader changes no text (descriptor-XML-06).
-std::string exact_text(const std::string &text, const std::string &where);
+// ---- The values of attributes and elements ----
+//
+// Each function reads a value from where it is, and its error names that place: the
+// attribute and its element, or the element. The kinds of value:
+//   exact      xs:string that is necessary: not empty, and no white space at its ends. The
+//              reader changes no text (descriptor-XML-06).
+//   collapsed  a type that XML Schema collapses (xs:anyURI, a word of a list): white space
+//              at its ends is not part of the value. It is not empty (descriptor-XML-06).
+//   number     "0", or a digit that is not "0" and more digits; no sign (descriptor-XML-07).
+//              A number of more than 9 digits is out of each range of the schema
+//              (descriptor-XML-16).
+//   boolean    xs:boolean: true, false, 1 or 0, with white space around it
+//              (descriptor-XML-07).
+//   time       the form 2026-12-06T10:00:00Z (descriptor-XML-07).
+// A necessary attribute that is not there breaks the schema (descriptor-XML-16). An
+// optional one gives nothing. Each attribute that the function reads gets a mark.
 
-// A value of a type that XML Schema collapses (xs:anyURI, a word of a list): white space
-// at its ends is not part of the value.
-std::string collapsed_text(const std::string &text, const std::string &where);
+std::string take_exact(Marked &marked, const xml::Name &name);
+std::optional<std::string> take_optional_exact(Marked &marked, const xml::Name &name);
+std::string take_collapsed(Marked &marked, const xml::Name &name);
+std::optional<std::string> take_optional_collapsed(Marked &marked, const xml::Name &name);
+int64_t take_number(Marked &marked, const xml::Name &name);
+std::optional<int64_t> take_optional_number(Marked &marked, const xml::Name &name);
+std::optional<bool> take_optional_boolean(Marked &marked, const xml::Name &name);
+std::optional<std::string> take_optional_time(Marked &marked, const xml::Name &name);
 
-// xs:boolean: true, false, 1 or 0, with white space around it (descriptor-XML-07).
-bool read_boolean(const std::string &text, const std::string &where);
+// The text of an element that has only text.
+std::string exact_text(const Marked &marked);
+std::string collapsed_text(const Marked &marked);
 
-// A number: "0", or a digit that is not "0" and more digits; no sign
-// (descriptor-XML-07). A number of more than 9 digits is out of each range of the schema.
-int64_t read_number(const std::string &text, const std::string &where);
+// The text of an element that has text and no attribute.
+std::string exact_element_text(xml::Node element);
+std::string collapsed_element_text(xml::Node element);
 
 // xml:lang where it is necessary (descriptor-XML-08).
 std::string take_lang(Marked &marked);
@@ -152,10 +176,6 @@ LocalizedText localized_text(xml::Node element);
 // An element with xml:lang and a necessary URL as its text, such as md:OrganizationURL.
 LocalizedUrl localized_url(xml::Node element);
 
-// A value of an anyURI attribute that the element can have: white space at its ends is
-// not part of the value.
-std::optional<std::string> take_uri(Marked &marked, const xml::Name &name);
-
 // A saml:Attribute with its saml:AttributeValue children.
 DescriptorAttribute read_attribute(xml::Node element);
 
@@ -164,9 +184,6 @@ AttributeDeclaration read_attribute_declaration(xml::Node element);
 
 // An md:RequestedAttribute of md:AttributeConsumingService.
 RequestedAttribute read_requested_attribute(xml::Node element);
-
-// The value of isDefault, and a mark on it. Nothing if the element does not have it.
-std::optional<bool> take_is_default(Marked &marked);
 
 // ---- md:Extensions and the role descriptor ----
 

@@ -523,13 +523,11 @@ static std::string sign_text(const std::string &text, SignatureMethod method,
     return raw;
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-std::string encode_redirect(const std::string &xml, const std::string &field,
-                            const std::string &relay_state, QuerySignature signature,
+std::string encode_redirect(const RedirectToEncode &message, QuerySignature signature,
                             const SigningContext &context) {
-    std::string query = field + "=" + percent_encode(encode_post(deflate_raw(xml)));
-    if (!relay_state.empty()) {
-        query += "&RelayState=" + percent_encode(relay_state);
+    std::string query = message.field + "=" + percent_encode(encode_post(deflate_raw(message.xml)));
+    if (!message.relay_state.empty()) {
+        query += "&RelayState=" + percent_encode(message.relay_state);
     }
     if (signature == QuerySignature::NONE) {
         return query;

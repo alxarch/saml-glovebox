@@ -15,10 +15,8 @@ static std::string text_response(const std::string &id, const std::string &text)
     return json::result_response(document.get(), id, json::text_value(document.get(), text));
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-std::optional<std::string> call_test_method(const std::string &name, const std::string &line,
+std::optional<std::string> call_test_method(const std::string &name, const std::string & /*line*/,
                                             const std::string &id) {
-    (void)line;
     if (name == "unit.throw") {
         throw std::runtime_error("a test exception");
     }

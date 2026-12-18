@@ -5,36 +5,26 @@
 #include "../json/descriptor.hpp"
 #include "../limits.hpp"
 #include "../xml/xml.hpp"
-#include <doctest/doctest.h>
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void expect_decode_error(const std::string &text, const std::string &code) {
-    bool refused = false;
+std::string decode_error_code(const std::string &text) {
     try {
         (void)json::decode_descriptor(text);
     } catch (const DescriptorError &error) {
-        refused = true;
-        CHECK_EQ(error.problem.code, code);
-    } catch (...) {
-        refused = true;
-        CHECK(false);
+        return error.problem.code;
     }
-    CHECK(refused);
+    return "";
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void expect_rule_problem(const std::string &text, const std::string &code) {
+std::vector<std::string> rule_problem_codes(const std::string &text) {
     SamlDescriptor descriptor = saml_of(json::decode_descriptor(text));
-    std::vector<DescriptorProblem> problems = descriptor_rule_problems(descriptor);
-    const std::vector<DescriptorProblem> profile_problems = descriptor_profile_problems(descriptor);
-    problems.insert(problems.end(), profile_problems.begin(), profile_problems.end());
-    bool found = false;
-    for (const DescriptorProblem &problem : problems) {
-        if (problem.code == code) {
-            found = true;
-        }
+    std::vector<std::string> codes;
+    for (const DescriptorProblem &problem : descriptor_rule_problems(descriptor)) {
+        codes.push_back(problem.code);
     }
-    CHECK(found);
+    for (const DescriptorProblem &problem : descriptor_profile_problems(descriptor)) {
+        codes.push_back(problem.code);
+    }
+    return codes;
 }
 
 SamlDescriptor saml_of(const Descriptor &descriptor) {
@@ -49,20 +39,14 @@ ReadDescriptor read_xml(const std::string &text, const std::vector<profiles::Pro
     return read_descriptor(xml::root_of(document.get()), profiles);
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-void expect_xml_error(const std::string &text, const std::string &code,
-                      const std::vector<profiles::Profile> &profiles) {
-    bool refused = false;
+std::string xml_error_code(const std::string &text,
+                           const std::vector<profiles::Profile> &profiles) {
     try {
         (void)read_xml(text, profiles);
     } catch (const DescriptorError &error) {
-        refused = true;
-        CHECK_EQ(error.problem.code, code);
-    } catch (...) {
-        refused = true;
-        CHECK(false);
+        return error.problem.code;
     }
-    CHECK(refused);
+    return "";
 }
 
 std::string written_xml(const SamlDescriptor &descriptor, const DescriptorIssuance &issuance) {

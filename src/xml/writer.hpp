@@ -19,10 +19,16 @@
 
 namespace xml {
 
+// A text for an XML document. `what` names the text in an error. The members are views: the
+// struct is for the argument of one call.
+struct NamedText {
+    std::string_view text;
+    std::string_view what;
+};
+
 // Refuses text that XML cannot have: a control character other than tab, line feed and
-// carriage return. `what` names the value in the error. The text of a request is UTF-8:
-// the JSON reader examined that.
-void check_xml_text(std::string_view text, std::string_view what);
+// carriage return. The text of a request is UTF-8: the JSON reader examined that.
+void check_xml_text(const NamedText &value);
 
 // ---- An outgoing message as data ----
 //

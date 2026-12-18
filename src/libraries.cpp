@@ -17,9 +17,7 @@
 
 // libxml2 calls this function for each error of the parser. It writes nothing: stderr has
 // only the log lines of the process, and an error has text of the document.
-static void ignore_xml_error(void *user_data, const xmlError *error) {
-    (void)user_data;
-    (void)error;
+static void ignore_xml_error(void * /*user_data*/, const xmlError * /*error*/) {
 }
 
 // libxml2 calls this function for each resource that a document asks it to load: an
@@ -27,27 +25,15 @@ static void ignore_xml_error(void *user_data, const xmlError *error) {
 // loads nothing and gives no input, so the parser stops with an error. The process reads
 // each document from memory or from a file that it opens itself, and these reads do not
 // call the loader.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static xmlParserInput *refuse_resource(const char *url, const char *public_id,
-                                       xmlParserCtxt *context) {
-    (void)url;
-    (void)public_id;
-    (void)context;
+static xmlParserInput *refuse_resource(const char * /*url*/, const char * /*public_id*/,
+                                       xmlParserCtxt * /*context*/) {
     return nullptr;
 }
 
 // xmlsec calls this function for each of its errors. It writes nothing, for the same cause.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static void ignore_xmlsec_error(const char *file, int32_t line, const char *function,
-                                const char *object, const char *subject, int32_t reason,
-                                const char *message) {
-    (void)file;
-    (void)line;
-    (void)function;
-    (void)object;
-    (void)subject;
-    (void)reason;
-    (void)message;
+static void ignore_xmlsec_error(const char * /*file*/, int32_t /*line*/, const char * /*function*/,
+                                const char * /*object*/, const char * /*subject*/,
+                                int32_t /*reason*/, const char * /*message*/) {
 }
 
 void start_libraries() {

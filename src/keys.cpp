@@ -26,12 +26,8 @@
 
 // OpenSSL calls this function for the password of an encrypted key. It gives no password,
 // so an encrypted key is an error and OpenSSL never asks on the terminal.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-static int32_t no_password(char *buffer, int32_t size, int32_t writing, void *user_data) {
-    (void)buffer;
-    (void)size;
-    (void)writing;
-    (void)user_data;
+static int32_t no_password(char * /*buffer*/, int32_t /*size*/, int32_t /*writing*/,
+                           void * /*user_data*/) {
     return -1;
 }
 

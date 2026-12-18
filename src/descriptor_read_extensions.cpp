@@ -74,7 +74,7 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
         throw xml_error("01", "an extension element has no namespace");
     }
     if (is_reserved_namespace(name.namespace_uri)) {
-        throw xml_error("10", "the element " + name_text(name) +
+        throw xml_error("10", "the element " + display_name(name) +
                                   " is in a namespace that the descriptor reserves");
     }
     if (character_count(name.namespace_uri) > MAX_EXTENSION_NAMESPACE_CHARACTERS ||
@@ -258,8 +258,8 @@ static Keywords read_keywords(xml::Node element) {
 static Logo read_logo(xml::Node element) {
     Marked marked = marked_parts(element);
     Logo logo = {
-        .width_pixels = {.number = read_number(take_necessary(marked, {"width"}), "width")},
-        .height_pixels = {.number = read_number(take_necessary(marked, {"height"}), "height")},
+        .width_pixels = {.number = take_number(marked, {"width"})},
+        .height_pixels = {.number = take_number(marked, {"height"})},
     };
     std::optional<std::string> lang = take(marked, xml::XML.lang);
     if (lang == "") {
@@ -269,7 +269,7 @@ static Logo read_logo(xml::Node element) {
         logo.lang = Lang{.text = lang.value()};
     }
     expect_all_taken(marked);
-    logo.url = {.text = collapsed_text(only_text(marked), marked.where)};
+    logo.url = {.text = collapsed_text(marked)};
     return logo;
 }
 
@@ -298,10 +298,10 @@ static UiInfo read_ui_info(xml::Node element) {
         } else if (name == xml::MDUI.PrivacyStatementURL) {
             privacy_statement_urls.push_back(localized_url(child));
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "mdui:UIInfo has the element " + name_text(name) +
+            throw xml_error("10", "mdui:UIInfo has the element " + display_name(name) +
                                       ", which the descriptor has no type for");
         } else {
-            throw xml_error("01", "mdui:UIInfo has the element " + name_text(name) +
+            throw xml_error("01", "mdui:UIInfo has the element " + display_name(name) +
                                       ", which the descriptor cannot hold");
         }
     }
@@ -336,14 +336,13 @@ static DiscoHints read_disco_hints(xml::Node element) {
     GeolocationHints geolocation_hints;
     for (xml::Node child : marked.parts.elements) {
         xml::Name name = child.name();
-        std::string where = name_text(name);
+        std::string where = display_name(name);
         if (name == xml::MDUI.IPHint) {
-            ip_hints.items.push_back({.text = exact_text(plain_text_element(child), where)});
+            ip_hints.items.push_back({.text = exact_element_text(child)});
         } else if (name == xml::MDUI.DomainHint) {
-            domain_hints.items.push_back({.text = exact_text(plain_text_element(child), where)});
+            domain_hints.items.push_back({.text = exact_element_text(child)});
         } else if (name == xml::MDUI.GeolocationHint) {
-            geolocation_hints.items.push_back(
-                {.text = collapsed_text(plain_text_element(child), where)});
+            geolocation_hints.items.push_back({.text = collapsed_element_text(child)});
         } else if (is_reserved_namespace(name.namespace_uri)) {
             throw xml_error("10", "mdui:DiscoHints has the element " + where +
                                       ", which the descriptor has no type for");
@@ -378,7 +377,7 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
     size_t count = 0;
     for (xml::Node child : marked.parts.elements) {
         xml::Name name = child.name();
-        std::string where = name_text(name);
+        std::string where = display_name(name);
         if (name == xml::MDUI.UIInfo && !result.ui_info.has_value()) {
             result.ui_info = read_ui_info(child);
         } else if (name == xml::MDUI.DiscoHints && role == Role::IDP &&
@@ -386,27 +385,26 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
             result.disco_hints = read_disco_hints(child);
         } else if (name == xml::SHIBMD.Scope && role == Role::IDP) {
             Marked scope = marked_parts(child);
-            std::optional<std::string> regexp = take(scope, {"regexp"});
+            std::optional<bool> regexp = take_optional_boolean(scope, {"regexp"});
             expect_all_taken(scope);
-            std::string text = exact_text(only_text(scope), where);
-            if (regexp.has_value() && read_boolean(regexp.value(), "regexp")) {
+            std::string text = exact_text(scope);
+            if (regexp.value_or(false)) {
                 result.scopes.push_back(RegexpScope{.pattern = {.text = text}});
             } else {
                 result.scopes.push_back(LiteralScope{.value = {.text = text}});
             }
         } else if (name == xml::IDPDISC.DiscoveryResponse && role == Role::SP) {
             Marked response = marked_parts(child);
-            std::string binding = collapsed_text(take_necessary(response, {"Binding"}), "Binding");
+            std::string binding = take_collapsed(response, {"Binding"});
             if (binding != DISCOVERY_BINDING) {
                 throw xml_error("04", "an idpdisc:DiscoveryResponse has the binding " + binding);
             }
             DiscoveryResponse endpoint = {
-                .index = {.number = read_number(take_necessary(response, {"index"}), "index")},
-                .location = {.text = collapsed_text(take_necessary(response, {"Location"}),
-                                                    "Location")},
+                .index = {.number = take_number(response, {"index"})},
+                .location = {.text = take_collapsed(response, {"Location"})},
             };
             result.discovery_indexes.push_back(endpoint.index.number);
-            result.discovery_defaults.push_back(take_is_default(response));
+            result.discovery_defaults.push_back(take_optional_boolean(response, {"isDefault"}));
             expect_all_taken(response);
             expect_no_text(response);
             if (!response.parts.elements.empty()) {
@@ -414,7 +412,7 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
             }
             result.discovery_responses.push_back(endpoint);
         } else if (name == xml::EIDAS.NodeCountry && !result.node_country.has_value()) {
-            result.node_country = exact_text(plain_text_element(child), where);
+            result.node_country = exact_element_text(child);
         } else if (is_reserved_namespace(name.namespace_uri)) {
             throw xml_error("10", "md:Extensions of the role has the element " + where +
                                       ", which the descriptor has no type for at that place");
