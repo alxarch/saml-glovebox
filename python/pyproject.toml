@@ -3,6 +3,8 @@ name = "saml-glovebox"
 version = "0.1.0"
 description = "Python client for saml-glovebox, the executable that contains all SAML, XML and cryptography risk"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "pydantic>=2.7,<3",
@@ -25,7 +27,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 # The package is the flat directory `saml_glovebox/` next to `tests/`.

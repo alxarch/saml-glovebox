@@ -157,3 +157,8 @@ replay function.
 
 [DEVELOPMENT.md](DEVELOPMENT.md) has the development environment, build, test, source-check,
 editor, CI and release instructions.
+
+## License
+
+The repository is licensed under the [Apache License, Version 2.0](LICENSE). Third-party
+components included in release binaries remain under their own licenses.
