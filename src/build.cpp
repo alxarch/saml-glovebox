@@ -632,40 +632,42 @@ static void declare_namespaces_in_scope(xmlNode *element) {
     xmlFree(static_cast<void *>(in_scope));
 }
 
-void encrypt_element(const EncryptElement &input) {
-    xmlNode *element = input.element;
-    const char *wrapper_name = input.wrapper_name;
-    const Certificate &certificate = input.certificate;
-    const DataEncryption data_algorithm = input.data_algorithm;
-    const KeyTransportAlgorithm key_transport = input.key_transport;
-    // The algorithm of the data, and the size of its key in bits. The compiler stops if
-    // an algorithm has no `case` here.
-    xmlSecTransformId data_transform = xmlSecTransformIdUnknown;
-    xmlSecKeyDataId key_type = xmlSecKeyDataAesId;
+// How xmlsec encrypts data: the transform, and the size of its AES key in bits.
+struct DataAlgorithm {
+    xmlSecTransformId transform = xmlSecTransformIdUnknown;
     xmlSecSize key_bits = 0;
-    switch (data_algorithm) {
+};
+
+static DataAlgorithm data_algorithm_of(DataEncryption algorithm) {
+    DataAlgorithm result;
+    // The compiler stops if an algorithm has no `case` here.
+    switch (algorithm) {
     case DataEncryption::AES256_GCM:
-        data_transform = xmlSecTransformAes256GcmId;
-        key_bits = 256;
+        result.transform = xmlSecTransformAes256GcmId;
+        result.key_bits = 256;
         break;
     case DataEncryption::AES128_GCM:
-        data_transform = xmlSecTransformAes128GcmId;
-        key_bits = 128;
+        result.transform = xmlSecTransformAes128GcmId;
+        result.key_bits = 128;
         break;
     case DataEncryption::AES256_CBC:
-        data_transform = xmlSecTransformAes256CbcId;
-        key_bits = 256;
+        result.transform = xmlSecTransformAes256CbcId;
+        result.key_bits = 256;
         break;
     case DataEncryption::AES128_CBC:
-        data_transform = xmlSecTransformAes128CbcId;
-        key_bits = 128;
+        result.transform = xmlSecTransformAes128CbcId;
+        result.key_bits = 128;
         break;
     }
-    if (data_transform == xmlSecTransformIdUnknown) {
+    if (result.transform == xmlSecTransformIdUnknown) {
         throw internal_error(ErrorDetail::ENCRYPT, "the data algorithm is not known");
     }
+    return result;
+}
 
-    // The SAML element that carries the encrypted data, in the place of the element.
+// Puts `element` in a new SAML element with the name `wrapper_name`, in the place of the
+// element. The wrapper carries the encrypted data later.
+static void wrap_element(xmlNode *element, const char *wrapper_name) {
     xmlNode *wrapper = xmlNewDocNode(element->doc, xml::namespace_in_scope(element, xml::NS_SAML),
                                      BAD_CAST wrapper_name, nullptr);
     if (wrapper == nullptr || xmlAddPrevSibling(element, wrapper) == nullptr) {
@@ -673,42 +675,51 @@ void encrypt_element(const EncryptElement &input) {
     }
     xmlUnlinkNode(element);
     xmlAddChild(wrapper, element);
-    // After the wrapper has its namespace: the encryption releases the element and its
-    // declarations, so no node outside the element can use them.
-    declare_namespaces_in_scope(element);
+}
 
-    // The key transport of the random key: the legacy RSA-OAEP with MGF1 and SHA-1, the
-    // eIDAS form with SHA-256 and MGF1-SHA256, or the eIDAS ECDH-ES key agreement with an
-    // AES key wrap that matches the size of the random key.
-    xmlSecTransformId transport_transform = xmlSecTransformIdUnknown;
-    switch (key_transport) {
+// The transform that transports a random key of `key_bits` bits: the legacy RSA-OAEP with
+// MGF1 and SHA-1, the eIDAS form with SHA-256 and MGF1-SHA256, or the AES key wrap of the
+// eIDAS ECDH-ES key agreement, which matches the size of the random key.
+static xmlSecTransformId key_transport_transform(KeyTransportAlgorithm transport,
+                                                 xmlSecSize key_bits) {
+    xmlSecTransformId transform = xmlSecTransformIdUnknown;
+    switch (transport) {
     case KeyTransportAlgorithm::RSA_OAEP_MGF1P:
-        transport_transform = xmlSecTransformRsaOaepId;
+        transform = xmlSecTransformRsaOaepId;
         break;
     case KeyTransportAlgorithm::RSA_OAEP_SHA256:
-        transport_transform = xmlSecTransformRsaOaepEnc11Id;
+        transform = xmlSecTransformRsaOaepEnc11Id;
         break;
     case KeyTransportAlgorithm::ECDH_ES:
         if (key_bits == 128) {
-            transport_transform = xmlSecTransformKWAes128Id;
+            transform = xmlSecTransformKWAes128Id;
         } else if (key_bits == 256) {
-            transport_transform = xmlSecTransformKWAes256Id;
+            transform = xmlSecTransformKWAes256Id;
         }
         break;
     }
-    if (transport_transform == xmlSecTransformIdUnknown) {
+    if (transform == xmlSecTransformIdUnknown) {
         throw internal_error(ErrorDetail::ENCRYPT, "the key transport is not known");
     }
+    return transform;
+}
 
-    // The template of the encrypted data: the data algorithm, and one encrypted key with
-    // the key transport in its key information.
-    xmlNode *data = xmlSecTmplEncDataCreate(element->doc, data_transform, nullptr,
+// The template of encrypted data. `encrypted_key` is an element in `data`.
+struct EncryptionTemplate {
+    XmlNodeOwner data;
+    xmlNode *encrypted_key;
+};
+
+// Makes the template: the data algorithm, and one encrypted key with the key transport in
+// its key information.
+static EncryptionTemplate encryption_template(xmlDoc *document, const DataAlgorithm &algorithm,
+                                              KeyTransportAlgorithm transport) {
+    xmlSecTransformId transport_transform = key_transport_transform(transport, algorithm.key_bits);
+    xmlNode *data = xmlSecTmplEncDataCreate(document, algorithm.transform, nullptr,
                                             xmlSecTypeEncElement, nullptr, nullptr);
     if (data == nullptr) {
         throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot make the encrypted data element");
     }
-    // The context below owns `data` only after the encryption: until then this function
-    // releases it on an error.
     XmlNodeOwner data_owner(data);
     xmlNode *key_info = xmlSecTmplEncDataEnsureKeyInfo(data, nullptr);
     xmlNode *encrypted_key = nullptr;
@@ -720,7 +731,7 @@ void encrypt_element(const EncryptElement &input) {
         xmlSecTmplEncDataEnsureCipherValue(encrypted_key) == nullptr) {
         throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot make the encrypted key element");
     }
-    if (key_transport == KeyTransportAlgorithm::RSA_OAEP_SHA256) {
+    if (transport == KeyTransportAlgorithm::RSA_OAEP_SHA256) {
         xmlNode *method = xmlSecTmplEncDataGetEncMethodNode(encrypted_key);
         if (method == nullptr ||
             xmlSecTmplTransformAddRsaDigest(method, BAD_CAST
@@ -731,71 +742,95 @@ void encrypt_element(const EncryptElement &input) {
                                  "xmlsec cannot make the key transport parameters");
         }
     }
+    return {.data = std::move(data_owner), .encrypted_key = encrypted_key};
+}
 
-    // The public key of the peer, in a keys manager, encrypts the new random key. The
-    // certificate is for encryption, so it is not filtered as a signing certificate. An
-    // ECDH-ES agreement needs the ephemeral private key beside the public key of the peer.
-    Pkey ephemeral;
-    KeysManager peer_manager;
-    if (key_transport == KeyTransportAlgorithm::ECDH_ES) {
-        Pkey recipient_key = certificate_public_key(certificate);
-        if (recipient_key == nullptr) {
-            throw internal_error(ErrorDetail::ENCRYPT,
-                                 "OpenSSL cannot read the encryption certificate");
-        }
-        ephemeral = generate_ephemeral_key(recipient_key.get());
-        xmlNode *encrypted_key_info = xmlSecTmplEncDataEnsureKeyInfo(encrypted_key, nullptr);
-        if (encrypted_key_info == nullptr) {
-            throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot make the key information");
-        }
-        add_ecdh_agreement(encrypted_key_info, ephemeral.get(), certificate);
-        peer_manager = ecdh_keys_manager(certificate, ephemeral);
-    } else {
-        peer_manager = key_manager_of(certificate);
+// Adds an ECDH-ES key agreement with a new ephemeral key to the encrypted key. Returns the
+// keys manager with the two keys of the agreement.
+static KeysManager agree_on_key(xmlNode *encrypted_key, const Certificate &certificate) {
+    Pkey recipient_key = certificate_public_key(certificate);
+    if (recipient_key == nullptr) {
+        throw internal_error(ErrorDetail::ENCRYPT,
+                             "OpenSSL cannot read the encryption certificate");
     }
-    EncContext context(xmlSecEncCtxCreate(peer_manager.get()));
+    Pkey ephemeral = generate_ephemeral_key(recipient_key.get());
+    xmlNode *encrypted_key_info = xmlSecTmplEncDataEnsureKeyInfo(encrypted_key, nullptr);
+    if (encrypted_key_info == nullptr) {
+        throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot make the key information");
+    }
+    add_ecdh_agreement(encrypted_key_info, ephemeral.get(), certificate);
+    return ecdh_keys_manager(certificate, ephemeral);
+}
+
+// The context that encrypts with the keys of `manager`, with a new random key.
+static EncContext encryption_context(xmlSecKeysMngr *manager, const DataAlgorithm &algorithm,
+                                     KeyTransportAlgorithm transport) {
+    EncContext context(xmlSecEncCtxCreate(manager));
     if (context == nullptr) {
         throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot make an encryption context");
     }
     context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
     context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
-    if (key_transport == KeyTransportAlgorithm::ECDH_ES) {
+    if (transport == KeyTransportAlgorithm::ECDH_ES) {
         // The agreement is inside the key info of the xenc:EncryptedKey.
         context->keyInfoWriteCtx.maxEncryptedKeyLevel = 2;
         context->keyInfoReadCtx.maxEncryptedKeyLevel = 2;
     }
-    context->encKey = xmlSecKeyGenerate(key_type, key_bits, xmlSecKeyDataTypeSession);
+    context->encKey =
+        xmlSecKeyGenerate(xmlSecKeyDataAesId, algorithm.key_bits, xmlSecKeyDataTypeSession);
     if (context->encKey == nullptr) {
         throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot make a random key");
     }
-    // xmlSecEncCtxXmlEncrypt puts `data` in the document, in the place of the element, and
-    // releases the element.
-    if (xmlSecEncCtxXmlEncrypt(context.get(), data, element) < 0) {
-        throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot encrypt the element");
+    return context;
+}
+
+// Removes the names that the lookup of the two keys of an ECDH-ES agreement used. The
+// message has the public key and the certificate instead.
+static void remove_agreement_names(xmlNode *encrypted_key) {
+    std::optional<xml::Node> key_info = xml::Node(encrypted_key).find_one_child(xml::DSIG.KeyInfo);
+    if (!key_info.has_value()) {
+        return;
     }
-    if (key_transport == KeyTransportAlgorithm::ECDH_ES) {
-        // The names were for the lookup of the two keys. The message has the public key and
-        // the certificate instead.
-        xml::Node encrypted_key_node(encrypted_key);
-        std::optional<xml::Node> encrypted_key_info =
-            encrypted_key_node.find_one_child(xml::DSIG.KeyInfo);
-        if (encrypted_key_info.has_value()) {
-            std::optional<xml::Node> agreement =
-                encrypted_key_info.value().find_one_child(xml::XENC.AgreementMethod);
-            if (agreement.has_value()) {
-                std::optional<xml::Node> originator =
-                    agreement.value().find_one_child(xml::XENC.OriginatorKeyInfo);
-                std::optional<xml::Node> recipient =
-                    agreement.value().find_one_child(xml::XENC.RecipientKeyInfo);
-                if (originator.has_value()) {
-                    remove_key_names(originator.value().raw);
-                }
-                if (recipient.has_value()) {
-                    remove_key_names(recipient.value().raw);
-                }
-            }
+    std::optional<xml::Node> agreement = key_info.value().find_one_child(xml::XENC.AgreementMethod);
+    if (!agreement.has_value()) {
+        return;
+    }
+    for (const xml::Name &name : {xml::XENC.OriginatorKeyInfo, xml::XENC.RecipientKeyInfo}) {
+        std::optional<xml::Node> party = agreement.value().find_one_child(name);
+        if (party.has_value()) {
+            remove_key_names(party.value().raw);
         }
     }
-    // The document owns `data` now. `(void)` tells that the returned pointer is not used.
-    (void)data_owner.release();
+}
+
+void encrypt_element(const EncryptElement &input) {
+    const DataAlgorithm algorithm = data_algorithm_of(input.data_algorithm);
+    wrap_element(input.element, input.wrapper_name);
+    // After the wrapper has its namespace: the encryption releases the element and its
+    // declarations, so no node outside the element can use them.
+    declare_namespaces_in_scope(input.element);
+
+    // `encrypted` owns the encrypted data until the encryption puts it in the document.
+    EncryptionTemplate encrypted =
+        encryption_template(input.element->doc, algorithm, input.key_transport);
+
+    // The public key of the peer, in a keys manager, encrypts the new random key. The
+    // certificate is for encryption, so it is not filtered as a signing certificate. An
+    // ECDH-ES agreement needs the ephemeral private key beside the public key of the peer.
+    const bool key_agreement = input.key_transport == KeyTransportAlgorithm::ECDH_ES;
+    KeysManager peer_manager = key_agreement
+                                   ? agree_on_key(encrypted.encrypted_key, input.certificate)
+                                   : key_manager_of(input.certificate);
+    EncContext context = encryption_context(peer_manager.get(), algorithm, input.key_transport);
+
+    // xmlSecEncCtxXmlEncrypt puts the encrypted data in the document, in the place of the
+    // element, and releases the element.
+    if (xmlSecEncCtxXmlEncrypt(context.get(), encrypted.data.get(), input.element) < 0) {
+        throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot encrypt the element");
+    }
+    if (key_agreement) {
+        remove_agreement_names(encrypted.encrypted_key);
+    }
+    // The document owns the data now. `(void)` tells that the returned pointer is not used.
+    (void)encrypted.data.release();
 }
