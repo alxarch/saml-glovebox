@@ -66,6 +66,14 @@ static int32_t serve(Mode mode) {
     // The start is done: the descriptor, the keys, the settings and the schema are read.
     // From here the process reads lines that an attacker can write.
     if (process_state().settings.sandbox) {
+        const ProcessState &state = process_state();
+        // The files first: the filter refuses the system calls of Landlock. The process
+        // goes on with no file restriction on a kernel with no Landlock, and
+        // process.describe says so.
+        (void)restrict_files({
+            .read = {state.metadata_directory.value, state.feed_input_directory.value},
+            .write = {state.store_directory.value},
+        });
         restrict_system_calls(mode);
     }
     log_start(metadata_trust_text(process_state().settings.metadata_trust),

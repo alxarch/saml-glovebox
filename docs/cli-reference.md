@@ -237,7 +237,7 @@ Grouped setting names and their CLI forms:
 | `profile` | none | File only. Default profile and exact peer map |
 | `limits.*` | `--limits-...` | Request and parser limits. See `SPECIFICATION.md`, section 11 |
 | `process.max_requests` | `--process-max-requests` | Stop after N requests. 0 is no limit |
-| `process.sandbox` | `--process-sandbox` | Restrict the system calls of the process before the first request. Default `true`. See `SPECIFICATION.md`, section 4.7 |
+| `process.sandbox` | `--process-sandbox` | Restrict the system calls of the process, and its files where the kernel has Landlock, before the first request. Default `true`. See `SPECIFICATION.md`, section 4.7 |
 | `metadata.dir` | `--metadata-dir` | Metadata directory |
 | `metadata.max_age_seconds` | `--metadata-max-age-seconds` | Default 3600; 0 is no limit |
 | `metadata.require_valid_until` | `--metadata-require-valid-until` | Default false |

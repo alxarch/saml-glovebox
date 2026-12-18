@@ -84,7 +84,8 @@
                 "certificates": 8
               },
               "sandbox": {
-                "system_calls": true
+                "system_calls": true,
+                "files": true
               },
               "entity": {
                 "entity_id": "https://proxy.example.org/sp",
@@ -206,7 +207,8 @@
                 "certificates": 8
               },
               "sandbox": {
-                "system_calls": true
+                "system_calls": true,
+                "files": true
               },
               "metadata_dir": "/var/lib/saml-glovebox/metadata",
               "metadata_max_age_seconds": 3600,
@@ -253,7 +255,8 @@
                 "inclusive_prefixes": 64
               },
               "sandbox": {
-                "system_calls": true
+                "system_calls": true,
+                "files": true
               },
               "sources": [
                 {
@@ -310,7 +313,8 @@
                 "inclusive_prefixes": 64
               },
               "sandbox": {
-                "system_calls": true
+                "system_calls": true,
+                "files": true
               },
               "publisher": {
                 "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
@@ -6339,12 +6343,17 @@
         "description": "The restrictions that the process put on itself before the first request (the setting `process.sandbox`).",
         "additionalProperties": false,
         "required": [
-          "system_calls"
+          "system_calls",
+          "files"
         ],
         "properties": {
           "system_calls": {
             "type": "boolean",
             "description": "True if a seccomp filter is on the process: no socket, no new process, no memory that runs as code, and only the system calls of the mode. The modes `sp`, `idp` and `peers` then write only to stdout and stderr. The filter does not restrict the files that the process can read."
+          },
+          "files": {
+            "type": "boolean",
+            "description": "True if a Landlock restriction is on the process: it can open only files beneath its metadata directory (`sp`, `idp`, `peers`), its input folder and its store (`feed`), or its store (`publish`), and it can write only beneath the store. False on a kernel with no Landlock: the process then starts with no file restriction."
           }
         }
       },

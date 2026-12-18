@@ -184,7 +184,8 @@ class PeersModeTest(unittest.TestCase):
         self.assertEqual(code, 0, log)
         info = responses[0]["result"]
         self.assertEqual(info["mode"], "peers")
-        self.assertEqual(info["sandbox"], {"system_calls": True})
+        self.assertIs(info["sandbox"]["system_calls"], True)
+        self.assertIsInstance(info["sandbox"]["files"], bool)
         for member in ["entity", "policy", "replay", "sources", "store_dir"]:
             self.assertNotIn(member, info)
         self.assertIn("metadata_dir", info)
@@ -363,7 +364,8 @@ class FeedModeTest(unittest.TestCase):
         self.assertEqual(code, 0, log)
         info = responses[0]["result"]
         self.assertEqual(info["mode"], "feed")
-        self.assertEqual(info["sandbox"], {"system_calls": True})
+        self.assertIs(info["sandbox"]["system_calls"], True)
+        self.assertIsInstance(info["sandbox"]["files"], bool)
         for member in ["entity", "metadata_dir", "metadata_trust", "policy", "profile"]:
             self.assertNotIn(member, info)
         self.assertEqual(info["input_dir"], os.path.realpath(workspace.input))
@@ -923,7 +925,8 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(code, 0, log)
         info = responses[0]["result"]
         self.assertEqual(info["mode"], "publish")
-        self.assertEqual(info["sandbox"], {"system_calls": True})
+        self.assertIs(info["sandbox"]["system_calls"], True)
+        self.assertIsInstance(info["sandbox"]["files"], bool)
         for member in ["entity", "metadata_dir", "sources", "input_dir", "profile"]:
             self.assertNotIn(member, info)
         self.assertEqual(info["store_dir"], os.path.realpath(workspace.cas))

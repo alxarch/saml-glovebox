@@ -1,5 +1,9 @@
-// The restriction of the system calls of the process. SPECIFICATION.md, section 4.7.
+// The restriction of the files and the system calls of the process. SPECIFICATION.md,
+// section 4.7.
 #pragma once
+
+#include <cstdint>
+#include <vector>
 
 #include "mode.hpp"
 
@@ -22,3 +26,26 @@ void restrict_system_calls(Mode mode);
 
 // True after restrict_system_calls: the filter is on the process.
 bool system_calls_restricted();
+
+// The open folders that the process can use after restrict_files. -1 is no folder.
+struct SandboxFolders {
+    // Folders where the process reads files.
+    std::vector<int32_t> read;
+    // Folders where the process also makes, writes, renames and removes files.
+    std::vector<int32_t> write;
+};
+
+// Restricts the files of the process to the files beneath `folders`, with Landlock. A
+// different file cannot be opened, made, renamed or removed: the call gives EACCES. The
+// process calls it one time, before restrict_system_calls.
+//
+// The restriction is on the thread that calls it and on each thread that this thread
+// starts later.
+//
+// Returns false, with no restriction, if the kernel has no Landlock or refuses a step.
+// A version of Landlock that cannot permit a rename between two directories (ABI 1) is
+// not sufficient for `folders.write`.
+bool restrict_files(const SandboxFolders &folders);
+
+// True after restrict_files returned true.
+bool files_restricted();

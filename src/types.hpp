@@ -731,6 +731,8 @@ struct ProcessInfo {
     std::vector<LibraryInfo> libraries;
     // True if the system call filter of process.sandbox is on the process.
     bool sandbox_system_calls = false;
+    // True if the Landlock file restriction of process.sandbox is on the process.
+    bool sandbox_files = false;
     // The limit settings that the column of the mode has (settings.cpp), with their values.
     std::vector<std::pair<std::string, int64_t>> setting_limits;
 

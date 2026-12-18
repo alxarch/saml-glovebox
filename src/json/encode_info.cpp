@@ -201,6 +201,7 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
     put_value(doc, result, "limits", limits_value(doc, info));
     yyjson_mut_val *sandbox = yyjson_mut_obj(doc);
     put_bool(doc, sandbox, "system_calls", info.sandbox_system_calls);
+    put_bool(doc, sandbox, "files", info.sandbox_files);
     put_value(doc, result, "sandbox", sandbox);
     if (info.mode == "feed") {
         put_value(doc, result, "sources", feed_sources_value(doc, info.feed_sources));
