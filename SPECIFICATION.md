@@ -896,12 +896,16 @@ between "bad padding" and "bad content" can decrypt data.
   `EncryptedAttribute` that no verified signature covers is not decrypted: it cannot
   have a signature of its own. The limits do not tell the cases apart: the signature
   and the private key operations of each key count before the decryption.
-- Not closed: a part of a signed assertion that its signature does not cover. The
+- Data of AES-CBC or 3DES-CBC that no verified signature covers is not decrypted, and
+  it uses no private key operation. These algorithms do not protect the integrity of
+  the data. A signature of the decrypted assertion does not cover all of it: the
   process removes the `ds:KeyInfo` of a signature and does not read it, and the
-  canonical form has no comments. Changed data that changes only such a part still has
-  a verified signature, and the answer is then different from the answer for data that
-  is not XML. This is possible only for data with no integrity protection (AES-CBC and
-  3DES-CBC) that no verified signature covers. `decryption.signed_only` closes it.
+  canonical form has no comments. Changed data that changes only such a part would
+  still have a verified signature, and its answer would be different from the answer
+  for data that is not XML. Data of AES-GCM cannot be changed with no key, so it is
+  decrypted with no signature around it. An identity provider that signs only the
+  assertion must thus encrypt with AES-GCM, or sign the response too. No setting
+  permits the CBC case.
 - Not closed: time. Data that is XML takes more time to examine than data that is not,
   and a signature takes more time again. The time limit of a request and the small size
   of the data make this difference hard to measure from outside.
@@ -1191,7 +1195,9 @@ Deliberately not representable:
   enabled.
 - Default encryption: AES-256-GCM for the data, RSA-OAEP with MGF1 and SHA-1 for the key
   (the form that most service providers can read). `response.encryption_algorithm` in the
-  settings selects AES with 128 or 256 bits, GCM or CBC. `response.key_transport` selects
+  settings selects AES with 128 or 256 bits, GCM or CBC. With CBC, use
+  `response.signing=both`: a service provider with the rule of section 6.7 does not
+  decrypt CBC data that no signature covers. `response.key_transport` selects
   the key transport: `rsa-oaep-mgf1p` (the default) or `rsa-oaep-sha256`, the eIDAS form
   `xmlenc11#rsa-oaep` with SHA-256 and MGF1-SHA256, or `ecdh-es`, the eIDAS key agreement.
   The RSA-OAEP form needs an RSA encryption certificate of 3072 bits at least. The ECDH-ES

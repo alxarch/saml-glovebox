@@ -338,6 +338,30 @@ static std::optional<int64_t> key_wrap_bits(KeyWrapMethod method) {
     return std::nullopt;
 }
 
+// True if the algorithm of the encrypted data protects its integrity: AES-GCM. Data of a
+// CBC algorithm can be changed with no key, and the plain text changes with it.
+static bool data_has_integrity(xml::Node data) {
+    std::optional<xml::Node> method = data.find_one_child(xml::XENC.EncryptionMethod);
+    if (!method.has_value()) {
+        return false;
+    }
+    std::optional<EncryptionMethod> encryption =
+        encryption_method_from_uri(method.value().attr("Algorithm").value_or(""));
+    // The compiler stops if a method has no `case` here.
+    switch (encryption.value_or(EncryptionMethod::TRIPLE_DES_CBC)) {
+    case EncryptionMethod::AES128_GCM:
+    case EncryptionMethod::AES192_GCM:
+    case EncryptionMethod::AES256_GCM:
+        return true;
+    case EncryptionMethod::AES128_CBC:
+    case EncryptionMethod::AES192_CBC:
+    case EncryptionMethod::AES256_CBC:
+    case EncryptionMethod::TRIPLE_DES_CBC:
+        return false;
+    }
+    return false;
+}
+
 // True if the content of an eIDAS transport uses AES-GCM with 128 or 256 bits, as the
 // eIDAS profile requires, and each ECDH key wrap matches the size of that key.
 static bool eidas_content_permitted(xml::Node data, const std::vector<KeyWrapMethod> &key_wraps) {
@@ -954,6 +978,12 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     // The element is examined one time, before xmlsec gets it.
     EncryptedShape shape;
     if (!encrypted_permitted(original.value(), rules.profile, shape)) {
+        return false;
+    }
+    // An attacker can change CBC data that no verified signature covers, and the answers
+    // for the changed plain text can tell what it is (SPECIFICATION.md, section 6.7). It
+    // is not decrypted, with no private key operation.
+    if (rules.unauthenticated && !data_has_integrity(data)) {
         return false;
     }
 
