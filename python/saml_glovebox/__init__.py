@@ -1,28 +1,32 @@
 """The Python SDK of saml-glovebox: the client of its JSON-RPC interface.
 
-`transport` sends JSON-RPC requests to saml-glovebox processes, `client` has one typed function for
-each method of saml-glovebox, and `models` has the parameters and the results as Python types.
+`transport` sends JSON-RPC requests to saml-glovebox processes, `client` has one typed client for
+each role mode of saml-glovebox, and `models` has the parameters and the results as Python types.
 """
 
 from .client import (
     ConditionFailed,
     Deadline,
-    GloveboxClient,
+    FeedClient,
     GloveboxError,
     GloveboxRefusal,
     GloveboxUnavailable,
+    IdpClient,
     InternalError,
     InvalidRequest,
     IssuerRefused,
     LimitExceeded,
     MalformedMessage,
     MetadataUnusable,
+    PeersClient,
+    PublishClient,
     ReplayGuard,
     ReplayProtectedClient,
     ReplayProtectedResponse,
     ReplayRefused,
     ReplayUnavailable,
     SignatureRefused,
+    SpClient,
     UnexpectedResult,
     Unsupported,
     UsageError,
@@ -32,6 +36,8 @@ from .transport import NoReply, NoSlot, ProcessTransport, RpcError, RpcTransport
 __all__ = [
     "ConditionFailed",
     "Deadline",
+    "FeedClient",
+    "IdpClient",
     "InternalError",
     "InvalidRequest",
     "IssuerRefused",
@@ -40,7 +46,9 @@ __all__ = [
     "MetadataUnusable",
     "NoReply",
     "NoSlot",
+    "PeersClient",
     "ProcessTransport",
+    "PublishClient",
     "ReplayGuard",
     "ReplayProtectedClient",
     "ReplayProtectedResponse",
@@ -48,11 +56,11 @@ __all__ = [
     "ReplayUnavailable",
     "RpcError",
     "RpcTransport",
-    "GloveboxClient",
     "GloveboxError",
     "GloveboxRefusal",
     "GloveboxUnavailable",
     "SignatureRefused",
+    "SpClient",
     "UnexpectedResult",
     "Unsupported",
     "UsageError",
