@@ -3,6 +3,7 @@
 import concurrent.futures
 import logging
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -145,7 +146,7 @@ def test_partial_reply(standin):
 @pytest.mark.parametrize(
     "status, level, text",
     [
-        (133, logging.ERROR, "Fil-C safety stop"),
+        (133, logging.ERROR, "an exception that no code catches"),
         (1, logging.WARNING, "(status 1)"),
     ],
 )
@@ -158,6 +159,18 @@ def test_exit_status_is_logged(standin, caplog, status, level, text):
     assert text in record.getMessage()
     assert "in crash" in record.getMessage()
     assert record.saml_glovebox_status == status
+
+
+def test_a_fil_c_safety_stop_is_logged(standin, caplog):
+    # A Fil-C safety stop is the signal SIGTRAP, not the exit status 133.
+    with caplog.at_level(logging.WARNING, logger="saml-glovebox.test"):
+        with pytest.raises(NoReply, match="Fil-C safety stop"):
+            standin.call("trap")
+    (record,) = [r for r in caplog.records if "saml-glovebox stopped" in r.getMessage()]
+    assert record.levelno == logging.ERROR
+    assert "Fil-C safety stop" in record.getMessage()
+    assert record.saml_glovebox_status == -signal.SIGTRAP
+    assert len(standin.starts()) == 1
 
 
 def test_a_request_that_stops_the_process_is_not_sent_again(standin):

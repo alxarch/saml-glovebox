@@ -53,8 +53,9 @@ For each request:
 - Start the timer when the request line is sent.
 - If no complete response arrives before the timer ends, send SIGKILL to the
   process group and report the request as failed.
-- Report a process exit with status 1 (I/O failure) or status 133 (Fil-C safety stop
-  or uncaught exception) as a failed request, then start a new process.
+- Report a process exit with status 1 (I/O failure) or status 133 (uncaught exception),
+  or a process that SIGTRAP stopped (Fil-C safety stop; a shell shows status 133), as a
+  failed request, then start a new process.
 - Do not parse a partial stdout line as a response.
 - A response with an ID that is not the request ID is a protocol error. Stop the
   process.

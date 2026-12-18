@@ -307,11 +307,14 @@ their time values in the request and keep no hidden clock.
 
 ### 4.4 How the caller detects a dead or stuck process
 
-- Dead: stdout gives end-of-file, or the process has an exit status. Status 133 is a
-  Fil-C safety error or an exception that no code catches. Status 1 is an I/O failure:
-  stdout is closed, or stdin could not be read. The caller reports an error for the
-  request in progress and starts a new process. The caller does not send the same message
-  again automatically.
+- Dead: stdout gives end-of-file, or the process has an exit status, or a signal stopped
+  it. A Fil-C safety error stops the process with the signal SIGTRAP (signal 5). The
+  process then has no exit status: a shell shows 133 (128 + 5), and a caller that starts
+  the process itself gets the signal (`WTERMSIG` of `waitpid`; return code -5 in Python).
+  The process cannot catch a safety error. Status 133 is an exception that no code
+  catches. Status 1 is an I/O failure: stdout is closed, or stdin could not be read. The
+  caller reports an error for the request in progress and starts a new process. The caller
+  does not send the same message again automatically.
 - Stuck: the caller has a timer for each request, from `limits.request_ms` in
   `process.describe` or from its own setting (section 4.3). When the timer is over, the caller
   sends SIGKILL to the process group, reports an error for the request and starts a new
@@ -2507,7 +2510,7 @@ No mode opens a socket. No input can make the executable use the network.
 
 ### 14.3 What an attacker can still do
 
-- Stop one process with a message that causes a memory error in a library (status 133) or
+- Stop one process with a message that causes a memory error in a library (SIGTRAP) or
   that makes the caller kill it at the time limit. The cost for the service is one new
   process. The log has the event. Many such messages are a denial of service that the
   ingress must limit by rate.
@@ -2564,7 +2567,7 @@ the release build the `test` target, and take the executable only after it passe
 | Key directories | `test/test_key_files.py`, `KeyDirectoryTest`, and `src/testing/key_tests.cpp` for the grammar of the name: a certificate or a public key under a key name, a name whose hash is not the hash of the key, each name that is not a key name, the names that start with `..`, a link that resolves outside the directory, an empty active directory, a path that is not a directory, an empty or absent retired directory, the rules of a retired directory, a retired key that is an active key, the removed `--key` and `--retired-key`, and the directories in the settings file. The active keys pair with the certificates of the descriptor (`KeyPairingTest`, `SigningKeyTest`, `test_decrypt.py`) |
 | Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for the setting and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
-| Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops with status 133, a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
+| Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops (status 133, or SIGTRAP for a Fil-C safety error), a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
 | Publication | `test/test_publication_methods.py` covers the mode allowlists, discovery, `feed.verify`, `descriptor.sign`, CAS layout, refusals, signing inputs and reuse. `python/tests/test_saml_glovebox_publication.py` covers the artifact module and the three host scripts: fetch, keyless verification, release reuse, pruning and image normalization |
 | PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; CI runs it in the job `postgres` |
 
