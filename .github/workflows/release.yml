@@ -105,7 +105,7 @@ jobs:
           if-no-files-found: error
 
   # The PostgreSQL replay tests. The test image and PostgreSQL run in containers on
-  # one Docker network, as in the README.
+  # one Docker network, as in the README. They test the executable that the release has.
   postgres:
     needs: [tag, build]
     if: needs.tag.outputs.tag != ''
@@ -115,10 +115,15 @@ jobs:
       VERSION: ${{ needs.tag.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: saml-glovebox-arm64
+          path: bin
       - name: Test PostgreSQL 16, 17 and 18
         env:
           # The Docker daemon runs on the arm64 host.
           DOCKER_PLATFORM: linux/arm64
+          TEST_POSTGRES_EXECUTABLE: bin/saml_glovebox_${{ needs.tag.outputs.version }}_linux_arm64
         run: tools/test-postgres.sh
 
   # The tests of the Python SDK, with the executable of the job `build`.

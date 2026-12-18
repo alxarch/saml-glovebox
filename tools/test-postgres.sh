@@ -3,6 +3,10 @@
 # version. The test images and PostgreSQL containers share a Docker network, as in the
 # README: test-postgres tests the SQL layer and test-python-postgres tests the Python SDK
 # guard against it.
+#
+# TEST_POSTGRES_EXECUTABLE is the path, from the root of the repository, of an executable for the
+# platform of the images: the images get that file and nothing is compiled. Without it, they get an
+# executable that the Dockerfile builds from the source.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -24,7 +28,11 @@ if [[ -n "${VERSION:-}" ]]; then
   build+=(--build-arg "VERSION=$VERSION")
 fi
 
+context=""
 cleanup() {
+  if [[ -n "$context" ]]; then
+    rm -rf "$context"
+  fi
   for version in $versions; do
     name="${prefix}-${version}"
     docker rm -f "$name" >/dev/null 2>&1 || true
@@ -38,6 +46,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
+
+# A build context with the name of a stage replaces that stage: here, the stage `build`.
+# An artifact of GitHub Actions has no execute permission.
+if [[ -n "${TEST_POSTGRES_EXECUTABLE:-}" ]]; then
+  context="$(mktemp -d)"
+  mkdir -p "$context/project/build"
+  cp "$TEST_POSTGRES_EXECUTABLE" "$context/project/build/saml-glovebox"
+  chmod 755 "$context/project/build/saml-glovebox"
+  build+=(--build-context "build=$context")
+fi
 
 "${build[@]}" --target test-postgres -t "$image" .
 "${build[@]}" --target test-python-postgres -t "$python_image" .
