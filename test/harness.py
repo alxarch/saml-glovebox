@@ -85,6 +85,7 @@ REASONS = {
     -32005: "condition",
     -32006: "issuer",
     -32007: "unsupported",
+    -32008: "status",
 }
 
 

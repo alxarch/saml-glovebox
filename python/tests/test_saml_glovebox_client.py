@@ -25,6 +25,7 @@ from saml_glovebox.client import (
     InvalidRequest,
     IssuerRefused,
     LimitExceeded,
+    LoginFailed,
     MalformedMessage,
     MetadataUnusable,
     PeersClient,
@@ -1177,6 +1178,7 @@ def test_descriptor_sign_has_no_signature_method():
         (-32005, ConditionFailed, "condition"),
         (-32006, IssuerRefused, "issuer"),
         (-32007, Unsupported, "unsupported"),
+        (-32008, LoginFailed, "status"),
     ],
 )
 def test_error_classes(code, cls, reason):
@@ -1199,6 +1201,27 @@ def test_error_classes(code, cls, reason):
         "text",
     )
     assert error.value.data == data
+
+
+def test_a_failed_login_is_an_exception_with_the_signed_status():
+    status = {"code": "urn:oasis:names:tc:SAML:2.0:status:Responder", "sub_codes": []}
+    data = {
+        "reason": "status",
+        "detail": "not_success",
+        "signed": True,
+        "status": status,
+        "not_decrypted": 0,
+    }
+    client, _ = client_with(RpcError(-32008, "the response is not a success", data))
+    with pytest.raises(LoginFailed) as error:
+        client.verify_response(message=POST, require=UNSOLICITED)
+    assert (error.value.signed, error.value.status) == (True, status)
+    # With no signature on the root, the exception has no status, also if the data has one.
+    data = {"reason": "status", "detail": "not_success", "signed": False}
+    client, _ = client_with(RpcError(-32008, "text", {**data, "status": status}))
+    with pytest.raises(LoginFailed) as error:
+        client.verify_response(message=POST, require=UNSOLICITED)
+    assert (error.value.signed, error.value.status) == (False, None)
 
 
 def test_metadata_missing_has_the_path():

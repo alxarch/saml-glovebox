@@ -116,10 +116,10 @@ class ReplayResultTest(ResponseTestCase):
             status=requester,
             signature=signature_template("_r1"),
         )
-        result = self.result(sign(document, self.idp, "_r1"))
-        self.assertEqual(result["assertions"], [])
-        self.assertEqual(result["replay"], [])
-        self.assertEqual(result["replay_contract"], POSTGRES_CONTRACT)
+        # The response is the error `status`: no result, and so no entry to reserve.
+        response = self.verify(sign(document, self.idp, "_r1"))
+        self.assertEqual(response["error"]["code"], -32008, response)
+        self.assertNotIn("replay", json.dumps(response))
 
     def test_more_than_256_accepted_assertions_is_a_limit(self):
         assertions = "".join(

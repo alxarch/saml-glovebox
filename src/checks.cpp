@@ -255,10 +255,21 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
     profiles::check_authn_context(message.profile, message, requirement);
     profiles::check_required_attributes(message.profile, message, requirement);
 
-    // A response that is not a success has no assertions in the result: no more checks.
+    // A response that is not a success is not a result: a result is a login. The caller
+    // gets the status in the error, if a verified signature covers it. The checks above
+    // are done, so the error says that the identity provider answered this request.
     std::vector<CheckedAssertion> checked;
     if (status_code(root) != STATUS_SUCCESS) {
-        return checked;
+        StatusErrorData data = {.root_signed = message.root_signed,
+                                .not_decrypted = message.not_decrypted};
+        if (message.root_signed) {
+            Status status =
+                Status::from_element(root.expect_one_child(xml::SAMLP.Status, ErrorDetail::STATUS));
+            data.code = std::move(status.code);
+            data.sub_codes = std::move(status.sub_codes);
+            data.message = std::move(status.message);
+        }
+        throw status_error(std::move(data), "the response is not a success");
     }
 
     std::vector<xml::Node> assertions = top_assertions(message);

@@ -199,7 +199,8 @@ std::string write_error_response(const std::string &id, const Refusal &refusal) 
     yyjson_mut_doc *doc = document.get();
 
     // The member `data` of an error. A member of the kind of the error is only there if it
-    // is not empty. The order is: reason, detail, rule, cause, check, entity, path.
+    // is not empty. The order is: reason, detail, rule, cause, check, entity, path, signed,
+    // status, not_decrypted.
     yyjson_mut_val *data = yyjson_mut_obj(doc);
     put_text(doc, data, "reason", error_reason_text(refusal.reason));
     put_text(doc, data, "detail", refusal_detail_text(refusal.detail));
@@ -213,6 +214,17 @@ std::string write_error_response(const std::string &id, const Refusal &refusal) 
         put_text(doc, data, "check", condition_check_text(condition->check));
     } else if (const IssuerErrorData *issuer = std::get_if<IssuerErrorData>(&refusal.data)) {
         put_unless_empty(doc, data, "entity", issuer->entity);
+    } else if (const StatusErrorData *status = std::get_if<StatusErrorData>(&refusal.data)) {
+        // `status` is there only with a signature on the root: see StatusErrorData.
+        put_bool(doc, data, "signed", status->root_signed);
+        if (status->root_signed) {
+            yyjson_mut_val *value = yyjson_mut_obj(doc);
+            put_text(doc, value, "code", status->code);
+            put_texts(doc, value, "sub_codes", status->sub_codes);
+            put_optional_text(doc, value, "message", status->message);
+            put_value(doc, data, "status", value);
+        }
+        put_integer(doc, data, "not_decrypted", status->not_decrypted);
     }
 
     yyjson_mut_val *error = yyjson_mut_obj(doc);

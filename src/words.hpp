@@ -235,6 +235,7 @@ enum class ErrorReason {
     METHOD_NOT_FOUND,
     PARSE_ERROR,
     SIGNATURE,
+    STATUS,
     UNSUPPORTED,
 };
 
@@ -252,6 +253,7 @@ enum class ErrorCode : int32_t {
     PARSE_ERROR = -32700,
     SIGNATURE = -32003,
     UNSUPPORTED = -32007,
+    STATUS = -32008,
 };
 
 // Why a metadata file of a peer cannot be used. SPECIFICATION.md, section 9.7.
@@ -448,6 +450,7 @@ enum class ErrorDetail {
     NOT_JSON,
     NOT_PERMITTED,
     NOT_SIGNED,
+    NOT_SUCCESS,
     NOT_VERIFIED,
     NOT_XML,
     NUMBER,

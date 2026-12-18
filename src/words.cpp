@@ -390,6 +390,8 @@ std::string_view error_reason_text(ErrorReason value) {
         return "parse_error";
     case ErrorReason::SIGNATURE:
         return "signature";
+    case ErrorReason::STATUS:
+        return "status";
     case ErrorReason::UNSUPPORTED:
         return "unsupported";
     }
@@ -780,6 +782,8 @@ std::string_view error_detail_text(ErrorDetail value) {
         return "not_permitted";
     case ErrorDetail::NOT_SIGNED:
         return "not_signed";
+    case ErrorDetail::NOT_SUCCESS:
+        return "not_success";
     case ErrorDetail::NOT_VERIFIED:
         return "not_verified";
     case ErrorDetail::NOT_XML:
@@ -926,6 +930,8 @@ ErrorCode error_code(ErrorReason reason) {
         return ErrorCode::ISSUER;
     case ErrorReason::UNSUPPORTED:
         return ErrorCode::UNSUPPORTED;
+    case ErrorReason::STATUS:
+        return ErrorCode::STATUS;
     }
     return ErrorCode::INTERNAL_ERROR;
 }

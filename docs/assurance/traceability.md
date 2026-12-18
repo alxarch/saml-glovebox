@@ -101,7 +101,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | --- | --- |
 | Root type, version, issuer, one issuer for all signatures | `test_response.py`; `test_requests.py`; `test_advisories.py`, `ConditionTest` |
 | Destination and `InResponseTo` | `test_response.py`; `test_requests.py`; `test_advisories.py` |
-| Status and no assertion after a non-success status | `test_response.py`; `test_create.py` |
+| A non-success status is the error `status`, with the status only under a root signature | `test_response.py`; `test_create.py` |
 | Replay key and expiry in each accepted assertion; the contract of the gate function | `test_replay.py`, `ReplayResultTest`; `test_response.py`, `ContentTest.test_result_has_the_replay_key_and_expiry` |
 | The embedded DDL, its SHA-256, `saml-glovebox sql migrations`, `saml-glovebox sql schema-version`, and the SQL validation text | `test_replay.py`, `MigrationsTest` |
 | The DDL and function on a real PostgreSQL 16, 17 and 18: atomicity, `P0001`, `22023`/`54000`, exact expiry, namespace isolation, privileges, and concurrent separate processes | `test/postgres/test_replay_postgres.py`, `MigrationsTest`/`ReplayPostgresTest`; CI job `postgres` |

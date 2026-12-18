@@ -1530,14 +1530,10 @@ class ResponseCreateTest(IdpTestCase):
         result = self.result({"status": status}, "--response-signing", "assertions")
         document = base64.b64decode(result["encoded"])
         self.assertTrue(xmlsec1_verifies(self.main, document, "Response"))
-        verified = self.verify(result)
-        self.assertIn("result", verified, verified)
-        self.assertEqual(
-            [item["element"] for item in verified["result"]["signatures"]],
-            [saml.RESPONSE_NAME],
-        )
-        self.assertEqual(verified["result"]["signed_response"]["status"], status)
-        self.assertEqual(verified["result"]["assertions"], [])
+        # The service provider gets the error `status` with the signed status.
+        data = self.verify(result)["error"]["data"]
+        self.assertEqual((data["reason"], data["signed"]), ("status", True))
+        self.assertEqual(data["status"], {**status, "sub_codes": []})
 
     def test_error_response(self):
         status = {
@@ -1548,9 +1544,9 @@ class ResponseCreateTest(IdpTestCase):
         result = self.result({"status": status})
         self.assertEqual(result["assertion_ids"], [])
         self.assertFalse(result["encrypted"])
-        verified = self.verify(result)["result"]
-        self.assertEqual(verified["signed_response"]["status"], status)
-        self.assertEqual(verified["assertions"], [])
+        data = self.verify(result)["error"]["data"]
+        self.assertEqual((data["reason"], data["signed"]), ("status", True))
+        self.assertEqual(data["status"], status)
 
     def test_context_cannot_have_a_class_and_a_declaration(self):
         assertion = json.loads(json.dumps(ASSERTION))

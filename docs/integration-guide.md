@@ -88,7 +88,11 @@ Both modes accept the optional strict-profile members `force_authn_since`,
 `authn_context` and `required_attributes`. Absence means no check. See
 `docs/profiles.md` and `SPECIFICATION.md`, section 5.
 
-5. The result has only data that a verified signature covers. A response with no
+5. A result is a login: it has one assertion or more. A response of the identity provider
+   that reports a failure is the error `status` (-32008), and never a result. With
+   `data.signed: true` the caller can use `data.status`, for example to answer
+   `NoPassive`; with `data.signed: false` it has no status that it can trust.
+   The result has only data that a verified signature covers. A response with no
    signed root has no `signed_response`. Its signed assertions are in `assertions`.
    Use only `response.verify` results for a login. `authn_request.decode` returns
    an unsigned shape with no identity field.
@@ -151,6 +155,7 @@ show `message` to an end user.
 | -32005 | `condition` | Refuse. A SAML check failed; `data.check` names it |
 | -32006 | `issuer` | Refuse. The issuer rules failed |
 | -32007 | `unsupported` | Refuse. The message type, binding or version is not supported |
+| -32008 | `status` | No login. The response is good and the identity provider reports a failure. With `data.signed: true`, `data.status` has its status code |
 
 For every refusal of a message, show the same page to the user. A different page for
 a bad signature and a bad padding helps an attacker. Log the detail for the
@@ -161,7 +166,7 @@ operator.
 `response.verify` does not keep state and does not detect replay. It returns a
 `replay` list with one entry for each accepted assertion. Each entry has a SHA-256
 key and the earliest expiry as a millisecond time, including the clock skew. A
-non-success response has an empty list.
+non-success response is the error `status` and has no entry.
 
 The gate reserves every entry in the transaction that accepts the login. Install the
 SQL with `saml-glovebox sql migrations` and call

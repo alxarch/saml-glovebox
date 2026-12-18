@@ -89,6 +89,7 @@ TEST_CASE("refusal contract") {
         {ErrorReason::METHOD_NOT_FOUND, ErrorCode::METHOD_NOT_FOUND, "method_not_found"},
         {ErrorReason::PARSE_ERROR, ErrorCode::PARSE_ERROR, "parse_error"},
         {ErrorReason::SIGNATURE, ErrorCode::SIGNATURE, "signature"},
+        {ErrorReason::STATUS, ErrorCode::STATUS, "status"},
         {ErrorReason::UNSUPPORTED, ErrorCode::UNSUPPORTED, "unsupported"},
     };
 
@@ -298,6 +299,7 @@ TEST_CASE("refusal contract") {
         {ErrorDetail::NOT_JSON, "not_json"},
         {ErrorDetail::NOT_PERMITTED, "not_permitted"},
         {ErrorDetail::NOT_SIGNED, "not_signed"},
+        {ErrorDetail::NOT_SUCCESS, "not_success"},
         {ErrorDetail::NOT_VERIFIED, "not_verified"},
         {ErrorDetail::NOT_XML, "not_xml"},
         {ErrorDetail::NO_ASSERTION, "no_assertion"},

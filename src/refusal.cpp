@@ -116,6 +116,15 @@ Refusal metadata_error(MetadataErrorData data, std::optional<ErrorRule> rule, st
     return refusal;
 }
 
+Refusal status_error(StatusErrorData data, std::string message) {
+    return {
+        .reason = ErrorReason::STATUS,
+        .detail = ErrorDetail::NOT_SUCCESS,
+        .message = std::move(message),
+        .data = std::move(data),
+    };
+}
+
 Refusal issuer_error(ErrorDetail detail, std::string entity, std::string message) {
     return {
         .reason = ErrorReason::ISSUER,
