@@ -472,7 +472,7 @@ def encrypted(element, name="EncryptedAssertion"):
     return f"<saml:{name}>{element}</saml:{name}>"
 
 
-def encrypt(document, key, node_id, data=AES128_CBC, transport=RSA_OAEP):
+def encrypt(document, key, node_id, data=AES128_GCM, transport=RSA_OAEP):
     """Encrypts the element with the ID `node_id` for the certificate of `key`. Returns text.
 
     The element is replaced by an xenc:EncryptedData with one xenc:EncryptedKey in its
@@ -516,7 +516,7 @@ def encrypt(document, key, node_id, data=AES128_CBC, transport=RSA_OAEP):
     return output
 
 
-def encrypt_bytes(plain, key, data=AES128_CBC, transport=RSA_OAEP):
+def encrypt_bytes(plain, key, data=AES128_GCM, transport=RSA_OAEP):
     """An xenc:EncryptedData of type Element with the bytes `plain`, for `key`. Returns text.
 
     The bytes can be any data, also data that is not XML: a test of the answer for each

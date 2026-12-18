@@ -1052,10 +1052,19 @@ class EncryptionTest(AdvisorySignatureCase):
         RSA PKCS#1 v1.5). Each changed message must give the answer of a message for a
         different recipient.
         """
-        for transport in [saml.RSA_OAEP, saml.RSA_1_5]:
-            document = self.encrypted_response(transport=transport)
+        # CBC data with no signature around it is not decrypted, so each answer is the
+        # same with no decryption. GCM data is decrypted, and the tag refuses a change.
+        cases = [
+            (transport, data)
+            for transport in [saml.RSA_OAEP, saml.RSA_1_5]
+            for data in [saml.AES128_GCM, saml.AES128_CBC]
+        ]
+        for transport, data in cases:
+            document = self.encrypted_response(transport=transport, data=data)
             expected = self.outcome(
-                self.encrypted_response(recipient=self.other, transport=transport)
+                self.encrypted_response(
+                    recipient=self.other, transport=transport, data=data
+                )
             )
             values = re.findall(
                 r"<xenc:CipherValue>(.*?)</xenc:CipherValue>", document, flags=re.S
@@ -1120,7 +1129,22 @@ class EncryptionTest(AdvisorySignatureCase):
         0 the library used an index of -1 and stopped. The attacker needs only the
         public key of the service provider to make such data.
         """
-        expected = self.outcome(self.handmade_response(self.other, b"\x00" * 32))
+        # The process decrypts CBC data only under a verified signature: the signature of
+        # the root makes it read the padding. With no such signature it does not decrypt.
+        for signed_root in [True, False]:
+            self.padding_cases(signed_root)
+        # The handmade data is correct: with correct padding, the process decrypts it
+        # under a verified signature of the root.
+        plain = assertion("_a1").encode()
+        plain += b" " * (15 - len(plain) % 16)
+        document = self.handmade_response(self.main, plain + b"\x01", signed_root=True)
+        # The checks read the decrypted assertion: it has no audience.
+        self.assertEqual(verify(document)["error"]["data"]["check"], "audience")
+
+    def padding_cases(self, signed_root):
+        expected = self.outcome(
+            self.handmade_response(self.other, b"\x00" * 32, signed_root=signed_root)
+        )
         block = b"<a/>" + b" " * 11
         cases = [
             b"\x00" * 32,
@@ -1134,25 +1158,19 @@ class EncryptionTest(AdvisorySignatureCase):
         ]
         for plain in cases:
             self.assertEqual(
-                self.outcome(self.handmade_response(self.main, plain)),
+                self.outcome(
+                    self.handmade_response(self.main, plain, signed_root=signed_root)
+                ),
                 expected,
-                plain,
+                (plain, signed_root),
             )
         # An initialization vector that is too short, and no data after it.
         document = self.handmade_response(
-            self.main, b"", initialization_vector=b"\x01" * 8
+            self.main,
+            b"",
+            initialization_vector=b"\x01" * 8,
+            signed_root=signed_root,
         )
-        self.assertEqual(self.outcome(document), expected)
-        # The handmade data is correct: with correct padding, the process decrypts it
-        # under a verified signature of the root.
-        plain = assertion("_a1").encode()
-        plain += b" " * (15 - len(plain) % 16)
-        document = self.handmade_response(self.main, plain + b"\x01", signed_root=True)
-        # The checks read the decrypted assertion: it has no audience.
-        self.assertEqual(verify(document)["error"]["data"]["check"], "audience")
-        # With no signature that covers it, an assertion with no signature of its own has
-        # the answer of bad padding: the answer does not tell that the data was XML.
-        document = self.handmade_response(self.main, plain + b"\x01")
         self.assertEqual(self.outcome(document), expected)
 
 

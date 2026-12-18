@@ -113,10 +113,33 @@ class DecryptTest(DecryptTestCase):
             (saml.AES256_GCM, saml.RSA_OAEP),
         ]:
             with self.subTest(data=data, transport=transport):
-                result = self.result(
-                    self.encrypted_response(data=data, transport=transport)
+                # A signature of the root covers the encrypted data.
+                document = login_response(
+                    encrypted(login_assertion("_a1")),
+                    signature=signature_template("_r1"),
                 )
+                document = encrypt(
+                    document, self.main, "_a1", data=data, transport=transport
+                )
+                result = self.result(sign(document, self.idp, "_r1"))
                 self.assertEqual(len(result["assertions"]), 1)
+                self.assertTrue(result["assertions"][0]["encrypted"])
+
+    def test_cbc_data_with_no_signature_around_it_is_not_decrypted(self):
+        # CBC data can be changed with no key. The signature of the assertion in it does
+        # not cover all of the plain text, so only a signature around the data permits
+        # the decryption. The answer is the one of data for a different recipient.
+        for data in [saml.AES128_CBC, saml.AES256_CBC, saml.TRIPLE_DES]:
+            with self.subTest(data=data):
+                answer = self.verify(self.encrypted_response(data=data))
+                check_error(self, answer, -32003, "not_signed", 1)
+                other = self.verify(
+                    self.encrypted_response(recipient=self.other, data=data)
+                )
+                self.assertEqual(answer["error"], other["error"])
+        # The same assertion in AES-GCM data is a login.
+        result = self.result(self.encrypted_response(data=saml.AES128_GCM))
+        self.assertEqual(len(result["assertions"]), 1)
 
     def test_mgf_that_is_not_permitted(self):
         document = self.encrypted_response()
@@ -404,7 +427,7 @@ class EncryptedShapeTest(DecryptTestCase):
 
     def test_algorithm_that_is_not_permitted(self):
         self.assert_not_decrypted(
-            self.document.replace("xmlenc#aes128-cbc", "xmlenc#aes128-ecb")
+            self.document.replace("xmlenc11#aes128-gcm", "xmlenc#aes128-ecb")
         )
         self.assert_not_decrypted(
             self.document.replace("xmlenc#rsa-oaep-mgf1p", "xmlenc#rsa-other")

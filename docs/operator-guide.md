@@ -186,6 +186,11 @@ decision. See `docs/integration-guide.md` and `docs/assumptions-of-use.md`.
   certificate and put its key file in the active key directory. Publish the new
   metadata. Wait until peers have the new metadata. Move the new certificate to the
   first position. Wait. Remove the old certificate and its key file.
+- **Encrypted assertions of an identity provider**: the process decrypts AES-CBC and
+  3DES-CBC data only under a verified signature, which is the signature of the
+  response. An identity provider that signs only the assertion must encrypt with
+  AES-GCM or sign the response too. Otherwise the login is refused with
+  `signature`/`not_signed`. See `SPECIFICATION.md`, section 6.7.
 - **Encryption key rotation**: add the new encryption certificate and put its key
   file in the active key directory. Publish. When peers have the new metadata, remove
   the old certificate and move its key file from the active key directory
