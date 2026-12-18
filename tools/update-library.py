@@ -327,6 +327,11 @@ def summary(library: Library, current: str, version: str, patches: list) -> str:
             f"no newer release of {old}."
         )
     lines += [f"- {line}" for line in patches]
+    lines.append(
+        "- **Update `THIRD_PARTY_NOTICES` and `licenses/` before the merge**: compare the "
+        "license with the one of the new version. The release fails if `make check-notices` "
+        "fails."
+    )
     lines += [
         "",
         "After the merge, and after the tests on `main` pass, the workflow `tag` releases "

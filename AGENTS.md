@@ -19,6 +19,7 @@ Use the dev container (`.devcontainer/devcontainer.json`) for Fil-C and dependen
 - `make check`: changed-file static checks; `make lint`: full CI checks.
 - `make format`: C++ formatting via `.clang-format`.
 - `make check-dependencies`: verify source include boundaries.
+- `make check-notices`: verify that third-party notices match the `Dockerfile` versions.
 - `make compile-commands`: regenerate clangd's `compile_commands.json`.
 
 ## Coding Style & Naming Conventions
