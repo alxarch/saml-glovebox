@@ -5,6 +5,7 @@ each role mode of saml-glovebox, and `models` has the parameters and the results
 """
 
 from .client import (
+    SUPPORTED_INTERFACES,
     ConditionFailed,
     Deadline,
     FeedClient,
@@ -12,6 +13,7 @@ from .client import (
     GloveboxRefusal,
     GloveboxUnavailable,
     IdpClient,
+    InterfaceMismatch,
     InternalError,
     InvalidRequest,
     IssuerRefused,
@@ -39,6 +41,7 @@ __all__ = [
     "FeedClient",
     "IdpClient",
     "InternalError",
+    "InterfaceMismatch",
     "InvalidRequest",
     "IssuerRefused",
     "LimitExceeded",
@@ -61,6 +64,7 @@ __all__ = [
     "GloveboxUnavailable",
     "SignatureRefused",
     "SpClient",
+    "SUPPORTED_INTERFACES",
     "UnexpectedResult",
     "Unsupported",
     "UsageError",

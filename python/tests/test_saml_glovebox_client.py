@@ -12,6 +12,7 @@ import pytest
 
 from saml_glovebox import client as saml_glovebox_client
 from saml_glovebox.client import (
+    SUPPORTED_INTERFACES,
     ConditionFailed,
     Deadline,
     FeedClient,
@@ -19,6 +20,7 @@ from saml_glovebox.client import (
     GloveboxRefusal,
     GloveboxUnavailable,
     IdpClient,
+    InterfaceMismatch,
     InternalError,
     InvalidRequest,
     IssuerRefused,
@@ -175,12 +177,12 @@ ENCODED = {
 }
 
 LIBRARIES = {"libxml2": "2.15.4", "xmlsec": "1.3.13", "openssl": "4.1.1"}
-VERSION = "0.2.0"
+PROCESS_VERSION = "0.2.0"
 
 PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "sp",
-    "version": VERSION,
+    "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -269,7 +271,7 @@ FIXED_LIMITS = {
 PEERS_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "peers",
-    "version": VERSION,
+    "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -291,7 +293,7 @@ PEERS_PROCESS_INFO = {
 FEED_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "feed",
-    "version": VERSION,
+    "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {**FIXED_LIMITS, "feed_bytes": 16},
@@ -311,7 +313,7 @@ FEED_PROCESS_INFO = {
 PUBLISH_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "publish",
-    "version": VERSION,
+    "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -1092,6 +1094,14 @@ def test_process_info_refuses_the_members_of_another_mode():
     client, _ = client_with({**PROCESS_INFO, "mode": "feed"}, role=FeedClient)
     with pytest.raises(UnexpectedResult):
         client.get_process_info()
+
+
+def test_process_info_refuses_an_unsupported_interface():
+    client, _ = client_with({**PROCESS_INFO, "interface": "2"}, role=SpClient)
+    with pytest.raises(InterfaceMismatch) as error:
+        client.get_process_info()
+    assert error.value.actual == "2"
+    assert error.value.supported == SUPPORTED_INTERFACES
 
 
 PROCESS_INFOS = {
