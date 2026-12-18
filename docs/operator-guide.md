@@ -190,7 +190,14 @@ decision. See `docs/integration-guide.md` and `docs/assumptions-of-use.md`.
   3DES-CBC data only under a verified signature, which is the signature of the
   response. An identity provider that signs only the assertion must encrypt with
   AES-GCM or sign the response too. Otherwise the login is refused with
-  `signature`/`not_signed`. See `SPECIFICATION.md`, section 6.7.
+  `signature`/`not_signed`. See `SPECIFICATION.md`, section 6.7. Two products that
+  encrypt with AES-256 and can sign only the assertion:
+  - AD FS: read the value with `Get-AdfsRelyingPartyTrust` (`SamlResponseSignature`).
+    If it is `AssertionOnly`, set it with
+    `Set-AdfsRelyingPartyTrust -TargetName <name> -SamlResponseSignature MessageAndAssertion`.
+  - Microsoft Entra ID: on the page "SAML Signing Certificate" of the application, set
+    "Signing Option" to "Sign SAML response and assertion". Most gallery applications
+    have "Sign SAML assertion".
 - **Encryption key rotation**: add the new encryption certificate and put its key
   file in the active key directory. Publish. When peers have the new metadata, remove
   the old certificate and move its key file from the active key directory
