@@ -268,6 +268,32 @@ class Unsupported(GloveboxRefusal):
     """A message type, an element or a method that the process does not have (-32007)."""
 
 
+class LoginFailed(GloveboxRefusal):
+    """The response is good and its status is not success (-32008): no login.
+
+    The identity provider reports a failure. `signed` is true if a verified signature
+    covers the root of the response; `status` is then its status (`code`, `sub_codes` and
+    the optional `message`). With `signed` false, `status` is None: an attacker can write
+    the status of a root with no signature.
+    """
+
+    def __init__(
+        self,
+        code: int,
+        reason: Optional[str],
+        detail: Optional[str],
+        message: str,
+        data: Any = None,
+    ) -> None:
+        super().__init__(code, reason, detail, message, data)
+        fields = data if isinstance(data, dict) else {}
+        self.signed: bool = fields.get("signed") is True
+        status = fields.get("status")
+        self.status: Optional[dict[str, Any]] = (
+            status if self.signed and isinstance(status, dict) else None
+        )
+
+
 # The exception class and the reason of each error code of saml-glovebox.
 ERRORS: dict[int, tuple[type[GloveboxRefusal], str]] = {
     -32700: (InvalidRequest, "parse_error"),
@@ -282,6 +308,7 @@ ERRORS: dict[int, tuple[type[GloveboxRefusal], str]] = {
     -32005: (ConditionFailed, "condition"),
     -32006: (IssuerRefused, "issuer"),
     -32007: (Unsupported, "unsupported"),
+    -32008: (LoginFailed, "status"),
 }
 
 

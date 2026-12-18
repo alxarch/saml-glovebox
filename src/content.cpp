@@ -877,8 +877,7 @@ VerifiedResponse response_content(const VerifiedMessage &message,
         result.signed_response = ResponseFields::from_element(root);
     }
 
-    // A response that is not a success gives no assertions.
-    // A response that is not a success has no assertions: check_response gives none.
+    // check_response refused a response that is not a success: there is an assertion.
     for (const CheckedAssertion &item : checked) {
         CoveredBy covered_by = CoveredBy::RESPONSE_SIGNATURE;
         if (has_verified_signature(message, item.assertion)) {

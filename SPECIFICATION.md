@@ -776,7 +776,7 @@ exception that is data of one login: `require` (section 5).
 | Version | `Version` is `2.0` on the root and on each assertion | |
 | Destination | If the root has `Destination`, it must be equal to the location of an endpoint of the local entity of the correct kind (assertion consumer, single sign-on, single logout). If the root has a signature, or the query string has one, `Destination` must be present | The endpoints of the descriptor |
 | InResponseTo | With the mode `solicited`: the `InResponseTo` of a `Response` or `LogoutResponse` must be equal to `request_id`, and a `LogoutRequest` is refused. With the mode `unsolicited`: a `LogoutResponse` is refused, and a `Response` must have no `InResponseTo` and needs `checks.allow_unsolicited` | `require` of the request |
-| Status | Not a check: the status is in the result. If it is not `Success`, the result has no assertions | |
+| Status | The last check of a `Response`, after the checks of this table for the root. A status that is not `Success` is the error `status` (-32008), and not a result: a result is a login. The error has the status only if a verified signature covers the root | A caller cannot take a failed login for a login. An attacker can write the status of a root with no signature |
 | Message age | The `IssueInstant` of the root of each incoming message (`Response`, `AuthnRequest`, `LogoutRequest`, `LogoutResponse`) is not older than `checks.max_message_age_seconds` plus the clock skew. A signed message in a URL, a log or the history of a browser cannot be sent again later | The setting, default 300 |
 | Assertion version, ID, issue time | Present and correct. The issue time is not more than the clock skew in the future | |
 | Conditions | `NotBefore` and `NotOnOrAfter` with the clock skew. Each `AudienceRestriction` must have the entity ID of the local entity. At least one `AudienceRestriction` must be present. A condition element that the process does not know refuses the message, as SAML tells | The entity ID of the descriptor |
@@ -816,7 +816,8 @@ Replay detection: the process reports, the gate reserves.
   Unix milliseconds. The subject confirmation check requires `NotOnOrAfter`; if it is
   missing for a checked assertion the process fails closed with `internal_error` and emits
   no entry rather than a weaker one.
-- A response whose status is not `Success` has no assertions and therefore `replay: []`.
+- A response whose status is not `Success` is the error `status`: it has no result and no
+  replay entry.
 - `replay_contract` for PostgreSQL is
   `{"authority":"gate","dialect":"postgres","contract_version":1,"schema_version":1,"function_version":1}`.
   `process.describe.replay` has `mode: "report"` and the same contract. It is the startup
@@ -1668,8 +1669,10 @@ There is no option to disable the parser limits. The ID attribute of SAML is `ID
 | -32005 | `condition` | A SAML check failed. `data.check` names it |
 | -32006 | `issuer` | The issuer rules of 6.5 |
 | -32007 | `unsupported` | A message type, an encoding or a version that this version does not have |
+| -32008 | `status` | `response.verify` only: the response passed the checks and its status is not `Success`. The identity provider reports a failed login. `data.signed` tells if a verified signature covers the root; `data.status` (`code`, `sub_codes`, `message`) is there only then. `data.not_decrypted` is the count of the result |
 
-The codes from -32001 to -32007 are faults of the message, except `internal_error`, the
+The code -32008 is no fault: the message is good, and the login failed at the identity
+provider. The codes from -32001 to -32007 are faults of the message, except `internal_error`, the
 `metadata` causes of 9.7 that are faults of the source, and `response_too_large` of a
 create method. A fault of the deployment or of the caller has a JSON-RPC code.
 

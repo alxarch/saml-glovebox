@@ -327,7 +327,7 @@
     {
       "name": "response.verify",
       "summary": "Verify and decrypt a response",
-      "description": "Role of the local entity: `sp`.\n\nVerifies the `Response` that an identity provider sent to an assertion consumer service of the local entity (HTTP-POST), decrypts the assertions, does the SAML checks, and gives the verified content as JSON. The result has only data that a verified signature covers: a root with no signature has no `signed_response`, and its signed assertions are in `assertions`.\n\nThe process knows from the descriptor of the local entity and from its settings: the endpoints (for `Destination` and `Recipient`), the entity ID (for the audience), the signature policy, and if a response with no request is acceptable. It gets the certificates of the issuer from the metadata file of the issuer. If the directory has no usable file, the error is `metadata` with `data.cause` and `data.path`. Only for the causes `missing`, `stale` and `expired`: write the file to `data.path` and send the same request again. Each other cause is a refusal (SPECIFICATION.md, section 9.7).\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nThe process does not detect replay and keeps no state. `replay` has one entry for each accepted assertion: a SHA-256 key and the earliest expiry including `checks.clock_skew_seconds`. `replay_contract` gives the fixed PostgreSQL function version and schema version that the gate uses. The gate reserves the keys in the transaction that accepts the login and fails closed; a non-success response has `replay: []`.",
+      "description": "Role of the local entity: `sp`.\n\nVerifies the `Response` that an identity provider sent to an assertion consumer service of the local entity (HTTP-POST), decrypts the assertions, does the SAML checks, and gives the verified content as JSON. The result has only data that a verified signature covers: a root with no signature has no `signed_response`, and its signed assertions are in `assertions`.\n\nThe process knows from the descriptor of the local entity and from its settings: the endpoints (for `Destination` and `Recipient`), the entity ID (for the audience), the signature policy, and if a response with no request is acceptable. It gets the certificates of the issuer from the metadata file of the issuer. If the directory has no usable file, the error is `metadata` with `data.cause` and `data.path`. Only for the causes `missing`, `stale` and `expired`: write the file to `data.path` and send the same request again. Each other cause is a refusal (SPECIFICATION.md, section 9.7).\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nA result is a login. A response that passes the checks and whose status is not success is the error `status` (-32008): the identity provider reports a failed login, and there is no identity. With `data.signed: true`, `data.status` is the status that the signature of the root covers. With `data.signed: false`, the error has no status: an attacker can write the status of a root with no signature.\n\nThe process does not detect replay and keeps no state. `replay` has one entry for each accepted assertion: a SHA-256 key and the earliest expiry including `checks.clock_skew_seconds`. `replay_contract` gives the fixed PostgreSQL function version and schema version that the gate uses. The gate reserves the keys in the transaction that accepts the login and fails closed.",
       "tags": [
         {
           "name": "incoming"
@@ -382,6 +382,9 @@
         },
         {
           "$ref": "#/components/errors/Unsupported"
+        },
+        {
+          "$ref": "#/components/errors/Status"
         }
       ],
       "examples": [
@@ -3079,6 +3082,7 @@
               "metadata",
               "condition",
               "issuer",
+              "status",
               "unsupported"
             ],
             "description": "The name of the error code."
@@ -3140,6 +3144,48 @@
           "path": {
             "type": "string",
             "description": "For `metadata`, if the entity is known: the absolute path of the metadata file of the entity. The caller gets the `EntityDescriptor` of `entity`, writes its bytes to a temporary name in the same directory, and renames it to this path. The name is the SHA-1 of the entity ID, so the path has no text of the message."
+          },
+          "signed": {
+            "type": "boolean",
+            "description": "For the reason `status`: true if a verified signature covers the root of the response, and so its status. If false, `status` is absent: an attacker can write the status of a root with no signature."
+          },
+          "status": {
+            "type": "object",
+            "description": "For the reason `status` with `signed: true`: the `Status` of the response, with no `StatusDetail`.",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "sub_codes"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "The top-level status code URI. `urn:oasis:names:tc:SAML:2.0:status:Success` is success.",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "sub_codes": {
+                "type": "array",
+                "description": "The status codes in the top-level code, from the outer one to the inner one.",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "maxItems": 100000
+              },
+              "message": {
+                "type": "string",
+                "description": "`StatusMessage`: text from the peer. It is not safe to show as HTML.",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            }
+          },
+          "not_decrypted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For the reason `status`: the number of encrypted elements of the response that stay encrypted."
           }
         },
         "required": [
@@ -3414,15 +3460,16 @@
           },
           "assertions": {
             "type": "array",
-            "description": "The assertions that are in no other assertion and that a verified signature covers, in document order, after decryption. Each one has `covered_by`, and its `issuer` is the entity whose certificates verified the signatures. Empty if the status is not success.",
+            "description": "The assertions that are in no other assertion and that a verified signature covers, in document order, after decryption. Each one has `covered_by`, and its `issuer` is the entity whose certificates verified the signatures. One or more: a response that is not a success is the error `status`.",
             "items": {
               "$ref": "#/components/schemas/Assertion"
-            }
+            },
+            "minItems": 1
           },
           "replay": {
             "type": "array",
             "maxItems": 256,
-            "description": "One entry for each accepted assertion; empty when the status is not success. The key is a digest: the raw issuer and assertion ID are not in it. The gate reserves each key until `expires_at_ms`.",
+            "description": "One entry for each accepted assertion. The key is a digest: the raw issuer and assertion ID are not in it. The gate reserves each key until `expires_at_ms`.",
             "items": {
               "$ref": "#/components/schemas/ReplayEntry"
             }
@@ -7116,6 +7163,13 @@
       "Unsupported": {
         "code": -32007,
         "message": "A message type, a binding encoding or a version that this version does not have. It is a fault of the message. A method outside the current mode allowlist is method_not_found before parameter decoding.",
+        "data": {
+          "$ref": "#/components/schemas/ErrorData"
+        }
+      },
+      "Status": {
+        "code": -32008,
+        "message": "The response is verified and is not a success: the identity provider reports a failed login. It is not a fault of the message. `data.signed` tells if a verified signature covers the status, and `data.status` has it then.",
         "data": {
           "$ref": "#/components/schemas/ErrorData"
         }

@@ -505,7 +505,7 @@ class ContentTest(ResponseTestCase):
             "user@example.org.evil.example",
         )
 
-    def test_status_that_is_not_success_gives_no_assertions(self):
+    def test_status_that_is_not_success_is_an_error_and_not_a_result(self):
         requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
         denied = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied"
         document = login_response(
@@ -519,13 +519,63 @@ class ContentTest(ResponseTestCase):
             "<samlp:StatusMessage>no</samlp:StatusMessage><samlp:StatusDetail><d/></samlp:StatusDetail></samlp:Status>",
         )
         document = sign(sign(document, self.idp, "_a1"), self.idp, "_r1")
-        result = self.result(document)
-        status = result["signed_response"]["status"]
-        self.assertEqual(status["code"], requester)
-        self.assertEqual(status["sub_codes"], [denied])
-        self.assertEqual(status["message"], "no")
-        self.assertEqual(status["detail"], [{"namespace": "", "name": "d"}])
-        self.assertEqual(result["assertions"], [])
+        # A result is a login. The assertion of this response is not in the answer.
+        response = self.verify(document)
+        check_error(self, response, -32008, "not_success", 1)
+        self.assertEqual(
+            response["error"]["data"],
+            {
+                "reason": "status",
+                "detail": "not_success",
+                "signed": True,
+                "status": {"code": requester, "sub_codes": [denied], "message": "no"},
+                "not_decrypted": 0,
+            },
+        )
+
+    def test_status_of_a_root_with_no_signature_is_not_in_the_error(self):
+        # An attacker can write the status of a root with no signature: the error says
+        # that the response is not a success, and no more.
+        requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
+        document = login_response(
+            login_assertion(signature=signature_template("_a1")), status=requester
+        ).replace(
+            "</samlp:Status>",
+            "<samlp:StatusMessage>evil</samlp:StatusMessage></samlp:Status>",
+        )
+        # A root with no signature is refused before, if no assertion has one.
+        check_error(
+            self,
+            self.verify(login_response("", status=requester)),
+            -32003,
+            "not_signed",
+            1,
+        )
+        response = self.verify(sign(document, self.idp, "_a1"))
+        check_error(self, response, -32008, "not_success", 1)
+        self.assertEqual(
+            response["error"]["data"],
+            {
+                "reason": "status",
+                "detail": "not_success",
+                "signed": False,
+                "not_decrypted": 0,
+            },
+        )
+        self.assertNotIn("evil", json.dumps(response))
+
+    def test_a_check_of_the_root_comes_before_the_status(self):
+        # The error `status` says that the identity provider answered this request: a
+        # response for a different request is refused for that, with each status.
+        requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
+        document = login_response(
+            "",
+            status=requester,
+            request_id="_other",
+            signature=signature_template("_r1"),
+        )
+        response = self.verify(sign(document, self.idp, "_r1"))
+        check_error(self, response, -32005, "in_response_to", 1)
 
     def test_nested_status_code_needs_a_value(self):
         requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
@@ -543,7 +593,7 @@ class ContentTest(ResponseTestCase):
                 document = sign(document, self.idp, "_r1")
                 check_error(self, self.verify(document), -32002, "status", 1)
 
-    def test_empty_status_detail_is_absent(self):
+    def test_status_with_no_sub_code_and_no_message(self):
         requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
         document = login_response(
             "",
@@ -551,9 +601,10 @@ class ContentTest(ResponseTestCase):
             status_content="<samlp:StatusDetail/>",
             signature=signature_template("_r1"),
         )
-        document = sign(document, self.idp, "_r1")
-        status = self.result(document)["signed_response"]["status"]
-        self.assertNotIn("detail", status)
+        response = self.verify(sign(document, self.idp, "_r1"))
+        self.assertEqual(
+            response["error"]["data"]["status"], {"code": requester, "sub_codes": []}
+        )
 
     def test_success_with_no_assertion_is_refused(self):
         document = sign(

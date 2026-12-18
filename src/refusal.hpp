@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "words.hpp"
 
@@ -25,6 +26,7 @@ inline constexpr int32_t CODE_METADATA = static_cast<int32_t>(ErrorCode::METADAT
 inline constexpr int32_t CODE_CONDITION = static_cast<int32_t>(ErrorCode::CONDITION);
 inline constexpr int32_t CODE_ISSUER = static_cast<int32_t>(ErrorCode::ISSUER);
 inline constexpr int32_t CODE_UNSUPPORTED = static_cast<int32_t>(ErrorCode::UNSUPPORTED);
+inline constexpr int32_t CODE_STATUS = static_cast<int32_t>(ErrorCode::STATUS);
 
 // The fields that only one kind of error has. NoErrorData is the common case.
 struct NoErrorData {};
@@ -43,8 +45,23 @@ struct IssuerErrorData {
     std::string entity;
 };
 
-using RefusalData =
-    std::variant<NoErrorData, MetadataErrorData, ConditionErrorData, IssuerErrorData>;
+// A response that the process verified and that is not a success: the identity provider
+// reports a failed login.
+struct StatusErrorData {
+    // True if a verified signature covers the root of the response, and so its status. If
+    // false, the other members are empty: an attacker can write the status of a root with
+    // no signature.
+    bool root_signed = false;
+    std::string code;
+    // The status codes in the first one, from the outer one to the inner one.
+    std::vector<std::string> sub_codes;
+    std::optional<std::string> message;
+    // The encrypted elements of the response that stay encrypted, as in a result.
+    int64_t not_decrypted = 0;
+};
+
+using RefusalData = std::variant<NoErrorData, MetadataErrorData, ConditionErrorData,
+                                 IssuerErrorData, StatusErrorData>;
 
 // The stable detail of a refusal: a general detail word, a metadata cause, a condition
 // check or a rule ID when the detail names the rule.
@@ -83,6 +100,10 @@ Refusal malformed_error(ErrorDetail detail, std::string message);
 
 // A limit of the process is exceeded.
 Refusal limit_error(ErrorDetail detail, std::string message);
+
+// The response is not a success. This is not a fault of the message: the caller has the
+// answer of the identity provider, and no login.
+Refusal status_error(StatusErrorData data, std::string message);
 
 // The message has a form that SAML permits and that the process does not support.
 Refusal unsupported_error(ErrorDetail detail, std::string message);

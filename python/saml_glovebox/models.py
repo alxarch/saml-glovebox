@@ -349,6 +349,10 @@ class ErrorData(BaseModel):
     check: Optional[str] = None
     entity: Optional[str] = None
     path: Optional[str] = None
+    # For the reason `status`: see `LoginFailed`.
+    signed: Optional[bool] = None
+    status: Optional[dict[str, Any]] = None
+    not_decrypted: Optional[int] = None
 
 
 class EidasRequestedAttribute(Closed):

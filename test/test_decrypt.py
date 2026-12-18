@@ -56,6 +56,10 @@ class DecryptTestCase(ResponseTestCase):
 
     def result(self, document, *options, **params):
         response = self.verify(document, *options, **params)
+        # A response that is not a success is the error `status`. Its data has
+        # `not_decrypted`, as a result has.
+        if response.get("error", {}).get("code") == -32008:
+            return response["error"]["data"]
         self.assertIn("result", response, response)
         return response["result"]
 
@@ -477,12 +481,11 @@ class EncryptedShapeTest(DecryptTestCase):
             signature=signature_template("_r1"),
         )
         document = sign(encrypt(document, self.main, "_sig"), self.idp, "_r1")
+        # The root signature is verified: the answer is the error `status` with the
+        # signed status, and it is not a signature error.
         result = self.result(document)
+        self.assertEqual((result["reason"], result["signed"]), ("status", True))
         self.assertEqual(result["not_decrypted"], 0)
-        self.assertEqual(
-            [signature["element"] for signature in result["signatures"]],
-            [saml.RESPONSE_NAME],
-        )
 
     def test_signature_in_an_encrypted_element_of_an_assertion(self):
         for name in ["EncryptedID", "EncryptedAttribute", "EncryptedAssertion"]:
@@ -532,12 +535,8 @@ class EncryptedShapeTest(DecryptTestCase):
         document = sign(document, self.idp, "_e1")
         document = sign(document, self.idp, "_r1")
         result = self.result(document)
+        self.assertEqual((result["reason"], result["signed"]), ("status", True))
         self.assertEqual(result["not_decrypted"], 1)
-        self.assertEqual(result["assertions"], [])
-        self.assertEqual(
-            [item["element"] for item in result["signatures"]],
-            [saml.RESPONSE_NAME, saml.ENCRYPTED_ASSERTION_NAME],
-        )
 
     def fake_data(self):
         return f"<xenc:EncryptedData {saml.XENC}><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>"
@@ -677,8 +676,10 @@ class DecryptLimitTest(DecryptTestCase):
             result = self.result(
                 self.unverified_root(content=encrypted(data))
             )
-            answers.append((result["not_decrypted"], result["assertions"]))
-        self.assertEqual(answers, [(1, [])] * len(answers))
+            answers.append(result)
+        # One answer for each cause: the same error data, with one element not decrypted.
+        self.assertEqual(answers, [answers[0]] * len(answers))
+        self.assertEqual((answers[0]["reason"], answers[0]["not_decrypted"]), ("status", 1))
         data = saml.encrypt_bytes(assertion("_a1"), self.main)
         result = self.result(self.unverified_root(content=encrypted(data)))
         self.assertEqual(result["not_decrypted"], 0)
