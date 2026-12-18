@@ -11,7 +11,7 @@
 #   misc-use-anonymous-namespace          the code style uses `static` functions
 #   performance-enum-size                 saves 3 bytes for a value. With a base type on the enum, cppcheck
 #                                         reports a missing return after the `switch` on the tag of a union
-#                                         (docs/code-style.md, "Unions")
+#                                         (docs/design/code-style.md, "Unions")
 #   performance-inefficient-string-concatenation, performance-inefficient-vector-operation
 #                                         small texts and lists: the plain form is easier to read
 Checks: >

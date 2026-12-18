@@ -30,7 +30,7 @@ Use the dev container (`.devcontainer/devcontainer.json`) for Fil-C and dependen
 
 ## Testing Guidelines
 
-- In `src/testing/`, use `run_test(name, body)` and `CHECK`/`CHECK_EQ`. Store samples in `src/testing/fixtures/`; give table rows descriptive `name` values.
+- In `src/testing/`, use doctest `TEST_CASE`/`TEST_CASE_FIXTURE` and `CHECK`/`CHECK_EQ`; the style guide has relaxed rules for tests. Store samples in `src/testing/fixtures/`; give table rows descriptive `name` values.
 - Integration modules are `test/test_*.py`. `test/run_tests.py` isolates them and supports `core`, `saml`, `metadata`, `limits`, and `mutation` groups.
 - SDK tests are `python/tests/test_saml_glovebox_*.py`; `make test-sdk` supplies the executable. PostgreSQL tests need `PGUSER`, `PGPASSWORD`, `PGHOST`, `PGPORT`, and the `postgres` extra.
 - Fil-C does not support coverage instrumentation; add targeted tests for each rule or boundary.

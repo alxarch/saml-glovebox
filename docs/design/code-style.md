@@ -4,6 +4,9 @@ The C++ of `src/` must be easy to read for a developer who knows Go, Python, Jav
 and some Rust, and who does not write C++. A reviewer must be able to check each security
 rule. Plain code is more important than short code.
 
+The rules of this document are for the production code. The tests follow them too, but for
+the relaxed rules of the section "Tests".
+
 ## Use
 
 | Use | Like |
@@ -61,11 +64,14 @@ This rule is for all the code: the reading of XML, the parameters, the results.
 - `auto`, but where the type is on the same line, and the forms of "Allowed forms".
 - Lambdas, `std::ranges` pipelines, `std::function`, and iterators written by hand, but
   for the forms of "Allowed forms".
-- Pointer arithmetic, `new` and `delete`, C arrays, C strings as variables.
-- The conditional operator `a ? b : c` in a `return` or in an argument, and a nested or
-  chained conditional operator. "Allowed forms" tells where one conditional operator is
-  permitted.
-- More than one statement on a line, and an assignment in a condition.
+- Pointer arithmetic, `new` and `delete`, C arrays, C strings as variables. A text constant
+  is permitted: `static const char NS_XS[] = "...";`.
+- The conditional operator `a ? b : c` as a part of a larger expression or in an argument,
+  and a nested or chained conditional operator. "Allowed forms" tells where one conditional
+  operator is permitted.
+- More than one statement on a line, and an assignment in a condition. `++i` inside an
+  expression is an assignment too. The declaration of "Variants, ranges and callbacks",
+  `if (const Form *form = std::get_if<Form>(&value))`, is permitted.
 - Namespaces, but as the section "Namespaces" tells: one for each directory, as a package
   of Go.
 
@@ -119,8 +125,11 @@ The descriptor (`src/descriptor_model.hpp`) has this form:
   The compiler stops if a form has no `case`, or if two forms have the same tag. The label
   `SigningKey::use`, not `KeyUse::SIGNING`, puts the name of the form on the line of the
   `case` and on the line of `std::get`. A union of this form is never read with
-  `std::get_if` or `std::holds_alternative`. An untagged variant can use them inside a
-  named helper ("Allowed forms").
+  `std::get_if` or `std::holds_alternative`. An untagged variant is read with them
+  ("Allowed forms").
+
+A `switch` on an enum of a C library (`xmlElementType`) can have a `default`: the library
+can add a value.
 
 ## Allowed forms
 
@@ -144,8 +153,18 @@ one line. The reviewer reads the name of the action and not the C++ syntax.
 
 ### Variants, ranges and callbacks
 
-- A named helper hides `std::get_if` and `std::holds_alternative`. Do not use them at a
-  call site in business logic. A union with a tag function keeps the rule of "Unions".
+- An untagged variant is read with `std::get_if` in the condition of an `if`, one `if` for
+  each form. The pointer exists only where the value has that form, as with
+  `if x, ok := v.(T); ok` in Go:
+
+  ```cpp
+  if (const Solicited *solicited = std::get_if<Solicited>(&requirement)) {
+      return solicited->request_id;
+  }
+  ```
+
+  When more than one function asks the same question, the question is a named helper
+  (`requirement_is_solicited`). A union with a tag function keeps the rule of "Unions".
 - A single standard range algorithm, for example `std::ranges::contains`, is permitted in
   the place of a loop. Do not use range pipelines or lazy views.
 - `std::function` is permitted for a callback parameter at an API boundary when a
@@ -166,17 +185,27 @@ auto alphanumeric = [](char character) { ... };
 
 ### The conditional operator
 
-A single `a ? b : c` is permitted in an initializer or an assignment. The condition and
-both results fit on one line. No result has another conditional operator. It selects one
-value, for example a rule ID. Use `if` and `else` for a chain of optional values, for more
-than one condition, and in a `return` or an argument.
+A single `a ? b : c` is permitted where it is the whole value: of an initializer, of an
+assignment, of a field of a struct literal, or of a `return`. It selects one of two values
+with one condition, for example a rule ID:
+
+```cpp
+return errno == ENOENT ? FolderOpen::MISSING : FolderOpen::UNREADABLE;
+```
+
+The condition and each result is short enough for one line of its own. No result has another
+conditional operator. In an argument, or as a part of a larger expression, the reader must
+find where the choice starts and ends: give the value a name first. Use `if` and `else` for a
+chain of optional values and for more than one condition. `put_text_or_null` is the form for
+a JSON member that can be null.
 
 ### Overloads
 
 Enum conversion functions have different names (`role_text`, `role_from_text`). Another
 function can overload one name when the overloads do the same operation with more context,
 for example `signature_error(detail, message)` and `signature_error(detail, rule, message)`.
-A `bool` parameter does not select a behaviour (see "Struct values").
+A `bool` parameter that a call gives as `true` or `false` does not select a behaviour (see
+"Struct values").
 
 ### Operators and unusual C++
 
@@ -207,8 +236,6 @@ call of doctest's fatal-signal handler.
 - An assertion is `CHECK(expression)`, or `CHECK_EQ(actual, expected)`. Each test that
   expects a refusal checks its `Refusal` code and detail, or calls a helper of the test
   support files that does.
-- A test helper does not take a callback. Inline the code in the loop or the test instead.
-- A test does not define a template of its own.
 - An XML message, metadata file, certificate, descriptor or key is a file under
   `src/testing/fixtures/`; its file name says what it is. The test that uses it embeds the
   file with `#embed` in a local lowercase array inside its `TEST_CASE`:
@@ -218,6 +245,30 @@ call of doctest's fatal-signal handler.
   `src/testing/signature_support.cpp` and supplied by `SignatureFixture`. A test's own
   fixture data stays local to that test; the data is never a long string in the test and
   its embedded array has no global C++ name.
+
+### Relaxed rules for tests
+
+A test is read as an example: what goes in, and what must come out. A form that production
+code does not have is permitted in `src/testing/` when it removes code that hides the case
+from the reader. These forms are permitted:
+
+- **A fixture.** `TEST_CASE_FIXTURE(SignatureFixture, "name")` makes a class with
+  inheritance. Prefer it to the same setup lines in each `TEST_CASE`. A fixture is a plain
+  struct whose constructor does the setup and whose fields are the shared values. It has no
+  virtual function, and no fixture has another one as its base.
+- **The conditional operator** in an argument, a `CHECK` or a message, when it is shorter to
+  read than a named value. It is not nested.
+- **A `bool` argument** `true` or `false`, when the test is about the two cases.
+- **`int`** for a short loop and for the result of a system call.
+- **An unnamed namespace** in a test file, for helper types such as a deleter or a row:
+  `static` cannot make a type private, and two test files can use the same name for one.
+- **A lambda, a callback or a small template** in a helper, when three or more places would
+  have the same loop without it (`for_each_fragment_node` in `xml_test_support.cpp`).
+- **More than five parameters** for a helper that makes a message, when most have a default.
+
+These rules stay for tests: no macro of the project, no logic that computes the expected
+value with the code under test, and no helper that hides what the test checks. If a reader
+must open a helper to know why a test fails, write the code in the test.
 
 ## Namespaces
 
@@ -242,7 +293,9 @@ The rules:
   project, and a review must keep it.
 - **A namespace is only a name.** It does not make a name private. A function that only
   its file uses has `static` in front of it, as before. All the other names are public.
-- **No namespace with no name** (`namespace { ... }`), and no namespace in a namespace.
+- **No namespace with no name** (`namespace { ... }`), and no namespace in a namespace. A
+  reader of one function sees `static` on its line, but not a namespace that opened 200
+  lines before it.
 - **The prefix is always in the code, as in Go.** A name of a namespace has its prefix at
   each use out of its directory: `xml::Node`, `xml::SAML.Issuer`, `xml::parse(...)`,
   `json::verified_response(...)`. The reader sees at each place where a name comes from.
@@ -308,7 +361,7 @@ callback that a C library calls has the parameter signature of the C library.
 
 ## Integer types
 
-The names of `<cstdint>`: `int64_t` for a number and a count, `int32_t` where a C library
+The names of `<cstdint>`, with no `std::` in front of them: `int64_t` for a number and a count, `int32_t` where a C library
 gives or takes an `int`, `uint8_t` for a byte, `size_t` for the size of a text or a list
 (the standard library gives it). Not `int`, `long` and `long long`: their sizes are not in
 their names. `int main(int argc, char **argv)` is the one place with `int`, because the
@@ -337,8 +390,10 @@ record.id = element.attr("ID").value_or("");
 
 A field that needs a loop or a condition is set after the literal.
 
-A function with more than four parameters, or with two parameters of the same type that a
-reader can exchange, takes one struct. The call then names each value:
+A function with more than five parameters, or with two parameters of the same type that a
+reader can exchange, takes one struct. Five parameters with five different types are clear at
+the call, and the compiler finds an exchange. A callback that a C library calls keeps the
+parameters of the library. With a struct, the call names each value:
 
 ```cpp
 return encode_message({
@@ -350,8 +405,12 @@ return encode_message({
 });
 ```
 
-A function has no `bool` parameter that selects one of two behaviours: two functions, or the
-code of the two cases at the call, tell more than `true`.
+A function has no `bool` parameter that selects one of two behaviours: two functions
+(`open_start_folder` and `open_start_store`), or the code of the two cases at the call, tell
+more than `true`. The test is the call: if production code writes `true` or `false` there, the
+parameter is a switch. A `bool` that is a fact is permitted, because the call gives a variable
+with a name: `mode_has_method(mode, name, self_metadata)`. So is a `bool` that is the data
+itself: `put_bool(doc, object, "encrypted", true)`.
 
 A parameter struct names one operation or one group of values that belong together. It does
 not carry the whole process state or unrelated settings. A function takes only the values
@@ -570,8 +629,8 @@ for "no value", so such a member is always there (`json/publication.cpp`).
 
 **One internal header for each document.** The parameters (`params.hpp`), the results
 (`results.hpp`) and the descriptor (`descriptor_parts.hpp`) each have their own internal
-header. The publication JSON includes `params.hpp`, `results.hpp` and `yy.hpp`. No file of the parameters,
-of the results, of the settings or of the log includes `descriptor_parts.hpp` or
+header. The publication JSON includes `params.hpp`, `results.hpp` and `yy.hpp`. No file of the
+parameters, of the results, of the settings or of the log includes `descriptor_parts.hpp` or
 `descriptor_model.hpp`, but `json/encode_metadata.cpp`, `json/encode_entity.cpp` and
 `json/publication.cpp` for the facts of the sidecar: a change of a struct of the descriptor
 compiles none of the others again, and a change of a type of the interface compiles no file
