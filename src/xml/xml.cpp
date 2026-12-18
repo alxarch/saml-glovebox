@@ -629,18 +629,6 @@ std::optional<Node> Node::find_child(const Name &wanted) const {
     return std::nullopt;
 }
 
-Node Node::expect_child(const Name &wanted, ErrorDetail reason) const {
-    std::optional<Node> child = find_child(wanted);
-    if (!child.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = reason,
-            .message = "the element " + local_name() + " has no " + std::string(wanted.local_name),
-        };
-    }
-    return child.value();
-}
-
 Node Node::expect_one_child(const Name &wanted, ErrorDetail reason) const {
     std::optional<Node> child = find_child(wanted);
     if (count(wanted) != 1 || !child.has_value()) {

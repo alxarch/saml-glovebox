@@ -271,11 +271,6 @@ void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateK
     sign_template(signature, key, certificate);
 }
 
-void sign_root(xmlDoc *document, const SigningContext &context) {
-    sign_root_with_key(document, signing_signature_method(context), signing_key(context),
-                       signing_certificate(context));
-}
-
 void sign_descriptor_root(xmlDoc *document, const SigningContext &context, bool eidas) {
     const PrivateKey &key = signing_key(context);
     sign_root_with_key(document, descriptor_signature_method(key, eidas), key,

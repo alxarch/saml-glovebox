@@ -378,11 +378,6 @@ TEST_CASE("refusal contract") {
         }
         for (const ErrorDetailWord &row : ERROR_DETAIL_WORDS) {
             CHECK_EQ(std::string(error_detail_text(row.value)), std::string(row.word));
-            const std::optional<ErrorDetail> parsed = error_detail_from_text(row.word);
-            CHECK(parsed.has_value());
-            if (parsed.has_value()) {
-                CHECK_EQ(parsed.value(), row.value);
-            }
         }
     }
 

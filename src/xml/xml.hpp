@@ -145,9 +145,6 @@ struct Node {
     std::optional<Node> find_child(const Name &wanted) const;
     // The one child with this name, or nothing if the element has none or more than one.
     std::optional<Node> find_one_child(const Name &wanted) const;
-    // The first child with this name. Throws a Refusal ("malformed", `reason`) if the
-    // element has none.
-    Node expect_child(const Name &wanted, ErrorDetail reason) const;
     // The one child with this name. Throws a Refusal ("malformed", `reason`) if the element
     // has none, or more than one.
     Node expect_one_child(const Name &wanted, ErrorDetail reason) const;

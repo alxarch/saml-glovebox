@@ -73,10 +73,6 @@ void sign_element(xmlDoc *document, const std::string &id, const SigningContext 
 void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateKey &key,
                         const Certificate &certificate);
 
-// Signs the root of the document as sign_root_with_key does, with the signing key of the
-// local entity and the algorithm of signing_signature_method.
-void sign_root(xmlDoc *document, const SigningContext &context);
-
 // Signs the root of a descriptor document with the signing key of the context and the method
 // of descriptor_signature_method: metadata.sign. `eidas`: conforms_to has eidas.
 void sign_descriptor_root(xmlDoc *document, const SigningContext &context, bool eidas);

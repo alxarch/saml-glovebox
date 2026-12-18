@@ -433,7 +433,6 @@ The method names tell what a method does:
 | --- | --- | --- |
 | `find_child(X)` | the first child, or nothing | Never |
 | `find_one_child(X)` | the child if there is exactly one, or nothing | Never |
-| `expect_child(X, reason)` | the first child | If there is none |
 | `expect_one_child(X, reason)` | the one child | If there is none, or more than one |
 | `expect_at_most_one_child(X, reason)` | the child, or nothing | If there is more than one |
 | `expect_text()`, `expect_texts(X)` | the text of an element that has only text | If it has an element in it |
