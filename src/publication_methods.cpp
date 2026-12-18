@@ -392,22 +392,16 @@ static std::string effective_valid_until(const DescriptorSignParams &params,
                               "the publisher certificate has no validity time");
     }
     if (params.now < not_before.value() || params.now >= not_after.value()) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::VALID_UNTIL,
-            .message = "the publisher certificate is not valid at now",
-        };
+        throw condition_error(ConditionCheck::VALID_UNTIL,
+                              "the publisher certificate is not valid at now");
     }
     int64_t effective = std::min(params.now + context.max_validity_seconds, not_after.value());
     if (descriptor_valid_until.has_value()) {
         effective = std::min(effective, descriptor_valid_until.value());
     }
     if (effective <= params.now) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::VALID_UNTIL,
-            .message = "the effective validUntil is not after now",
-        };
+        throw condition_error(ConditionCheck::VALID_UNTIL,
+                              "the effective validUntil is not after now");
     }
     return utc_seconds_text(effective);
 }

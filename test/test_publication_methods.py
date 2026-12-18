@@ -1018,6 +1018,39 @@ class PublishModeTest(unittest.TestCase):
             certificate_not_after = json.load(file)["certificate_not_after"]
         self.assertEqual(result["valid_until"], certificate_not_after)
 
+    def test_a_validity_that_is_over_is_a_condition_error(self):
+        cases = [
+            # (name, validUntil of the feed, now, message)
+            (
+                "the publisher certificate (30 days) is over",
+                utc(90 * 86400),
+                utc(60 * 86400),
+                "the publisher certificate is not valid at now",
+            ),
+            (
+                "the validUntil of the feed is over",
+                utc(-86400),
+                utc(0),
+                "the effective validUntil is not after now",
+            ),
+        ]
+        for name, valid_until, now, message in cases:
+            with self.subTest(name):
+                workspace, verified, descriptor = self.prepared(valid_until=valid_until)
+                response = self.sign(
+                    workspace, self.sign_params(verified, descriptor, now=now)
+                )
+                error = response["error"]
+                self.assertEqual(error["message"], message)
+                self.assertEqual(
+                    error["data"],
+                    {
+                        "reason": "condition",
+                        "detail": "valid_until",
+                        "check": "valid_until",
+                    },
+                )
+
     def test_mdrpi_and_logos_come_from_the_settings(self):
         logo = "https://logos.example.org/logo.png"
         body = signed(feed([logo_idp("https://idp.example.org/idp", [logo])]))
