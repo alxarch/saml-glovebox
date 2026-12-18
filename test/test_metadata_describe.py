@@ -886,8 +886,7 @@ class LenientTest(DescribeTestCase):
         role = (
             f"<md:SPSSODescriptor {PROTOCOL}>"
             f'<md:SingleLogoutService Binding="{BINDING_POST}"'
-            ' Location="https://peer-sp.example.org/slo"'
-            ' ResponseLocation="ftp://peer-sp.example.org/slo"/>'
+            ' Location="https://peer-sp.example.org/slo"/>'
             f'<md:AssertionConsumerService Binding="{BINDING_POST}"'
             ' Location="https://peer-sp.example.org/acs"/>'
             "</md:SPSSODescriptor>"
@@ -1254,6 +1253,27 @@ class ErrorTest(DescribeTestCase):
         self.assert_metadata_error(
             self.as_sp({"entity": IDP, "role": "sp"}), "invalid", IDP
         )
+
+    def test_endpoint_url_that_is_not_a_web_url(self):
+        # An endpoint with a binding that the process uses: the file is invalid, and the
+        # result does not leave the endpoint out.
+        for attributes in (
+            ' Location="javascript:alert(1)"',
+            ' Location="https://peer-sp.example.org/slo"'
+            ' ResponseLocation="ftp://peer-sp.example.org/slo"',
+        ):
+            with self.subTest(attributes=attributes):
+                role = (
+                    f"<md:SPSSODescriptor {PROTOCOL}>"
+                    f'<md:SingleLogoutService Binding="{BINDING_POST}"{attributes}/>'
+                    f'<md:AssertionConsumerService Binding="{BINDING_POST}"'
+                    ' Location="https://peer-sp.example.org/acs" index="0"/>'
+                    "</md:SPSSODescriptor>"
+                )
+                self.write(PEER_SP, document(PEER_SP, role))
+                self.assert_metadata_error(
+                    self.as_idp({"entity": PEER_SP}), "invalid", PEER_SP
+                )
 
     def test_too_many_names(self):
         self.write_peer_sp()

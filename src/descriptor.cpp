@@ -8,6 +8,7 @@
 
 #include "algorithms.hpp"
 #include "base64.hpp"
+#include "descriptor_forms.hpp"
 #include "files.hpp"
 #include "handles.hpp"
 #include "limits.hpp"
@@ -201,8 +202,21 @@ static void read_eidas_extensions(std::optional<SpType> entity_sp_type, xml::Nod
     }
 }
 
+// True if a Location or ResponseLocation of the metadata is an http or https URL of 2048
+// characters at most: the form `http_url` of the descriptor, which metadata.describe gives.
+// The create methods give the location to the caller as the `destination` of a message,
+// and the caller puts it in a redirect or in the action of a form: a location with a
+// different scheme, such as `javascript:`, must not get there.
+static bool is_endpoint_location(std::string_view text) {
+    return is_xml_text_within(text, 2048) && is_http_url(text);
+}
+
 // Adds the endpoints with the element name `name` to `role`, as endpoints of the kind
-// `kind`. An endpoint with a binding that the process does not use is ignored.
+// `kind`. An endpoint with a binding that the process does not use is ignored: it is not
+// for the process. An endpoint with a binding that the process uses must have a Location,
+// and a ResponseLocation if it has one, that is an http or https URL. The metadata is
+// invalid if not: the process does not choose a different endpoint in its place, and the
+// operator gets the cause.
 static void read_endpoints(xml::Node role_element, const xml::Name &name, EndpointKind kind,
                            RoleDescriptor &role) {
     for (xml::Node element : role_element.children(name)) {
@@ -222,8 +236,19 @@ static void read_endpoints(xml::Node role_element, const xml::Name &name, Endpoi
             throw malformed_error(ErrorDetail::ENDPOINT,
                                   "an endpoint of the metadata has no Location");
         }
+        if (!is_endpoint_location(endpoint.location)) {
+            throw malformed_error(
+                ErrorDetail::ENDPOINT,
+                "an endpoint of the metadata has a Location that is not an http or https URL");
+        }
         endpoint.response_location =
             element.attr("ResponseLocation").transform(trim).transform(copy_text);
+        if (endpoint.response_location.has_value() &&
+            !is_endpoint_location(endpoint.response_location.value())) {
+            throw malformed_error(ErrorDetail::ENDPOINT,
+                                  "an endpoint of the metadata has a ResponseLocation that is "
+                                  "not an http or https URL");
+        }
         std::optional<std::string> index =
             element.attr("index").transform(trim).transform(copy_text);
         if (index.has_value()) {

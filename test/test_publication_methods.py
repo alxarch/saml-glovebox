@@ -628,6 +628,35 @@ class FeedModeTest(unittest.TestCase):
             ),
         )
 
+    def test_a_descriptor_with_an_endpoint_that_is_not_a_web_url_is_skipped(self):
+        # The rule of section 9.6 for peer metadata: the entity is skipped, and the
+        # other entities of the feed are in the bundle.
+        good = entity("https://bad.example.org/idp")
+        location = re.search(r' Location="[^"]*"', good).group(0)
+        workspace = Workspace()
+        body = signed(
+            feed(
+                [
+                    entity("https://a.example.org/idp"),
+                    good.replace(location, ' Location="javascript:alert(1)"', 1),
+                ]
+            )
+        )
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [request("feed.verify", feed_params(workspace.write_body(body)))],
+        )
+        self.assertEqual(code, 0, log)
+        result = responses[0]["result"]
+        self.assertEqual((result["descriptor_count"], result["skipped_count"]), (1, 1))
+        with open(os.path.join(workspace.cas, result["out"], "skipped.jsonl")) as file:
+            line = json.loads(file.read())
+        self.assertEqual(
+            (line["entity_id"], line["reason"]),
+            ("https://bad.example.org/idp", "endpoint"),
+        )
+        self.assertIn("Location", line["message"])
+
     def test_a_feed_with_no_fault_has_an_empty_skipped_file(self):
         workspace = Workspace()
         body = signed(feed([entity("https://idp.example.org/idp")]))

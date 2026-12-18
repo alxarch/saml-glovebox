@@ -1349,7 +1349,7 @@ entity does not have (`IDPSSODescriptor` for a local `sp`, `SPSSODescriptor` for
 | `entityID`, `validUntil` | Lookup and validity |
 | Signing certificates: `KeyDescriptor` with the use `signing` or with no use | Verification of messages |
 | Encryption certificates: the use `encryption` or no use | Encryption of assertions |
-| `SingleSignOnService`, `AssertionConsumerService`, `SingleLogoutService` | The destination of outgoing messages. The check of the assertion consumer URL of a request |
+| `SingleSignOnService`, `AssertionConsumerService`, `SingleLogoutService` | The destination of outgoing messages. The check of the assertion consumer URL of a request. The process ignores an endpoint with a binding that it does not use. For a binding that it uses, the `Location`, and the `ResponseLocation` if the endpoint has one, must be an http or https URL of 2048 characters at most: the caller sends the browser to the `destination` of a result. A different value makes the metadata invalid, also for `metadata.describe`: the process does not choose a different endpoint in its place |
 | `WantAuthnRequestsSigned`, `AuthnRequestsSigned`, `WantAssertionsSigned` | Signature decisions |
 
 - All other content is ignored by the verification and by the create methods: other role
