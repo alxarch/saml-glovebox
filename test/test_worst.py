@@ -119,7 +119,7 @@ class WorstMessageTest(unittest.TestCase):
                 "recipient": ACS,
             },
         }
-        with Process("--limits-request-ms", "5000") as process:
+        with Process() as process:
             start = time.monotonic()
             result = process.request("response.verify", request)
             seconds = time.monotonic() - start
@@ -369,8 +369,6 @@ class WorstEncryptedMessageTest(unittest.TestCase):
         }
         with Process(
             *self.options,
-            "--limits-request-ms",
-            "5000",
             entity=False,
         ) as process:
             start = time.monotonic()

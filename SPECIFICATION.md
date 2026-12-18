@@ -184,7 +184,7 @@ mode has no local entity role. `process.describe` has one shape for each mode, t
 | `feed` | `sources`, `input_dir`, `store_dir` |
 | `publish` | `publisher`, `store_dir`, `mdrpi_publisher` and `assets_base_url` when set, `max_validity_seconds` |
 
-`limits` has `request_ms`, `request_bytes`, `response_bytes`, the limits of the documents
+`limits` has `request_bytes`, `response_bytes`, the limits of the documents
 that the methods of the mode read (`message_bytes` and `metadata_bytes` for `sp` and `idp`,
 `metadata_bytes` for `peers` and `publish`, `feed_bytes` for `feed`), and the limits
 settings of the column of the mode. `methods` comes from the mode table. The OpenRPC
@@ -283,7 +283,7 @@ stdin.
 
 ### 4.3 Time limit
 
-Each request has one time limit. The default is 500 ms. It does not depend on the size of
+Each request has one time limit. The recommended value is 500 ms. It does not depend on the size of
 the message. The time starts when the process has read the request line, not when the
 caller put the request in a queue.
 
@@ -293,9 +293,8 @@ request as failed. The process does not check or enforce its own time limit and 
 thread for it: a check of the clock does not run while the process waits in a blocking
 write or in a loop of a library, and the caller must stop it in those cases too.
 
-The process reports the configured time limit as `limits.request_ms` in `process.describe` and
-in the start log. The caller uses that value for its timer. The time waiting for the next
-request line is not in the timer: an idle process is not a slow request, and the caller
+The time limit is a setting of the caller only: saml-glovebox has no setting for it and does
+not report one. The time waiting for the next request line is not in the timer: an idle process is not a slow request, and the caller
 starts the timer of a request when it sends the request line.
 
 The process does not continue after a time limit, because its state after a hostile message
@@ -315,8 +314,8 @@ their time values in the request and keep no hidden clock.
   catches: the log has a `stop` line with the cause `exception` before it (section 12.3). Status 1 is an I/O failure: stdout is closed, or stdin could not be read. The
   caller reports an error for the request in progress and starts a new process. The caller
   does not send the same message again automatically.
-- Stuck: the caller has a timer for each request, from `limits.request_ms` in
-  `process.describe` or from its own setting (section 4.3). When the timer is over, the caller
+- Stuck: the caller has a timer for each request, from its own setting
+  (section 4.3). When the timer is over, the caller
   sends SIGKILL to the process group, reports an error for the request and starts a new
   process. The process has no time limit of its own.
 - A response with an ID that is not the ID of the request is a protocol error: the caller
@@ -1618,13 +1617,13 @@ encrypted.
 
 "Fixed" is a constant of the code. The other limits have the name of their setting (section 13.3) and the range that the process checks. No request can change a limit.
 
-The defaults are for the time limit of 500 ms: the tests measure the worst messages with them, and each takes 0.2 s or less. A larger limit makes a hostile message cost more. The measured cost of a namespace URI is its size times the number of elements that use it: 9000 signed elements with a URI of 2048 bytes take 0.2 s. An operator who raises a limit must measure again, or raise `limits.request_ms` with it. A limit from outside the process (section 4.6) stops a process that uses too much memory.
+The defaults are for the time limit of 500 ms: the tests measure the worst messages with them, and each takes 0.2 s or less. A larger limit makes a hostile message cost more. The measured cost of a namespace URI is its size times the number of elements that use it: 9000 signed elements with a URI of 2048 bytes take 0.2 s. An operator who raises a limit must measure again, or raise the time limit of the caller with it. A limit from outside the process (section 4.6) stops a process that uses too much memory.
 
 | Limit | Default | Kind |
 | --- | --- | --- |
 | Request line | 4 MiB | Fixed |
 | Response line | 8 MiB | Fixed |
-| Time for a request | 500 ms | `limits.request_ms`, 50 to 5000 |
+| Time for a request | 500 ms, recommended | The caller (section 4.3) |
 | Message after decoding | 2 MiB | Fixed |
 | Elements, with decrypted data | 10000 | `limits.elements`, 100 to 100000 |
 | Attributes, with decrypted data | 10000 | `limits.attributes`, 100 to 100000 |
@@ -1699,7 +1698,7 @@ line is strict UTF-8 JSON.
 
 | Event | Level | When | Fields |
 | --- | --- | --- | --- |
-| `start` | `info` | The process reads requests | `version`, `request_ms`, `metadata_trust`, `metadata_trust_certificates` |
+| `start` | `info` | The process reads requests | `version`, `metadata_trust`, `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error | One response is written | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
 | `stop` | `info`, or `error` for an exception | The end of stdin, a stdin read error, or stdout is closed. Also an exception that no code catches in a request, before the process stops with status 133 (section 4.4) | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id` and `method` of the request (`""` if they were not read) and `message`, the text of the exception with 256 bytes at most |
@@ -2020,7 +2019,7 @@ and `_`:
 
 | In the file | On the command line |
 | --- | --- |
-| `{"limits": {"request_ms": 500}}` | `--limits-request-ms 500` |
+| `{"limits": {"elements": 10000}}` | `--limits-elements 10000` |
 | `{"checks": {"clock_skew_seconds": 60}}` | `--checks-clock-skew-seconds 60` |
 | `{"checks": {"allow_unsolicited": true}}` | `--checks-allow-unsolicited true` |
 | `{"metadata": {"dir": "/var/lib/saml-glovebox/metadata"}}` | `--metadata-dir /var/lib/saml-glovebox/metadata` |
@@ -2055,7 +2054,7 @@ and `_`:
   | `response.*` | `idp` |
   | `metadata.*`, `profile`, `limits.certificates` | `sp`, `idp`, `peers` |
   | `limits.elements`, `limits.attributes`, `limits.namespaces` | `sp`, `idp`, `peers`, `publish` |
-  | `limits.request_ms`, `limits.namespace_uri_bytes`, `limits.namespace_prefix_bytes`, `limits.inclusive_prefixes`, `process.max_requests` | all five |
+  | `limits.namespace_uri_bytes`, `limits.namespace_prefix_bytes`, `limits.inclusive_prefixes`, `process.max_requests` | all five |
   | `feed.sources`, `feed.input_dir` | `feed` |
   | `store.dir` | `feed`, `publish` |
   | `publisher.key`, `publisher.certificate`, `publish.max_validity_seconds`, `mdrpi.publisher`, `assets_base_url` | `publish` |
@@ -2106,7 +2105,7 @@ A full file:
   "descriptor": "sp.json",
   "active_keys": "/etc/saml-glovebox/keys/active",
   "retired_keys": "/etc/saml-glovebox/keys/retired",
-  "limits": {"request_ms": 500},
+  "limits": {"elements": 10000},
   "checks": {"clock_skew_seconds": 60, "allow_unsolicited": false},
   "profile": {"default": {"name": "web_sso"}},
   "signature": {"rsa_padding": "pss"},
@@ -2567,7 +2566,7 @@ the release build the `test` target, and take the executable only after it passe
 | Start | Each code of the descriptor (section 13.1) at start: the form, the version, the protocol, the profiles of `conforms_to`, the certificates and law 1 of section 13.1.5. A key with no certificate, an encryption certificate with no key, a signing certificate with no key, a retired key that the descriptor has, a key that is too small: each one gives the action of section 13.2. Each setting as an option and in the file, the option over the file, an unknown option, an unknown field, a value out of range. `process.describe` gives the entity ID, the endpoints, the certificates and the SHA-256 of the descriptor |
 | Key files and memory | `test/test_key_files.py`, for each command that reads a private key: the permissions that give the warning, the symbolic links of a Kubernetes secret, a pipe, a directory, a file that does not exist, the maximum size, and no bytes of a key in the output of a correct run or of an error. A different process of the same user cannot open the memory of the process |
 | Key directories | `test/test_key_files.py`, `KeyDirectoryTest`, and `src/testing/key_tests.cpp` for the grammar of the name: a certificate or a public key under a key name, a name whose hash is not the hash of the key, each name that is not a key name, the names that start with `..`, a link that resolves outside the directory, an empty active directory, a path that is not a directory, an empty or absent retired directory, the rules of a retired directory, a retired key that is an active key, the removed `--key` and `--retired-key`, and the directories in the settings file. The active keys pair with the certificates of the descriptor (`KeyPairingTest`, `SigningKeyTest`, `test_decrypt.py`) |
-| Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for the setting and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
+| Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for an idle process and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops (status 133, or SIGTRAP for a Fil-C safety error), a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
 | Publication | `test/test_publication_methods.py` covers the mode allowlists, discovery, `feed.verify`, `descriptor.sign`, CAS layout, refusals, signing inputs and reuse. `python/tests/test_saml_glovebox_publication.py` covers the artifact module and the three host scripts: fetch, keyless verification, release reuse, pruning and image normalization |

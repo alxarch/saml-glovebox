@@ -92,9 +92,7 @@ class ModeTest(unittest.TestCase):
         )
 
     def test_idp_mode_has_only_idp_methods(self):
-        with Process(
-            *idp_options(), command=IDP_MODE, entity=False, request_ms=None
-        ) as process:
+        with Process(*idp_options(), command=IDP_MODE, entity=False) as process:
             discover = process.request("rpc.discover")
             info = process.request("process.describe")["result"]
         names = openrpc_method_names(discover["result"])
@@ -121,9 +119,7 @@ class ModeTest(unittest.TestCase):
                 with self.subTest(mode="sp", method=method):
                     response = process.request(method, {"bogus": 1})
                     check_error(self, response, -32601, "method_not_found", 1)
-        with Process(
-            *idp_options(), command=IDP_MODE, entity=False, request_ms=None
-        ) as process:
+        with Process(*idp_options(), command=IDP_MODE, entity=False) as process:
             for method in ["response.verify", "authn_request.create", *foreign]:
                 with self.subTest(mode="idp", method=method):
                     response = process.request(method, {"bogus": 1})

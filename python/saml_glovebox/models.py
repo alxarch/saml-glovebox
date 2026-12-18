@@ -528,7 +528,6 @@ class FixedLimits(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    request_ms: int
     request_bytes: int
     response_bytes: int
     namespace_uri_bytes: int

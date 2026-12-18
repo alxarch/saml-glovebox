@@ -95,7 +95,7 @@ class MutationTest(unittest.TestCase):
         random_source = random.Random(SEED)
         results = 0
         errors = 0
-        with Process("--limits-request-ms", "5000") as process:
+        with Process() as process:
             for number in range(ROUNDS):
                 seed = random_source.choice(SEEDS)
                 if number % 2 == 0:
@@ -242,7 +242,7 @@ class MessageMutationTest(unittest.TestCase):
 
         random_source = random.Random(SEED + 1)
         results = 0
-        with Process("--limits-request-ms", "5000") as process:
+        with Process() as process:
             for seed in seeds:
                 response = process.request(
                     "response.verify",

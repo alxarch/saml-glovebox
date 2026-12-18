@@ -86,14 +86,8 @@ def check(*options):
 
 
 def info(*options):
-    """Starts the process with these options and returns the result of process.describe.
-
-    The time limit of a request is the one of the options or the settings file, and
-    else the default of saml-glovebox.
-    """
-    with Process(
-        "--metadata-dir", metadata_dir(), *options, entity=False, request_ms=None
-    ) as process:
+    """Starts the process with these options and returns the result of process.describe."""
+    with Process("--metadata-dir", metadata_dir(), *options, entity=False) as process:
         response = process.request("process.describe")
     return response["result"]
 
@@ -197,7 +191,7 @@ class StartTest(unittest.TestCase):
         )
         self.assertEqual(result["name"], "saml-glovebox")
         self.assertEqual(result["interface"], "1")
-        self.assertEqual(result["limits"]["request_ms"], 500)
+        self.assertNotIn("request_ms", result["limits"])
         self.assertEqual(result["limits"]["request_bytes"], 4 * 1024 * 1024)
         self.assertEqual(result["limits"]["elements"], 10000)
         self.assertEqual(result["limits"]["certificates"], 8)
@@ -385,14 +379,14 @@ class CommandLineTest(unittest.TestCase):
             self.assertIn("usage: saml-glovebox schema NAME\n\n", output)
             self.assertIn("NAME: openrpc, settings, descriptor", output)
             self.assertNotIn("saml-glovebox sp jsonrpc --descriptor", output)
-            self.assertNotIn("--limits-request-ms", output)
+            self.assertNotIn("--limits-elements", output)
         status, error, output = start("sp", "jsonrpc", "--help")
         self.assertEqual((status, error), (0, ""))
         self.assertIn(
             "usage: saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR",
             output,
         )
-        self.assertIn("--limits-request-ms", output)
+        self.assertIn("--limits-elements", output)
         self.assertNotIn("saml-glovebox schema NAME", output)
         self.assert_start_error(start("help", "sp"), "sp needs one of the commands")
         self.assert_start_error(
@@ -1271,8 +1265,6 @@ class SettingsTest(unittest.TestCase):
             idp,
             "--active-keys",
             key_directory(self.main.path),
-            "--limits-request-ms",
-            "250",
             "--limits-elements",
             "20000",
             "--metadata-max-age-seconds",
@@ -1288,7 +1280,6 @@ class SettingsTest(unittest.TestCase):
             "--checks-enforce-destination-when-signed",
             "false",
         )
-        self.assertEqual(result["limits"]["request_ms"], 250)
         self.assertEqual(result["limits"]["elements"], 20000)
         self.assertEqual(result["metadata_max_age_seconds"], 0)
         # An identity provider has no response.verify: no verification policy and no
@@ -1509,14 +1500,14 @@ class SettingsTest(unittest.TestCase):
         settings = {
             "descriptor": "sp.json",
             "active_keys": os.path.basename(key_directory(key("main").path)),
-            "limits": {"request_ms": 300},
+            "limits": {"elements": 300},
             "metadata": {"dir": "metadata", "max_age_seconds": 60},
         }
         path = write_file("settings.json", settings_json(settings))
         # The paths of the file are relative to the directory of the file.
-        with Process("--settings", path, entity=False, request_ms=None) as process:
+        with Process("--settings", path, entity=False) as process:
             result = process.request("process.describe")["result"]
-        self.assertEqual(result["limits"]["request_ms"], 300)
+        self.assertEqual(result["limits"]["elements"], 300)
         self.assertEqual(result["metadata_max_age_seconds"], 60)
         self.assertEqual(result["metadata_dir"], os.path.realpath(metadata_dir()))
         self.assertEqual(result["entity"]["role"], "sp")
@@ -1525,11 +1516,11 @@ class SettingsTest(unittest.TestCase):
         path = write_file(
             "settings.json",
             settings_json(
-                {"limits": {"request_ms": 300}, "active_keys": "/no/such/keys"}
+                {"limits": {"elements": 300}, "active_keys": "/no/such/keys"}
             ),
         )
-        result = info(*self.base, "--settings", path, "--limits-request-ms", "400")
-        self.assertEqual(result["limits"]["request_ms"], 400)
+        result = info(*self.base, "--settings", path, "--limits-elements", "400")
+        self.assertEqual(result["limits"]["elements"], 400)
 
     def test_unknown_option(self):
         self.assert_error(
@@ -1537,17 +1528,18 @@ class SettingsTest(unittest.TestCase):
             "the option is not known: --no-such-option",
         )
         self.assert_error(
-            check(*self.base, "--limits-request_ms", "100"), "the option is not known"
+            check(*self.base, "--limits-namespace_uri_bytes", "100"),
+            "the option is not known",
         )
 
     def test_option_with_no_value(self):
         self.assert_error(
-            check(*self.base, "--limits-request-ms"), "the option has no value"
+            check(*self.base, "--limits-elements"), "the option has no value"
         )
 
     def test_option_given_two_times(self):
         result = check(
-            *self.base, "--limits-request-ms", "100", "--limits-request-ms", "200"
+            *self.base, "--limits-elements", "100", "--limits-elements", "200"
         )
         self.assert_error(result, "the option is given two times")
 
@@ -1564,10 +1556,10 @@ class SettingsTest(unittest.TestCase):
         )
 
     def test_value_out_of_range(self):
-        for value in ["49", "5001", "-1", "abc", "", "1.5"]:
+        for value in ["99", "100001", "-1", "abc", "", "1.5"]:
             self.assert_error(
-                check(*self.base, "--limits-request-ms", value),
-                "--limits-request-ms must be",
+                check(*self.base, "--limits-elements", value),
+                "--limits-elements must be",
             )
         self.assert_error(
             check(*self.base, "--metadata-max-age-seconds", "31536001"),
@@ -1584,7 +1576,7 @@ class SettingsTest(unittest.TestCase):
         for settings in [
             {"other": 1},
             {"limits": {"other": 1}},
-            {"limits": {"request_ms": {"deep": 1}}},
+            {"limits": {"elements": {"deep": 1}}},
             {"limits": 5},
         ]:
             path = write_file("settings.json", settings_json(settings))
@@ -1595,12 +1587,12 @@ class SettingsTest(unittest.TestCase):
     def test_repeated_field_in_the_file(self):
         for content, field in [
             (
-                '{"limits": {"request_ms": 300}, "limits": {"request_ms": 400}}',
+                '{"limits": {"elements": 300}, "limits": {"elements": 400}}',
                 "limits",
             ),
             (
-                '{"limits": {"request_ms": 300, "request_ms": 400}}',
-                "limits.request_ms",
+                '{"limits": {"elements": 300, "elements": 400}}',
+                "limits.elements",
             ),
             (
                 '{"profile": {"default": {"name": "web_sso"}}, '
@@ -1617,12 +1609,12 @@ class SettingsTest(unittest.TestCase):
     def test_wrong_type_in_the_file(self):
         cases = [
             (
-                {"limits": {"request_ms": "500"}},
-                "limits.request_ms of the settings file must be a whole number",
+                {"limits": {"elements": "500"}},
+                "limits.elements of the settings file must be a whole number",
             ),
-            ({"limits": {"request_ms": 5.5}}, "must be a whole number"),
-            ({"limits": {"request_ms": -5}}, "must be a whole number"),
-            ({"limits": {"request_ms": 10}}, "must be from 50 to 5000"),
+            ({"limits": {"elements": 5.5}}, "must be a whole number"),
+            ({"limits": {"elements": -5}}, "must be a whole number"),
+            ({"limits": {"elements": 10}}, "must be from 100 to 100000"),
             (
                 {"active_keys": ["keys"]},
                 "active_keys of the settings file must be text",
@@ -1682,7 +1674,7 @@ class SettingsTest(unittest.TestCase):
     def test_help_has_each_setting(self):
         status, error, output = start("help")
         self.assertEqual((status, error), (0, ""))
-        for option in ["--descriptor", "--active-keys", "--retired-keys", "--limits-request-ms",
+        for option in ["--descriptor", "--active-keys", "--retired-keys", "--limits-elements",
                        "--metadata-dir", "--metadata-trust", "--metadata-max-age-seconds",
                        "--verification-signature-policy", "--response-signing",
                        "--response-encryption", "--response-encryption-algorithm",
@@ -1710,7 +1702,7 @@ class SettingsTest(unittest.TestCase):
             self.assertEqual(branch["required"], ["mode"], mode)
             self.assertEqual(branch["properties"]["mode"]["const"], mode)
         self.assertEqual(
-            schema["definitions"]["settings"]["limits.request_ms"]["maximum"], 5000
+            schema["definitions"]["settings"]["limits.elements"]["maximum"], 100000
         )
 
     def test_settings_schema_states_the_table_of_the_settings(self):

@@ -86,7 +86,6 @@ ProcessInfo process_info() {
     }
     const Limits &limits = state.settings.limits;
     const std::vector<std::pair<std::string, int64_t>> all_limits = {
-        {"request_ms", state.settings.request_ms},
         {"elements", limits.elements},
         {"attributes", limits.attributes},
         {"namespaces", limits.namespaces},

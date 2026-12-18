@@ -192,7 +192,6 @@ PROCESS_INFO = {
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
-        "request_ms": 500,
         "request_bytes": 1,
         "response_bytes": 2,
         "message_bytes": 3,
@@ -266,7 +265,6 @@ IDP_PROCESS_INFO = {
 }
 
 FIXED_LIMITS = {
-    "request_ms": 500,
     "request_bytes": 1,
     "response_bytes": 2,
     "namespace_uri_bytes": 7,

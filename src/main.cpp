@@ -57,13 +57,12 @@ static std::string version_text() {
 // response of the last request of the setting process.max_requests. Returns the exit
 // status.
 static int32_t serve(Mode mode) {
-    int64_t request_ms = process_state().settings.request_ms;
     int64_t max_requests = process_state().settings.max_requests;
     // Each line that got a response counts: also a line that is too long, or that is not
     // JSON.
     int64_t requests = 0;
     rpc::load_schema();
-    log_start(request_ms, metadata_trust_text(process_state().settings.metadata_trust),
+    log_start(metadata_trust_text(process_state().settings.metadata_trust),
               process_state().metadata_trust.size());
 
     rpc::LineReader reader;

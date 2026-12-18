@@ -44,9 +44,9 @@ time for all of them.
 
 ## Time limit and process failures
 
-The process has no time limit of its own. The `limits.request_ms` setting (default
-500 ms, range 50 to 5000) is the limit that the caller must enforce. The process
-reports it in `process.describe` and in the `start` log line.
+The process has no time limit of its own and no setting for one. The caller must enforce
+a limit. The recommended value is 500 ms: the default limits of the input keep the worst
+messages below it. If you raise an input limit, measure again.
 
 For each request:
 
@@ -75,7 +75,7 @@ Log events:
 
 | Event | Level | Fields |
 | --- | --- | --- |
-| `start` | `info` | `version`, `request_ms`, `metadata_trust`, `metadata_trust_certificates` |
+| `start` | `info` | `version`, `metadata_trust`, `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error response | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
 | `stop` | `info`, or `error` for an exception | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id`, `method` and `message`: an exception that no code catches, before exit status 133 |

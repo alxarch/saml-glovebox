@@ -252,8 +252,6 @@ class PeersModeTest(unittest.TestCase):
                 "source",
                 "--metadata-max-age-seconds",
                 "60",
-                "--limits-request-ms",
-                "250",
                 "--limits-elements",
                 "5000",
                 "--process-max-requests",
@@ -304,7 +302,7 @@ class PeersModeTest(unittest.TestCase):
                     [
                         "--metadata-dir",
                         "--metadata-trust",
-                        "--limits-request-ms",
+                        "--limits-namespace-uri-bytes",
                         "--process-max-requests",
                     ],
                     [
@@ -381,7 +379,6 @@ class FeedModeTest(unittest.TestCase):
         self.assertEqual(
             set(info["limits"]),
             {
-                "request_ms",
                 "request_bytes",
                 "response_bytes",
                 "feed_bytes",
@@ -480,7 +477,7 @@ class FeedModeTest(unittest.TestCase):
             [
                 "--feed-input-dir",
                 "--store-dir",
-                "--limits-request-ms",
+                "--limits-namespace-uri-bytes",
                 "--process-max-requests",
             ],
             [
@@ -934,7 +931,6 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(
             set(info["limits"]),
             {
-                "request_ms",
                 "request_bytes",
                 "response_bytes",
                 "metadata_bytes",
