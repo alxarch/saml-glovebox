@@ -175,11 +175,12 @@ ENCODED = {
 }
 
 LIBRARIES = {"libxml2": "2.15.4", "xmlsec": "1.3.13", "openssl": "4.1.1"}
+VERSION = "0.2.0"
 
 PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "sp",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -268,7 +269,7 @@ FIXED_LIMITS = {
 PEERS_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "peers",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {
@@ -290,7 +291,7 @@ PEERS_PROCESS_INFO = {
 FEED_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "feed",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {**FIXED_LIMITS, "feed_bytes": 16},
@@ -310,7 +311,7 @@ FEED_PROCESS_INFO = {
 PUBLISH_PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "publish",
-    "version": "0.1.0",
+    "version": VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
     "limits": {

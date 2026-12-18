@@ -266,11 +266,39 @@ Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
-| `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64 and the postgres tests; then the tag and the release |
+| `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency and static lint checks; then the tag and the release |
 
-The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release when the
-version of a library in the `Dockerfile` is not the one of the last release. It tests
-before it creates the tag. `saml-glovebox version` gives the version without the `v`.
+The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release after all
+checks pass. A push to `main` that changes a library version in the `Dockerfile` releases
+the next patch version. A manual run with the `version` input releases that explicit
+`MAJOR.MINOR.PATCH` version, for example `0.2.0`. Without `version`, a manual run releases
+the version in `python/pyproject.toml`. `saml-glovebox version` gives the version without
+the `v`.
+
+### Versioned releases
+
+A minor or major release, or any release that does not come from a library update, is made
+by hand:
+
+1. Run `make release-version RELEASE_VERSION=0.2.0`, or `make release-version
+   RELEASE_BUMP=minor`. The underlying `tools/set-version.py` also accepts `0.2.0`,
+   `--bump major`, `--bump minor` and `--bump patch`. It updates `python/pyproject.toml`,
+   `python/uv.lock`, the examples in `openrpc.json` and the Python client test fixture. It
+   does not create a tag or a release.
+2. Add the `## 0.2.0` section to `CHANGELOG.md`.
+3. Merge the release preparation to `main`.
+4. Run the `release` workflow on `main`. Leave `version` empty to use the version from
+   `python/pyproject.toml`, or enter it without the `v`, for example `0.2.0`.
+
+The workflow checks that the requested version is a new `MAJOR.MINOR.PATCH` version newer
+than the last release and runs `tools/set-version.py --check 0.2.0` to confirm that the
+version files and `CHANGELOG.md` match. It then runs the full test and validation jobs
+before it creates the tag and the GitHub release. `tools/next-tag.sh 0.2.0` and
+`tools/set-version.py --check 0.2.0` perform the checks locally without creating anything.
+
+A library-update release still bumps only the executable patch version automatically. If
+that release should also update the Python package or published OpenRPC examples, run
+`make release-version RELEASE_BUMP=patch` on the library-update pull request before merging.
 
 ### Updates of the libraries and of Fil-C
 
@@ -300,7 +328,7 @@ python3 tools/update-library.py openssl
 ```
 
 The workflow needs the setting "Allow GitHub Actions to create and approve pull requests"
-(Settings, Actions, General). The first release of a repository is made by hand; after
-that the workflow `release` makes the tags. The script stops if a project changes its
-signing key: compare the new fingerprint with the one that the project publishes, and then
-write it to `LIBRARIES` in the script.
+(Settings, Actions, General). A library update on `main` makes the next patch release
+automatically; a minor or major release uses the `version` input as described above. The
+script stops if a project changes its signing key: compare the new fingerprint with the one
+that the project publishes, and then write it to `LIBRARIES` in the script.
