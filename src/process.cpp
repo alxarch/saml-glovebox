@@ -226,8 +226,13 @@ void start_process(const Settings &settings, Mode mode) {
             "the descriptor has no endpoint with the HTTP-POST or the HTTP-Redirect binding"};
     }
 
-    state.private_keys.keys = load_private_keys(state.settings.keys);
-    state.private_keys.retired_keys = load_private_keys(state.settings.retired_keys);
+    state.private_keys.keys = load_key_directory(state.settings.active_keys);
+    if (state.private_keys.keys.empty()) {
+        throw StartError{"the active key directory has no key file: " + state.settings.active_keys};
+    }
+    if (!state.settings.retired_keys.empty()) {
+        state.private_keys.retired_keys = load_key_directory(state.settings.retired_keys);
+    }
     state.key_plan = plan_keys(state.entity, state.private_keys);
     state.decryption = make_decryption_keys(state.private_keys, state.key_plan.value());
     profiles::check_start(state.settings, state.entity);

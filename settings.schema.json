@@ -10,21 +10,15 @@
       "type": "string",
       "minLength": 1
     },
-    "key": {
-      "description": "A private key (PEM, no password) of a certificate of the descriptor. One at least.",
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      }
+    "active_keys": {
+      "description": "The directory of the private keys of the certificates of the descriptor. Each file is spki-sha256-HASH.pem with one PEM private key with no password; HASH is the SHA-256 of the DER SubjectPublicKeyInfo of its public key, as 64 lowercase hexadecimal digits. One key at least. Necessary.",
+      "type": "string",
+      "minLength": 1
     },
-    "retired_key": {
-      "description": "A private key that only decrypts and that no certificate of the descriptor has.",
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      }
+    "retired_keys": {
+      "description": "The directory of the private keys that only decrypt, with the files of active_keys. No certificate of the descriptor has them, and no one is an active key.",
+      "type": "string",
+      "minLength": 1
     },
     "profile": {
       "description": "The interoperability profile of each peer: `web_sso` (default), `saml2int` or `eidas`. The value is an object with an optional `default` profile and an exact peer map: {\"default\": {\"name\": \"saml2int\"}, \"peers\": {\"https://idp.example.org/metadata\": {\"name\": \"web_sso\"}}}. The caller never selects a profile. A profile that the process cannot enforce refuses the start. The setting is only in the settings file; it has no command line option.",

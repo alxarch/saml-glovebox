@@ -21,20 +21,25 @@ const std::vector<SettingDefinition> &setting_definitions() {
          "The descriptor of the local entity: a JSON file of descriptor.schema.json "
          "(saml-glovebox schema descriptor). A relative path in it is relative to its directory. "
          "Necessary."},
-        {"key",
-         SettingType::PATH_LIST,
+        {"active_keys",
+         SettingType::PATH,
          "",
          0,
          0,
          {},
-         "A private key (PEM, no password) of a certificate of the descriptor. One at least."},
-        {"retired_key",
-         SettingType::PATH_LIST,
+         "The directory of the private keys of the certificates of the descriptor. Each file "
+         "is spki-sha256-HASH.pem with one PEM private key with no password; HASH is the "
+         "SHA-256 of the DER SubjectPublicKeyInfo of its public key, as 64 lowercase "
+         "hexadecimal digits. One key at least. Necessary."},
+        {"retired_keys",
+         SettingType::PATH,
          "",
          0,
          0,
          {},
-         "A private key that only decrypts and that no certificate of the descriptor has."},
+         "The directory of the private keys that only decrypt, with the files of "
+         "active_keys. No certificate of the descriptor has them, and no one is an active "
+         "key."},
         {"profile",
          SettingType::PROFILE,
          "",
@@ -517,8 +522,8 @@ static Settings read_settings_impl(const std::vector<std::string> &options, bool
 
     Settings settings = {
         .descriptor = value_of("descriptor", from_options, from_file),
-        .keys = list_of("key", from_options, from_file),
-        .retired_keys = list_of("retired_key", from_options, from_file),
+        .active_keys = value_of("active_keys", from_options, from_file),
+        .retired_keys = value_of("retired_keys", from_options, from_file),
         .request_ms = std::stol(value_of("limits.request_ms", from_options, from_file)),
     };
     settings.limits.elements = std::stol(value_of("limits.elements", from_options, from_file));
@@ -640,12 +645,12 @@ static Settings read_settings_impl(const std::vector<std::string> &options, bool
     if (require_entity && settings.descriptor.empty()) {
         throw StartError{"--descriptor is necessary"};
     }
-    if (require_entity && settings.keys.empty()) {
-        throw StartError{"one --key at least is necessary"};
+    if (require_entity && settings.active_keys.empty()) {
+        throw StartError{"--active-keys is necessary"};
     }
     if (!require_entity) {
         for (const std::string &path : settings.given_settings) {
-            if (path == "descriptor" || path == "key" || path == "retired_key") {
+            if (path == "descriptor" || path == "active_keys" || path == "retired_keys") {
                 throw StartError{"the metadata mode has no descriptor or key option"};
             }
             if (!metadata_mode_uses_setting(path)) {

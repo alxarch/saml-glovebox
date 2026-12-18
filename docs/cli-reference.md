@@ -33,11 +33,9 @@ JSON-RPC method selects the operation from the mode allowlist.
 ### `jsonrpc`
 
 ```sh
-saml-glovebox sp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
-                     [--retired-key FILE ...]
+saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR [--retired-keys DIR]
                      [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox idp jsonrpc --descriptor FILE --key FILE [--key FILE ...]
-                      [--retired-key FILE ...]
+saml-glovebox idp jsonrpc --descriptor FILE --active-keys DIR [--retired-keys DIR]
                       [--settings FILE] [--SETTING VALUE ...]
 ```
 
@@ -50,11 +48,25 @@ Options and settings:
 
 - `--descriptor FILE`: descriptor JSON (`descriptor.schema.json`). Necessary. The
   descriptor role must match the mode.
-- `--key FILE`: private key of a certificate of the descriptor. Give one option for
-  each key. A signing certificate and an encryption certificate can share one
-  `signing_and_encryption` key. Necessary for each key the process uses.
-- `--retired-key FILE`: private key that only decrypts and that no certificate of
-  the descriptor has. Use it after an encryption certificate leaves the descriptor.
+- `--active-keys DIR`: directory of the private keys of the certificates of the
+  descriptor. Necessary, with one key at least. A signing certificate and an
+  encryption certificate can share one `signing_and_encryption` key.
+- `--retired-keys DIR`: directory of the private keys that only decrypt and that no
+  certificate of the descriptor has. Optional. Move a key file here after its
+  encryption certificate leaves the descriptor.
+
+Each file of a key directory is named `spki-sha256-HASH.pem`, where `HASH` is the
+SHA-256 of the DER SubjectPublicKeyInfo of its key as 64 lowercase hexadecimal digits:
+
+```sh
+name="spki-sha256-$(openssl pkey -in sp.key -pubout -outform DER | sha256sum | cut -c1-64).pem"
+install -m 0600 sp.key "keys/active/$name"
+```
+
+The start refuses any other name, except names that start with `..` (the
+`..data` entries of a Kubernetes secret volume), a file whose name is not the hash
+of its key, a symbolic link that resolves outside the directory, and a key that is
+in both directories. `SPECIFICATION.md`, section 10.1.1, has the rules.
 - `--settings FILE`: JSON settings file (`settings.schema.json`). A relative path in
   the file is relative to the directory of the file.
 - `--SETTING VALUE`: one setting as an option. An option overrides the same setting
@@ -62,17 +74,16 @@ Options and settings:
   `_`. For example, `limits.request_ms` is `--limits-request-ms 500` and
   `metadata.trust` is `--metadata-trust signed`.
 
-A list setting (`key`, `retired_key`, `metadata.trust_certificate`) accepts more
-than one option. An option value replaces the list in the file. A repeated
+A list setting (`metadata.trust_certificate`) accepts more than one option. An option value replaces the list in the file. A repeated
 single-valued option is a start error.
 
 ### `check` and `self-test`
 
 ```sh
-saml-glovebox sp check --descriptor FILE --key FILE [--key FILE ...]
-                    [--retired-key FILE ...] [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox sp self-test --descriptor FILE --key FILE [--key FILE ...]
-                        [--retired-key FILE ...] [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp check --descriptor FILE --active-keys DIR [--retired-keys DIR]
+                    [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp self-test --descriptor FILE --active-keys DIR [--retired-keys DIR]
+                        [--settings FILE] [--SETTING VALUE ...]
 ```
 
 `check` validates the descriptor, keys, certificates and settings and stops.
@@ -120,7 +131,7 @@ settings and stops. It has no descriptor, no key option and no `self-test`.
 
 The mode reads the metadata settings only: `metadata.*`, `limits.*`, `checks.*` (the
 checks that apply to metadata reads), `process.max_requests`, `verification.*` and
-`profile`. A `descriptor`, `key` or `retired_key` setting is refused. The metadata
+`profile`. A `descriptor`, `active_keys` or `retired_keys` setting is refused. The metadata
 trust decision is necessary, as for `sp` and `idp`.
 
 ## `publish`
@@ -173,8 +184,8 @@ Grouped setting names and their CLI forms:
 | Settings path | CLI option | Notes |
 | --- | --- | --- |
 | `descriptor` | `--descriptor` | Descriptor file |
-| `key` | `--key` | List of private key files |
-| `retired_key` | `--retired-key` | List of retired decryption keys |
+| `active_keys` | `--active-keys` | Directory of the active private keys |
+| `retired_keys` | `--retired-keys` | Directory of the retired decryption keys. Optional |
 | `profile` | none | File only. Default profile and exact peer map |
 | `limits.*` | `--limits-...` | Request and parser limits. See `SPECIFICATION.md`, section 11 |
 | `process.max_requests` | `--process-max-requests` | Stop after N requests. 0 is no limit |

@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ElementTree
 
 import saml
 import schema
-from harness import DIRECTORY, EXECUTABLE, key, schema_path
+from harness import DIRECTORY, EXECUTABLE, key, key_directory, schema_path
 from publication_fixtures import FEED, entity, feed, logo_idp, pem, signed, utc
 
 MD = "urn:oasis:names:tc:SAML:2.0:metadata"
@@ -136,8 +136,8 @@ class MetadataModeTest(unittest.TestCase):
                 "check",
                 "--metadata-trust",
                 "source",
-                "--key",
-                key("main").path,
+                "--active-keys",
+                key_directory(key("main").path),
             ],
             capture_output=True,
             text=True,
@@ -258,8 +258,8 @@ class MetadataModeTest(unittest.TestCase):
                     self.assertIn("  " + option + " ", result.stdout)
                 for option in [
                     "--descriptor",
-                    "--key",
-                    "--retired-key",
+                    "--active-keys",
+                    "--retired-keys",
                     "--response-signing",
                     "--checks-allow-unsolicited",
                     "--signature-rsa-padding",

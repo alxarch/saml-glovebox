@@ -39,9 +39,9 @@ type=local,dest=dist .` command makes the executable.
 
 ```sh
 saml-glovebox help
-saml-glovebox sp check --descriptor sp.json --key sp.key --metadata-trust source
-saml-glovebox sp self-test --descriptor sp.json --key sp.key --metadata-trust source
-echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --key sp.key --metadata-trust source
+saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-trust source
+echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-keys keys/active --metadata-trust source
 ```
 
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
@@ -60,7 +60,9 @@ caller does not parse the XML of the metadata.
 
 For the `sp` and `idp` modes, the process starts with the descriptor of its entity
 (`--descriptor`, a JSON file of [descriptor.schema.json](descriptor.schema.json)) and the
-private keys of the certificates in it (`--key`). It refuses to start if a key and the
+private keys of the certificates in it, from a key directory (`--active-keys`, and
+`--retired-keys` for keys that only decrypt). Each key file is named
+`spki-sha256-<SHA-256 of its public key>.pem`. It refuses to start if a key and the
 descriptor do not agree. Each setting is an option, and `--settings FILE` can give the same
 settings as JSON ([settings.schema.json](settings.schema.json)). The `metadata` and
 `publish` modes take their own options and no descriptor.

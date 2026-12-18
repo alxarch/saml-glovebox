@@ -1,8 +1,10 @@
 """Starts saml-glovebox for a test and speaks JSON-RPC with it."""
 
 import atexit
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 
@@ -141,6 +143,45 @@ class Key:
         self.certificate = "".join(
             line for line in lines if not line.startswith("-----")
         )
+
+
+def spki_sha256(path):
+    """The SHA-256 of the DER SubjectPublicKeyInfo of the key file `path`, as 64 lowercase
+    hexadecimal digits: the hash in the name of a key file (SPECIFICATION.md, section 10.1).
+    """
+    der = subprocess.run(
+        ["openssl", "pkey", "-in", path, "-pubout", "-outform", "DER"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    return hashlib.sha256(der).hexdigest()
+
+
+def key_file_name(path):
+    """The name of the key file `path` in a key directory."""
+    return "spki-sha256-" + spki_sha256(path) + ".pem"
+
+
+def key_directory(*paths):
+    """A new key directory with a copy of each key file of `paths`, named by its hash, with
+    the mode 0600. With no path, an empty directory."""
+    directory = tempfile.mkdtemp(prefix="keys-", dir=DIRECTORY)
+    for path in paths:
+        copy = os.path.join(directory, key_file_name(path))
+        shutil.copyfile(path, copy)
+        os.chmod(copy, 0o600)
+    return directory
+
+
+def key_directory_with(path, content):
+    """A new key directory with one file under the name of the key file `path`, and with
+    `content`: a file whose text is not the key of its name."""
+    directory = tempfile.mkdtemp(prefix="keys-", dir=DIRECTORY)
+    copy = os.path.join(directory, key_file_name(path))
+    with open(copy, "w") as file:
+        file.write(content)
+    os.chmod(copy, 0o600)
+    return directory
 
 
 def key(name, algorithm="rsa:2048", days=30):
@@ -343,8 +384,8 @@ def default_options():
     return [
         "--descriptor",
         descriptor,
-        "--key",
-        main.path,
+        "--active-keys",
+        key_directory(main.path),
         "--metadata-dir",
         metadata_dir(),
     ]

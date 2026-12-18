@@ -21,7 +21,17 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py`; `test_metadata_self.py`; `src/testing/mode_tests.cpp` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |
 | The rules of a key file in each command, the warning `key_permissions`, no bytes of a key in the output | `test_key_files.py`, `KeyFileTest` |
-| The key of the first signing certificate with a key signs, for each order of the options | `test_key_files.py`, `SigningKeyTest` |
+| Key directories (section 10.1.1): the file-name grammar `spki-sha256-<64 lowercase hex>.pem` | `src/testing/key_tests.cpp`, `the name of a key file`; `test_key_files.py`, `KeyDirectoryTest.test_a_file_with_a_name_that_is_not_a_key_name` |
+| A key directory refuses a file that is not a key name and ignores the names that start with `..` | `test_key_files.py`, `KeyDirectoryTest.test_a_file_with_a_name_that_is_not_a_key_name`, `test_names_that_start_with_two_dots_are_not_read` |
+| A key file of a key directory has a PEM private key: a certificate or a public key is refused | `test_key_files.py`, `KeyDirectoryTest.test_a_file_that_is_not_a_private_key`; `test_start.py`, `KeyPairingTest.test_key_file_that_is_not_a_key` |
+| The SHA-256 of the SubjectPublicKeyInfo of the key is the hash of the file name | `test_key_files.py`, `KeyDirectoryTest.test_the_hash_of_the_name_must_be_the_hash_of_the_key` |
+| A key file link resolves inside its key directory; a Kubernetes secret mount is read | `test_key_files.py`, `KeyDirectoryTest.test_a_link_that_resolves_outside_the_directory`, `KeyFileTest.test_symbolic_links_of_a_kubernetes_secret` |
+| The permissions of a key file in a key directory give the warning `key_permissions` | `test_key_files.py`, `KeyFileTest.test_permissions_give_a_warning_in_each_command` |
+| An empty active key directory, a path that is not a directory, an optional and possibly empty retired key directory | `test_key_files.py`, `KeyDirectoryTest.test_an_empty_active_directory`, `test_a_path_that_is_not_a_directory`, `test_the_retired_key_directory_is_optional_and_can_be_empty`, `test_the_retired_key_directory_has_the_same_rules` |
+| A retired key that is also an active key refuses the start | `test_key_files.py`, `KeyDirectoryTest.test_a_retired_key_that_is_an_active_key` |
+| The active keys pair with the certificates of the descriptor (`descriptor-PAIR-01` to `-04`) | `test_start.py`, `KeyPairingTest`; `test_decrypt.py`, `test_multiple_active_encryption_keys`; `test_key_files.py`, `SigningKeyTest` |
+| `active_keys` and `retired_keys` are one path each, in the settings file relative to its directory; `--key` and `--retired-key` are not known | `test_key_files.py`, `KeyDirectoryTest.test_the_settings_file_gives_the_directories`, `test_a_list_of_directories_is_refused`, `test_the_key_options_of_one_file_are_not_known` |
+| The key of the first signing certificate with a key signs, for each order of the certificates | `test_key_files.py`, `SigningKeyTest` |
 | A different process of the same user cannot read the memory | `test_key_files.py`, `MemoryTest` |
 | Default metadata directory and its safety | `test_start.py`, `MetadataDirectoryTest` |
 | Configured metadata directory writable by others | `test_start.py`, `MetadataDirectoryTest.test_configured_directory_must_not_be_writable_by_others` |

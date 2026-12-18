@@ -673,7 +673,7 @@ static std::string usage_text(const CommandDefinition &definition) {
     }
     switch (definition.source) {
     case OptionSource::SETTINGS:
-        text += " --descriptor FILE --key FILE [OPTION VALUE ...]";
+        text += " --descriptor FILE --active-keys DIR [OPTION VALUE ...]";
         break;
     case OptionSource::METADATA_SETTINGS:
         text += " [OPTION VALUE ...]";

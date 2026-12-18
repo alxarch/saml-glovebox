@@ -44,8 +44,9 @@ const std::vector<SettingDefinition> &setting_definitions();
 // The values of all settings, after the defaults, the file and the options.
 struct Settings {
     std::string descriptor;
-    std::vector<std::string> keys;
-    std::vector<std::string> retired_keys;
+    // The key directories. "" for no retired key directory.
+    std::string active_keys;
+    std::string retired_keys;
     int64_t request_ms = 0;
     Limits limits;
     // The requests after which the process stops. 0 is no limit.

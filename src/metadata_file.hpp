@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string>
 
+#include "handles.hpp"
+
 // The outcome of reading one metadata file. MISSING is only the absence of the name: a
 // file that exists but cannot be used is UNREADABLE, TOO_LARGE or READ_ERROR.
 enum class MetadataFileStatus : std::uint8_t {
@@ -31,3 +33,11 @@ struct MetadataFile {
 // does not change them.
 MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
                                 std::size_t max_bytes);
+
+// Opens `name` in the open directory `directory` for reading, with O_NONBLOCK, so the open of
+// a pipe does not wait. A symbolic link is followed only when it resolves inside the
+// directory, as a file of a Kubernetes ConfigMap or Secret volume does. Returns OK and sets
+// `file`, MISSING if there is no such name, or UNREADABLE. It does not check the file type.
+// The metadata files and the key files of a key directory (keys.cpp) are opened with it.
+MetadataFileStatus open_beneath(std::int32_t directory, const std::string &name,
+                                FileDescriptor &file);

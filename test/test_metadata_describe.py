@@ -20,6 +20,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
+    key_directory,
     metadata_dir,
     signing_and_encryption_key,
     write_file,
@@ -184,8 +185,8 @@ class DescribeTestCase(unittest.TestCase):
         self.idp_options = [
             "--descriptor",
             idp,
-            "--key",
-            self.main.path,
+            "--active-keys",
+            key_directory(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -1359,8 +1360,8 @@ class MetadataFilePermissionTest(unittest.TestCase):
             options = [
                 "--descriptor",
                 descriptor,
-                "--key",
-                key_path,
+                "--active-keys",
+                key_directory(key_path),
                 "--metadata-dir",
                 metadata_directory,
                 "--metadata-trust",

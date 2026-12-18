@@ -53,7 +53,8 @@ from saml_glovebox.postgres import PostgresReplayGuard
 
 client = GloveboxClient(
     ProcessTransport(
-        ["saml-glovebox", "sp", "jsonrpc", "--descriptor", "sp.json", "--key", "sp.key",
+        ["saml-glovebox", "sp", "jsonrpc", "--descriptor", "sp.json",
+         "--active-keys", "keys/active",
          "--metadata-dir", "/run/saml-glovebox/metadata", "--metadata-trust", "source"],
         slots_dir="/run/saml-glovebox/slots",
         slots=4,
