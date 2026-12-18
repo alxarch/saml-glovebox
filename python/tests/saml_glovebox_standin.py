@@ -8,6 +8,7 @@ method selects what it does. Environment variable:
 
 import json
 import os
+import signal
 import sys
 import time
 
@@ -35,6 +36,10 @@ def main():
             sys.stderr.flush()
         if method == "exit":
             sys.exit(0)
+        if method == "trap":
+            # As a Fil-C safety stop: SIGTRAP stops the process, with no exit status.
+            signal.signal(signal.SIGTRAP, signal.SIG_DFL)
+            os.kill(os.getpid(), signal.SIGTRAP)
         if method == "crash":
             os._exit(params["status"] if params else 133)
         if method == "reply_then_stop":

@@ -11,7 +11,11 @@ Exit status:
 | 0 | Success, or end of stdin for `jsonrpc` |
 | 1 | File or I/O failure, for example closed stdout or a stdin read error |
 | 2 | Refused input: command, option, descriptor, key, certificate, setting or time |
-| 133 | Fil-C safety stop or an exception that no code catches |
+| 133 | An exception that no code catches |
+
+A Fil-C safety stop is not an exit status: the signal SIGTRAP (signal 5) stops the
+process. A shell shows 133 for it (128 + 5). A program that starts the process itself gets
+the signal: `WTERMSIG` of `waitpid`, or the return code -5 of Python's `subprocess`.
 
 A command that refuses input writes one line to stderr and no result.
 

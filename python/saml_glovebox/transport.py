@@ -18,9 +18,9 @@ The transport knows the envelope of JSON-RPC 2.0, but not the methods of saml-gl
 parameters or their error codes. Nothing sends a request again: a message that stops a
 process must not stop a second one (SPECIFICATION.md, section 4.4). A process that gives no
 reply in the time limit is killed. The stderr lines of the process go to the Python log
-after it stops, and an exit status that is not 0 is logged with the method. The status 133
-(a Fil-C safety stop, or an exception that no code catches) is an error that a message can
-cause on purpose. The reply and stderr of a process are read with a byte limit; a larger
+after it stops, and an exit status that is not 0 is logged with the method. A Fil-C safety
+stop (the signal SIGTRAP: the return code is -5, not 133) and the status 133 (an exception
+that no code catches) are errors that a message can cause on purpose. The reply and stderr of a process are read with a byte limit; a larger
 reply stops the process, and stderr beyond its limit is drained and dropped. The process
 runs in its own process group, so a wrapper and its descendants are stopped together.
 """
@@ -70,9 +70,13 @@ LOG_LEVELS = {
 # The prefix of the keys of a stderr line in the `extra` data of a log record.
 EXTRA_PREFIX = "saml_glovebox_"
 
-# The exit statuses that a message can cause on purpose (SPECIFICATION.md, section 4.4).
+# The return codes that a message can cause on purpose (SPECIFICATION.md, section 4.4). A
+# Fil-C safety stop is not an exit status: SIGTRAP stops the process, and Python gives the
+# negative signal number. A program in front of saml-glovebox that does not `exec` it, such
+# as a shell, gives 133 for both.
 EXIT_ALARMS = {
-    133: "Fil-C safety stop or an exception that no code catches",
+    -signal.SIGTRAP: "Fil-C safety stop",
+    133: "an exception that no code catches, or a Fil-C safety stop behind a wrapper",
 }
 
 

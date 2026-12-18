@@ -2,7 +2,7 @@
 
 The changes are random with a fixed seed, so each run sends the same lines. For each line
 the process must give one response of the correct shape, and must continue. A process that
-stops (a Fil-C safety error has the status 133) fails the test.
+stops (a Fil-C safety error stops it with SIGTRAP) fails the test.
 """
 
 import json
