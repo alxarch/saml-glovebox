@@ -81,7 +81,7 @@ void check_response_create(const ResponseCreateParams &params, Profile profile,
                            const RoleDescriptor &local_entity);
 // `request` is true for logout_request.create and false for logout_response.create.
 // The kind of logout message that a create method makes.
-enum class LogoutMessageKind : std::uint8_t {
+enum class LogoutMessageKind : uint8_t {
     REQUEST,
     RESPONSE,
 };

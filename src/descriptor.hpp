@@ -68,9 +68,9 @@ struct RoleDescriptor {
     std::optional<std::string> node_country;
     // The number of md:KeyDescriptor elements with no ds:X509Certificate. saml2int
     // SDP-MD05.
-    std::size_t key_descriptors_without_x509 = 0;
+    size_t key_descriptors_without_x509 = 0;
     // The number of md:KeyDescriptor elements with no use. eidas-MD-02.
-    std::size_t key_descriptors_without_use = 0;
+    size_t key_descriptors_without_use = 0;
 };
 
 // Reads the role `role` from an md:EntityDescriptor. If `role` is nothing, the document

@@ -338,7 +338,7 @@ struct Assertion {
 // ---- The results of the methods for incoming messages ----
 
 // What the reference of a verified signature covers.
-enum class SignatureTarget : std::uint8_t {
+enum class SignatureTarget : uint8_t {
     // The element with the ID in the reference.
     ELEMENT,
     // The root element, with an empty reference URI.
