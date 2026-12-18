@@ -3,6 +3,7 @@
 VERSION ?= 0.0.0
 CXX ?= fil++
 OBJCOPY ?= objcopy
+OBJDUMP ?= objdump
 PKG_CONFIG ?= pkg-config
 PYTHON ?= python3
 PACKAGES := xmlsec1-openssl zlib
@@ -275,7 +276,7 @@ analyze:
 # the low profile policy. It needs Python 3 and reads no compiled code.
 # The executable has no code for sockets, name resolution or a second process.
 check-symbols: build/saml-glovebox.unstripped
-	sh tools/check-symbols.sh $< "$(CXX)"
+	OBJDUMP="$(OBJDUMP)" sh tools/check-symbols.sh $< "$(CXX)"
 
 check-dependencies:
 	$(PYTHON) tools/check-dependencies.py
