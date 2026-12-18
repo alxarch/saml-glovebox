@@ -121,7 +121,9 @@ class MetadataModeTest(unittest.TestCase):
             {"rpc.discover", "process.describe", "metadata.describe", "feed.verify"},
         )
         names = {method["name"] for method in responses[1]["result"]["methods"]}
-        self.assertEqual(names, {"process.describe", "metadata.describe", "feed.verify"})
+        self.assertEqual(
+            names, {"process.describe", "metadata.describe", "feed.verify"}
+        )
         self.assertEqual(
             schema.problems(info, schema.result_schema("process.describe")), []
         )
@@ -155,6 +157,142 @@ class MetadataModeTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotEqual(result.stdout, "")
+
+    def test_check_refuses_the_settings_of_a_local_entity(self):
+        """The metadata mode has no local entity: a setting that only a local entity uses
+        is a start error, from an option and from the settings file."""
+        base = [EXECUTABLE, "metadata", "check", "--metadata-trust", "source"]
+        for options, path in [
+            (["--response-signing", "both"], "response.signing"),
+            (["--checks-allow-unsolicited", "true"], "checks.allow_unsolicited"),
+            (["--signature-rsa-padding", "pss"], "signature.rsa_padding"),
+            (["--decryption-signed-only", "true"], "decryption.signed_only"),
+            (
+                ["--self-metadata-valid-for-seconds", "3600"],
+                "self_metadata.valid_for_seconds",
+            ),
+            (
+                ["--verification-signature-policy", "assertions"],
+                "verification.signature_policy",
+            ),
+        ]:
+            with self.subTest(path=path):
+                result = subprocess.run(
+                    [*base, *options],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+                self.assertIn(
+                    f"the setting {path} is not for the metadata mode", result.stderr
+                )
+        with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
+            path = os.path.join(root, "settings.json")
+            with open(path, "w") as file:
+                json.dump({"response": {"encryption": "never"}}, file)
+            result = subprocess.run(
+                [*base, "--settings", path],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn(
+            "the setting response.encryption is not for the metadata mode",
+            result.stderr,
+        )
+
+    def test_check_accepts_the_settings_that_the_mode_uses(self):
+        with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
+            path = os.path.join(root, "settings.json")
+            with open(path, "w") as file:
+                json.dump({"profile": {"default": {"name": "web_sso"}}}, file)
+            result = subprocess.run(
+                [
+                    EXECUTABLE,
+                    "metadata",
+                    "check",
+                    "--settings",
+                    path,
+                    "--metadata-trust",
+                    "source",
+                    "--metadata-max-age-seconds",
+                    "60",
+                    "--limits-request-ms",
+                    "250",
+                    "--limits-elements",
+                    "5000",
+                    "--process-max-requests",
+                    "10",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_help_has_only_the_settings_of_the_mode(self):
+        for arguments in [
+            ("metadata", "jsonrpc", "--help"),
+            ("help", "metadata", "check"),
+        ]:
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(
+                    [EXECUTABLE, *arguments],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for option in [
+                    "--metadata-dir",
+                    "--metadata-trust",
+                    "--limits-request-ms",
+                    "--process-max-requests",
+                ]:
+                    self.assertIn("  " + option + " ", result.stdout)
+                for option in [
+                    "--descriptor",
+                    "--key",
+                    "--retired-key",
+                    "--response-signing",
+                    "--checks-allow-unsolicited",
+                    "--signature-rsa-padding",
+                    "--self-metadata-valid-for-seconds",
+                ]:
+                    self.assertNotIn("  " + option + " ", result.stdout)
+
+    def test_methods_of_other_modes_fail_before_parameter_decoding(self):
+        methods = [
+            "response.verify",
+            "authn_request.decode",
+            "authn_request.create",
+            "response.create",
+            "logout_request.verify",
+            "logout_response.create",
+            "metadata.sign",
+            "descriptor.sign",
+        ]
+        code, responses, log = rpc(
+            metadata_command(),
+            [
+                request(method, {"bogus": 1}, index)
+                for index, method in enumerate(methods)
+            ],
+        )
+        self.assertEqual(code, 0, log)
+        self.assertEqual(len(responses), len(methods))
+        for method, response in zip(methods, responses):
+            with self.subTest(method=method):
+                self.assertEqual(response["error"]["code"], -32601, response)
+                self.assertEqual(
+                    response["error"]["data"]["detail"], "method_not_found"
+                )
 
     def test_feed_verify_writes_the_cas_bundle(self):
         workspace = Workspace()
@@ -381,6 +519,33 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(
             schema.problems(info, schema.result_schema("process.describe")), []
         )
+
+    def test_methods_of_other_modes_fail_before_parameter_decoding(self):
+        workspace = Workspace()
+        methods = [
+            "response.verify",
+            "authn_request.create",
+            "response.create",
+            "logout_request.create",
+            "metadata.describe",
+            "metadata.sign",
+            "feed.verify",
+        ]
+        code, responses, log = rpc(
+            publish_command(workspace.publisher),
+            [
+                request(method, {"bogus": 1}, index)
+                for index, method in enumerate(methods)
+            ],
+        )
+        self.assertEqual(code, 0, log)
+        self.assertEqual(len(responses), len(methods))
+        for method, response in zip(methods, responses):
+            with self.subTest(method=method):
+                self.assertEqual(response["error"]["code"], -32601, response)
+                self.assertEqual(
+                    response["error"]["data"]["detail"], "method_not_found"
+                )
 
     def test_publish_check(self):
         workspace = Workspace()

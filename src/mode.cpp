@@ -86,7 +86,10 @@ static const std::vector<std::string> &methods_of(Mode mode) {
     return legacy_methods();
 }
 
-bool mode_has_method(Mode mode, std::string_view method) {
+bool mode_has_method(Mode mode, std::string_view method, bool self_metadata) {
+    if (method == "metadata.sign" && !self_metadata) {
+        return false;
+    }
     const std::vector<std::string> &names = methods_of(mode);
     return std::find(names.begin(), names.end(), method) != names.end();
 }
@@ -94,10 +97,9 @@ bool mode_has_method(Mode mode, std::string_view method) {
 std::vector<std::string> mode_method_names(Mode mode, bool self_metadata) {
     std::vector<std::string> names;
     for (const std::string &name : methods_of(mode)) {
-        if (name == "metadata.sign" && !self_metadata) {
-            continue;
+        if (mode_has_method(mode, name, self_metadata)) {
+            names.push_back(name);
         }
-        names.push_back(name);
     }
     return names;
 }

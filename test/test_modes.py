@@ -109,18 +109,20 @@ class ModeTest(unittest.TestCase):
         self.assertEqual(set(info["methods"]), names | {"rpc.discover"})
 
     def test_wrong_role_method_fails_before_parameter_decoding(self):
+        # The methods of the other role, and those of the metadata and publish modes.
+        foreign = ["feed.verify", "descriptor.sign"]
         with Process(command=SP_MODE) as process:
-            response = process.request("authn_request.decode", {"bogus": 1})
-            check_error(self, response, -32601, "method_not_found", 1)
-            response = process.request("response.create", {"bogus": 1})
-            check_error(self, response, -32601, "method_not_found", 1)
+            for method in ["authn_request.decode", "response.create", *foreign]:
+                with self.subTest(mode="sp", method=method):
+                    response = process.request(method, {"bogus": 1})
+                    check_error(self, response, -32601, "method_not_found", 1)
         with Process(
             *idp_options(), command=IDP_MODE, entity=False, request_ms=None
         ) as process:
-            response = process.request("response.verify", {"bogus": 1})
-            check_error(self, response, -32601, "method_not_found", 1)
-            response = process.request("authn_request.create", {"bogus": 1})
-            check_error(self, response, -32601, "method_not_found", 1)
+            for method in ["response.verify", "authn_request.create", *foreign]:
+                with self.subTest(mode="idp", method=method):
+                    response = process.request(method, {"bogus": 1})
+                    check_error(self, response, -32601, "method_not_found", 1)
 
     def test_mode_refuses_a_descriptor_of_the_other_role(self):
         main = key("main")

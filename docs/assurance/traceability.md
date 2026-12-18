@@ -18,7 +18,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | `process.max_requests` and the stop after the last response | `test_max_requests.py` |
 | An exception that is not a `Refusal` stops with status 133 | `test_protocol.py`, `UnexpectedExceptionTest` |
 | Descriptor, role, endpoints, settings file, `process.describe` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
-| Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py` |
+| Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py`; `test_metadata_self.py`; `src/testing/mode_tests.cpp` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |
 | The rules of a key file in each command, the warning `key_permissions`, no bytes of a key in the output | `test_key_files.py`, `KeyFileTest` |
 | The key of the first signing certificate with a key signs, for each order of the options | `test_key_files.py`, `SigningKeyTest` |
@@ -128,8 +128,8 @@ scripts, incremental image state, local-filesystem imgproxy, release reuse and p
 
 | Rule | Test |
 | --- | --- |
-| 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py` |
-| 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover` |
+| 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py`; metadata mode settings and help: `test_publication_methods.py`, `src/testing/mode_tests.cpp` |
+| 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover`, `test_methods_of_other_modes_fail_before_parameter_decoding`; `test_metadata_self.py`; mode tags against the mode table: `src/testing/mode_tests.cpp` |
 | 13.5.1 `feed.verify` parameters, trust, CAS bundle, logos and refusal | `test_publication_methods.py`, `MetadataModeTest` |
 | 13.5.2 `descriptor.sign` parameters, effective `validUntil`, MDRPI, logos and sidecar | `test_publication_methods.py`, `PublishModeTest` |
 | 13.5.2 conformance claim `sg:ConformsTo` and facts JSON `conforms_to` | `test_publication_methods.py`, `test_descriptor_sign_writes_bundle_and_result`; `test_start.py`, `StartTest.test_service_provider`; `test_metadata_describe.py`, `FieldsTest.test_service_provider` |
