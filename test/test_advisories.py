@@ -953,7 +953,11 @@ class EncryptionTest(AdvisorySignatureCase):
         return encrypt(document, recipient or self.main, assertion_id, **options)
 
     def handmade_response(
-        self, recipient, plain_blocks, initialization_vector=b"\x01" * 16
+        self,
+        recipient,
+        plain_blocks,
+        initialization_vector=b"\x01" * 16,
+        signed_root=False,
     ):
         child = handmade_encrypted(
             recipient, plain_blocks, initialization_vector=initialization_vector
@@ -963,8 +967,10 @@ class EncryptionTest(AdvisorySignatureCase):
             signature=signature_template("_signed"),
             attributes="",
         )
-        document = login_response(sibling + child)
-        return sign(document, self.idp, "_signed")
+        root_signature = signature_template("_r1") if signed_root else ""
+        document = login_response(sibling + child, signature=root_signature)
+        document = sign(document, self.idp, "_signed")
+        return sign(document, self.idp, "_r1") if signed_root else document
 
     def outcome(self, document, *options):
         """The answer for a message, without the fields that are different for each message."""
@@ -1137,12 +1143,17 @@ class EncryptionTest(AdvisorySignatureCase):
             self.main, b"", initialization_vector=b"\x01" * 8
         )
         self.assertEqual(self.outcome(document), expected)
-        # The handmade data is correct: with correct padding, the process decrypts it.
+        # The handmade data is correct: with correct padding, the process decrypts it
+        # under a verified signature of the root.
         plain = assertion("_a1").encode()
         plain += b" " * (15 - len(plain) % 16)
-        result = self.result(self.handmade_response(self.main, plain + b"\x01"))
-        self.assertEqual(result["not_decrypted"], 0)
-        self.assertNotIn("_a1", [item["id"] for item in result["assertions"]])
+        document = self.handmade_response(self.main, plain + b"\x01", signed_root=True)
+        # The checks read the decrypted assertion: it has no audience.
+        self.assertEqual(verify(document)["error"]["data"]["check"], "audience")
+        # With no signature that covers it, an assertion with no signature of its own has
+        # the answer of bad padding: the answer does not tell that the data was XML.
+        document = self.handmade_response(self.main, plain + b"\x01")
+        self.assertEqual(self.outcome(document), expected)
 
 
 class RedirectTest(RequestTestCase):

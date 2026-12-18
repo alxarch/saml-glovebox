@@ -451,6 +451,31 @@ class WorstEncryptedMessageTest(unittest.TestCase):
             "key_operations",
         )
 
+    def test_unauthenticated_data_counts_the_operations_of_each_key(self):
+        # No verified signature covers these elements. The first key decrypts each one,
+        # and the 8 keys count for each element: the limit must not tell which try gave
+        # XML. With a signature of the root, 9 such elements use 9 operations.
+        def document(count):
+            content = saml.login_assertion(
+                "_carrier", signature=saml.signature_template("_carrier")
+            )
+            for number in range(count):
+                content += saml.encrypted(
+                    saml.encrypt_bytes(saml.assertion(f"_e{number}"), self.keys[0])
+                )
+            return saml.sign(saml.login_response(content), self.idp, "_carrier")
+
+        count = MAX_KEY_OPERATIONS // 8
+        result = self.accepted(
+            f"{count} unauthenticated encrypted elements, 8 keys", document(count)
+        )
+        self.assertEqual(result["not_decrypted"], count)
+        self.refused(
+            f"{count + 1} unauthenticated encrypted elements, 8 keys",
+            document(count + 1),
+            "key_operations",
+        )
+
     def many_keys(self, encrypted_keys):
         """An encrypted element with `encrypted_keys` encrypted keys that no key decrypts."""
         one = (

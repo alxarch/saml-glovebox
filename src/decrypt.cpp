@@ -991,8 +991,18 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         }
 
         // xmlsec can try the key with each encrypted key of the element: each one is a
-        // private key operation, which takes much more time than other work.
-        key_operations = key_operations + shape.encrypted_keys;
+        // private key operation, which takes much more time than other work. For
+        // unauthenticated data the operations of each key count at the first try: the
+        // tries stop at data that is XML, and the limit must not tell that.
+        if (!rules.unauthenticated) {
+            key_operations = key_operations + shape.encrypted_keys;
+        } else if (tried == 0) {
+            for (const DecryptionKey &key : keys.keys) {
+                if (!shape.eidas_rsa_oaep || key.bits >= MIN_EIDAS_RSA_BITS) {
+                    key_operations = key_operations + shape.encrypted_keys;
+                }
+            }
+        }
         if (key_operations > MAX_KEY_OPERATIONS) {
             throw limit_error(ErrorDetail::KEY_OPERATIONS,
                               "the message needs too many private key operations");

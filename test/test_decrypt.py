@@ -250,18 +250,50 @@ class DecryptTest(DecryptTestCase):
         self.assert_not_decrypted(self.encrypted_response(signed=False))
 
     def test_assertion_with_a_bad_signature_in_encrypted_data(self):
+        # No verified signature covers the encrypted data, so an attacker can change it.
+        # Changed data that is still an assertion has a signature that is not valid: the
+        # answer is the one of data that is not XML, and not `not_verified`.
         document = login_response(
             encrypted(
                 login_assertion("_a1", signature=fake_signature("_a1"))
             )
         )
-        check_error(
-            self,
-            self.verify(encrypt(document, self.main, "_a1")),
-            -32003,
-            "not_verified",
-            1,
+        bad_signature = self.verify(encrypt(document, self.main, "_a1"))
+        check_error(self, bad_signature, -32003, "not_signed", 1)
+        not_xml = login_response(encrypted(saml.encrypt_bytes("not xml", self.main)))
+        no_signature = self.encrypted_response(signed=False)
+        for other in [not_xml, no_signature]:
+            self.assertEqual(self.verify(other)["error"], bad_signature["error"])
+
+    def test_unauthenticated_data_beside_a_signed_assertion_has_one_answer(self):
+        # The attacker has a signed assertion of their own and adds changed encrypted
+        # data. The login must not tell if the changed data was XML: each case is a
+        # result with one element that is not decrypted, and nothing is removed.
+        own = login_assertion("_own", signature=signature_template("_own"))
+        two_signatures = login_assertion(
+            "_a1", signature=fake_signature("_a1") + fake_signature("_a1")
         )
+        answers = []
+        for data in [
+            saml.encrypt_bytes("not xml", self.main),
+            saml.encrypt_bytes(login_assertion("_a1"), self.main),
+            saml.encrypt_bytes(
+                login_assertion("_a1", signature=fake_signature("_a1")), self.main
+            ),
+            saml.encrypt_bytes(two_signatures, self.main),
+            saml.encrypt_bytes(login_assertion("_a1"), self.other),
+        ]:
+            document = sign(login_response(own + encrypted(data)), self.idp, "_own")
+            result = self.result(document)
+            answers.append(
+                (
+                    result["not_decrypted"],
+                    result["removed"],
+                    [item["id"] for item in result["assertions"]],
+                    [item["element"] for item in result["signatures"]],
+                )
+            )
+        self.assertEqual(answers, [(1, [], ["_own"], [saml.ASSERTION_NAME])] * 5)
 
     def test_assertion_of_a_different_issuer_in_encrypted_data(self):
         document = login_response(

@@ -16,6 +16,10 @@ bool is_encrypted_element(xml::Node element);
 struct DecryptionRules {
     const Limits &limits;
     profiles::Profile profile = profiles::WEB_SSO;
+    // True if no verified signature covers the encrypted element: an attacker can have
+    // changed the encrypted data. The private key operations of each key then count
+    // before the first try, so that the count does not tell which try gave XML.
+    bool unauthenticated = false;
 };
 
 // Decrypts the content of the encrypted element `element` with `keys`. Returns true if the
