@@ -23,15 +23,7 @@ The process reads a descriptor of the local entity (`--descriptor`) and the priv
 keys of its certificates from a key directory (`--active-keys`). The descriptor is JSON
 that follows `descriptor.schema.json`. The certificates are files or inline base64 DER
 data. The private keys are unencrypted PEM files. Each key file in the directory is
-named by the SHA-256 of its public key:
-
-```sh
-mkdir -m 0700 -p keys/active
-for key in certs/sp-signing.key certs/sp-encryption.key; do
-  hash=$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -c1-64)
-  install -m 0600 "$key" "keys/active/spki-sha256-$hash.pem"
-done
-```
+named by the SHA-256 of its public key; the commands are after the descriptor example.
 
 The process refuses a key that does not match a certificate of the descriptor. An
 encryption certificate needs its key. A signing certificate without a key is
@@ -80,6 +72,17 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 365 \
 openssl req -x509 -newkey rsa:3072 -nodes -days 365 \
   -subj "/CN=sp.example.org encryption" \
   -keyout certs/sp-encryption.key -out certs/sp-encryption.pem
+```
+
+Then put the two keys in the active key directory, each named by the SHA-256 of its
+public key:
+
+```sh
+mkdir -m 0700 -p keys/active
+for key in certs/sp-signing.key certs/sp-encryption.key; do
+  hash=$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -c1-64)
+  install -m 0600 "$key" "keys/active/spki-sha256-$hash.pem"
+done
 ```
 
 The descriptor does not hold a validity time or a signature. The process reads the

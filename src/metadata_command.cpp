@@ -160,7 +160,7 @@ static Certificate paired_signing_certificate(const std::vector<Certificate> &ce
         }
     }
     if (found.size() != 1) {
-        throw StartError{"descriptor-PAIR-05: --key must agree with exactly one certificate of a "
+        throw StartError{"descriptor-PAIR-05: --signing-key must agree with exactly one certificate of a "
                          "key that signs; it agrees with " +
                          std::to_string(found.size())};
     }

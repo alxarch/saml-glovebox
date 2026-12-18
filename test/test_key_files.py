@@ -242,6 +242,36 @@ class KeyFileTest(unittest.TestCase):
                 if expected == 2:
                     self.assertIn("the key file is too large: " + path, output)
 
+    def test_a_file_has_one_pem_private_key_and_white_space_only(self):
+        text = main_text()
+        with open(key("key-files-other").path) as file:
+            other = file.read()
+        with open(key("main").certificate_path) as file:
+            certificate = file.read()
+        files = {
+            "white space around the key": ("\n \t\r\n" + text + "\r\n\n  \n", 0),
+            "two private keys": (text + other, 2),
+            "a private key and a certificate": (text + certificate, 2),
+            "a certificate and a private key": (certificate + text, 2),
+            "text after the key": (text + "trailing\n", 2),
+            "text before the key": ("leading\n" + text, 2),
+        }
+        for name, command in COMMANDS.items():
+            for kind, (content, expected) in files.items():
+                with self.subTest(command=name, file=kind):
+                    arguments, path = command(key_text(content=content))
+                    status, output = run(arguments)
+                    if expected == 0:
+                        self.assertNotEqual(status, 2, output)
+                        self.assertNotIn("the key file", output)
+                    else:
+                        self.assertEqual(status, 2, output)
+                        self.assertIn(
+                            "the key file has data other than one PEM private key: "
+                            + path,
+                            output,
+                        )
+
     def test_no_command_writes_bytes_of_a_key(self):
         lines = main_text().splitlines()
         body = [line for line in lines if not line.startswith("-----")]

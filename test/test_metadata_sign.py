@@ -381,7 +381,11 @@ class RefusalTest(unittest.TestCase):
     def test_pair05(self):
         # A key that no certificate of the descriptor has.
         signed = Signed(example("saml2int", "sp"), ["rsa:2048", "rsa:2048"])
-        self.refused(signed, "descriptor-PAIR-05", key_item=key("main"))
+        result = self.refused(signed, "descriptor-PAIR-05", key_item=key("main"))
+        self.assertIn(
+            "descriptor-PAIR-05: --signing-key must agree with exactly one certificate",
+            result.stderr,
+        )
         # The key of a certificate of a key that only encrypts.
         self.refused(signed, "descriptor-PAIR-05", key_item=signed.keys[1])
         # Two keys that sign have a certificate of the same key.

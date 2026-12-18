@@ -6,7 +6,12 @@
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include "../keys.hpp"
+#include "../process.hpp"
+#include "signature_support.hpp"
 
 struct KeyNameCase {
     std::string name;
@@ -52,4 +57,28 @@ TEST_CASE("the name of a key file") {
         INFO("case: " << item.name);
         CHECK_EQ(key_file_name_hash(item.file_name), item.hash);
     }
+}
+
+TEST_CASE("a start with no retired key directory keeps no retired key of an earlier start") {
+    static const char retired_key[] = {
+#embed "fixtures/retired_key.pem" suffix(, '\0')
+    };
+    prepare_signature_environment();
+    const std::string directory = temporary_directory();
+    const std::string staged = directory + "/staged.pem";
+    write_file(staged, retired_key);
+    const std::string path =
+        directory + "/spki-sha256-" + public_key_sha256(load_private_key(staged).pkey) + ".pem";
+    write_file(path, retired_key);
+    CHECK_EQ(chmod(path.c_str(), 0600), 0);
+    CHECK_EQ(unlink(staged.c_str()), 0);
+
+    Settings settings = fixture_settings();
+    settings.retired_keys = directory;
+    start_process(settings);
+    CHECK_EQ(process_state().private_keys.retired_keys.size(), 1);
+
+    settings.retired_keys.clear();
+    start_process(settings);
+    CHECK(process_state().private_keys.retired_keys.empty());
 }

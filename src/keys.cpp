@@ -89,6 +89,13 @@ static size_t read_key_file(const FileDescriptor &file, const std::string &path_
     return size;
 }
 
+// True if `text` has only white space.
+static bool only_white_space(std::string_view text) {
+    return std::ranges::all_of(text, [](char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    });
+}
+
 // Reads and parses the open key file `file`. Throws as load_private_key does.
 static PrivateKey read_private_key(const FileDescriptor &file, const std::string &path_text) {
     SecretBuffer text(MAX_KEY_BYTES + 1);
@@ -102,6 +109,17 @@ static PrivateKey read_private_key(const FileDescriptor &file, const std::string
     Pkey parsed(PEM_read_bio_PrivateKey(input.get(), nullptr, no_password, nullptr));
     if (parsed == nullptr) {
         throw StartError{"the key file is not a PEM private key with no password: " + path_text};
+    }
+    // PEM_read_bio_PrivateKey skips other PEM blocks and text before the key, and stops
+    // after it. The file holds one PEM block and white space only.
+    std::string_view whole(reinterpret_cast<const char *>(text.bytes.data()), size);
+    size_t rest = static_cast<size_t>(BIO_pending(input.get()));
+    size_t begin = whole.find("-----BEGIN ");
+    if (rest > size || begin == std::string_view::npos ||
+        !only_white_space(whole.substr(0, begin)) ||
+        whole.find("-----BEGIN ", begin + 1) != std::string_view::npos ||
+        !only_white_space(whole.substr(size - rest))) {
+        throw StartError{"the key file has data other than one PEM private key: " + path_text};
     }
     int32_t type = EVP_PKEY_get_base_id(parsed.get());
     int32_t bits = EVP_PKEY_get_bits(parsed.get());

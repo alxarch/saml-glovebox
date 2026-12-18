@@ -24,6 +24,9 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Key directories (section 10.1.1): the file-name grammar `spki-sha256-<64 lowercase hex>.pem` | `src/testing/key_tests.cpp`, `the name of a key file`; `test_key_files.py`, `KeyDirectoryTest.test_a_file_with_a_name_that_is_not_a_key_name` |
 | A key directory refuses a file that is not a key name and ignores the names that start with `..` | `test_key_files.py`, `KeyDirectoryTest.test_a_file_with_a_name_that_is_not_a_key_name`, `test_names_that_start_with_two_dots_are_not_read` |
 | A key file of a key directory has a PEM private key: a certificate or a public key is refused | `test_key_files.py`, `KeyDirectoryTest.test_a_file_that_is_not_a_private_key`; `test_start.py`, `KeyPairingTest.test_key_file_that_is_not_a_key` |
+| A key file has one PEM block and white space only: a second key, a certificate, or text before or after the key is refused | `test_key_files.py`, `KeyFileTest.test_a_file_has_one_pem_private_key_and_white_space_only` |
+| A start with no retired key directory keeps no retired key of an earlier start | `src/testing/key_tests.cpp`, "a start with no retired key directory keeps no retired key of an earlier start" |
+| The `descriptor-PAIR-05` error names `--signing-key` | `test_metadata_sign.py`, `test_pair05` |
 | The SHA-256 of the SubjectPublicKeyInfo of the key is the hash of the file name | `test_key_files.py`, `KeyDirectoryTest.test_the_hash_of_the_name_must_be_the_hash_of_the_key` |
 | A key file link resolves inside its key directory; a Kubernetes secret mount is read | `test_key_files.py`, `KeyDirectoryTest.test_a_link_that_resolves_outside_the_directory`, `KeyFileTest.test_symbolic_links_of_a_kubernetes_secret` |
 | The permissions of a key file in a key directory give the warning `key_permissions` | `test_key_files.py`, `KeyFileTest.test_permissions_give_a_warning_in_each_command` |
