@@ -19,6 +19,7 @@ std::string encode_descriptor_sign_result(const std::string &id,
 
 std::string encode_publication_verified(const VerifiedFile &verified);
 std::string encode_publication_descriptor_line(const DescriptorLine &line);
+std::string encode_publication_skipped_line(const SkippedLine &line);
 std::string encode_publication_logo_lines(const std::map<std::string, std::string> &logos);
 std::string encode_descriptor_sign_sidecar(const SignSidecar &sidecar, const EntityFacts &facts);
 

@@ -1741,6 +1741,7 @@
               "out": "feeds/0000000000000000000000000000000000000000000000000000000000000000/1111111111111111111111111111111111111111111111111111111111111111",
               "descriptor_count": 12,
               "descriptors_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "skipped_count": 0,
               "verified_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
               "feed_valid_until": "2026-12-13T12:00:00Z"
             }
@@ -5822,6 +5823,7 @@
           "out",
           "descriptor_count",
           "descriptors_sha256",
+          "skipped_count",
           "verified_sha256",
           "feed_valid_until"
         ],
@@ -5852,6 +5854,11 @@
           "descriptor_count": {
             "type": "integer",
             "description": "The number of descriptors in the bundle.",
+            "minimum": 0
+          },
+          "skipped_count": {
+            "type": "integer",
+            "description": "The number of descriptors of the feed that are not in the bundle. Each one is a line of skipped.jsonl in the bundle, with its entity ID and the reason. The caller decides what it does for these entities.",
             "minimum": 0
           },
           "descriptors_sha256": {

@@ -65,6 +65,9 @@ struct FeedVerifyResult {
     std::string out;
     int64_t descriptor_count = 0;
     std::string descriptors_sha256;
+    // The number of descriptors of the feed that are not in the bundle: the lines of
+    // skipped.jsonl.
+    int64_t skipped_count = 0;
     std::string verified_sha256;
     std::optional<std::string> feed_valid_until;
 };
@@ -123,8 +126,23 @@ struct VerifiedFile {
     std::optional<PublicationInfoParams> publication;
     // The number of skipped descriptors for each reason.
     std::map<std::string, int64_t> skipped;
+    // The hash of skipped.jsonl: one line for each skipped descriptor.
+    std::string skipped_sha256;
     int64_t descriptor_count = 0;
     std::string descriptors_sha256;
+};
+
+// One line of skipped.jsonl of a feed bundle: a descriptor of the feed that is not in the
+// bundle. The host decides what it does for the entity.
+struct SkippedLine {
+    // The entityID of the descriptor. Nothing if the descriptor has none, or one that is
+    // too long.
+    std::optional<std::string> entity_id;
+    // The stable word of the cause: a word of feed.verify, or the detail of the refusal of
+    // the metadata reader.
+    std::string reason;
+    // English text for the operator.
+    std::string message;
 };
 
 // One line of descriptors.jsonl of a feed bundle.

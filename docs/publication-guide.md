@@ -89,6 +89,7 @@ Output layout:
   descriptors/<descriptor_sha256>.xml
   descriptors/<descriptor_sha256>.json
   logos.jsonl
+  skipped.jsonl
 <store>/logos/<logo_path>.source
 ```
 
@@ -102,6 +103,8 @@ Output layout:
 - `logos.jsonl` has the logo path and source text.
 - `logos/<logo_path>.source` stores each logo source text one time. A body with no
   logo writes nothing under `logos/`.
+- `skipped.jsonl` has one line for each descriptor of the feed that is not in the
+  bundle, with `entity_id`, `reason` and `message`.
 - `verified.json` has the URL, trust record, `feed_valid_until`, root publication,
   skip counts and file hashes.
 
@@ -110,12 +113,44 @@ The result is a small summary:
 ```json
 {"version": 1, "body_sha256": "...", "verify_key": "...",
  "out": "feeds/<body_sha256>/<verify_key>", "descriptor_count": 1,
- "descriptors_sha256": "...", "verified_sha256": "...",
+ "descriptors_sha256": "...", "skipped_count": 0, "verified_sha256": "...",
  "feed_valid_until": "2026-12-13T12:00:00Z"}
 ```
 
-A refusal writes no bundle and changes no existing output. A later request with the
-same inputs returns the same result.
+### Skipped entities
+
+One descriptor with a fault does not stop the feed. The process leaves it out of the
+bundle and writes a line in `skipped.jsonl`:
+
+```json
+{"entity_id": "https://idp.example.org/idp", "reason": "endpoint",
+ "message": "an endpoint of the metadata has no Location"}
+```
+
+`skipped_count` in the result is the number of lines. No descriptor is left out with no
+line. The process does not decide what a skipped entity means for the publication: the
+host does. From the bundle alone, an entity that the feed removed and an entity that the
+process skipped look the same, so a host that ignores `skipped.jsonl` removes an entity
+from the publication because of a fault in its new descriptor.
+
+The reason `no_role` is no fault: the descriptor has no SAML 2.0 IdP or SP role, and the
+entity is not one for the publication. Each other reason is a fault of the descriptor.
+
+The reference host logs each line as `entity_skipped`. The other entities of the feed
+are published from the new body. For a line with a fault, `publish.py` uses the setting
+`on_skipped` of the source:
+
+| `on_skipped` | What the host does for the entity |
+| --- | --- |
+| `fallback` (default) | Copies its signed descriptor from the previous release of the channel, as it is (log event `entity_carried`). If that release does not have the entity from the same source, or the signed file is expired or changed, the entity is not published (`entity_dropped`) |
+| `drop` | Does not publish the entity (`entity_dropped`) |
+
+The host does not sign a carried descriptor again. It keeps its `validUntil`, so an
+entity is carried for the signed validity of its last good release at most
+(`valid_for_seconds`), and no setting can make this longer. The manifest names these
+entities in `carried`; its `valid_until` does not count them, and `entities.jsonl` has
+the `valid_until` of each. Know the risk of `fallback`: if the skipped descriptor had a
+new key, the old key stays in the publication for that time.
 
 ## `descriptor.sign` in `publish` mode
 

@@ -1192,6 +1192,7 @@ class FeedVerifyResult(Closed):
     out: str
     descriptor_count: int
     descriptors_sha256: str
+    skipped_count: int
     verified_sha256: str
     feed_valid_until: Optional[str]
 

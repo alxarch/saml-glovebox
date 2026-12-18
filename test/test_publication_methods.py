@@ -6,6 +6,7 @@ SPECIFICATION.md, sections 4.1, 5, 13.3, 13.4.3, 13.5.1 and 13.5.2.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -540,6 +541,109 @@ class FeedModeTest(unittest.TestCase):
         )
         self.assertEqual(code, 0, log)
         self.assertEqual(responses[0]["result"], result)
+
+    def test_a_descriptor_with_a_fault_is_skipped_with_a_line(self):
+        # One descriptor with a fault does not stop the feed, and no descriptor leaves
+        # the bundle with no line: the host decides what it does for the entity.
+        def bad(name, old, new):
+            text = entity(f"https://{name}.example.org/idp")
+            self.assertIn(old, text)
+            return text.replace(old, new, 1)
+
+        good = entity("https://good.example.org/idp")
+        location = re.search(r' Location="[^"]*"', good).group(0)
+        certificate = re.search(
+            r"<ds:X509Certificate>[^<]*</ds:X509Certificate>", good
+        ).group(0)
+        entities = [
+            entity("https://a.example.org/idp"),
+            bad("endpoint", location, ""),
+            bad(
+                "certificate",
+                certificate,
+                "<ds:X509Certificate>AAAA</ds:X509Certificate>",
+            ),
+            bad("saml1", "urn:oasis:names:tc:SAML:2.0:protocol", "urn:x"),
+            bad("none", ' entityID="https://none.example.org/idp"', ""),
+            entity("https://time.example.org/idp", attributes=' validUntil="soon"'),
+            entity("https://c.example.org/idp"),
+        ]
+        workspace = Workspace()
+        body = signed(feed(entities))
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [request("feed.verify", feed_params(workspace.write_body(body)))],
+        )
+        self.assertEqual(code, 0, log)
+        result = responses[0]["result"]
+        self.assertEqual(
+            schema.problems(result, schema.result_schema("feed.verify")), []
+        )
+        self.assertEqual((result["descriptor_count"], result["skipped_count"]), (2, 5))
+        bundle = os.path.join(workspace.cas, result["out"])
+        with open(os.path.join(bundle, "skipped.jsonl"), "rb") as file:
+            skipped_bytes = file.read()
+        lines = [json.loads(line) for line in skipped_bytes.splitlines()]
+        self.assertEqual(
+            [(line["entity_id"], line["reason"]) for line in lines],
+            [
+                ("https://endpoint.example.org/idp", "endpoint"),
+                ("https://certificate.example.org/idp", "certificate"),
+                ("https://saml1.example.org/idp", "no_role"),
+                (None, "no_entity_id"),
+                ("https://time.example.org/idp", "valid_until"),
+            ],
+        )
+        for line in lines:
+            self.assertEqual(sorted(line), ["entity_id", "message", "reason"])
+            self.assertTrue(line["message"])
+        with open(os.path.join(bundle, "verified.json")) as file:
+            verified = json.load(file)
+        self.assertEqual(
+            verified["skipped"],
+            {
+                "certificate": 1,
+                "endpoint": 1,
+                "no_entity_id": 1,
+                "no_role": 1,
+                "valid_until": 1,
+            },
+        )
+        self.assertEqual(
+            verified["skipped_sha256"], hashlib.sha256(skipped_bytes).hexdigest()
+        )
+        # The bundle has the two good descriptors, and no file of a skipped one.
+        with open(os.path.join(bundle, "descriptors.jsonl")) as file:
+            descriptors = [json.loads(line) for line in file]
+        self.assertEqual(
+            [line["entity_id"] for line in descriptors],
+            ["https://a.example.org/idp", "https://c.example.org/idp"],
+        )
+        self.assertEqual(
+            sorted(os.listdir(os.path.join(bundle, "descriptors"))),
+            sorted(
+                line["sha256"] + suffix
+                for line in descriptors
+                for suffix in (".json", ".xml")
+            ),
+        )
+
+    def test_a_feed_with_no_fault_has_an_empty_skipped_file(self):
+        workspace = Workspace()
+        body = signed(feed([entity("https://idp.example.org/idp")]))
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [request("feed.verify", feed_params(workspace.write_body(body)))],
+        )
+        self.assertEqual(code, 0, log)
+        result = responses[0]["result"]
+        self.assertEqual(result["skipped_count"], 0)
+        bundle = os.path.join(workspace.cas, result["out"])
+        self.assertEqual(os.path.getsize(os.path.join(bundle, "skipped.jsonl")), 0)
+        with open(os.path.join(bundle, "verified.json")) as file:
+            verified = json.load(file)
+        self.assertEqual(verified["skipped"], {})
+        self.assertEqual(verified["skipped_sha256"], hashlib.sha256(b"").hexdigest())
 
     def test_a_descriptor_inherits_the_validity_of_the_feed(self):
         workspace = Workspace()

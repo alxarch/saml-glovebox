@@ -2342,11 +2342,37 @@ clock. It writes no bundle and changes no existing output on a refusal.
 It writes the bundle `feeds/<body_sha256>/<verify_key>/` in the store with:
 
 - `verified.json`: the URL, trust record, `feed_valid_until`, root publication, skip
-  counts and the hash of `descriptors.jsonl`.
+  counts and the hashes of `descriptors.jsonl` and `skipped.jsonl`.
 - `descriptors.jsonl`: one line for each descriptor with `entity_id`, `sha256`,
   `valid_until`, `roles` and `logos`.
 - `descriptors/<descriptor_sha256>.xml` and `.json`: the descriptor XML and its facts.
 - `logos.jsonl`: the logo path and source text of the body.
+- `skipped.jsonl`: one line for each descriptor of the feed that is not in the bundle,
+  with `entity_id`, `reason` and `message`.
+
+No descriptor leaves the bundle with no line. One descriptor with a fault does not stop
+the other descriptors of the feed, and the process does not decide what the fault means
+for the publication: the host does. A line of `skipped.jsonl` has:
+
+- `entity_id`: the `entityID` of the descriptor, or `null` if the descriptor has none or
+  one of more than 1024 bytes.
+- `reason`: a stable word. `no_entity_id`, `entity_id_too_long`, `prefix` (the descriptor
+  cannot keep its namespace prefixes outside the feed) and `valid_until` (its own
+  `validUntil` is not a time in UTC) are words of this method. `no_role` says that the
+  descriptor has no SAML 2.0 IdP or SP role: the entity is not one for the publication,
+  and this is no fault. Each other word is the `detail` of the refusal that the metadata
+  reader of section 9 gives for the descriptor as peer metadata, for example `endpoint`
+  or `certificate`.
+- `message`: English text for the operator. It is not a contract.
+
+Only a descriptor that the reader refuses as malformed is skipped. A refusal for a
+different reason, for example a limit, refuses the feed, as does a fault of the feed
+itself (its signature, its root or a `validUntil` of an `md:EntitiesDescriptor`).
+
+A host must not use a bundle as the complete feed when `skipped.jsonl` has a line with a
+fault. It cannot know from the bundle alone if the feed removed an entity or if the
+process skipped it. It can publish its last good signed descriptor of the entity again,
+or publish without the entity; it must make this choice, and record it.
 
 A stored descriptor has the validity of the feed: its root `validUntil` is the earliest of
 its own and those of each `md:EntitiesDescriptor` around it, so `descriptor.sign` needs
@@ -2355,14 +2381,15 @@ bundle in a stage directory of the store and renames it to its content address.
 
 The logo source text is also stored one time at `logos/<logo_path>.source` in the store.
 The result is the small summary with `body_sha256`, `verify_key`, `out` (the name of the
-bundle in the store), `descriptor_count`, `descriptors_sha256`, `verified_sha256` and
-`feed_valid_until`. Each fact object in `descriptors/<descriptor_sha256>.json` has the
+bundle in the store), `descriptor_count`, `descriptors_sha256`, `skipped_count` (the
+number of lines of `skipped.jsonl`), `verified_sha256` and `feed_valid_until`. Each fact object in `descriptors/<descriptor_sha256>.json` has the
 computed `conforms_to` list of its role (the same peer metadata rules, before publication
 changes). The method checks the expiry, `max_validity_seconds` and `max_stale_seconds` of
 the host not at all: the host does that with its clock.
 
 `verify_key` is the SHA-256 of the canonical rules version, URL and trust record (the
-mode, the sorted SHA-256 of the pinned certificates and `require_valid_until`). Two
+mode, the sorted SHA-256 of the pinned certificates and `require_valid_until`). The rules
+version is 2: a bundle of version 1 has no `skipped.jsonl` and is not used again. Two
 sources with the same body have different bundles.
 
 #### 13.5.2 `descriptor.sign` in the `publish` mode

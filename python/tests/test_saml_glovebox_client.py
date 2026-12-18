@@ -348,6 +348,7 @@ FEED_VERIFY_RESULT = {
     "out": "feeds/" + "0" * 64 + "/" + "1" * 64,
     "descriptor_count": 2,
     "descriptors_sha256": "2" * 64,
+    "skipped_count": 0,
     "verified_sha256": "3" * 64,
     "feed_valid_until": "2026-12-13T12:00:00Z",
 }
