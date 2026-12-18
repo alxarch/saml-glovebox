@@ -1760,9 +1760,6 @@
       "description": "Gives the `md:EntityDescriptor` of the local entity, from its descriptor (SPECIFICATION.md, section 13.1.6). The caller serves those bytes. The method has no parameter.\n\nThe content is the XML of the descriptor, with `validUntil` and a signature. `validUntil` is the present time and the setting `self_metadata.valid_for_seconds`, and not after the end of a certificate of the descriptor. The signature is enveloped, the first child of the root, with one reference with an empty URI, exclusive canonicalization with `xs` in its `PrefixList`, SHA-256, the signing certificate in `ds:KeyInfo`, and the signature method of the messages of the process. Two calls give the same document but for `validUntil`, `DigestValue` and `SignatureValue`. Before the answer, the process reads the XML again with the strict reader and verifies the signature.\n\nWith no value of the setting `self_metadata.valid_for_seconds`, the process does not have the method (`method_not_found`), and `process.describe` does not list it. A certificate that is not valid at the time of the call is an internal error with `data.rule` `descriptor-CERT-03`; a defect of the executable is an internal error with `descriptor-SELF-01`. The caller keeps the result and calls again before `valid_until`, for example after half of the period. The method signs the metadata of the local entity, as the offline `saml-glovebox sp|idp sign-metadata` subcommand does.",
       "tags": [
         {
-          "name": "metadata"
-        },
-        {
           "name": "sp"
         },
         {
