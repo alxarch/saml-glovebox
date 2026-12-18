@@ -400,6 +400,17 @@ class EncryptedShapeTest(DecryptTestCase):
         )
         self.assertEqual(len(self.result(changed)["assertions"]), 1)
 
+    def test_encrypted_key_in_an_encrypted_key(self):
+        # The examination refuses it: the sanitizing would remove the inner key with the
+        # ds:KeyInfo of the outer key.
+        changed = self.replace(
+            r"(<xenc:EncryptedKey[^>]*>\s*)(<xenc:EncryptionMethod[^>]*/>)",
+            r"\1\2<ds:KeyInfo><xenc:EncryptedKey>\2<xenc:CipherData>"
+            r"<xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData>"
+            r"</xenc:EncryptedKey></ds:KeyInfo>",
+        )
+        self.assert_not_decrypted(changed)
+
     def test_no_encrypted_key(self):
         self.assert_not_decrypted(
             self.replace(r"<ds:KeyInfo>.*?</ds:KeyInfo>", "")

@@ -21,6 +21,9 @@ TEST_CASE("decryption contract") {
     static const char failed_encrypted_assertion[] = {
 #embed "fixtures/decrypt/failed_encrypted_assertion.xml" suffix(, '\0')
     };
+    static const char nested_encrypted_key[] = {
+#embed "fixtures/decrypt/nested_encrypted_key.xml" suffix(, '\0')
+    };
     prepare_signature_environment();
     start_process(fixture_settings(), Mode::SP);
 
@@ -39,6 +42,27 @@ TEST_CASE("decryption contract") {
         const bool decrypted = decrypt_element(encrypted.value(), counts, key_operations,
                                                process_state().decryption, {.limits = Limits{}});
         CHECK(!decrypted);
+        CHECK_EQ(serialize(document.get()), before);
+    }
+
+    SUBCASE("an encrypted key in an encrypted key is refused before the sanitizing") {
+        // The sanitizing removes the ds:KeyInfo of the outer key, and the inner key with
+        // it: the examination must refuse the element first.
+        xml::Doc document = xml::parse(nested_encrypted_key, MAX_MESSAGE_BYTES, Limits{});
+        xml::register_ids(document.get());
+        xml::Node root = xml::root_of(document.get());
+        std::optional<xml::Node> encrypted = root.find_child(xml::SAML.EncryptedAssertion);
+        CHECK(encrypted.has_value());
+        if (!encrypted.has_value()) {
+            return;
+        }
+        const std::string before = serialize(document.get());
+        xml::Counts counts;
+        int64_t key_operations = 0;
+        const bool decrypted = decrypt_element(encrypted.value(), counts, key_operations,
+                                               process_state().decryption, {.limits = Limits{}});
+        CHECK(!decrypted);
+        CHECK_EQ(key_operations, 0);
         CHECK_EQ(serialize(document.get()), before);
     }
 
