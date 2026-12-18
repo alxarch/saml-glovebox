@@ -25,9 +25,12 @@ static AuthnContextRequirement read_authn_context_requirement(yyjson_val *value)
     Members members = expect_members(value, "authn_context");
     while (members.next()) {
         if (members.take("comparison")) {
+            // The words of a request (authn_request.create) also have `maximum` and
+            // `better`. A requirement has no check for them: the process refuses them here,
+            // and does not read them as `exact`.
             std::optional<Comparison> comparison =
                 comparison_from_text(expect_word(members.value, members.name));
-            if (!comparison.has_value()) {
+            if (comparison != Comparison::EXACT && comparison != Comparison::MINIMUM) {
                 throw invalid_params(ErrorDetail::AUTHN_CONTEXT,
                                      "the comparison must be exact or minimum");
             }

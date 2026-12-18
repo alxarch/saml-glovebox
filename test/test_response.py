@@ -1474,6 +1474,18 @@ class AuthnContextRequirementTest(ResponseTestCase):
         check_error(self, response, -32005, "authn_context", 1)
         self.assertNotIn("rule", response["error"]["data"])
 
+    def test_comparison_of_a_request_only_is_refused(self):
+        # `maximum` and `better` are words of `authn_request.create`. A requirement has
+        # only `exact` and `minimum`: the process must not read the others as `exact`.
+        for comparison in ("maximum", "better", "Exact"):
+            with self.subTest(comparison=comparison):
+                response = self.verify(
+                    self.response_with(saml.PASSWORD),
+                    require=self.require(comparison, [saml.PASSWORD]),
+                )
+                check_error(self, response, -32602, "authn_context", 1)
+                self.assertNotIn("rule", response["error"]["data"])
+
     def test_minimum_with_eidas_loa(self):
         result = self.verify(
             self.response_with(LOA_SUBSTANTIAL),
