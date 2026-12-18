@@ -23,7 +23,7 @@ Use the dev container (`.devcontainer/devcontainer.json`) for Fil-C and dependen
 
 ## Coding Style & Naming Conventions
 
-- Follow `docs/code-style.md`: prefer plain structs, free functions, explicit types, and `std::optional`; avoid inheritance and operator overloading. Warnings are fatal.
+- Follow `docs/design/code-style.md`: prefer plain structs, free functions, explicit types, and `std::optional`; avoid inheritance and operator overloading. Warnings are fatal.
 - Use 4-space indentation and 100 columns. Use `snake_case` for C++ files, functions, and variables; `PascalCase` for types; `SCREAMING_SNAKE_CASE` for constants.
 - Namespace directories match their namespace (`xml::Node`, `json::decode_*`). Prefix names outside that directory; avoid nested, unnamed, or imported namespaces. Mark file-private helpers `static`.
 - Python 3.13 uses Black and isort. From `python/`, run `uv run --locked black --check .` and `uv run --locked isort --check .`.
