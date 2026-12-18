@@ -239,6 +239,8 @@ void start_process(const Settings &settings, Mode mode) {
     if (state.private_keys.keys.empty()) {
         throw StartError{"the active key directory has no key file: " + state.settings.active_keys};
     }
+    // Assigned on each start, so that no retired key of an earlier start stays.
+    state.private_keys.retired_keys.clear();
     if (!state.settings.retired_keys.empty()) {
         state.private_keys.retired_keys =
             load_key_directory(std::filesystem::path(state.settings.retired_keys));

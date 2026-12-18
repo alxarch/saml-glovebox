@@ -1400,8 +1400,10 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 - Each command that reads a private key (`sp` and `idp` in the `jsonrpc`, `check`,
   `self-test` and `sign-metadata` subcommands, and `publish` in the `jsonrpc`, `check` and
   `self-test` subcommands) has the same rules for the key file. It is a regular file of
-  64 KiB at most, with one PEM private key with no password. A symbolic link to such a file
-  is permitted: each file of a Kubernetes secret is a symbolic link. In a key directory the
+  64 KiB at most, with one PEM private key with no password. Only white space may come
+  before or after the PEM block: a second key, a certificate or other text in the file
+  refuses the start, so that a file never holds a key that the process ignores. A symbolic
+  link to such a file is permitted: each file of a Kubernetes secret is a symbolic link. In a key directory the
   link must resolve inside the directory (section 10.1.1); `--signing-key` and
   `--publisher-key` name one file, and their link can resolve anywhere. The `metadata` mode
   opens no private key.
@@ -1986,8 +1988,9 @@ A full file:
 
 ```json
 {
-  "descriptor": "sp.xml",
-  "key": ["/keys/sp-2026.key"],
+  "descriptor": "sp.json",
+  "active_keys": "/etc/saml-glovebox/keys/active",
+  "retired_keys": "/etc/saml-glovebox/keys/retired",
   "limits": {"request_ms": 500},
   "checks": {"clock_skew_seconds": 60, "allow_unsolicited": false},
   "profile": {"default": {"name": "web_sso"}},
