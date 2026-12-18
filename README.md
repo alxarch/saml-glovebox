@@ -103,6 +103,7 @@ with neither the process refuses to start. `process.describe` gives the effectiv
 | File | Content |
 | --- | --- |
 | [CHANGELOG.md](CHANGELOG.md) | Release changes and breaking-change notes |
+| [SECURITY.md](SECURITY.md) | Private vulnerability reporting and supported versions |
 | [docs/getting-started.md](docs/getting-started.md) | Descriptor, keys, metadata trust, first process and first verified response |
 | [docs/integration-guide.md](docs/integration-guide.md) | Login and logout flow, metadata reconciliation, errors and replay protection |
 | [docs/operator-guide.md](docs/operator-guide.md) | Process pools, timeouts, stderr, memory limits, file permissions, logs and upgrades |
