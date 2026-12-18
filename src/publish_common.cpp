@@ -1,40 +1,12 @@
 #include "publish_common.hpp"
 
-#include <algorithm>
-#include <cerrno>
-#include <cstdint>
-#include <cstring>
-#include <filesystem>
-
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
+#include "descriptor_forms.hpp"
 #include "files.hpp"
-#include "handles.hpp"
-#include "refusal.hpp"
 #include "text.hpp"
 
 // The longest logo URL, and the longest data URL (section 13.5.14).
 static const size_t MAX_LOGO_URL_BYTES = 2048;
 static const size_t MAX_LOGO_DATA_URL_BYTES = size_t{1536} * 1024;
-
-// True if `text` is an http or https URL with a host part and no white space or control
-// character, of at most MAX_LOGO_URL_BYTES.
-static bool is_logo_url(std::string_view text) {
-    bool https = text.starts_with("https://") && text.size() > 8;
-    bool http = text.starts_with("http://") && text.size() > 7;
-    if (!(https || http) || text.size() > MAX_LOGO_URL_BYTES) {
-        return false;
-    }
-    for (char character : text) {
-        if (static_cast<uint8_t>(character) <= 0x20 || static_cast<uint8_t>(character) == 0x7f) {
-            return false;
-        }
-    }
-    return true;
-}
 
 // True if `type` is an image type that a data URL of a logo can have.
 static bool is_logo_image_type(std::string_view type) {
@@ -52,7 +24,7 @@ static bool is_base64_character(char character) {
 }
 
 std::optional<std::string> logo_path_text(std::string_view text) {
-    if (is_logo_url(text)) {
+    if (text.size() <= MAX_LOGO_URL_BYTES && is_http_url(text)) {
         return std::string(text);
     }
     if (!text.starts_with("data:") || text.size() > MAX_LOGO_DATA_URL_BYTES) {
@@ -86,132 +58,4 @@ std::optional<std::string> logo_path_text(std::string_view text) {
 
 std::string logo_path(const std::string &text) {
     return sha256_hex(text) + ".png";
-}
-
-bool is_directory(const std::filesystem::path &path) {
-    struct stat status = {};
-    return stat(path.c_str(), &status) == 0 && S_ISDIR(status.st_mode);
-}
-
-bool path_exists(const std::filesystem::path &path) {
-    struct stat status = {};
-    return lstat(path.c_str(), &status) == 0;
-}
-
-std::optional<std::string> read_limited(const std::filesystem::path &path, size_t max_bytes) {
-    FileDescriptor file(open(path.c_str(), O_RDONLY));
-    if (file.value < 0) {
-        return std::nullopt;
-    }
-    std::string bytes;
-    std::string buffer(65536, '\0');
-    for (;;) {
-        ssize_t count = 0;
-        do {
-            count = ::read(file.value, buffer.data(), buffer.size());
-        } while (count < 0 && errno == EINTR);
-        if (count < 0) {
-            return std::nullopt;
-        }
-        if (count == 0) {
-            return bytes;
-        }
-        bytes.append(buffer.data(), static_cast<size_t>(count));
-        if (bytes.size() > max_bytes) {
-            return std::nullopt;
-        }
-    }
-}
-
-// Throws the internal error "io" with the cause of errno.
-static void throw_io(const std::string &what, const std::filesystem::path &path) {
-    throw Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::IO,
-        .message = what + " " + path.string() + ": " + std::string(std::strerror(errno)),
-    };
-}
-
-void make_directory(const std::filesystem::path &path) {
-    if (mkdir(path.c_str(), 0755) != 0 && errno != EEXIST) {
-        throw_io("cannot make the directory", path);
-    }
-}
-
-void sync_directory(const std::filesystem::path &path) {
-    FileDescriptor descriptor(open(path.c_str(), O_RDONLY | O_DIRECTORY));
-    if (descriptor.value < 0) {
-        throw_io("cannot open the directory", path);
-    }
-    if (fsync(descriptor.value) != 0) {
-        throw_io("cannot sync the directory", path);
-    }
-}
-
-void write_new_file(const std::filesystem::path &path, std::string_view bytes) {
-    FileDescriptor descriptor(open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644));
-    if (descriptor.value < 0) {
-        throw_io("cannot make the file", path);
-    }
-    size_t written = 0;
-    while (written < bytes.size()) {
-        ssize_t count = write(descriptor.value, bytes.data() + written, bytes.size() - written);
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count <= 0) {
-            throw_io("cannot write the file", path);
-        }
-        written = written + static_cast<size_t>(count);
-    }
-    if (fsync(descriptor.value) != 0) {
-        throw_io("cannot sync the file", path);
-    }
-}
-
-void write_file_atomically(const std::filesystem::path &target, std::string_view bytes) {
-    std::filesystem::path temporary =
-        target.parent_path() /
-        ("." + target.filename().string() + "." + std::to_string(getpid()) + ".tmp");
-    unlink(temporary.c_str());
-    write_new_file(temporary, bytes);
-    if (rename(temporary.c_str(), target.c_str()) != 0) {
-        unlink(temporary.c_str());
-        throw_io("cannot rename the file", temporary);
-    }
-}
-
-void remove_tree(const std::filesystem::path &path) {
-    DIR *directory = opendir(path.c_str());
-    if (directory == nullptr) {
-        return;
-    }
-    std::vector<std::string> names;
-    for (;;) {
-        struct dirent *entry = readdir(directory);
-        if (entry == nullptr) {
-            break;
-        }
-        std::string name = entry->d_name;
-        if (name != "." && name != "..") {
-            names.push_back(name);
-        }
-    }
-    closedir(directory);
-    for (const std::string &name : names) {
-        std::filesystem::path child = path / name;
-        struct stat status = {};
-        if (lstat(child.c_str(), &status) == 0 && S_ISDIR(status.st_mode)) {
-            remove_tree(child);
-        } else {
-            unlink(child.c_str());
-        }
-    }
-    rmdir(path.c_str());
-}
-
-void rename_path(const std::filesystem::path &from, const std::filesystem::path &to) {
-    if (rename(from.c_str(), to.c_str()) != 0) {
-        throw_io("cannot rename", from);
-    }
 }

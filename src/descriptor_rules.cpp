@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "base64.hpp"
+#include "limits.hpp"
 
 // The name of the eIDAS entity attribute with the algorithms for the data that an identity
 // provider accepts. eIDAS SAML Message Format 1.4.1, section 4.3.3.
@@ -15,9 +16,6 @@ static const char SUPPORTED_ENCRYPTION_ALGORITHMS[] =
 
 // The entity ID of saml2int, in bytes. saml2int SDP-G04.
 static const size_t MAX_SAML2INT_ENTITY_ID_BYTES = 256;
-
-// The elements of one extensions list, in all its levels. descriptor-EXT-01.
-static const size_t MAX_EXTENSION_ELEMENTS = 256;
 
 static DescriptorProblem problem(const std::string &code, const std::string &pointer,
                                  const std::string &message) {

@@ -89,9 +89,6 @@ FormProblem wrong_form(const std::string &context, std::string_view text, std::s
 // The problem of a text that is not a word of its list.
 FormProblem not_a_word(const std::string &context);
 
-// The characters of a text that the schema counts: the code points of UTF-8, not the bytes.
-size_t text_characters(std::string_view text);
-
 // ---- The unions (descriptor_values.cpp) ----
 //
 // A union is a JSON object with a tag member: its word selects the form, and the other

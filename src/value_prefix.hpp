@@ -12,7 +12,7 @@
 // coverage check applies. PREFIX_LIST is a verified signature: only a prefix in its
 // effective exclusive canonicalization PrefixList is covered; an empty list covers none.
 struct ValuePrefixCoverage {
-    enum class Kind : std::uint8_t {
+    enum class Kind : uint8_t {
         UNRESTRICTED,
         PREFIX_LIST,
     };

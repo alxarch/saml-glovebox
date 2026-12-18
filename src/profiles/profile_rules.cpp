@@ -28,13 +28,13 @@ struct CertificateRule {
 };
 
 // The rule set that a certificate check reports: start-time or peer metadata.
-enum class CertificateRuleScope : std::uint8_t { START, PEER };
+enum class CertificateRuleScope : uint8_t { START, PEER };
 
 // One part of a SIA value: the unique ID or the scope.
-enum class SiaPart : std::uint8_t { UNIQUE_ID, SCOPE };
+enum class SiaPart : uint8_t { UNIQUE_ID, SCOPE };
 
-constexpr std::size_t MAX_PROFILE_ENTITY_ID_BYTES = 256;
-constexpr std::size_t MAX_PROFILE_VALUE_BYTES = 256;
+constexpr size_t MAX_PROFILE_ENTITY_ID_BYTES = 256;
+constexpr size_t MAX_PROFILE_VALUE_BYTES = 256;
 constexpr char ATTRNAME_URI[] = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
 constexpr char NAMEID_TRANSIENT[] = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient";
 constexpr char SUBJECT_ID[] = "urn:oasis:names:tc:SAML:attribute:subject-id";
@@ -82,11 +82,11 @@ static bool absolute_uri(std::string_view text) {
     if (text.empty() || text.size() > MAX_PROFILE_ENTITY_ID_BYTES) {
         return false;
     }
-    std::size_t colon = text.find(':');
+    size_t colon = text.find(':');
     if (colon == std::string_view::npos || colon == 0) {
         return false;
     }
-    for (std::size_t i = 0; i < colon; i++) {
+    for (size_t i = 0; i < colon; i++) {
         char character = text[i];
         bool letter =
             (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
@@ -116,13 +116,8 @@ static void check_certificate_size(const Certificate &certificate, const Certifi
     if (scope == CertificateRuleScope::START) {
         throw StartError{std::string(error_rule_text(failed_rule)) + ": " + message};
     }
-    throw Refusal{
-        .reason = ErrorReason::METADATA,
-        .detail = MetadataCause::INVALID,
-        .message = message,
-        .rule = failed_rule,
-        .data = MetadataErrorData{.cause = MetadataCause::INVALID, .entity = "", .path = ""},
-    };
+    throw metadata_error({.cause = MetadataCause::INVALID, .entity = "", .path = ""}, failed_rule,
+                         message);
 }
 
 static bool has_signing_certificate(const RoleDescriptor &entity) {
@@ -195,15 +190,8 @@ static void check_peer_keys(const RoleDescriptor &role, const std::string &entit
             if (!refusal.rule.has_value()) {
                 throw;
             }
-            throw Refusal{
-                .reason = ErrorReason::METADATA,
-                .detail = MetadataCause::INVALID,
-                .message = refusal.message,
-                .rule = refusal.rule,
-                .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                          .entity = entity,
-                                          .path = path},
-            };
+            throw metadata_error({.cause = MetadataCause::INVALID, .entity = entity, .path = path},
+                                 refusal.rule, refusal.message);
         }
     }
     const ErrorRule signing_rule =
@@ -211,24 +199,12 @@ static void check_peer_keys(const RoleDescriptor &role, const std::string &entit
     const ErrorRule encryption_rule =
         profile == Profile::EIDAS ? ErrorRule::EIDAS_KEY_02 : ErrorRule::SAML2INT_SDP_MD08;
     if (role.role == Role::IDP && !has_peer_signing_certificate(role)) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = "the idp metadata has no signing certificate",
-            .rule = signing_rule,
-            .data =
-                MetadataErrorData{.cause = MetadataCause::INVALID, .entity = entity, .path = path},
-        };
+        throw metadata_error({.cause = MetadataCause::INVALID, .entity = entity, .path = path},
+                             signing_rule, "the idp metadata has no signing certificate");
     }
     if (role.role == Role::SP && !has_peer_encryption_certificate(role)) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = "the sp metadata has no encryption certificate",
-            .rule = encryption_rule,
-            .data =
-                MetadataErrorData{.cause = MetadataCause::INVALID, .entity = entity, .path = path},
-        };
+        throw metadata_error({.cause = MetadataCause::INVALID, .entity = entity, .path = path},
+                             encryption_rule, "the sp metadata has no encryption certificate");
     }
 }
 
@@ -251,7 +227,7 @@ static bool sia_text(const AttributeValue &value, std::string &text) {
 
 // One part of a SIA value: the unique ID before "@", or the scope after it.
 static bool sia_part(std::string_view text, SiaPart part) {
-    const bool scope = part == SiaPart::SCOPE;
+    const char separator = part == SiaPart::SCOPE ? '.' : '=';
     if (text.empty() || text.size() > 127) {
         return false;
     }
@@ -263,8 +239,7 @@ static bool sia_part(std::string_view text, SiaPart part) {
         return false;
     }
     for (char character : text) {
-        bool permitted = alphanumeric(character) || character == '-' ||
-                         (scope ? character == '.' : character == '=');
+        bool permitted = alphanumeric(character) || character == '-' || character == separator;
         if (!permitted) {
             return false;
         }
@@ -274,7 +249,7 @@ static bool sia_part(std::string_view text, SiaPart part) {
 
 // True if a subject-id or pairwise-id value has the SIA syntax uniqueID@scope.
 static bool sia_value_is_valid(const std::string &value) {
-    std::size_t at = value.find('@');
+    size_t at = value.find('@');
     if (at == std::string::npos || value.find('@', at + 1) != std::string::npos) {
         return false;
     }
@@ -515,26 +490,14 @@ void check_peer_metadata(const PeerMetadataInput &input) {
         std::string valid_until =
             root.attr("validUntil").transform(trim).transform(copy_text).value_or("");
         if (valid_until.empty()) {
-            throw Refusal{
-                .reason = ErrorReason::METADATA,
-                .detail = MetadataCause::INVALID,
-                .message = "the metadata file has no validUntil",
-                .rule = ErrorRule::SAML2INT_SDP_MD03,
-                .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                          .entity = entity,
-                                          .path = path},
-            };
+            throw metadata_error({.cause = MetadataCause::INVALID, .entity = entity, .path = path},
+                                 ErrorRule::SAML2INT_SDP_MD03,
+                                 "the metadata file has no validUntil");
         }
         if (role.key_descriptors_without_x509 != 0) {
-            throw Refusal{
-                .reason = ErrorReason::METADATA,
-                .detail = MetadataCause::INVALID,
-                .message = "a KeyDescriptor has no X509Certificate",
-                .rule = ErrorRule::SAML2INT_SDP_MD05,
-                .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                          .entity = entity,
-                                          .path = path},
-            };
+            throw metadata_error({.cause = MetadataCause::INVALID, .entity = entity, .path = path},
+                                 ErrorRule::SAML2INT_SDP_MD05,
+                                 "a KeyDescriptor has no X509Certificate");
         }
     }
     check_peer_keys(role, entity, path, profile);
@@ -599,12 +562,8 @@ void check_response(Profile profile, const VerifiedMessage &message,
     if (!message.root_signed) {
         const ErrorRule rule =
             profile == Profile::SAML2INT ? ErrorRule::SAML2INT_SDP_IDP09 : ErrorRule::EIDAS_SIG_01;
-        throw Refusal{
-            .reason = ErrorReason::SIGNATURE,
-            .detail = ErrorDetail::NOT_SIGNED,
-            .message = "a success response needs a direct root signature",
-            .rule = rule,
-        };
+        throw signature_error(ErrorDetail::NOT_SIGNED, rule,
+                              "a success response needs a direct root signature");
     }
     if (profile == Profile::SAML2INT) {
         int64_t assertions = 0;
@@ -615,27 +574,17 @@ void check_response(Profile profile, const VerifiedMessage &message,
             }
         }
         if (assertions != 1) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::PROFILE,
-                .message = "a success response needs exactly one assertion",
-                .rule = ErrorRule::SAML2INT_SDP_IDP10,
-                .data = ConditionErrorData{.check = ConditionCheck::PROFILE},
-            };
+            throw condition_error(ConditionCheck::PROFILE, ErrorRule::SAML2INT_SDP_IDP10,
+                                  "a success response needs exactly one assertion");
         }
     }
     for (xml::Node assertion : top_assertions(message)) {
         if (profile == Profile::SAML2INT) {
             if (assertion.count(xml::SAML.AuthnStatement) != 1 ||
                 assertion.count(xml::SAML.AttributeStatement) > 1) {
-                throw Refusal{
-                    .reason = ErrorReason::CONDITION,
-                    .detail = ConditionCheck::PROFILE,
-                    .message = "an assertion needs exactly one AuthnStatement and at "
-                               "most one AttributeStatement",
-                    .rule = ErrorRule::SAML2INT_SDP_IDP10,
-                    .data = ConditionErrorData{.check = ConditionCheck::PROFILE},
-                };
+                throw condition_error(ConditionCheck::PROFILE, ErrorRule::SAML2INT_SDP_IDP10,
+                                      "an assertion needs exactly one AuthnStatement and at "
+                                      "most one AttributeStatement");
             }
         }
         if (profile == Profile::EIDAS) {
@@ -647,25 +596,15 @@ void check_response(Profile profile, const VerifiedMessage &message,
                 }
             }
             if (!has_name_id) {
-                throw Refusal{
-                    .reason = ErrorReason::CONDITION,
-                    .detail = ConditionCheck::PROFILE,
-                    .message = "an eIDAS assertion has no NameID",
-                    .rule = ErrorRule::EIDAS_RESP_02,
-                    .data = ConditionErrorData{.check = ConditionCheck::PROFILE},
-                };
+                throw condition_error(ConditionCheck::PROFILE, ErrorRule::EIDAS_RESP_02,
+                                      "an eIDAS assertion has no NameID");
             }
         }
         if (assertion.parent().name() != xml::SAML.EncryptedAssertion) {
             const ErrorRule rule = profile == Profile::SAML2INT ? ErrorRule::SAML2INT_SDP_IDP11
                                                                 : ErrorRule::EIDAS_ENC_01;
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::PROFILE,
-                .message = "the assertion of a success response must be encrypted",
-                .rule = rule,
-                .data = ConditionErrorData{.check = ConditionCheck::PROFILE},
-            };
+            throw condition_error(ConditionCheck::PROFILE, rule,
+                                  "the assertion of a success response must be encrypted");
         }
     }
 
@@ -673,33 +612,23 @@ void check_response(Profile profile, const VerifiedMessage &message,
     // the time from the `issue_instant` of the JSON result of its `authn_request.create`
     // call; it does not read the SAML XML. The process reads the AuthnInstant of the
     // response and compares it with that time.
-    if (profile == Profile::SAML2INT || profile == Profile::EIDAS) {
-        const ErrorRule rule =
-            profile == Profile::SAML2INT ? ErrorRule::SAML2INT_SDP_IDP07 : ErrorRule::EIDAS_IDP_07;
-        const std::optional<std::string> *since = force_authn_since_of(requirement);
-        if (since != nullptr && since->has_value()) {
-            std::optional<int64_t> boundary = parse_utc_time(since->value());
-            if (!boundary.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorDetail::FORCE_AUTHN_SINCE,
-                    .message = "force_authn_since is not a time in UTC",
-                };
-            }
-            for (xml::Node assertion : top_assertions(message)) {
-                for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
-                    std::optional<int64_t> instant =
-                        statement.attr("AuthnInstant").transform(trim).and_then(parse_utc_time);
-                    if (!instant.has_value() || instant.value() < boundary.value()) {
-                        throw Refusal{
-                            .reason = ErrorReason::CONDITION,
-                            .detail = ConditionCheck::PROFILE,
-                            .message =
-                                "an AuthnInstant is before the time that the request requires",
-                            .rule = rule,
-                            .data = ConditionErrorData{.check = ConditionCheck::PROFILE},
-                        };
-                    }
+    const ErrorRule rule =
+        profile == Profile::SAML2INT ? ErrorRule::SAML2INT_SDP_IDP07 : ErrorRule::EIDAS_IDP_07;
+    const std::optional<std::string> *since = force_authn_since_of(requirement);
+    if (since != nullptr && since->has_value()) {
+        std::optional<int64_t> boundary = parse_utc_time(since->value());
+        if (!boundary.has_value()) {
+            throw invalid_params(ErrorDetail::FORCE_AUTHN_SINCE,
+                                 "force_authn_since is not a time in UTC");
+        }
+        for (xml::Node assertion : top_assertions(message)) {
+            for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
+                std::optional<int64_t> instant =
+                    statement.attr("AuthnInstant").transform(trim).and_then(parse_utc_time);
+                if (!instant.has_value() || instant.value() < boundary.value()) {
+                    throw condition_error(
+                        ConditionCheck::PROFILE, rule,
+                        "an AuthnInstant is before the time that the request requires");
                 }
             }
         }
@@ -727,101 +656,58 @@ static void check_eidas_authn_request(const AuthnRequestCreateParams &params,
                                       const RoleDescriptor &local_entity) {
     const AuthnRequestDetails &options = params.options;
     if (!options.eidas.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::EIDAS,
-            .message = "an eidas AuthnRequest needs the eidas member",
-            .rule = ErrorRule::EIDAS_REQ_07,
-        };
+        throw invalid_params(ErrorDetail::EIDAS, ErrorRule::EIDAS_REQ_07,
+                             "an eidas AuthnRequest needs the eidas member");
     }
     const EidasRequest &request = options.eidas.value();
     if (options.force_authn.has_value() && !options.force_authn.value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::FORCE_AUTHN,
-            .message = "an eidas AuthnRequest has ForceAuthn true",
-            .rule = ErrorRule::EIDAS_REQ_02,
-        };
+        throw invalid_params(ErrorDetail::FORCE_AUTHN, ErrorRule::EIDAS_REQ_02,
+                             "an eidas AuthnRequest has ForceAuthn true");
     }
     if (options.is_passive.has_value() && options.is_passive.value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::IS_PASSIVE,
-            .message = "an eidas AuthnRequest has IsPassive false",
-            .rule = ErrorRule::EIDAS_REQ_03,
-        };
+        throw invalid_params(ErrorDetail::IS_PASSIVE, ErrorRule::EIDAS_REQ_03,
+                             "an eidas AuthnRequest has IsPassive false");
     }
     if (!options.requested_authn_context.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::REQUESTED_AUTHN_CONTEXT,
-            .message = "an eidas AuthnRequest needs RequestedAuthnContext",
-            .rule = ErrorRule::EIDAS_REQ_05,
-        };
+        throw invalid_params(ErrorDetail::REQUESTED_AUTHN_CONTEXT, ErrorRule::EIDAS_REQ_05,
+                             "an eidas AuthnRequest needs RequestedAuthnContext");
     }
     const RequestedAuthnContext &context = options.requested_authn_context.value();
     if (!context.decl_refs.empty() || context.class_refs.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::REQUESTED_AUTHN_CONTEXT,
-            .message = "the eidas RequestedAuthnContext has class references",
-            .rule = ErrorRule::EIDAS_REQ_05,
-        };
+        throw invalid_params(ErrorDetail::REQUESTED_AUTHN_CONTEXT, ErrorRule::EIDAS_REQ_05,
+                             "the eidas RequestedAuthnContext has class references");
     }
     Comparison comparison = context.comparison.value_or(Comparison::EXACT);
     if (comparison == Comparison::MINIMUM) {
         if (context.class_refs.size() != 1 || !loa_rank(context.class_refs[0]).has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::REQUESTED_AUTHN_CONTEXT,
-                .message = "a minimum eidas RequestedAuthnContext has one eIDAS LoA class",
-                .rule = ErrorRule::EIDAS_REQ_05,
-            };
+            throw invalid_params(ErrorDetail::REQUESTED_AUTHN_CONTEXT, ErrorRule::EIDAS_REQ_05,
+                                 "a minimum eidas RequestedAuthnContext has one eIDAS LoA class");
         }
     } else if (comparison == Comparison::EXACT) {
         for (const std::string &reference : context.class_refs) {
             if (!std::string_view(reference).starts_with(EIDAS_NOT_NOTIFIED_LOA_PREFIX)) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorDetail::REQUESTED_AUTHN_CONTEXT,
-                    .message = "an exact eidas RequestedAuthnContext uses NotNotified LoA classes",
-                    .rule = ErrorRule::EIDAS_REQ_05,
-                };
+                throw invalid_params(
+                    ErrorDetail::REQUESTED_AUTHN_CONTEXT, ErrorRule::EIDAS_REQ_05,
+                    "an exact eidas RequestedAuthnContext uses NotNotified LoA classes");
             }
         }
     } else {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::REQUESTED_AUTHN_CONTEXT,
-            .message = "the eidas RequestedAuthnContext comparison is not known",
-            .rule = ErrorRule::EIDAS_REQ_05,
-        };
+        throw invalid_params(ErrorDetail::REQUESTED_AUTHN_CONTEXT, ErrorRule::EIDAS_REQ_05,
+                             "the eidas RequestedAuthnContext comparison is not known");
     }
     if (!options.name_id_policy.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::NAME_ID_POLICY,
-            .message = "an eidas AuthnRequest needs NameIDPolicy",
-            .rule = ErrorRule::EIDAS_REQ_06,
-        };
+        throw invalid_params(ErrorDetail::NAME_ID_POLICY, ErrorRule::EIDAS_REQ_06,
+                             "an eidas AuthnRequest needs NameIDPolicy");
     }
     for (const CallerElement &element : options.extensions) {
         if (element.namespace_uri == xml::NS_EIDAS) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::EXTENSIONS,
-                .message = "the caller cannot give eIDAS extension elements",
-                .rule = ErrorRule::EIDAS_REQ_09,
-            };
+            throw invalid_params(ErrorDetail::EXTENSIONS, ErrorRule::EIDAS_REQ_09,
+                                 "the caller cannot give eIDAS extension elements");
         }
     }
     if (request.requested_attributes.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::REQUESTED_ATTRIBUTES,
-            .message = "an eidas AuthnRequest requests at least one attribute",
-            .rule = ErrorRule::EIDAS_REQ_08,
-        };
+        throw invalid_params(ErrorDetail::REQUESTED_ATTRIBUTES, ErrorRule::EIDAS_REQ_08,
+                             "an eidas AuthnRequest requests at least one attribute");
     }
     bool natural = false;
     bool legal = false;
@@ -831,51 +717,31 @@ static void check_eidas_authn_request(const AuthnRequestCreateParams &params,
         } else if (is_eidas_legal_person(attribute.name)) {
             legal = true;
         } else {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::REQUESTED_ATTRIBUTES,
-                .message = "a requested attribute is not an eIDAS attribute",
-                .rule = ErrorRule::EIDAS_REQ_08,
-            };
+            throw invalid_params(ErrorDetail::REQUESTED_ATTRIBUTES, ErrorRule::EIDAS_REQ_08,
+                                 "a requested attribute is not an eIDAS attribute");
         }
     }
     if (natural && legal) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::REQUESTED_ATTRIBUTES,
-            .message = "a request does not mix natural and legal person attributes",
-            .rule = ErrorRule::EIDAS_ATTR_01,
-        };
+        throw invalid_params(ErrorDetail::REQUESTED_ATTRIBUTES, ErrorRule::EIDAS_ATTR_01,
+                             "a request does not mix natural and legal person attributes");
     }
     if (natural) {
         for (const char *name : {EIDAS_PERSON_IDENTIFIER, EIDAS_CURRENT_FAMILY_NAME,
                                  EIDAS_CURRENT_GIVEN_NAME, EIDAS_DATE_OF_BIRTH}) {
             if (!has_required_eidas_attribute(request, name)) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorDetail::REQUESTED_ATTRIBUTES,
-                    .message = "the mandatory natural person attributes are required",
-                    .rule = ErrorRule::EIDAS_REQ_08,
-                };
+                throw invalid_params(ErrorDetail::REQUESTED_ATTRIBUTES, ErrorRule::EIDAS_REQ_08,
+                                     "the mandatory natural person attributes are required");
             }
         }
     }
     const std::optional<SpType> &metadata_type = local_entity.sp_type;
     if (metadata_type.has_value() && request.sp_type.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::SP_TYPE,
-            .message = "the metadata and the request must not both give SPType",
-            .rule = ErrorRule::EIDAS_REQ_07,
-        };
+        throw invalid_params(ErrorDetail::SP_TYPE, ErrorRule::EIDAS_REQ_07,
+                             "the metadata and the request must not both give SPType");
     }
     if (!metadata_type.has_value() && !request.sp_type.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::SP_TYPE,
-            .message = "the metadata or the request must give SPType",
-            .rule = ErrorRule::EIDAS_REQ_07,
-        };
+        throw invalid_params(ErrorDetail::SP_TYPE, ErrorRule::EIDAS_REQ_07,
+                             "the metadata or the request must give SPType");
     }
 }
 
@@ -884,51 +750,32 @@ void check_authn_request_create(const AuthnRequestCreateParams &params, Profile 
     switch (profile) {
     case Profile::WEB_SSO:
         if (params.options.eidas.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::EIDAS,
-                .message = "the eidas member is only for an eidas peer",
-            };
+            throw invalid_params(ErrorDetail::EIDAS, "the eidas member is only for an eidas peer");
         }
         return;
     case Profile::SAML2INT: {
         if (params.options.eidas.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::EIDAS,
-                .message = "the eidas member is only for an eidas peer",
-            };
+            throw invalid_params(ErrorDetail::EIDAS, "the eidas member is only for an eidas peer");
         }
         if (destination_binding != Binding::REDIRECT) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorRule::SAML2INT_SDP_SP02,
-                .message = "a saml2int AuthnRequest uses HTTP-Redirect",
-                .rule = ErrorRule::SAML2INT_SDP_SP02,
-            };
+            throw invalid_params_rule(ErrorRule::SAML2INT_SDP_SP02,
+                                      "a saml2int AuthnRequest uses HTTP-Redirect");
         }
         const AuthnRequestDetails &options = params.options;
         if (options.name_id_policy.has_value()) {
             const NameIdPolicy &policy = options.name_id_policy.value();
             if (policy.format.has_value() || policy.allow_create != std::optional<bool>(true)) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorRule::SAML2INT_SDP_SP04,
-                    .message = "a saml2int NameIDPolicy has no Format and AllowCreate is true",
-                    .rule = ErrorRule::SAML2INT_SDP_SP04,
-                };
+                throw invalid_params_rule(
+                    ErrorRule::SAML2INT_SDP_SP04,
+                    "a saml2int NameIDPolicy has no Format and AllowCreate is true");
             }
         }
         if (options.requested_authn_context.has_value()) {
             const std::optional<Comparison> &comparison =
                 options.requested_authn_context.value().comparison;
             if (comparison.has_value() && comparison.value() != Comparison::EXACT) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorRule::SAML2INT_SDP_SP07,
-                    .message = "a saml2int RequestedAuthnContext uses Comparison exact",
-                    .rule = ErrorRule::SAML2INT_SDP_SP07,
-                };
+                throw invalid_params_rule(ErrorRule::SAML2INT_SDP_SP07,
+                                          "a saml2int RequestedAuthnContext uses Comparison exact");
             }
         }
         return;
@@ -937,11 +784,7 @@ void check_authn_request_create(const AuthnRequestCreateParams &params, Profile 
         check_eidas_authn_request(params, local_entity);
         return;
     }
-    throw Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::PROFILE,
-        .message = "the profile has no authn request create rule",
-    };
+    throw internal_error(ErrorDetail::PROFILE, "the profile has no authn request create rule");
 }
 
 // The text of an attribute value, for the length rule SDP-G02. Returns false for a value
@@ -978,62 +821,38 @@ static void check_eidas_response_create(const ResponseCreateParams &params) {
     }
     const AssertionInput &assertion = params.assertions[0];
     if (assertion.subject.name_id.value.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::NAME_ID,
-            .message = "an eidas response has a NameID",
-            .rule = ErrorRule::EIDAS_RESP_02,
-        };
+        throw invalid_params(ErrorDetail::NAME_ID, ErrorRule::EIDAS_RESP_02,
+                             "an eidas response has a NameID");
     }
     for (const AuthnStatementInput &statement : assertion.authn_statements) {
         if (!statement.context.class_ref.has_value() ||
             !loa_rank(statement.context.class_ref.value()).has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::AUTHN_CONTEXT,
-                .message = "an eidas AuthnContextClassRef is an eIDAS LoA URI",
-                .rule = ErrorRule::EIDAS_RESP_03,
-            };
+            throw invalid_params(ErrorDetail::AUTHN_CONTEXT, ErrorRule::EIDAS_RESP_03,
+                                 "an eidas AuthnContextClassRef is an eIDAS LoA URI");
         }
     }
     bool natural = false;
     for (const Attribute &attribute : assertion.attributes) {
         if (!attribute.name_format.has_value() || attribute.name_format.value() != ATTRNAME_URI) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::ATTRIBUTE,
-                .message = "an eidas attribute has the NameFormat uri",
-                .rule = ErrorRule::EIDAS_ATTR_02,
-            };
+            throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_02,
+                                 "an eidas attribute has the NameFormat uri");
         }
         if (attribute.values.empty()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::ATTRIBUTE,
-                .message = "an eidas attribute has at least one value",
-                .rule = ErrorRule::EIDAS_ATTR_02,
-            };
+            throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_02,
+                                 "an eidas attribute has at least one value");
         }
         for (const AttributeValue &value : attribute.values) {
             std::string text;
             if (!attribute_value_text(value, text) || text.empty()) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorDetail::ATTRIBUTE,
-                    .message = "an eidas attribute value is not empty",
-                    .rule = ErrorRule::EIDAS_ATTR_02,
-                };
+                throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_02,
+                                     "an eidas attribute value is not empty");
             }
         }
         if (is_eidas_natural_person(attribute.name)) {
             natural = true;
         } else if (!is_eidas_legal_person(attribute.name)) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::ATTRIBUTE,
-                .message = "an eidas attribute is a natural or legal person attribute",
-                .rule = ErrorRule::EIDAS_ATTR_02,
-            };
+            throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_02,
+                                 "an eidas attribute is a natural or legal person attribute");
         }
     }
     if (!natural) {
@@ -1043,52 +862,32 @@ static void check_eidas_response_create(const ResponseCreateParams &params) {
                              EIDAS_CURRENT_GIVEN_NAME, EIDAS_DATE_OF_BIRTH}) {
         const Attribute *attribute = find_eidas_attribute(assertion, name);
         if (attribute == nullptr || attribute->values.empty()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::ATTRIBUTE,
-                .message = "the mandatory natural person attributes are present",
-                .rule = ErrorRule::EIDAS_ATTR_03,
-            };
+            throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_03,
+                                 "the mandatory natural person attributes are present");
         }
     }
     const Attribute *birth = find_eidas_attribute(assertion, EIDAS_DATE_OF_BIRTH);
     if (birth == nullptr || birth->values.size() != 1) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ATTRIBUTE,
-            .message = "DateOfBirth has exactly one typed value",
-            .rule = ErrorRule::EIDAS_ATTR_03,
-        };
+        throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_03,
+                             "DateOfBirth has exactly one typed value");
     }
     const AttributeTyped *typed = typed_attribute(birth->values[0]);
     if (typed == nullptr || typed->type.namespace_uri != XSD_NAMESPACE ||
         typed->type.name != "date") {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ATTRIBUTE,
-            .message = "DateOfBirth has the xsd:date type",
-            .rule = ErrorRule::EIDAS_ATTR_03,
-        };
+        throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_03,
+                             "DateOfBirth has the xsd:date type");
     }
     const Attribute *identifier = find_eidas_attribute(assertion, EIDAS_PERSON_IDENTIFIER);
     if (identifier == nullptr || identifier->values.size() != 1) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ATTRIBUTE,
-            .message = "PersonIdentifier has exactly one value",
-            .rule = ErrorRule::EIDAS_ATTR_03,
-        };
+        throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_03,
+                             "PersonIdentifier has exactly one value");
     }
     std::string text;
     if (!attribute_value_text(identifier->values[0], text) || text.empty() ||
         text.size() > MAX_PROFILE_VALUE_BYTES ||
         text.find_first_of(" \t\r\n") != std::string::npos) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ATTRIBUTE,
-            .message = "PersonIdentifier has no white space and at most 256 bytes",
-            .rule = ErrorRule::EIDAS_ATTR_03,
-        };
+        throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_03,
+                             "PersonIdentifier has no white space and at most 256 bytes");
     }
 }
 
@@ -1105,79 +904,47 @@ void check_response_create(const ResponseCreateParams &params, Profile profile,
         return;
     }
     if (params.assertions.size() != 1) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorRule::SAML2INT_SDP_IDP10,
-            .message = "a success response has exactly one assertion",
-            .rule = ErrorRule::SAML2INT_SDP_IDP10,
-        };
+        throw invalid_params_rule(ErrorRule::SAML2INT_SDP_IDP10,
+                                  "a success response has exactly one assertion");
     }
     const AssertionInput &assertion = params.assertions[0];
     if (assertion.authn_statements.size() != 1) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorRule::SAML2INT_SDP_IDP10,
-            .message = "an assertion has exactly one AuthnStatement",
-            .rule = ErrorRule::SAML2INT_SDP_IDP10,
-        };
+        throw invalid_params_rule(ErrorRule::SAML2INT_SDP_IDP10,
+                                  "an assertion has exactly one AuthnStatement");
     }
     // The builder writes one AttributeStatement for all attributes: the rule holds.
     if (!assertion.subject.name_id.format.has_value() ||
         assertion.subject.name_id.format.value() != NAMEID_TRANSIENT) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorRule::SAML2INT_SDP_IDP12,
-            .message = "the NameID of a saml2int response is transient",
-            .rule = ErrorRule::SAML2INT_SDP_IDP12,
-        };
+        throw invalid_params_rule(ErrorRule::SAML2INT_SDP_IDP12,
+                                  "the NameID of a saml2int response is transient");
     }
     for (const Attribute &attribute : assertion.attributes) {
         if (!attribute.name_format.has_value() || attribute.name_format.value() != ATTRNAME_URI) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorRule::SAML2INT_SDP_IDP18,
-                .message = "an attribute has the NameFormat uri",
-                .rule = ErrorRule::SAML2INT_SDP_IDP18,
-            };
+            throw invalid_params_rule(ErrorRule::SAML2INT_SDP_IDP18,
+                                      "an attribute has the NameFormat uri");
         }
         for (const AttributeValue &value : attribute.values) {
             std::string text;
             if (attribute_value_text(value, text) && text.size() > MAX_PROFILE_VALUE_BYTES) {
-                throw Refusal{
-                    .reason = ErrorReason::INVALID_PARAMS,
-                    .detail = ErrorRule::SAML2INT_SDP_G02,
-                    .message = "an attribute value has more than 256 bytes",
-                    .rule = ErrorRule::SAML2INT_SDP_G02,
-                };
+                throw invalid_params_rule(ErrorRule::SAML2INT_SDP_G02,
+                                          "an attribute value has more than 256 bytes");
             }
         }
         if (attribute.name != SUBJECT_ID && attribute.name != PAIRWISE_ID) {
             continue;
         }
         if (attribute.values.size() != 1) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorRule::SAML2INT_SIA_3_3,
-                .message = "subject-id and pairwise-id have exactly one value",
-                .rule = ErrorRule::SAML2INT_SIA_3_3,
-            };
+            throw invalid_params_rule(ErrorRule::SAML2INT_SIA_3_3,
+                                      "subject-id and pairwise-id have exactly one value");
         }
         std::string text;
         if (!sia_text(attribute.values[0], text)) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorRule::SAML2INT_SIA_3_3,
-                .message = "subject-id and pairwise-id have a string value",
-                .rule = ErrorRule::SAML2INT_SIA_3_3,
-            };
+            throw invalid_params_rule(ErrorRule::SAML2INT_SIA_3_3,
+                                      "subject-id and pairwise-id have a string value");
         }
         if (!sia_value_is_valid(text)) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorRule::SAML2INT_SIA_3_3_1,
-                .message = "the value of subject-id is uniqueID@scope",
-                .rule = ErrorRule::SAML2INT_SIA_3_3_1,
-            };
+            throw invalid_params_rule(ErrorRule::SAML2INT_SIA_3_3_1,
+                                      "the value of subject-id is uniqueID@scope");
         }
         std::string_view scope(text);
         scope = scope.substr(scope.find('@') + 1);
@@ -1188,12 +955,8 @@ void check_response_create(const ResponseCreateParams &params, Profile profile,
             }
         }
         if (!declared) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorRule::SAML2INT_SIA_3_5,
-                .message = "the scope of subject-id is in the idp metadata",
-                .rule = ErrorRule::SAML2INT_SIA_3_5,
-            };
+            throw invalid_params_rule(ErrorRule::SAML2INT_SIA_3_5,
+                                      "the scope of subject-id is in the idp metadata");
         }
     }
 }
@@ -1207,12 +970,7 @@ void check_logout_create(Profile profile, Binding binding, LogoutMessageKind kin
         if (kind == LogoutMessageKind::REQUEST) {
             rule = ErrorRule::SAML2INT_SDP_SP25;
         }
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = rule,
-            .message = "a saml2int logout message uses HTTP-Redirect",
-            .rule = rule,
-        };
+        throw invalid_params_rule(rule, "a saml2int logout message uses HTTP-Redirect");
     }
 }
 
@@ -1227,38 +985,12 @@ static const AuthnContextRequirement *authn_context_of(const Requirement &requir
 
 static Refusal authn_context_condition(const std::optional<ErrorRule> &rule,
                                        const std::string &message) {
-    if (!rule.has_value()) {
-        return Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::AUTHN_CONTEXT,
-            .message = message,
-            .data = ConditionErrorData{.check = ConditionCheck::AUTHN_CONTEXT},
-        };
-    }
-    return Refusal{
-        .reason = ErrorReason::CONDITION,
-        .detail = ConditionCheck::AUTHN_CONTEXT,
-        .message = message,
-        .rule = rule,
-        .data = ConditionErrorData{.check = ConditionCheck::AUTHN_CONTEXT},
-    };
+    return condition_error(ConditionCheck::AUTHN_CONTEXT, rule, message);
 }
 
 static Refusal authn_context_invalid(const std::optional<ErrorRule> &rule,
                                      const std::string &message) {
-    if (!rule.has_value()) {
-        return Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::AUTHN_CONTEXT,
-            .message = message,
-        };
-    }
-    return Refusal{
-        .reason = ErrorReason::INVALID_PARAMS,
-        .detail = ErrorDetail::AUTHN_CONTEXT,
-        .message = message,
-        .rule = rule,
-    };
+    return invalid_params(ErrorDetail::AUTHN_CONTEXT, rule, message);
 }
 
 static void check_required_authn_context(const VerifiedMessage &message,
@@ -1335,12 +1067,8 @@ void check_authn_context(Profile profile, const VerifiedMessage &message,
             return;
         }
         if (required->comparison != Comparison::EXACT) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::AUTHN_CONTEXT,
-                .message = "saml2int checks an exact authentication class only",
-                .rule = ErrorRule::SAML2INT_REQ_AUTHN_CONTEXT,
-            };
+            throw invalid_params(ErrorDetail::AUTHN_CONTEXT, ErrorRule::SAML2INT_REQ_AUTHN_CONTEXT,
+                                 "saml2int checks an exact authentication class only");
         }
         check_required_authn_context(message, requirement, ErrorRule::SAML2INT_REQ_AUTHN_CONTEXT);
         return;
@@ -1352,12 +1080,8 @@ void check_authn_context(Profile profile, const VerifiedMessage &message,
         }
         const AuthnContextRequirement *required = authn_context_of(requirement);
         if (required == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::AUTHN_CONTEXT,
-                .message = "eidas needs require.authn_context",
-                .rule = ErrorRule::EIDAS_LOA_03,
-            };
+            throw invalid_params(ErrorDetail::AUTHN_CONTEXT, ErrorRule::EIDAS_LOA_03,
+                                 "eidas needs require.authn_context");
         }
         for (xml::Node assertion : top_assertions(message)) {
             for (xml::Node statement : assertion.children(xml::SAML.AuthnStatement)) {
@@ -1368,13 +1092,9 @@ void check_authn_context(Profile profile, const VerifiedMessage &message,
                 }
                 if (!class_node.has_value() ||
                     !loa_rank(trim(class_node.value().expect_text())).has_value()) {
-                    throw Refusal{
-                        .reason = ErrorReason::CONDITION,
-                        .detail = ConditionCheck::AUTHN_CONTEXT,
-                        .message = "the response class is not an eIDAS level-of-assurance URI",
-                        .rule = ErrorRule::EIDAS_LOA_01,
-                        .data = ConditionErrorData{.check = ConditionCheck::AUTHN_CONTEXT},
-                    };
+                    throw condition_error(
+                        ConditionCheck::AUTHN_CONTEXT, ErrorRule::EIDAS_LOA_01,
+                        "the response class is not an eIDAS level-of-assurance URI");
                 }
             }
         }
@@ -1382,11 +1102,7 @@ void check_authn_context(Profile profile, const VerifiedMessage &message,
         return;
     }
     }
-    throw Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::PROFILE,
-        .message = "the profile has no authentication-context rule",
-    };
+    throw internal_error(ErrorDetail::PROFILE, "the profile has no authentication-context rule");
 }
 
 static const std::optional<std::vector<std::string>> *
@@ -1430,22 +1146,8 @@ void check_required_attributes(Profile profile, const VerifiedMessage &message,
             }
         }
         if (!found) {
-            const std::string text = "the response has no required attribute: " + name;
-            if (!rule.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::CONDITION,
-                    .detail = ConditionCheck::REQUIRED_ATTRIBUTE,
-                    .message = text,
-                    .data = ConditionErrorData{.check = ConditionCheck::REQUIRED_ATTRIBUTE},
-                };
-            }
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::REQUIRED_ATTRIBUTE,
-                .message = text,
-                .rule = rule,
-                .data = ConditionErrorData{.check = ConditionCheck::REQUIRED_ATTRIBUTE},
-            };
+            throw condition_error(ConditionCheck::REQUIRED_ATTRIBUTE, rule,
+                                  "the response has no required attribute: " + name);
         }
     }
 }

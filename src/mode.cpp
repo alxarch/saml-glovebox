@@ -96,7 +96,7 @@ bool mode_has_method(Mode mode, std::string_view method, bool self_metadata) {
         return false;
     }
     const std::vector<std::string> &names = methods_of(mode);
-    return std::find(names.begin(), names.end(), method) != names.end();
+    return std::ranges::contains(names, method);
 }
 
 std::vector<std::string> mode_method_names(Mode mode, bool self_metadata) {

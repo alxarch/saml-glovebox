@@ -8,16 +8,11 @@
 #include <vector>
 
 #include "descriptor_model.hpp"
+#include "text.hpp"
 #include "xml/names.hpp"
 #include "xml/writer.hpp"
 
 // ---- The shapes (descriptor_xml.cpp) ----
-
-// The decimal text of a number.
-std::string number_text(int64_t number);
-
-// "true" or "false".
-std::string bool_text(bool value);
 
 // The text of an optional value of the model, or nothing.
 std::optional<std::string> optional_text(const std::optional<Text> &value);

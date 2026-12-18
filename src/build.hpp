@@ -73,10 +73,6 @@ void sign_element(xmlDoc *document, const std::string &id, const SigningContext 
 void sign_root_with_key(xmlDoc *document, SignatureMethod method, const PrivateKey &key,
                         const Certificate &certificate);
 
-// Signs the root of the document as sign_root_with_key does, with the signing key of the
-// local entity and the algorithm of signing_signature_method.
-void sign_root(xmlDoc *document, const SigningContext &context);
-
 // Signs the root of a descriptor document with the signing key of the context and the method
 // of descriptor_signature_method: metadata.sign. `eidas`: conforms_to has eidas.
 void sign_descriptor_root(xmlDoc *document, const SigningContext &context, bool eidas);
@@ -102,7 +98,7 @@ int64_t signing_key_bits(const SigningContext &context);
 std::string serialize(xmlDoc *document);
 
 // The rule for the signature of the root of a message that the process made.
-enum class RootSignature : std::uint8_t {
+enum class RootSignature : uint8_t {
     ALLOW_ABSENT,
     REQUIRED,
 };
@@ -135,7 +131,7 @@ void encrypt_element(const EncryptElement &input);
 std::string encode_post(const std::string &xml);
 
 // The signature of a query string.
-enum class QuerySignature : std::uint8_t {
+enum class QuerySignature : uint8_t {
     NONE,
     SIGNED,
 };

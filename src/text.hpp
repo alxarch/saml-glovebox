@@ -1,6 +1,9 @@
 // Small functions for text.
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,3 +24,16 @@ std::string copy_text(std::string_view text);
 // The words of `text`: the parts with white space between them, in order. A text of only
 // white space has no words.
 std::vector<std::string> split_words(std::string_view text);
+
+// The characters of UTF-8 text: the code points, not the bytes.
+size_t text_characters(std::string_view text);
+
+// The bytes as lowercase hexadecimal digits, two for each byte.
+std::string hex_text(std::span<const uint8_t> bytes);
+
+// "true" or "false": the text of an xs:boolean.
+std::string bool_text(bool value);
+
+// The decimal text of a whole number. std::to_string has more than one form, so
+// `.transform()` cannot call it.
+std::string number_text(int64_t number);

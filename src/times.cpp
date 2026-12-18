@@ -88,12 +88,7 @@ std::optional<int64_t> parse_utc_time(std::string_view text) {
 int64_t expect_unix_seconds(std::string_view text) {
     std::optional<int64_t> seconds = parse_utc_time(text);
     if (!seconds.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::TIME,
-            .message = "a time is not a time in UTC",
-            .data = ConditionErrorData{.check = ConditionCheck::TIME},
-        };
+        throw condition_error(ConditionCheck::TIME, "a time is not a time in UTC");
     }
     return seconds.value();
 }

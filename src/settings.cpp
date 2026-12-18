@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <map>
 
+#include "descriptor_forms.hpp"
 #include "embedded.hpp"
 #include "files.hpp"
 #include "limits.hpp"
@@ -848,23 +849,6 @@ static void read_outgoing(const GivenSettings &given, Settings &settings) {
     }
 }
 
-// True if `text` is an http or https URL with a host and no white space or control
-// character.
-static bool is_http_url(const std::string &text) {
-    bool https = text.starts_with("https://") && text.size() > 8;
-    bool http = text.starts_with("http://") && text.size() > 7;
-    if (!https && !http) {
-        return false;
-    }
-    for (char character : text) {
-        if (static_cast<unsigned char>(character) <= 0x20 ||
-            static_cast<unsigned char>(character) == 0x7f) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // The settings of the feed, store and publish modes.
 static void read_publication(const GivenSettings &given, Settings &settings) {
     settings.feed_input_dir = value_in(given, "feed.input_dir");
@@ -971,8 +955,7 @@ Settings read_settings(Mode mode, const std::vector<std::string> &options) {
 bool mode_uses_setting(Mode mode, const std::string &path) {
     for (const SettingDefinition &definition : setting_definitions()) {
         if (definition.path == path) {
-            return std::find(definition.modes.begin(), definition.modes.end(), mode) !=
-                   definition.modes.end();
+            return std::ranges::contains(definition.modes, mode);
         }
     }
     return false;

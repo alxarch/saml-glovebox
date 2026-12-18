@@ -125,6 +125,15 @@ void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *
     }
 }
 
+void put_text_or_null(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                      const std::optional<std::string> &text) {
+    if (text.has_value()) {
+        put_text(doc, object, name, text.value());
+    } else {
+        put_value(doc, object, name, yyjson_mut_null(doc));
+    }
+}
+
 void put_optional_integer(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                           const std::optional<int64_t> &number) {
     if (number.has_value()) {
@@ -155,11 +164,7 @@ std::string result_response(yyjson_mut_doc *doc, const std::string &id, yyjson_m
     put_value(doc, response, "result", result);
     std::optional<std::string> line = write_document(doc, response);
     if (!line.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::RESPONSE,
-            .message = "the response cannot be written as JSON",
-        };
+        throw internal_error(ErrorDetail::RESPONSE, "the response cannot be written as JSON");
     }
     return line.value();
 }

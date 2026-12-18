@@ -12,6 +12,12 @@
 // NewEncryptedID or EncryptedAttribute, in a SAML namespace.
 bool is_encrypted_element(xml::Node element);
 
+// The rules for the encrypted element and for its decrypted data.
+struct DecryptionRules {
+    const Limits &limits;
+    profiles::Profile profile = profiles::WEB_SSO;
+};
+
 // Decrypts the content of the encrypted element `element` with `keys`. Returns true if the
 // decrypted element is now in the document, in the place of the xenc:EncryptedData. Returns
 // false for each cause of a failed decryption: no key decrypts the data, the data is not
@@ -21,9 +27,9 @@ bool is_encrypted_element(xml::Node element);
 // plain text (SPECIFICATION.md, section 6.7).
 //
 // `counts` are the counts of the message: the decrypted data is examined with the same
-// `limits`. `key_operations` is the number of private key operations of the message.
+// limits, those of `rules`. `key_operations` is the number of private key operations of the
+// message.
 //
 // Throws a Refusal if the message has more than MAX_KEY_OPERATIONS private key operations.
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
-                     const DecryptionKeys &keys, const Limits &limits,
-                     profiles::Profile profile = profiles::WEB_SSO);
+                     const DecryptionKeys &keys, const DecryptionRules &rules);

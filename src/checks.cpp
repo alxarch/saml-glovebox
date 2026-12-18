@@ -26,38 +26,18 @@ static bool is_local_endpoint(std::string_view location, EndpointKind kind,
 static void check_identity(xml::Node element, int64_t now, int64_t skew) {
     std::string_view id = element.attr("ID").value_or("");
     if (id.empty() || id.size() > MAX_SIGNED_ID_BYTES) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::ID,
-            .message = "an element has no correct ID",
-            .data = ConditionErrorData{.check = ConditionCheck::ID},
-        };
+        throw condition_error(ConditionCheck::ID, "an element has no correct ID");
     }
     if (element.attr("Version").value_or("") != "2.0") {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::VERSION,
-            .message = "an element is not SAML 2.0",
-            .data = ConditionErrorData{.check = ConditionCheck::VERSION},
-        };
+        throw condition_error(ConditionCheck::VERSION, "an element is not SAML 2.0");
     }
     std::optional<int64_t> issued =
         element.attr("IssueInstant").transform(trim).transform(expect_unix_seconds);
     if (!issued.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::TIME,
-            .message = "an element has no IssueInstant",
-            .data = ConditionErrorData{.check = ConditionCheck::TIME},
-        };
+        throw condition_error(ConditionCheck::TIME, "an element has no IssueInstant");
     }
     if (issued.value() > now + skew) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::TIME,
-            .message = "an element has an IssueInstant in the future",
-            .data = ConditionErrorData{.check = ConditionCheck::TIME},
-        };
+        throw condition_error(ConditionCheck::TIME, "an element has an IssueInstant in the future");
     }
 }
 
@@ -69,12 +49,7 @@ static void check_message_age(xml::Node root, const CheckPolicy &policy) {
         root.attr("IssueInstant").transform(trim).transform(expect_unix_seconds);
     int64_t oldest = policy.now - policy.max_message_age_seconds - policy.clock_skew_seconds;
     if (issued.has_value() && issued.value() < oldest) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::TIME,
-            .message = "the message is older than the maximum age",
-            .data = ConditionErrorData{.check = ConditionCheck::TIME},
-        };
+        throw condition_error(ConditionCheck::TIME, "the message is older than the maximum age");
     }
 }
 
@@ -84,23 +59,15 @@ static void check_in_response_to(xml::Node element, const std::string &request_i
     std::optional<std::string_view> value = element.attr("InResponseTo");
     if (request_id.empty()) {
         if (value.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::IN_RESPONSE_TO,
-                .message = "the message answers a request that the caller did not give",
-                .data = ConditionErrorData{.check = ConditionCheck::IN_RESPONSE_TO},
-            };
+            throw condition_error(ConditionCheck::IN_RESPONSE_TO,
+                                  "the message answers a request that the caller did not give");
         }
         return;
     }
     // An absent value is not equal to a text.
     if (value != request_id) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::IN_RESPONSE_TO,
-            .message = "the message does not answer the request of the caller",
-            .data = ConditionErrorData{.check = ConditionCheck::IN_RESPONSE_TO},
-        };
+        throw condition_error(ConditionCheck::IN_RESPONSE_TO,
+                              "the message does not answer the request of the caller");
     }
 }
 
@@ -114,23 +81,13 @@ static void check_conditions(xml::Node assertion, const CheckPolicy &policy) {
         std::optional<int64_t> not_before =
             conditions.attr("NotBefore").transform(trim).transform(expect_unix_seconds);
         if (not_before.has_value() && not_before.value() > policy.now + policy.clock_skew_seconds) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::TIME,
-                .message = "the assertion is not yet valid",
-                .data = ConditionErrorData{.check = ConditionCheck::TIME},
-            };
+            throw condition_error(ConditionCheck::TIME, "the assertion is not yet valid");
         }
         std::optional<int64_t> not_on_or_after =
             conditions.attr("NotOnOrAfter").transform(trim).transform(expect_unix_seconds);
         if (not_on_or_after.has_value() &&
             not_on_or_after.value() <= policy.now - policy.clock_skew_seconds) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::TIME,
-                .message = "the assertion is not valid at this time",
-                .data = ConditionErrorData{.check = ConditionCheck::TIME},
-            };
+            throw condition_error(ConditionCheck::TIME, "the assertion is not valid at this time");
         }
 
         for (xml::Node condition : conditions.children()) {
@@ -144,33 +101,21 @@ static void check_conditions(xml::Node assertion, const CheckPolicy &policy) {
                     }
                 }
                 if (!found) {
-                    throw Refusal{
-                        .reason = ErrorReason::CONDITION,
-                        .detail = ConditionCheck::AUDIENCE,
-                        .message = "the assertion is not for the local entity",
-                        .data = ConditionErrorData{.check = ConditionCheck::AUDIENCE},
-                    };
+                    throw condition_error(ConditionCheck::AUDIENCE,
+                                          "the assertion is not for the local entity");
                 }
             } else if (condition.name() != xml::SAML.OneTimeUse &&
                        condition.name() != xml::SAML.ProxyRestriction) {
                 // SAML: an assertion with a condition that the reader does not know is not
                 // valid.
-                throw Refusal{
-                    .reason = ErrorReason::CONDITION,
-                    .detail = ConditionCheck::UNKNOWN_CONDITION,
-                    .message = "the assertion has a condition that is not known",
-                    .data = ConditionErrorData{.check = ConditionCheck::UNKNOWN_CONDITION},
-                };
+                throw condition_error(ConditionCheck::UNKNOWN_CONDITION,
+                                      "the assertion has a condition that is not known");
             }
         }
     }
     if (restrictions == 0 && policy.enforce_audience) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::AUDIENCE,
-            .message = "the assertion has no audience restriction",
-            .data = ConditionErrorData{.check = ConditionCheck::AUDIENCE},
-        };
+        throw condition_error(ConditionCheck::AUDIENCE,
+                              "the assertion has no audience restriction");
     }
 }
 
@@ -230,12 +175,7 @@ static xml::Node check_subject_confirmation(xml::Node assertion, const Confirmat
         }
         return confirmation;
     }
-    throw Refusal{
-        .reason = ErrorReason::CONDITION,
-        .detail = ConditionCheck::SUBJECT_CONFIRMATION,
-        .message = failure,
-        .data = ConditionErrorData{.check = ConditionCheck::SUBJECT_CONFIRMATION},
-    };
+    throw condition_error(ConditionCheck::SUBJECT_CONFIRMATION, failure);
 }
 
 std::string required_recipient(const Requirement &requirement) {
@@ -284,12 +224,9 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
         signed_assertion = signed_assertion || has_verified_signature(message, assertion);
     }
     if (!message.root_signed && !signed_assertion) {
-        throw Refusal{
-            .reason = ErrorReason::SIGNATURE,
-            .detail = error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
-            .message = "the response has no verified signature on its root or on an "
-                       "assertion",
-        };
+        throw signature_error(error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
+                              "the response has no verified signature on its root or on an "
+                              "assertion");
     }
 
     // Destination: an assertion consumer service of the local entity.
@@ -297,31 +234,18 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
     if (destination.has_value()) {
         if (!is_local_endpoint(destination.value(), EndpointKind::ASSERTION_CONSUMER_SERVICE,
                                policy)) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::DESTINATION,
-                .message = "the destination is not an endpoint of the local entity",
-                .data = ConditionErrorData{.check = ConditionCheck::DESTINATION},
-            };
+            throw condition_error(ConditionCheck::DESTINATION,
+                                  "the destination is not an endpoint of the local entity");
         }
     } else if (message.root_signed && policy.enforce_destination_when_signed) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::DESTINATION,
-            .message = "a signed message has no Destination",
-            .data = ConditionErrorData{.check = ConditionCheck::DESTINATION},
-        };
+        throw condition_error(ConditionCheck::DESTINATION, "a signed message has no Destination");
     }
 
     // InResponseTo. A response with no request is a login that the identity provider
     // starts: the settings must permit it. The caller cannot permit it.
     if (requirement_is_unsolicited(requirement) && !policy.allow_unsolicited) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::IN_RESPONSE_TO,
-            .message = "a response with no request is not permitted",
-            .data = ConditionErrorData{.check = ConditionCheck::IN_RESPONSE_TO},
-        };
+        throw condition_error(ConditionCheck::IN_RESPONSE_TO,
+                              "a response with no request is not permitted");
     }
     check_in_response_to(root, request_id);
 
@@ -340,11 +264,8 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
     std::vector<xml::Node> assertions = top_assertions(message);
     if (assertions.empty()) {
         // Each assertion was removed, or the response has none.
-        throw Refusal{
-            .reason = ErrorReason::SIGNATURE,
-            .detail = ErrorDetail::NO_ASSERTION,
-            .message = "the response has no assertion that a verified signature covers",
-        };
+        throw signature_error(ErrorDetail::NO_ASSERTION,
+                              "the response has no assertion that a verified signature covers");
     }
     bool authn_statement = false;
     for (xml::Node assertion : assertions) {
@@ -366,22 +287,14 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
                                                      .transform(trim)
                                                      .transform(expect_unix_seconds);
             if (session_end.has_value() && session_end.value() <= now - skew) {
-                throw Refusal{
-                    .reason = ErrorReason::CONDITION,
-                    .detail = ConditionCheck::TIME,
-                    .message = "the session of the authentication statement is over",
-                    .data = ConditionErrorData{.check = ConditionCheck::TIME},
-                };
+                throw condition_error(ConditionCheck::TIME,
+                                      "the session of the authentication statement is over");
             }
         }
     }
     if (!authn_statement && policy.enforce_authn_statement) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::AUTHN_STATEMENT,
-            .message = "the response has no authentication statement",
-            .data = ConditionErrorData{.check = ConditionCheck::AUTHN_STATEMENT},
-        };
+        throw condition_error(ConditionCheck::AUTHN_STATEMENT,
+                              "the response has no authentication statement");
     }
     return checked;
 }
@@ -390,17 +303,14 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
 // A signed message must have a Destination. Only a logout response can go to the
 // ResponseLocation of the endpoint: a logout request goes to the Location.
 static void check_destination(const VerifiedMessage &message, EndpointKind kind,
-                              const CheckPolicy &policy, bool allow_response_location) {
+                              const CheckPolicy &policy) {
+    const bool is_logout_response = message.root_name == "LogoutResponse";
     std::optional<std::string_view> destination =
         xml::root_of(message.document.get()).attr("Destination").transform(trim);
     if (!destination.has_value()) {
         if (message.root_signed && policy.enforce_destination_when_signed) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::DESTINATION,
-                .message = "a signed message has no Destination",
-                .data = ConditionErrorData{.check = ConditionCheck::DESTINATION},
-            };
+            throw condition_error(ConditionCheck::DESTINATION,
+                                  "a signed message has no Destination");
         }
         return;
     }
@@ -411,23 +321,19 @@ static void check_destination(const VerifiedMessage &message, EndpointKind kind,
         if (endpoint.location == destination.value()) {
             return;
         }
-        if (allow_response_location && endpoint.response_location == destination.value()) {
+        if (is_logout_response && endpoint.response_location == destination.value()) {
             return;
         }
     }
-    throw Refusal{
-        .reason = ErrorReason::CONDITION,
-        .detail = ConditionCheck::DESTINATION,
-        .message = "the destination is not an endpoint of the local entity",
-        .data = ConditionErrorData{.check = ConditionCheck::DESTINATION},
-    };
+    throw condition_error(ConditionCheck::DESTINATION,
+                          "the destination is not an endpoint of the local entity");
 }
 
 Endpoint check_authn_request(const VerifiedMessage &message, const CheckPolicy &policy) {
     xml::Node root = xml::root_of(message.document.get());
     check_identity(root, policy.now, policy.clock_skew_seconds);
     check_message_age(root, policy);
-    check_destination(message, EndpointKind::SINGLE_SIGN_ON_SERVICE, policy, false);
+    check_destination(message, EndpointKind::SINGLE_SIGN_ON_SERVICE, policy);
 
     // SAML core 3.4.1.1: the SPNameQualifier of NameIDPolicy is the requester (or an
     // affiliation of it, which this version does not have). A signature shows who sent
@@ -437,12 +343,8 @@ Endpoint check_authn_request(const VerifiedMessage &message, const CheckPolicy &
         std::optional<std::string_view> qualifier =
             name_id_policy.value().attr("SPNameQualifier").transform(trim);
         if (qualifier.has_value() && qualifier.value() != message.issuer) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::NAME_ID_POLICY,
-                .message = "the SPNameQualifier of the request is not the requester",
-                .data = ConditionErrorData{.check = ConditionCheck::NAME_ID_POLICY},
-            };
+            throw condition_error(ConditionCheck::NAME_ID_POLICY,
+                                  "the SPNameQualifier of the request is not the requester");
         }
     }
 
@@ -461,20 +363,12 @@ Endpoint check_authn_request(const VerifiedMessage &message, const CheckPolicy &
         root.attr("AssertionConsumerServiceIndex").transform(trim);
     std::optional<std::string_view> binding = root.attr("ProtocolBinding").transform(trim);
     if (binding.has_value() && binding.value() != binding_uri(Binding::POST)) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::ASSERTION_CONSUMER_SERVICE,
-            .message = "the request asks for a binding that is not HTTP-POST",
-            .data = ConditionErrorData{.check = ConditionCheck::ASSERTION_CONSUMER_SERVICE},
-        };
+        throw condition_error(ConditionCheck::ASSERTION_CONSUMER_SERVICE,
+                              "the request asks for a binding that is not HTTP-POST");
     }
     if (url.has_value() && index.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::ASSERTION_CONSUMER_SERVICE,
-            .message = "the request has a URL and an index",
-            .data = ConditionErrorData{.check = ConditionCheck::ASSERTION_CONSUMER_SERVICE},
-        };
+        throw condition_error(ConditionCheck::ASSERTION_CONSUMER_SERVICE,
+                              "the request has a URL and an index");
     }
     // The URL of a request can come from a request with no signature. A response must go
     // only to an endpoint that the metadata of the requester has.
@@ -484,12 +378,8 @@ Endpoint check_authn_request(const VerifiedMessage &message, const CheckPolicy &
                 return endpoint;
             }
         }
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::ASSERTION_CONSUMER_SERVICE,
-            .message = "the URL of the request is not in the metadata of the requester",
-            .data = ConditionErrorData{.check = ConditionCheck::ASSERTION_CONSUMER_SERVICE},
-        };
+        throw condition_error(ConditionCheck::ASSERTION_CONSUMER_SERVICE,
+                              "the URL of the request is not in the metadata of the requester");
     }
     if (index.has_value()) {
         for (const Endpoint &endpoint : services) {
@@ -498,21 +388,13 @@ Endpoint check_authn_request(const VerifiedMessage &message, const CheckPolicy &
                 return endpoint;
             }
         }
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::ASSERTION_CONSUMER_SERVICE,
-            .message = "the index of the request is not in the metadata of the requester",
-            .data = ConditionErrorData{.check = ConditionCheck::ASSERTION_CONSUMER_SERVICE},
-        };
+        throw condition_error(ConditionCheck::ASSERTION_CONSUMER_SERVICE,
+                              "the index of the request is not in the metadata of the requester");
     }
     std::optional<Endpoint> service = default_endpoint(services);
     if (!service.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::ASSERTION_CONSUMER_SERVICE,
-            .message = "the metadata of the requester has no assertion consumer service",
-            .data = ConditionErrorData{.check = ConditionCheck::ASSERTION_CONSUMER_SERVICE},
-        };
+        throw condition_error(ConditionCheck::ASSERTION_CONSUMER_SERVICE,
+                              "the metadata of the requester has no assertion consumer service");
     }
     return service.value();
 }
@@ -523,50 +405,32 @@ void check_logout(const VerifiedMessage &message, const Requirement &requirement
     int64_t now = policy.now;
     int64_t skew = policy.clock_skew_seconds;
     if (message.issuer != required_issuer(requirement)) {
-        throw Refusal{
-            .reason = ErrorReason::ISSUER,
-            .detail = ErrorDetail::NOT_EXPECTED,
-            .message = "the issuer of the message is not the expected issuer",
-            .data = IssuerErrorData{.entity = message.issuer},
-        };
+        throw issuer_error(ErrorDetail::NOT_EXPECTED, message.issuer,
+                           "the issuer of the message is not the expected issuer");
     }
     check_identity(root, now, skew);
     check_message_age(root, policy);
-    check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE, policy,
-                      message.root_name == "LogoutResponse");
+    check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE, policy);
 
     bool solicited = requirement_is_solicited(requirement);
     if (message.root_name == "LogoutResponse") {
         // A logout response is the answer to a request of the caller.
         if (!solicited) {
-            throw Refusal{
-                .reason = ErrorReason::CONDITION,
-                .detail = ConditionCheck::IN_RESPONSE_TO,
-                .message = "a logout response needs the request of the caller",
-                .data = ConditionErrorData{.check = ConditionCheck::IN_RESPONSE_TO},
-            };
+            throw condition_error(ConditionCheck::IN_RESPONSE_TO,
+                                  "a logout response needs the request of the caller");
         }
         check_in_response_to(root, required_request_id(requirement));
         status_code(root);
         return;
     }
     if (solicited) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::IN_RESPONSE_TO,
-            .message = "the caller waits for a logout response, and the message is a "
-                       "logout request",
-            .data = ConditionErrorData{.check = ConditionCheck::IN_RESPONSE_TO},
-        };
+        throw condition_error(ConditionCheck::IN_RESPONSE_TO,
+                              "the caller waits for a logout response, and the message is a "
+                              "logout request");
     }
     std::optional<int64_t> not_on_or_after =
         root.attr("NotOnOrAfter").transform(trim).transform(expect_unix_seconds);
     if (not_on_or_after.has_value() && not_on_or_after.value() <= now - skew) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::TIME,
-            .message = "the logout request is not valid at this time",
-            .data = ConditionErrorData{.check = ConditionCheck::TIME},
-        };
+        throw condition_error(ConditionCheck::TIME, "the logout request is not valid at this time");
     }
 }

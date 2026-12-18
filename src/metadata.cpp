@@ -83,41 +83,21 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
     case MetadataFileStatus::OK:
         break;
     case MetadataFileStatus::MISSING:
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::MISSING,
-            .message = "the metadata directory has no file for the entity",
-            .data = MetadataErrorData{.cause = MetadataCause::MISSING,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::MISSING, .entity = entity_id, .path = metadata.path},
+            "the metadata directory has no file for the entity");
     case MetadataFileStatus::TOO_LARGE:
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = "the metadata file of the entity is too large",
-            .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::INVALID, .entity = entity_id, .path = metadata.path},
+            "the metadata file of the entity is too large");
     case MetadataFileStatus::UNREADABLE:
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = "the metadata file of the entity cannot be read",
-            .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::INVALID, .entity = entity_id, .path = metadata.path},
+            "the metadata file of the entity cannot be read");
     case MetadataFileStatus::READ_ERROR:
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = "the metadata file of the entity cannot be read to the end",
-            .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::INVALID, .entity = entity_id, .path = metadata.path},
+            "the metadata file of the entity cannot be read to the end");
     }
 
     metadata.age_seconds = policy.now - file.modified_seconds;
@@ -126,14 +106,9 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
     }
     int64_t max_age = policy.max_age_seconds;
     if (max_age > 0 && metadata.age_seconds > max_age) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::STALE,
-            .message = "the metadata file of the entity is too old",
-            .data = MetadataErrorData{.cause = MetadataCause::STALE,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::STALE, .entity = entity_id, .path = metadata.path},
+            "the metadata file of the entity is too old");
     }
     RoleDescriptor role;
     std::optional<ValuePrefixCoverage> value_prefix_coverage;
@@ -154,24 +129,14 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
         // role and the message selects the entity. Thus a message can cause `no_role`, and
         // the caller must not remove the file for it.
         if (refusal_detail_is(refusal.detail, ErrorDetail::NO_ROLE)) {
-            throw Refusal{
-                .reason = ErrorReason::METADATA,
-                .detail = MetadataCause::NO_ROLE,
-                .message = refusal.message,
-                .data = MetadataErrorData{.cause = MetadataCause::NO_ROLE,
-                                          .entity = entity_id,
-                                          .path = metadata.path},
-            };
+            throw metadata_error(
+                {.cause = MetadataCause::NO_ROLE, .entity = entity_id, .path = metadata.path},
+                refusal.message);
         }
         // The message of the XML rule tells the operator what is wrong with the file.
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = refusal.message,
-            .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::INVALID, .entity = entity_id, .path = metadata.path},
+            refusal.message);
     }
 
     // The profile of the peer, from the settings by the entity ID. It adds the document,
@@ -185,62 +150,37 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
     });
 
     if (!value_prefix_coverage.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::SIGNATURE,
-            .message = "the metadata file has no valid signature of a trust certificate",
-            .data = MetadataErrorData{.cause = MetadataCause::SIGNATURE,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::SIGNATURE, .entity = entity_id, .path = metadata.path},
+            "the metadata file has no valid signature of a trust certificate");
     }
     result.value_prefix_coverage = value_prefix_coverage.value();
     // A source that gives the document of a different entity cannot put it in the place of
     // this one: the entity ID of the file must be the entity that was asked for.
     if (role.entity_id != entity_id) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = "the metadata file is for a different entity",
-            .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::INVALID, .entity = entity_id, .path = metadata.path},
+            "the metadata file is for a different entity");
     }
 
     // With the setting, validUntil is the hard limit of a file whose age the caller extends
     // when its source is down: a file with none cannot be used.
     if (metadata.valid_until.empty() && policy.require_valid_until) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::INVALID,
-            .message = "the metadata file has no validUntil",
-            .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                      .entity = entity_id,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::INVALID, .entity = entity_id, .path = metadata.path},
+            "the metadata file has no validUntil");
     }
     if (!metadata.valid_until.empty()) {
         std::optional<int64_t> valid_until = parse_utc_time(metadata.valid_until);
         if (!valid_until.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::METADATA,
-                .detail = MetadataCause::INVALID,
-                .message = "the validUntil of the metadata is not a time in UTC",
-                .data = MetadataErrorData{.cause = MetadataCause::INVALID,
-                                          .entity = entity_id,
-                                          .path = metadata.path},
-            };
+            throw metadata_error(
+                {.cause = MetadataCause::INVALID, .entity = entity_id, .path = metadata.path},
+                "the validUntil of the metadata is not a time in UTC");
         }
         if (!is_later_than(valid_until.value(), policy.now)) {
-            throw Refusal{
-                .reason = ErrorReason::METADATA,
-                .detail = MetadataCause::EXPIRED,
-                .message = "the metadata of the entity is not valid at this time",
-                .data = MetadataErrorData{.cause = MetadataCause::EXPIRED,
-                                          .entity = entity_id,
-                                          .path = metadata.path},
-            };
+            throw metadata_error(
+                {.cause = MetadataCause::EXPIRED, .entity = entity_id, .path = metadata.path},
+                "the metadata of the entity is not valid at this time");
         }
     }
 
@@ -272,11 +212,8 @@ void check_metadata_document(const MetadataToCheck &metadata, const Limits &limi
         try {
             RoleDescriptor descriptor = read_role_descriptor(root, role);
             if (descriptor.entity_id != metadata.entity_id) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::ENTITY_ID,
-                    .message = "the document is for a different entity",
-                };
+                throw malformed_error(ErrorDetail::ENTITY_ID,
+                                      "the document is for a different entity");
             }
             roles.push_back(role);
         } catch (const Refusal &refusal) {
@@ -286,28 +223,17 @@ void check_metadata_document(const MetadataToCheck &metadata, const Limits &limi
         }
     }
     if (roles.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NO_ROLE,
-            .message = "the document has no SAML 2.0 role descriptor",
-        };
+        throw malformed_error(ErrorDetail::NO_ROLE, "the document has no SAML 2.0 role descriptor");
     }
     std::optional<std::string_view> valid_until = root.attr("validUntil").transform(trim);
     if (valid_until.has_value() && !parse_utc_time(valid_until.value()).has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::VALID_UNTIL,
-            .message = "the validUntil of the metadata is not a time in UTC",
-        };
+        throw malformed_error(ErrorDetail::VALID_UNTIL,
+                              "the validUntil of the metadata is not a time in UTC");
     }
     xml::register_ids(document.get());
     std::optional<xml::Node> signature = root.find_one_child(xml::DSIG.Signature);
     if (!signature.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::SIGNATURE,
-            .detail = ErrorDetail::MISSING,
-            .message = "the document has no signature of its root",
-        };
+        throw signature_error(ErrorDetail::MISSING, "the document has no signature of its root");
     }
     SigningCertificates certificates = prepare_certificates(metadata.trust);
     SignatureResult result = verify_signature({
@@ -318,10 +244,6 @@ void check_metadata_document(const MetadataToCheck &metadata, const Limits &limi
         .limits = limits,
     });
     if (!is_valid_signature(result)) {
-        throw Refusal{
-            .reason = ErrorReason::SIGNATURE,
-            .detail = ErrorDetail::INVALID,
-            .message = "the signature of the root is not valid",
-        };
+        throw signature_error(ErrorDetail::INVALID, "the signature of the root is not valid");
     }
 }

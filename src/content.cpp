@@ -1,10 +1,12 @@
 #include "content.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "algorithms.hpp"
 #include "checks.hpp"
@@ -35,11 +37,7 @@ static std::string expect_utc_text(std::string_view text) {
 static int64_t expect_whole_number(std::string_view text) {
     if (text.empty() || text.size() > 9 ||
         text.find_first_not_of("0123456789") != std::string::npos) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NUMBER,
-            .message = "an attribute is not a whole number",
-        };
+        throw malformed_error(ErrorDetail::NUMBER, "an attribute is not a whole number");
     }
     return std::stoll(std::string(text));
 }
@@ -54,11 +52,8 @@ static bool expect_boolean(std::string_view text) {
     if (value == "false" || value == "0") {
         return false;
     }
-    throw Refusal{
-        .reason = ErrorReason::MALFORMED,
-        .detail = ErrorDetail::BOOLEAN,
-        .message = "an xs:boolean attribute is not true, false, 1 or 0",
-    };
+    throw malformed_error(ErrorDetail::BOOLEAN,
+                          "an xs:boolean attribute is not true, false, 1 or 0");
 }
 
 // Refuses an attribute of a SAML core element that the process does not read. The JSON
@@ -78,11 +73,8 @@ static void expect_attributes(xml::Node element, std::initializer_list<std::stri
             }
         }
         if (!known) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = detail,
-                .message = "an element has an attribute that the process does not read",
-            };
+            throw malformed_error(detail,
+                                  "an element has an attribute that the process does not read");
         }
     }
 }
@@ -110,11 +102,7 @@ static std::vector<std::string> expect_entity_ids(xml::Node parent, const xml::N
     std::vector<std::string> ids = parent.expect_texts(name);
     for (const std::string &id : ids) {
         if (id.empty() || id.size() > MAX_ENTITY_ID_BYTES) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = reason,
-                .message = "an entity ID is empty or too long",
-            };
+            throw malformed_error(reason, "an entity ID is empty or too long");
         }
     }
     return ids;
@@ -142,11 +130,7 @@ static std::optional<CallerElement> convert_element(xml::Node element, size_t &j
     xml::Name name = element.name();
     json_bytes = json_bytes + name.local_name.size() + name.namespace_uri.size();
     if (json_bytes > limit) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::RESPONSE_TOO_LARGE,
-            .message = "the Element result is too large",
-        };
+        throw limit_error(ErrorDetail::RESPONSE_TOO_LARGE, "the Element result is too large");
     }
     CallerElement result = {
         .namespace_uri = std::string(name.namespace_uri),
@@ -158,11 +142,7 @@ static std::optional<CallerElement> convert_element(xml::Node element, size_t &j
                      attribute.namespace_uri.value_or("").size();
     }
     if (json_bytes > limit) {
-        throw Refusal{
-            .reason = ErrorReason::LIMIT,
-            .detail = ErrorDetail::RESPONSE_TOO_LARGE,
-            .message = "the Element result is too large",
-        };
+        throw limit_error(ErrorDetail::RESPONSE_TOO_LARGE, "the Element result is too large");
     }
     // One slot for each direct child element; the content loop can add text too.
     result.children.reserve(element.count());
@@ -176,11 +156,8 @@ static std::optional<CallerElement> convert_element(xml::Node element, size_t &j
         } else {
             json_bytes = json_bytes + item.text.size();
             if (json_bytes > limit) {
-                throw Refusal{
-                    .reason = ErrorReason::LIMIT,
-                    .detail = ErrorDetail::RESPONSE_TOO_LARGE,
-                    .message = "the Element result is too large",
-                };
+                throw limit_error(ErrorDetail::RESPONSE_TOO_LARGE,
+                                  "the Element result is too large");
             }
             result.children.push_back(CallerText{.text = item.text});
         }
@@ -224,11 +201,7 @@ NameId NameId::from_element(xml::Node element) {
         .sp_provided_id = element.attr("SPProvidedID").transform(trim).transform(copy_text),
     };
     if (name_id.value.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NAME_ID,
-            .message = "a name ID has no value",
-        };
+        throw malformed_error(ErrorDetail::NAME_ID, "a name ID has no value");
     }
     return name_id;
 }
@@ -264,18 +237,10 @@ static Identifier identifier_of(const VerifiedMessage &message, xml::Node parent
     if (parent.count(xml::SAML.NameID) + parent.count(xml::SAML.EncryptedID) +
             parent.count(xml::SAML.BaseID) >
         1) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = detail,
-            .message = "an element has two name IDs",
-        };
+        throw malformed_error(detail, "an element has two name IDs");
     }
     if (parent.count(xml::SAML.BaseID) > 0) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = detail,
-            .message = "an element has a BaseID",
-        };
+        throw malformed_error(detail, "an element has a BaseID");
     }
     for (xml::Node child : parent.children()) {
         if (child.name() == xml::SAML.NameID) {
@@ -305,47 +270,39 @@ static Identifier subject_identifier(const VerifiedMessage &message, xml::Node s
         if (child.name() == xml::SAML.SubjectConfirmation) {
             confirmation = true;
         } else if (child.name() != xml::SAML.NameID && child.name() != xml::SAML.EncryptedID) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::SUBJECT,
-                .message = "a subject has an element that is not an identifier or confirmation",
-            };
+            throw malformed_error(
+                ErrorDetail::SUBJECT,
+                "a subject has an element that is not an identifier or confirmation");
         }
     }
     if (subject.count(xml::SAML.NameID) + subject.count(xml::SAML.EncryptedID) == 0 &&
         !confirmation) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::SUBJECT,
-            .message = "a subject has no identifier and no confirmation",
-        };
+        throw malformed_error(ErrorDetail::SUBJECT,
+                              "a subject has no identifier and no confirmation");
     }
     return result;
 }
 
-// One saml:AttributeValue in the shape `AttributeValue`.
-static void expect_value_attributes(xml::Node value, bool allow_type) {
+// Refuses a saml:AttributeValue with an attribute other than the xsi attributes with the
+// names `permitted`.
+static void expect_only_xsi_attributes(xml::Node value,
+                                       const std::vector<std::string_view> &permitted) {
     for (const ElementAttribute &attribute : value.attributes()) {
         const bool xsi =
             attribute.namespace_uri.has_value() && attribute.namespace_uri.value() == xml::NS_XSI;
-        if (xsi && attribute.name == "nil") {
+        if (xsi && std::ranges::contains(permitted, std::string_view(attribute.name))) {
             continue;
         }
-        if (allow_type && xsi && attribute.name == "type") {
-            continue;
-        }
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ATTRIBUTE_VALUE,
-            .message = "an attribute value has an attribute that the process does not read",
-        };
+        throw malformed_error(ErrorDetail::ATTRIBUTE_VALUE,
+                              "an attribute value has an attribute that the process does not read");
     }
 }
 
+// One saml:AttributeValue in the shape `AttributeValue`.
 AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml::Node value) {
     const std::optional<std::string_view> nil = value.attr(xml::XSI.nil);
     if (nil.has_value() && expect_boolean(nil.value())) {
-        expect_value_attributes(value, false);
+        expect_only_xsi_attributes(value, {"nil"});
         return AttributeNil{};
     }
 
@@ -353,22 +310,18 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
         // One NameID and no text, as in eduPersonTargetedID.
         std::optional<xml::Node> name_id = value.find_child(xml::SAML.NameID);
         if (value.count() == 1 && name_id.has_value() && trim(value.own_text()).empty()) {
-            expect_value_attributes(value, false);
+            expect_only_xsi_attributes(value, {"nil"});
             return AttributeNameId{.name_id = NameId::from_element(name_id.value())};
         }
         std::optional<CallerElement> element = CallerElement::from_element(value);
         if (!element.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::ELEMENT,
-                .message = "an attribute value is a security element",
-            };
+            throw internal_error(ErrorDetail::ELEMENT, "an attribute value is a security element");
         }
         return AttributeElement{.element = std::move(element.value())};
     }
 
     std::string text = value.expect_text();
-    expect_value_attributes(value, true);
+    expect_only_xsi_attributes(value, {"nil", "type"});
     // xsi:type is a qualified name: a prefix and a name. The prefix is resolved to its
     // namespace with the declarations that are in scope for the value.
     std::optional<std::string_view> type = value.attr(xml::XSI.type);
@@ -412,19 +365,12 @@ Attribute Attribute::from_element(const VerifiedMessage &message, xml::Node elem
         .friendly_name = element.attr("FriendlyName").transform(trim).transform(copy_text),
     };
     if (result.name.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ATTRIBUTE,
-            .message = "an attribute has no Name",
-        };
+        throw malformed_error(ErrorDetail::ATTRIBUTE, "an attribute has no Name");
     }
     for (xml::Node child : element.children()) {
         if (child.name() != xml::SAML.AttributeValue) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::ATTRIBUTE,
-                .message = "an attribute has an element that is not a value",
-            };
+            throw malformed_error(ErrorDetail::ATTRIBUTE,
+                                  "an attribute has an element that is not a value");
         }
         result.values.push_back(attribute_value_from_element(message, child));
     }
@@ -451,12 +397,9 @@ Subject Subject::from_element(const VerifiedMessage &message, xml::Node subject,
                 child.name() == xml::SAML.EncryptedID) {
                 continue;
             }
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::SUBJECT_CONFIRMATION,
-                .message = "a subject confirmation has an element that the process does not "
-                           "read",
-            };
+            throw malformed_error(ErrorDetail::SUBJECT_CONFIRMATION,
+                                  "a subject confirmation has an element that the process does not "
+                                  "read");
         }
         SubjectConfirmation entry = {
             .method =
@@ -482,11 +425,8 @@ ProxyRestriction ProxyRestriction::from_element(xml::Node proxy) {
     expect_attributes(proxy, {"Count"}, ErrorDetail::PROXY_RESTRICTION);
     for (xml::Node child : proxy.children()) {
         if (child.name() != xml::SAML.Audience) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::PROXY_RESTRICTION,
-                .message = "a proxy restriction has an element that is not an audience",
-            };
+            throw malformed_error(ErrorDetail::PROXY_RESTRICTION,
+                                  "a proxy restriction has an element that is not an audience");
         }
         expect_attributes(child, {}, ErrorDetail::PROXY_RESTRICTION);
     }
@@ -503,11 +443,8 @@ Conditions Conditions::from_element(xml::Node conditions) {
     for (xml::Node child : conditions.children()) {
         if (child.name() != xml::SAML.AudienceRestriction && child.name() != xml::SAML.OneTimeUse &&
             child.name() != xml::SAML.ProxyRestriction) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::CONDITIONS,
-                .message = "a condition is not one that the process reads",
-            };
+            throw malformed_error(ErrorDetail::CONDITIONS,
+                                  "a condition is not one that the process reads");
         }
     }
     Conditions result = {
@@ -522,11 +459,9 @@ Conditions Conditions::from_element(xml::Node conditions) {
         expect_attributes(restriction, {}, ErrorDetail::CONDITIONS);
         for (xml::Node child : restriction.children()) {
             if (child.name() != xml::SAML.Audience) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::CONDITIONS,
-                    .message = "an audience restriction has an element that is not an audience",
-                };
+                throw malformed_error(
+                    ErrorDetail::CONDITIONS,
+                    "an audience restriction has an element that is not an audience");
             }
             expect_attributes(child, {}, ErrorDetail::CONDITIONS);
         }
@@ -544,21 +479,15 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
     expect_attributes(context, {}, ErrorDetail::AUTHN_CONTEXT);
     for (xml::Node child : context.children()) {
         if (child.name() == xml::SAML.AuthnContextDecl) {
-            throw Refusal{
-                .reason = ErrorReason::UNSUPPORTED,
-                .detail = ErrorDetail::AUTHN_CONTEXT,
-                .message = "an AuthnContextDecl is not supported",
-            };
+            throw unsupported_error(ErrorDetail::AUTHN_CONTEXT,
+                                    "an AuthnContextDecl is not supported");
         }
         if (child.name() != xml::SAML.AuthnContextClassRef &&
             child.name() != xml::SAML.AuthnContextDeclRef &&
             child.name() != xml::SAML.AuthenticatingAuthority) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::AUTHN_CONTEXT,
-                .message = "an authentication context has an element that the process does "
-                           "not read",
-            };
+            throw malformed_error(ErrorDetail::AUTHN_CONTEXT,
+                                  "an authentication context has an element that the process does "
+                                  "not read");
         }
         expect_attributes(child, {}, ErrorDetail::AUTHN_CONTEXT);
     }
@@ -567,12 +496,9 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
     // kept as two alternatives that no peer can order.
     if (context.count(xml::SAML.AuthnContextClassRef) > 0 &&
         context.count(xml::SAML.AuthnContextDeclRef) > 0) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::AUTHN_CONTEXT,
-            .message = "an authentication context has a class reference and a declaration "
-                       "reference",
-        };
+        throw malformed_error(ErrorDetail::AUTHN_CONTEXT,
+                              "an authentication context has a class reference and a declaration "
+                              "reference");
     }
     AuthnContext result = {
         .class_ref =
@@ -589,11 +515,8 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
 SubjectLocality SubjectLocality::from_element(xml::Node locality) {
     expect_attributes(locality, {"Address", "DNSName"}, ErrorDetail::SUBJECT_LOCALITY);
     if (locality.count() > 0) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::SUBJECT_LOCALITY,
-            .message = "a subject locality has an element that the process does not read",
-        };
+        throw malformed_error(ErrorDetail::SUBJECT_LOCALITY,
+                              "a subject locality has an element that the process does not read");
     }
     SubjectLocality result = {
         .address = locality.attr("Address").transform(trim).transform(copy_text),
@@ -608,23 +531,17 @@ AuthnStatement AuthnStatement::from_element(xml::Node statement) {
                       ErrorDetail::AUTHN_STATEMENT);
     for (xml::Node child : statement.children()) {
         if (child.name() != xml::SAML.AuthnContext && child.name() != xml::SAML.SubjectLocality) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::AUTHN_STATEMENT,
-                .message = "an authentication statement has an element that the process does "
-                           "not read",
-            };
+            throw malformed_error(
+                ErrorDetail::AUTHN_STATEMENT,
+                "an authentication statement has an element that the process does "
+                "not read");
         }
     }
     std::optional<std::string> instant =
         statement.attr("AuthnInstant").transform(trim).transform(expect_utc_text);
     if (!instant.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::TIME,
-            .message = "an authentication statement has no AuthnInstant",
-            .data = ConditionErrorData{.check = ConditionCheck::TIME},
-        };
+        throw condition_error(ConditionCheck::TIME,
+                              "an authentication statement has no AuthnInstant");
     }
     AuthnStatement result = {
         .authn_instant = instant.value(),
@@ -658,11 +575,8 @@ Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
         } else if (child.name() == xml::SAML.EncryptedAssertion) {
             inner = decrypted_child(message, child, xml::SAML.Assertion);
             if (!inner.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::UNSUPPORTED,
-                    .detail = ErrorDetail::ADVICE,
-                    .message = "an encrypted assertion in the advice was not decrypted",
-                };
+                throw unsupported_error(ErrorDetail::ADVICE,
+                                        "an encrypted assertion in the advice was not decrypted");
             }
         }
         if (inner.has_value()) {
@@ -681,11 +595,8 @@ Advice Advice::from_element(const VerifiedMessage &message, xml::Node advice) {
         } else {
             std::optional<CallerElement> element = CallerElement::from_element(child);
             if (!element.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::UNSUPPORTED,
-                    .detail = ErrorDetail::ADVICE,
-                    .message = "an element of the advice has no shape in the JSON",
-                };
+                throw unsupported_error(ErrorDetail::ADVICE,
+                                        "an element of the advice has no shape in the JSON");
             }
             result.elements.push_back(std::move(element.value()));
         }
@@ -711,11 +622,8 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
     std::optional<std::string> issue_instant =
         assertion.attr("IssueInstant").transform(trim).transform(expect_utc_text);
     if (!id.has_value() || !issuer.has_value() || !issue_instant.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ASSERTION,
-            .message = "an assertion has no ID, no issuer or no issue time",
-        };
+        throw malformed_error(ErrorDetail::ASSERTION,
+                              "an assertion has no ID, no issuer or no issue time");
     }
     Assertion result = {
         .id = id.value(),
@@ -742,11 +650,9 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
             // identifier of the subject that stays encrypted is a fault of the keys, and a
             // login with no subject would continue with a different identity.
             if (result.not_decrypted > before) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::SUBJECT,
-                    .message = "the name ID of the subject is encrypted and no key decrypts it",
-                };
+                throw malformed_error(
+                    ErrorDetail::SUBJECT,
+                    "the name ID of the subject is encrypted and no key decrypts it");
             }
         } else if (child.name() == xml::SAML.Conditions) {
             result.conditions = Conditions::from_element(child);
@@ -768,11 +674,9 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
                         result.not_decrypted = result.not_decrypted + 1;
                     }
                 } else {
-                    throw Refusal{
-                        .reason = ErrorReason::MALFORMED,
-                        .detail = ErrorDetail::ATTRIBUTE_STATEMENT,
-                        .message = "an attribute statement has an element that is not an attribute",
-                    };
+                    throw malformed_error(
+                        ErrorDetail::ATTRIBUTE_STATEMENT,
+                        "an attribute statement has an element that is not an attribute");
                 }
             }
         } else if (child.name() == xml::SAML.Advice) {
@@ -791,17 +695,11 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
             // The JSON has no shape for this element. Omitting it would change the
             // meaning of the assertion, so the message is refused.
             if (child.name() == xml::SAML.AuthzDecisionStatement) {
-                throw Refusal{
-                    .reason = ErrorReason::UNSUPPORTED,
-                    .detail = ErrorDetail::ASSERTION,
-                    .message = "an assertion has an AuthzDecisionStatement",
-                };
+                throw unsupported_error(ErrorDetail::ASSERTION,
+                                        "an assertion has an AuthzDecisionStatement");
             }
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::ASSERTION,
-                .message = "an assertion has an element that is not SAML core",
-            };
+            throw malformed_error(ErrorDetail::ASSERTION,
+                                  "an assertion has an element that is not SAML core");
         }
     }
     return result;
@@ -811,11 +709,7 @@ Assertion Assertion::from_element(const VerifiedMessage &message, xml::Node asse
 static std::string status_code_value(xml::Node code) {
     std::optional<std::string> value = code.attr("Value").transform(trim).transform(copy_text);
     if (!value.has_value() || value.value().empty()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::STATUS,
-            .message = "a status code has no Value",
-        };
+        throw malformed_error(ErrorDetail::STATUS, "a status code has no Value");
     }
     return value.value();
 }
@@ -825,11 +719,8 @@ Status Status::from_element(xml::Node status) {
     for (xml::Node child : status.children()) {
         if (child.name() != xml::SAMLP.StatusCode && child.name() != xml::SAMLP.StatusMessage &&
             child.name() != xml::SAMLP.StatusDetail) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::STATUS,
-                .message = "a status has an element that the process does not read",
-            };
+            throw malformed_error(ErrorDetail::STATUS,
+                                  "a status has an element that the process does not read");
         }
     }
     // The status codes are one in the other: the first is the code, the others are the
@@ -933,11 +824,7 @@ static std::optional<std::string> read_relay_state(const VerifiedMessage &messag
         return std::nullopt;
     }
     if (!is_utf8(message.redirect.value().relay_state)) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::RELAY_STATE,
-            .message = "the relay state is not UTF-8 text",
-        };
+        throw malformed_error(ErrorDetail::RELAY_STATE, "the relay state is not UTF-8 text");
     }
     return message.redirect.value().relay_state;
 }
@@ -975,11 +862,8 @@ VerifiedResponse response_content(const VerifiedMessage &message,
             child.name() == xml::SAML.EncryptedAssertion) {
             continue;
         }
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::RESPONSE,
-            .message = "a response has an element that the process does not read",
-        };
+        throw malformed_error(ErrorDetail::RESPONSE,
+                              "a response has an element that the process does not read");
     }
     // message.issuer only selected the metadata file. The issuer is in the fields of the
     // root and in each assertion, with the signature that covers it.
@@ -1003,11 +887,8 @@ VerifiedResponse response_content(const VerifiedMessage &message,
         Assertion assertion =
             Assertion::from_element(message, item.assertion, covered_by, item.confirmation);
         if (result.replay.size() >= REPLAY_MAX_ENTRIES) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::REPLAY_ENTRIES,
-                .message = "the response has too many accepted assertions",
-            };
+            throw limit_error(ErrorDetail::REPLAY_ENTRIES,
+                              "the response has too many accepted assertions");
         }
         std::optional<std::string> conditions_not_on_or_after;
         if (assertion.conditions.has_value()) {
@@ -1029,11 +910,8 @@ VerifiedResponse response_content(const VerifiedMessage &message,
         // exists, rather than emit one that the gate must reject.
         for (const ReplayEntry &existing : result.replay) {
             if (existing.replay_key == entry.replay_key) {
-                throw Refusal{
-                    .reason = ErrorReason::INTERNAL_ERROR,
-                    .detail = ErrorDetail::REPLAY,
-                    .message = "two accepted assertions have the same replay key",
-                };
+                throw internal_error(ErrorDetail::REPLAY,
+                                     "two accepted assertions have the same replay key");
             }
         }
         result.replay.push_back(std::move(entry));
@@ -1064,11 +942,9 @@ RequestedAuthnContext RequestedAuthnContext::from_element(xml::Node context) {
     for (xml::Node child : context.children()) {
         if (child.name() != xml::SAML.AuthnContextClassRef &&
             child.name() != xml::SAML.AuthnContextDeclRef) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::REQUESTED_AUTHN_CONTEXT,
-                .message = "a requested context has an element that the process does not read",
-            };
+            throw malformed_error(
+                ErrorDetail::REQUESTED_AUTHN_CONTEXT,
+                "a requested context has an element that the process does not read");
         }
         expect_attributes(child, {}, ErrorDetail::REQUESTED_AUTHN_CONTEXT);
     }
@@ -1076,11 +952,8 @@ RequestedAuthnContext RequestedAuthnContext::from_element(xml::Node context) {
     std::optional<std::string_view> word = context.attr("Comparison").transform(trim);
     std::optional<Comparison> comparison = word.and_then(comparison_from_text);
     if (word.has_value() && !comparison.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::COMPARISON,
-            .message = "the comparison of the requested context is not known",
-        };
+        throw malformed_error(ErrorDetail::COMPARISON,
+                              "the comparison of the requested context is not known");
     }
     RequestedAuthnContext result = {
         .comparison = comparison,
@@ -1095,11 +968,8 @@ Scoping Scoping::from_element(xml::Node scoping) {
     expect_attributes(scoping, {"ProxyCount"}, ErrorDetail::SCOPING);
     for (xml::Node child : scoping.children()) {
         if (child.name() != xml::SAMLP.IDPList && child.name() != xml::SAMLP.RequesterID) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::SCOPING,
-                .message = "a scoping has an element that the process does not read",
-            };
+            throw malformed_error(ErrorDetail::SCOPING,
+                                  "a scoping has an element that the process does not read");
         }
     }
     Scoping result = {
@@ -1111,47 +981,31 @@ Scoping Scoping::from_element(xml::Node scoping) {
         expect_attributes(list, {}, ErrorDetail::SCOPING);
         for (xml::Node child : list.children()) {
             if (child.name() != xml::SAMLP.IDPEntry) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::SCOPING,
-                    .message = "an IDPList has an element that the process does not read",
-                };
+                throw malformed_error(ErrorDetail::SCOPING,
+                                      "an IDPList has an element that the process does not read");
             }
         }
         for (xml::Node provider : list.children(xml::SAMLP.IDPEntry)) {
             expect_attributes(provider, {"ProviderID", "Name", "Loc"}, ErrorDetail::IDP_ENTRY);
             if (provider.count() > 0) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::IDP_ENTRY,
-                    .message = "an IDPEntry has an element that the process does not read",
-                };
+                throw malformed_error(ErrorDetail::IDP_ENTRY,
+                                      "an IDPEntry has an element that the process does not read");
             }
             std::optional<std::string> provider_id =
                 provider.attr("ProviderID").transform(trim).transform(copy_text);
             if (!provider_id.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::IDP_ENTRY,
-                    .message = "an IDPEntry has no ProviderID",
-                };
+                throw malformed_error(ErrorDetail::IDP_ENTRY, "an IDPEntry has no ProviderID");
             }
             if (provider_id.value().empty() || provider_id.value().size() > MAX_ENTITY_ID_BYTES) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::IDP_ENTRY,
-                    .message = "an IDPEntry ProviderID is empty or too long",
-                };
+                throw malformed_error(ErrorDetail::IDP_ENTRY,
+                                      "an IDPEntry ProviderID is empty or too long");
             }
             std::optional<std::string> loc =
                 provider.attr("Loc").transform(trim).transform(copy_text);
             if (loc.has_value() &&
                 (loc.value().empty() || loc.value().size() > MAX_PARAM_TEXT_BYTES)) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::IDP_ENTRY,
-                    .message = "an IDPEntry Loc is empty or too long",
-                };
+                throw malformed_error(ErrorDetail::IDP_ENTRY,
+                                      "an IDPEntry Loc is empty or too long");
             }
             IdpEntry entry = {
                 .provider_id = provider_id.value(),
@@ -1189,17 +1043,11 @@ AuthnRequestDetails AuthnRequestDetails::from_element(const VerifiedMessage &mes
             continue;
         }
         if (child.name() == xml::SAML.Conditions) {
-            throw Refusal{
-                .reason = ErrorReason::UNSUPPORTED,
-                .detail = ErrorDetail::CONDITIONS,
-                .message = "an AuthnRequest with Conditions is not supported",
-            };
+            throw unsupported_error(ErrorDetail::CONDITIONS,
+                                    "an AuthnRequest with Conditions is not supported");
         }
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::AUTHN_REQUEST,
-            .message = "an AuthnRequest has an element that the process does not read",
-        };
+        throw malformed_error(ErrorDetail::AUTHN_REQUEST,
+                              "an AuthnRequest has an element that the process does not read");
     }
     AuthnRequestDetails request = {
         .force_authn = root.attr("ForceAuthn").transform(expect_boolean),
@@ -1230,22 +1078,16 @@ AuthnRequestDetails AuthnRequestDetails::from_element(const VerifiedMessage &mes
     // Web SSO 4.1.4.1: the Subject of an AuthnRequest has no SubjectConfirmation. A subject
     // confirmation belongs to a response, not to a request for authentication.
     if (subject.count(xml::SAML.SubjectConfirmation) > 0) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::SUBJECT_CONFIRMATION,
-            .message = "an AuthnRequest must not have a SubjectConfirmation",
-        };
+        throw malformed_error(ErrorDetail::SUBJECT_CONFIRMATION,
+                              "an AuthnRequest must not have a SubjectConfirmation");
     }
     Identifier identifier = subject_identifier(message, subject);
     // A signed request has every field of its subject. The JSON cannot read an encrypted
     // identifier that no key decrypts; refuse the subject rather than return the request
     // without the constraint of the requester.
     if (message.root_signed && identifier.not_decrypted) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::SUBJECT,
-            .message = "the name ID of the subject is encrypted and no key decrypts it",
-        };
+        throw malformed_error(ErrorDetail::SUBJECT,
+                              "the name ID of the subject is encrypted and no key decrypts it");
     }
     request.subject_name_id = identifier.name_id;
     return request;
@@ -1306,20 +1148,14 @@ LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &m
             }
             continue;
         }
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::LOGOUT_REQUEST,
-            .message = "a LogoutRequest has an element that the process does not read",
-        };
+        throw malformed_error(ErrorDetail::LOGOUT_REQUEST,
+                              "a LogoutRequest has an element that the process does not read");
     }
     Identifier identifier = identifier_of(message, root, ErrorDetail::NAME_ID);
     // A logout request with no name ID that the process can read cannot be done.
     if (!identifier.name_id.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NAME_ID,
-            .message = "the logout request has no name ID that the process can read",
-        };
+        throw malformed_error(ErrorDetail::NAME_ID,
+                              "the logout request has no name ID that the process can read");
     }
     LogoutRequestDetails request = {
         .name_id = identifier.name_id.value(),
@@ -1331,12 +1167,9 @@ LogoutRequestDetails LogoutRequestDetails::from_element(const VerifiedMessage &m
     const profiles::Profile &profile = profiles::for_peer(policy.profiles, message.issuer);
     if (profiles::logout_needs_session_index(profile, requester) &&
         request.session_indexes.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::CONDITION,
-            .detail = ConditionCheck::SESSION_INDEX,
-            .message = "a logout request of a session participant needs at least one SessionIndex",
-            .data = ConditionErrorData{.check = ConditionCheck::SESSION_INDEX},
-        };
+        throw condition_error(
+            ConditionCheck::SESSION_INDEX,
+            "a logout request of a session participant needs at least one SessionIndex");
     }
     return request;
 }
@@ -1384,20 +1217,13 @@ VerifiedLogoutResponse logout_response_content(const VerifiedMessage &message) {
             child.name() == xml::SAMLP.Status) {
             continue;
         }
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::LOGOUT_RESPONSE,
-            .message = "a LogoutResponse has an element that the process does not read",
-        };
+        throw malformed_error(ErrorDetail::LOGOUT_RESPONSE,
+                              "a LogoutResponse has an element that the process does not read");
     }
     // check_logout refused a response with no status.
     std::optional<Status> status = read_root_status(root);
     if (!status.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::STATUS,
-            .message = "a checked logout response has no status",
-        };
+        throw internal_error(ErrorDetail::STATUS, "a checked logout response has no status");
     }
     VerifiedLogoutResponse result = {
         .fields = logout_fields(message, root),

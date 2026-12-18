@@ -27,9 +27,9 @@ static bool split_components(const std::string &path, std::vector<std::string> &
     if (path.empty() || path[0] == '/') {
         return false;
     }
-    std::size_t start = 0;
+    size_t start = 0;
     while (start < path.size()) {
-        std::size_t end = path.find('/', start);
+        size_t end = path.find('/', start);
         if (end == std::string::npos) {
             end = path.size();
         }
@@ -53,23 +53,24 @@ bool is_folder_name(std::string_view name) {
         name.find('\0') != std::string_view::npos) {
         return false;
     }
-    std::size_t start = 0;
+    size_t start = 0;
     for (;;) {
-        std::size_t end = name.find('/', start);
-        std::string_view part = name.substr(
-            start, end == std::string_view::npos ? std::string_view::npos : end - start);
+        size_t end = name.find('/', start);
+        if (end == std::string_view::npos) {
+            end = name.size();
+        }
+        std::string_view part = name.substr(start, end - start);
         if (part.empty() || part == "." || part == "..") {
             return false;
         }
-        if (end == std::string_view::npos) {
+        if (end == name.size()) {
             return true;
         }
         start = end + 1;
     }
 }
 
-FileDescriptor open_start_folder(const std::string &path, const std::string &what,
-                                 bool private_write) {
+FileDescriptor open_start_folder(const std::string &path, const std::string &what) {
     FileDescriptor folder(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (folder.value < 0) {
         throw StartError{what + " cannot be opened as a folder: " + path};
@@ -78,18 +79,27 @@ FileDescriptor open_start_folder(const std::string &path, const std::string &wha
     if (fstat(folder.value, &status) != 0 || !S_ISDIR(status.st_mode)) {
         throw StartError{what + " is not a folder: " + path};
     }
-    if (private_write && (status.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
-        throw StartError{"other users can write to " + what + ": " + path};
-    }
     return folder;
+}
+
+FileDescriptor open_start_store(const std::string &path) {
+    FileDescriptor store = open_start_folder(path, "the store");
+    struct stat status = {};
+    if (fstat(store.value, &status) != 0) {
+        throw StartError{"the store cannot be examined: " + path};
+    }
+    if ((status.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+        throw StartError{"other users can write to the store: " + path};
+    }
+    return store;
 }
 
 // openat2 with `how`. Fil-C returns the error value as an unsigned 32-bit value, not -1:
 // the result is -1 with errno for each error.
 static int32_t call_openat2(int32_t directory, const std::string &name, const open_how &how) {
     errno = 0;
-    long opened = syscall(SYS_openat2, directory, name.c_str(), &how, sizeof(how));
-    if (opened < 0 || opened > std::numeric_limits<std::int32_t>::max()) {
+    int64_t opened = syscall(SYS_openat2, directory, name.c_str(), &how, sizeof(how));
+    if (opened < 0 || opened > std::numeric_limits<int32_t>::max()) {
         if (errno == 0) {
             errno = EINVAL;
         }
@@ -101,8 +111,7 @@ static int32_t call_openat2(int32_t directory, const std::string &name, const op
 // Follows a name beneath an open folder with openat when openat2 is not available, as under
 // Rosetta. A symbolic link is followed only when its relative target stays beneath the
 // folder.
-static FolderOpen open_contained(std::int32_t directory, const std::string &name,
-                                 FileDescriptor &file) {
+static FolderOpen open_contained(int32_t directory, const std::string &name, FileDescriptor &file) {
     std::vector<std::string> parts;
     if (!split_components(name, parts)) {
         return FolderOpen::UNREADABLE;
@@ -111,9 +120,9 @@ static FolderOpen open_contained(std::int32_t directory, const std::string &name
     for (std::string &part : parts) {
         pending.push_back(std::move(part));
     }
-    std::int32_t current = directory;
+    int32_t current = directory;
     FileDescriptor owned;
-    std::size_t symlinks = 0;
+    size_t symlinks = 0;
     while (!pending.empty()) {
         std::string part = std::move(pending.front());
         pending.pop_front();
@@ -142,22 +151,21 @@ static FolderOpen open_contained(std::int32_t directory, const std::string &name
             return FolderOpen::UNREADABLE;
         }
         if (S_ISLNK(status.st_mode)) {
-            if (++symlinks > 40) {
+            symlinks++;
+            if (symlinks > 40) {
                 return FolderOpen::UNREADABLE;
             }
             std::array<char, 4096> target = {};
             ssize_t length = readlinkat(node.value, "", target.data(), target.size() - 1);
-            if (length <= 0 || static_cast<std::size_t>(length) >= target.size()) {
+            if (length <= 0 || static_cast<size_t>(length) >= target.size()) {
                 return FolderOpen::UNREADABLE;
             }
-            std::string link(target.data(), static_cast<std::size_t>(length));
+            std::string link(target.data(), static_cast<size_t>(length));
             std::vector<std::string> link_parts;
             if (!split_components(link, link_parts)) {
                 return FolderOpen::UNREADABLE;
             }
-            for (auto it = link_parts.rbegin(); it != link_parts.rend(); ++it) {
-                pending.push_front(*it);
-            }
+            pending.insert(pending.begin(), link_parts.begin(), link_parts.end());
             continue;
         }
         if (last || !S_ISDIR(status.st_mode)) {
@@ -174,16 +182,16 @@ FolderOpen open_file_beneath(int32_t folder, const std::string &name, FileDescri
         return FolderOpen::UNREADABLE;
     }
     struct open_how how = {};
-    how.flags = static_cast<std::uint64_t>(O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    how.flags = static_cast<uint64_t>(O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     // RESOLVE_BENEATH: a symbolic link is followed only if its target is under the folder.
     // A Kubernetes ConfigMap or Secret file is a link to ..data/<name>, and ..data is a link
     // to the directory of the present version: both are beneath it. RESOLVE_NO_MAGICLINKS: a
     // link of /proc, such as /proc/self/fd/N, is not followed.
-    how.resolve = static_cast<std::uint64_t>(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS);
+    how.resolve = static_cast<uint64_t>(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS);
     int32_t opened = call_openat2(folder, name, how);
     FileDescriptor candidate;
     if (opened < 0) {
-        int error = errno;
+        int32_t error = errno;
         if (error != ENOSYS) {
             return error == ENOENT ? FolderOpen::MISSING : FolderOpen::UNREADABLE;
         }
@@ -209,11 +217,8 @@ FolderOpen open_file_beneath(int32_t folder, const std::string &name, FileDescri
 
 // Throws the internal error "io" with the cause of errno.
 static void throw_io(const std::string &what, const std::string &name) {
-    throw Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::IO,
-        .message = what + " " + name + " in the store: " + std::string(std::strerror(errno)),
-    };
+    throw internal_error(ErrorDetail::IO,
+                         what + " " + name + " in the store: " + std::string(std::strerror(errno)));
 }
 
 // True if `name` is one component: not empty, no slash, not "." or "..".
@@ -232,10 +237,10 @@ static int32_t open_component(int32_t directory, const std::string &name, int32_
         return -1;
     }
     struct open_how how = {};
-    how.flags = static_cast<std::uint64_t>(flags | O_CLOEXEC);
+    how.flags = static_cast<uint64_t>(flags | O_CLOEXEC);
     how.mode = (flags & O_CREAT) != 0 ? mode : 0;
     how.resolve =
-        static_cast<std::uint64_t>(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS);
+        static_cast<uint64_t>(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS);
     int32_t opened = call_openat2(directory, name, how);
     if (opened < 0 && errno == ENOSYS) {
         opened = openat(directory, name.c_str(), flags | O_CLOEXEC | O_NOFOLLOW, mode);
@@ -243,8 +248,7 @@ static int32_t open_component(int32_t directory, const std::string &name, int32_
     return opened;
 }
 
-std::optional<FileDescriptor> open_store_directory(int32_t folder, const std::string &name,
-                                                   bool make) {
+FileDescriptor make_store_directory(int32_t folder, const std::string &name) {
     std::vector<std::string> parts;
     if (!split_components(name, parts)) {
         errno = EINVAL;
@@ -255,14 +259,11 @@ std::optional<FileDescriptor> open_store_directory(int32_t folder, const std::st
         throw_io("cannot open the directory", name);
     }
     for (const std::string &part : parts) {
-        if (make && mkdirat(current.value, part.c_str(), 0755) != 0 && errno != EEXIST) {
+        if (mkdirat(current.value, part.c_str(), 0755) != 0 && errno != EEXIST) {
             throw_io("cannot make the directory", name);
         }
         int32_t opened = open_component(current.value, part, O_RDONLY | O_DIRECTORY, 0);
         if (opened < 0) {
-            if (errno == ENOENT && !make) {
-                return std::nullopt;
-            }
             throw_io("cannot open the directory", name);
         }
         current = FileDescriptor(opened);
@@ -379,8 +380,11 @@ void remove_store_tree(int32_t directory, const std::string &name) {
             names.push_back(child);
         }
     }
-    int listed = dirfd(listing);
-    FileDescriptor child_directory(listed < 0 ? -1 : dup(listed));
+    FileDescriptor child_directory;
+    int32_t listed = dirfd(listing);
+    if (listed >= 0) {
+        child_directory = FileDescriptor(dup(listed));
+    }
     closedir(listing);
     if (child_directory.value >= 0) {
         for (const std::string &child : names) {

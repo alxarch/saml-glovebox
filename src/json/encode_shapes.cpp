@@ -349,4 +349,22 @@ yyjson_mut_val *assertions_value(yyjson_mut_doc *doc, const std::vector<Assertio
     return array;
 }
 
+static yyjson_mut_val *publication_info_value(yyjson_mut_doc *doc,
+                                              const PublicationInfoParams &publication) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "publisher", publication.publisher);
+    put_text_or_null(doc, object, "creation_instant", publication.creation_instant);
+    put_text_or_null(doc, object, "publication_id", publication.publication_id);
+    return object;
+}
+
+void put_publication_or_null(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                             const std::optional<PublicationInfoParams> &publication) {
+    if (publication.has_value()) {
+        put_value(doc, object, name, publication_info_value(doc, publication.value()));
+    } else {
+        put_value(doc, object, name, yyjson_mut_null(doc));
+    }
+}
+
 } // namespace json

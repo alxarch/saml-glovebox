@@ -37,6 +37,11 @@ bool is_uri(std::string_view text);
 // The definition `http_url`: "http://" or "https://", and a token.
 bool is_http_url(std::string_view text);
 
+// The URL of a feed source: "http://", "https://" or "file://", no character of U+0000 to
+// U+0020 and U+007F, and MAX_SOURCE_URL_BYTES at most. The settings and feed.verify use this
+// one rule. The process never fetches the URL: it is the name of the source.
+bool is_source_url(std::string_view text);
+
 // "mailto:" and a token.
 bool is_mailto(std::string_view text);
 

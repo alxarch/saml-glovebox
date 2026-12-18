@@ -114,6 +114,38 @@ struct SignInputs {
     std::string valid_until;
 };
 
+// The content of verified.json of a feed bundle.
+struct VerifiedFile {
+    std::string url;
+    std::string body_sha256;
+    PublicationTrust trust;
+    std::optional<std::string> feed_valid_until;
+    std::optional<PublicationInfoParams> publication;
+    // The number of skipped descriptors for each reason.
+    std::map<std::string, int64_t> skipped;
+    int64_t descriptor_count = 0;
+    std::string descriptors_sha256;
+};
+
+// One line of descriptors.jsonl of a feed bundle.
+struct DescriptorLine {
+    std::string entity_id;
+    std::string sha256;
+    std::optional<std::string> valid_until;
+    std::vector<std::string> roles;
+    std::vector<PublishedLogo> logos;
+};
+
+// The content of result.json of a signed descriptor, but for its facts.
+struct SignSidecar {
+    std::string signed_sha256;
+    std::string valid_until;
+    std::string certificate_sha256;
+    std::string certificate_not_after;
+    std::optional<PublicationInfoParams> removed_publication;
+    std::vector<PublishedLogo> logos;
+};
+
 // What descriptor.sign reads from verified.json of a feed bundle.
 struct VerifiedBundle {
     std::string body_sha256;

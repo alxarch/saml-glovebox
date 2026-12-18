@@ -20,11 +20,7 @@ Handled handle_line(const std::string &line, Mode mode) {
         handled.method = request.method;
         handled.response = call_method(request, line, mode);
         if (handled.response.size() > MAX_RESPONSE_BYTES) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::RESPONSE_TOO_LARGE,
-                .message = "the response is too large",
-            };
+            throw limit_error(ErrorDetail::RESPONSE_TOO_LARGE, "the response is too large");
         }
         return handled;
     } catch (const Refusal &refusal) {
@@ -45,11 +41,7 @@ Handled handle_line(const std::string &line, Mode mode) {
 }
 
 Handled handle_too_long_line() {
-    Refusal refusal = Refusal{
-        .reason = ErrorReason::LIMIT,
-        .detail = ErrorDetail::REQUEST_TOO_LARGE,
-        .message = "the request line is too long",
-    };
+    Refusal refusal = limit_error(ErrorDetail::REQUEST_TOO_LARGE, "the request line is too long");
     Handled handled = {
         .response = json::write_error_response("", refusal),
         .code = static_cast<int32_t>(error_code(refusal.reason)),

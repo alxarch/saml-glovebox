@@ -211,12 +211,9 @@ VerifiedResponse response_verify(const ResponseVerifyParams &params) {
         }
     }
     if (!local_acs) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::RECIPIENT,
-            .message =
-                "the receiving assertion consumer service is not an endpoint of the local entity",
-        };
+        throw invalid_params(
+            ErrorDetail::RECIPIENT,
+            "the receiving assertion consumer service is not an endpoint of the local entity");
     }
     Expectation expectation = {
         .root_names = {"Response"},
@@ -268,18 +265,12 @@ static VerifiedMessage verify_message(const MessageInput &message, const Expecta
     if (redirect != nullptr) {
         VerifiedMessage verified = verify_redirect_message(redirect->query, expectation, policy);
         if (!verified.redirect.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::REDIRECT,
-                .message = "a message of a redirect has no query string",
-            };
+            throw internal_error(ErrorDetail::REDIRECT,
+                                 "a message of a redirect has no query string");
         }
         if (verified.redirect.value().field != field) {
-            throw Refusal{
-                .reason = ErrorReason::UNSUPPORTED,
-                .detail = ErrorDetail::MESSAGE_TYPE,
-                .message = "the message is in the wrong parameter of the query string",
-            };
+            throw unsupported_error(ErrorDetail::MESSAGE_TYPE,
+                                    "the message is in the wrong parameter of the query string");
         }
         return verified;
     }

@@ -11,12 +11,9 @@ void check_xml_text(const NamedText &value) {
     for (char character : value.text) {
         uint8_t byte = static_cast<uint8_t>(character);
         if (byte < 0x20 && character != '\t' && character != '\n' && character != '\r') {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::XML_CHARACTER,
-                .message =
-                    "a value has a character that XML cannot have: " + std::string(value.what),
-            };
+            throw invalid_params(ErrorDetail::XML_CHARACTER,
+                                 "a value has a character that XML cannot have: " +
+                                     std::string(value.what));
         }
     }
 }
@@ -28,11 +25,7 @@ static void add_text(xmlNode *element, const std::string &text) {
     xmlNode *node =
         xmlNewDocTextLen(element->doc, BAD_CAST text.data(), static_cast<int32_t>(text.size()));
     if (node == nullptr || xmlAddChild(element, node) == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::OUT_OF_MEMORY,
-            .message = "no memory for the message",
-        };
+        throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
     }
 }
 
@@ -71,20 +64,12 @@ static xmlNs *namespace_for(xmlNode *element, const std::string &uri) {
         if (xmlSearchNs(element->doc, element, BAD_CAST prefix.c_str()) == nullptr) {
             xmlNs *made = xmlNewNs(element, BAD_CAST uri.c_str(), BAD_CAST prefix.c_str());
             if (made == nullptr) {
-                throw Refusal{
-                    .reason = ErrorReason::INTERNAL_ERROR,
-                    .detail = ErrorDetail::OUT_OF_MEMORY,
-                    .message = "no memory for the message",
-                };
+                throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
             }
             return made;
         }
     }
-    throw Refusal{
-        .reason = ErrorReason::INVALID_PARAMS,
-        .detail = ErrorDetail::ELEMENT,
-        .message = "an element has too many namespaces",
-    };
+    throw invalid_params(ErrorDetail::ELEMENT, "an element has too many namespaces");
 }
 
 // The text child of a caller element, or nullptr for an element child.
@@ -121,20 +106,14 @@ static void add_caller_attributes(xmlNode *element, const std::vector<ElementAtt
     for (const ElementAttribute &attribute : attributes) {
         std::string attribute_uri = attribute.namespace_uri.value_or("");
         if (!is_xml_name(attribute.name) || attribute.name == "xmlns") {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::ELEMENT,
-                .message = "the name of an attribute is not an XML name",
-            };
+            throw invalid_params(ErrorDetail::ELEMENT,
+                                 "the name of an attribute is not an XML name");
         }
         check_xml_text({.text = attribute_uri, .what = "namespace"});
         if (attribute_uri == "http://www.w3.org/2000/xmlns/" ||
             static_cast<int64_t>(attribute_uri.size()) > limits.namespace_uri_bytes) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::ELEMENT,
-                .message = "the namespace of an attribute is not permitted",
-            };
+            throw invalid_params(ErrorDetail::ELEMENT,
+                                 "the namespace of an attribute is not permitted");
         }
         check_xml_text({.text = attribute.value, .what = attribute.name});
         xmlNs *attribute_namespace = nullptr;
@@ -143,11 +122,7 @@ static void add_caller_attributes(xmlNode *element, const std::vector<ElementAtt
         }
         if (xmlNewNsProp(element, attribute_namespace, BAD_CAST attribute.name.c_str(),
                          BAD_CAST attribute.value.c_str()) == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::OUT_OF_MEMORY,
-                .message = "no memory for the message",
-            };
+            throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
         }
     }
 }
@@ -157,37 +132,22 @@ void add_element(xmlNode *parent, const CallerElement &value, const Limits &limi
     const std::string &name = value.name;
     const std::string &uri = value.namespace_uri;
     if (!is_xml_name(name)) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ELEMENT,
-            .message = "the name of an element is not an XML name",
-        };
+        throw invalid_params(ErrorDetail::ELEMENT, "the name of an element is not an XML name");
     }
     // A signature or encrypted data must come only from the process.
     if (uri == "http://www.w3.org/2000/xmlns/" ||
         static_cast<int64_t>(uri.size()) > limits.namespace_uri_bytes) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ELEMENT,
-            .message = "the namespace of an element is not permitted",
-        };
+        throw invalid_params(ErrorDetail::ELEMENT, "the namespace of an element is not permitted");
     }
     if (uri == NS_DSIG || uri == NS_XENC || uri == NS_XENC11) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ELEMENT,
-            .message = "an element of XML Signature or XML Encryption is not permitted",
-        };
+        throw invalid_params(ErrorDetail::ELEMENT,
+                             "an element of XML Signature or XML Encryption is not permitted");
     }
     check_xml_text({.text = uri, .what = "namespace"});
 
     xmlNode *element = xmlNewDocNode(parent->doc, nullptr, BAD_CAST name.c_str(), nullptr);
     if (element == nullptr || xmlAddChild(parent, element) == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::OUT_OF_MEMORY,
-            .message = "no memory for the message",
-        };
+        throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
     }
     if (!uri.empty()) {
         xmlSetNs(element, namespace_for(element, uri));
@@ -223,11 +183,7 @@ xmlNs *namespace_in_scope(xmlNode *element, std::string_view uri) {
             }
         }
     }
-    throw Refusal{
-        .reason = ErrorReason::INTERNAL_ERROR,
-        .detail = ErrorDetail::NAMESPACE,
-        .message = "the message has no declaration for a namespace",
-    };
+    throw internal_error(ErrorDetail::NAMESPACE, "the message has no declaration for a namespace");
 }
 
 // Puts `name` in `scratch` with a zero byte at its end, and returns the text for libxml2.
@@ -248,31 +204,19 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
     xmlNode *element =
         xmlNewDocNode(document, nullptr, name_for_libxml(value.name.local_name, scratch), nullptr);
     if (element == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::OUT_OF_MEMORY,
-            .message = "no memory for the message",
-        };
+        throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
     }
     if (parent == nullptr) {
         xmlDocSetRootElement(document, element);
     } else if (xmlAddChild(parent, element) == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::OUT_OF_MEMORY,
-            .message = "no memory for the message",
-        };
+        throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
     }
 
     for (const Namespace &declaration : value.namespaces) {
         check_xml_text({.text = declaration.uri, .what = "namespace"});
         if (xmlNewNs(element, BAD_CAST declaration.uri.c_str(),
                      BAD_CAST declaration.prefix.c_str()) == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::NAMESPACE,
-                .message = "a namespace cannot be declared",
-            };
+            throw internal_error(ErrorDetail::NAMESPACE, "a namespace cannot be declared");
         }
     }
     if (!value.name.namespace_uri.empty()) {
@@ -292,11 +236,7 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
         if (xmlNewNsProp(element, attribute_namespace,
                          name_for_libxml(attribute.name.local_name, scratch),
                          BAD_CAST attribute.value.value().c_str()) == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::OUT_OF_MEMORY,
-                .message = "no memory for the message",
-            };
+            throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
         }
     }
     add_caller_attributes(element, value.caller_attributes, limits);
@@ -313,11 +253,7 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
 Doc build_document(const Element &root, const Limits &limits) {
     Doc document(xmlNewDoc(BAD_CAST "1.0"));
     if (document == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::OUT_OF_MEMORY,
-            .message = "no memory for the message",
-        };
+        throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
     }
     // The memory for the names: see name_for_libxml.
     std::string scratch;

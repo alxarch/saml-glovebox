@@ -100,7 +100,7 @@ static bool has_only(yyjson_val *object, const std::vector<std::string_view> &al
         if (!names.insert(member.first).second) {
             return false;
         }
-        if (std::ranges::find(allowed, member.first) == allowed.end()) {
+        if (!std::ranges::contains(allowed, std::string_view(member.first))) {
             return false;
         }
     }

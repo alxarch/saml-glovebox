@@ -13,7 +13,7 @@
 // The outcome of opening one file beneath a folder. MISSING is only the absence of the name.
 // NOT_REGULAR is a directory, a pipe or another entry that is not a regular file, and
 // UNREADABLE is each other file that cannot be opened.
-enum class FolderOpen : std::uint8_t {
+enum class FolderOpen : uint8_t {
     OK,
     MISSING,
     NOT_REGULAR,
@@ -28,10 +28,12 @@ const size_t MAX_FOLDER_NAME_BYTES = 4096;
 bool is_folder_name(std::string_view name);
 
 // Opens the folder at `path` at start, for the life of the process. `what` names it in the
-// error. With `private_write`, the folder must be one that other users cannot write to.
-// Throws StartError.
-FileDescriptor open_start_folder(const std::string &path, const std::string &what,
-                                 bool private_write);
+// error. Throws StartError.
+FileDescriptor open_start_folder(const std::string &path, const std::string &what);
+
+// Opens the store at `path` at start, for the life of the process. Throws StartError also if
+// other users can write to the store.
+FileDescriptor open_start_store(const std::string &path);
 
 // Opens the regular file `name` beneath `folder` for reading, with O_NONBLOCK, so the open of
 // a pipe does not wait. The metadata files, the key files of a key directory, the feed bodies
@@ -49,10 +51,8 @@ FolderOpen open_file_beneath(int32_t folder, const std::string &name, FileDescri
 // "io" when the system refuses.
 
 // Opens the directory `name` (components with slashes) beneath `folder`, and makes each
-// component that does not exist when `make` is true. Nothing if a component does not exist
-// and `make` is false.
-std::optional<FileDescriptor> open_store_directory(int32_t folder, const std::string &name,
-                                                   bool make);
+// component that does not exist.
+FileDescriptor make_store_directory(int32_t folder, const std::string &name);
 
 // True if `directory` has an entry `name` of any type. A symbolic link is not followed.
 bool store_entry_exists(int32_t directory, const std::string &name);
@@ -75,7 +75,7 @@ void write_new_store_file(int32_t directory, const StoreFile &file);
 void write_store_file_atomically(int32_t directory, const StoreFile &file);
 
 // Makes a new directory in `directory` with a name that starts with `prefix`, and returns
-// its name.
+// its name. make_store_directory opens it.
 std::string make_store_temporary_directory(int32_t directory, const std::string &prefix);
 
 // Removes the entry `name` of `directory`, and all of its content if it is a directory.

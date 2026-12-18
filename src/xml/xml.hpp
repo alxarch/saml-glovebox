@@ -149,9 +149,6 @@ struct Node {
     std::optional<Node> find_child(const Name &wanted) const;
     // The one child with this name, or nothing if the element has none or more than one.
     std::optional<Node> find_one_child(const Name &wanted) const;
-    // The first child with this name. Throws a Refusal ("malformed", `reason`) if the
-    // element has none.
-    Node expect_child(const Name &wanted, ErrorDetail reason) const;
     // The one child with this name. Throws a Refusal ("malformed", `reason`) if the element
     // has none, or more than one.
     Node expect_one_child(const Name &wanted, ErrorDetail reason) const;
@@ -242,5 +239,10 @@ struct NodeChildren {
     NodePosition begin() const;
     NodePosition end() const;
 };
+
+// True if the value of the attribute is one text, or no text. libxml2 keeps a value as a
+// list of nodes. The list has more than one node, or a node that is not text, only for an
+// entity reference, and a document with a document type declaration is not accepted.
+bool is_one_text(const xmlAttr *attribute);
 
 } // namespace xml

@@ -26,33 +26,17 @@
 static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
     KeysManager manager(xmlSecKeysMngrCreate());
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEYS_MANAGER,
-            .message = "xmlsec cannot make a keys manager",
-        };
+        throw internal_error(ErrorDetail::KEYS_MANAGER, "xmlsec cannot make a keys manager");
     }
     XmlSecKey loaded = xmlsec_key(key.pkey);
     if (loaded == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEY,
-            .message = "xmlsec cannot use a private key",
-        };
+        throw internal_error(ErrorDetail::KEY, "xmlsec cannot use a private key");
     }
     if (xmlSecKeySetName(loaded.get(), BAD_CAST name.c_str()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEY,
-            .message = "xmlsec cannot name a private key",
-        };
+        throw internal_error(ErrorDetail::KEY, "xmlsec cannot name a private key");
     }
     if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), loaded.get()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEY,
-            .message = "xmlsec cannot use a private key",
-        };
+        throw internal_error(ErrorDetail::KEY, "xmlsec cannot use a private key");
     }
     // The manager owns the key after this line.
     (void)loaded.release();
@@ -694,11 +678,6 @@ static bool encrypted_permitted(const EncryptedElement &encrypted, profiles::Pro
     return retrieval_methods <= 1;
 }
 
-// Removes the ds:KeyInfo of each xenc:EncryptedKey that transports a key with RSA. The key
-// comes from the local keys manager; a certificate, key value or reference in the message
-// must not select it. The key info is outside the ciphertext, so removing it does not
-// change the decryption.
-//
 // Each xenc:EncryptedKey of the encrypted element, in document order, wherever the message
 // put it: beside the data (the Shibboleth form) or in its ds:KeyInfo.
 static void collect_encrypted_keys(xml::Node parent, std::vector<xml::Node> &keys) {
@@ -710,57 +689,54 @@ static void collect_encrypted_keys(xml::Node parent, std::vector<xml::Node> &key
     }
 }
 
+// Removes each child of an element.
+static void remove_children(xml::Node element) {
+    for (xml::Node child : element.children()) {
+        xml::remove_node(child.raw);
+    }
+}
+
 // An ECDH-ES key needs the xenc:AgreementMethod of its key info: the OriginatorKeyInfo
 // there carries the ephemeral public key. The function keeps only that agreement and
 // removes the sender's names and certificates. The decryption loop then adds a ds:KeyName
 // for the local key that it tries.
-static void remove_encrypted_key_key_info(const std::vector<xml::Node> &keys) {
+static void sanitize_agreement_key_info(xml::Node key_info) {
+    for (xml::Node child : key_info.children()) {
+        if (child.name() != xml::XENC.AgreementMethod) {
+            xml::remove_node(child.raw);
+        }
+    }
+    xml::Node agreement = key_info.find_child(xml::XENC.AgreementMethod).value();
+    // The originator key must come from its ds:KeyValue, not from a name that the
+    // sender chose.
+    std::optional<xml::Node> originator = agreement.find_one_child(xml::XENC.OriginatorKeyInfo);
+    if (originator.has_value()) {
+        for (xml::Node name : originator.value().children(xml::DSIG.KeyName)) {
+            xml::remove_node(name.raw);
+        }
+    }
+    // The recipient key comes only from the local keys manager.
+    std::optional<xml::Node> recipient = agreement.find_one_child(xml::XENC.RecipientKeyInfo);
+    if (recipient.has_value()) {
+        remove_children(recipient.value());
+    }
+}
+
+// Removes from each xenc:EncryptedKey what could select a key. A key that is transported
+// with RSA comes from the local keys manager: a certificate, key value or reference in the
+// message must not select it, so its whole ds:KeyInfo goes. The key info is outside the
+// ciphertext, so removing it does not change the decryption.
+static void sanitize_encrypted_keys(const std::vector<xml::Node> &keys) {
     for (xml::Node key : keys) {
-        std::optional<xml::Node> method = key.find_one_child(xml::XENC.EncryptionMethod);
-        std::string algorithm =
-            method.has_value() ? method.value().attr("Algorithm").transform(copy_text).value_or("")
-                               : "";
+        std::string algorithm = key.find_one_child(xml::XENC.EncryptionMethod)
+                                    .value_or(xml::MISSING)
+                                    .attr("Algorithm")
+                                    .transform(copy_text)
+                                    .value_or("");
         if (key_wrap_method_from_uri(algorithm).has_value()) {
             std::optional<xml::Node> key_info = key.find_one_child(xml::DSIG.KeyInfo);
-            if (!key_info.has_value()) {
-                continue;
-            }
-            // Only the agreement stays in the key info. Collect the nodes before the
-            // removal so the walk sees the original children.
-            std::vector<xml::Node> removed;
-            for (xml::Node child : key_info.value().children()) {
-                if (child.name() != xml::XENC.AgreementMethod) {
-                    removed.push_back(child);
-                }
-            }
-            for (xml::Node child : removed) {
-                xml::remove_node(child.raw);
-            }
-            xml::Node agreement = key_info.value().find_child(xml::XENC.AgreementMethod).value();
-            // The originator key must come from its ds:KeyValue, not from a name that the
-            // sender chose.
-            std::optional<xml::Node> originator =
-                agreement.find_one_child(xml::XENC.OriginatorKeyInfo);
-            if (originator.has_value()) {
-                std::vector<xml::Node> names;
-                for (xml::Node name : originator.value().children(xml::DSIG.KeyName)) {
-                    names.push_back(name);
-                }
-                for (xml::Node name : names) {
-                    xml::remove_node(name.raw);
-                }
-            }
-            // The recipient key comes only from the local keys manager.
-            std::optional<xml::Node> recipient =
-                agreement.find_one_child(xml::XENC.RecipientKeyInfo);
-            if (recipient.has_value()) {
-                std::vector<xml::Node> children;
-                for (xml::Node child : recipient.value().children()) {
-                    children.push_back(child);
-                }
-                for (xml::Node child : children) {
-                    xml::remove_node(child.raw);
-                }
+            if (key_info.has_value()) {
+                sanitize_agreement_key_info(key_info.value());
             }
             continue;
         }
@@ -788,21 +764,11 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
         if (!recipient.has_value()) {
             continue;
         }
-        std::vector<xml::Node> children;
-        for (xml::Node child : recipient.value().children()) {
-            children.push_back(child);
-        }
-        for (xml::Node child : children) {
-            xml::remove_node(child.raw);
-        }
+        remove_children(recipient.value());
         XmlNodeOwner key_name_owner(xmlNewDocNode(recipient.value().raw->doc, nullptr,
                                                   BAD_CAST "KeyName", BAD_CAST name.c_str()));
         if (key_name_owner == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::DECRYPTION,
-                .message = "no memory for the recipient key name",
-            };
+            throw internal_error(ErrorDetail::DECRYPTION, "no memory for the recipient key name");
         }
         xmlNode *key_name = key_name_owner.get();
         xmlNs *namespace_uri = xmlSearchNsByHref(recipient.value().raw->doc, recipient.value().raw,
@@ -811,11 +777,7 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
             namespace_uri = xmlNewNs(key_name, BAD_CAST xml::NS_DSIG, nullptr);
         }
         if (namespace_uri == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::DECRYPTION,
-                .message = "no memory for the recipient key name",
-            };
+            throw internal_error(ErrorDetail::DECRYPTION, "no memory for the recipient key name");
         }
         xmlSetNs(key_name, namespace_uri);
         xmlAddChild(recipient.value().raw, key_name_owner.release());
@@ -871,8 +833,106 @@ static bool is_one_element(xmlNode *first, const xml::Name &expected) {
     return elements.size() == 1 && elements[0].name() == expected;
 }
 
+// The xmlsec context that decrypts with one local key.
+static EncContext decryption_context(const DecryptionKey &key, const EncryptedShape &shape) {
+    EncContext context(xmlSecEncCtxCreate(key.manager.get()));
+    if (context == nullptr) {
+        throw internal_error(ErrorDetail::ENCRYPTION_CONTEXT,
+                             "xmlsec cannot make an encryption context");
+    }
+    context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
+    context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
+    if (shape.key_agreement) {
+        // The agreement is inside the xenc:EncryptedKey inside the key info of the
+        // data. Only the key data of that structure is enabled.
+        context->keyInfoReadCtx.maxEncryptedKeyLevel = 2;
+        context->keyInfoWriteCtx.maxEncryptedKeyLevel = 2;
+        for (const char *name : {"enc-key", "agreement-method", "key-value", "key-name", "ec"}) {
+            xmlSecKeyDataId key_data = xmlSecKeyDataIdListFindByName(
+                xmlSecKeyDataIdsGet(), BAD_CAST name, xmlSecKeyDataUsageAny);
+            if (key_data == xmlSecKeyDataIdUnknown ||
+                xmlSecPtrListAdd(&context->keyInfoReadCtx.enabledKeyData, (xmlSecPtr)key_data) <
+                    0 ||
+                xmlSecPtrListAdd(&context->keyInfoWriteCtx.enabledKeyData, (xmlSecPtr)key_data) <
+                    0) {
+                throw internal_error(ErrorDetail::ENCRYPTION_CONTEXT,
+                                     "xmlsec cannot restrict the key data");
+            }
+        }
+    }
+    return context;
+}
+
+// Decrypts `data` with the key of the context. Returns a view of the decrypted bytes, which
+// the context owns, or nothing if the key does not decrypt them.
+static std::optional<std::string_view> decrypt_to_view(xmlSecEncCtx *context, xml::Node data) {
+    // The decrypted data goes to a buffer and not to the document, so that the limits
+    // apply before the XML parser reads it. The context owns the buffer.
+    xmlSecBuffer *buffer = xmlSecEncCtxDecryptToBuffer(context, data.raw);
+    if (buffer == nullptr || context->type == nullptr) {
+        return std::nullopt;
+    }
+    // Only an element or the content of an element can be put in the document.
+    if (xmlStrEqual(context->type, xmlSecTypeEncElement) != 1 &&
+        xmlStrEqual(context->type, xmlSecTypeEncContent) != 1) {
+        return std::nullopt;
+    }
+    // A view of the buffer: a copy would stay in the memory. The context clears the buffer
+    // when it is released, also for a key that is not the correct one.
+    std::string_view plain = "";
+    if (xmlSecBufferGetData(buffer) != nullptr) {
+        plain = std::string_view(reinterpret_cast<const char *>(xmlSecBufferGetData(buffer)),
+                                 xmlSecBufferGetSize(buffer));
+    }
+    return plain;
+}
+
+// Parses decrypted data as the one element that the encrypted element `element` is for.
+// Adds it to `counts`. Returns nullptr if the data breaks a rule, and `counts` stays.
+//
+// Each cause of a failed decryption has the same answer: the element stays encrypted. A key
+// that is not the correct one and changed encrypted data give data that is not XML. If the
+// answer for data that is XML were different, an attacker could find the plain text from
+// many changed messages (SPECIFICATION.md, section 6.7). Thus the data is parsed and
+// examined before it goes into the document, and each refusal here is the same as no key.
+static xml::DetachedNodes parse_decrypted(xml::Node element, std::string_view plain,
+                                          xml::Counts &counts, const Limits &limits) {
+    xml::Counts with_plain = counts;
+    try {
+        xml::DetachedNodes parsed =
+            xml::parse_added_content(element.raw, plain, with_plain, limits);
+        if (!is_one_element(parsed.get(), decrypted_name(element))) {
+            return nullptr;
+        }
+        counts = with_plain;
+        return parsed;
+    } catch (const Refusal &refusal) {
+        // A defect of the process is not a cause of the message.
+        if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
+            throw;
+        }
+        return nullptr;
+    }
+}
+
+// Puts the decrypted content in the place of the encrypted data. Returns false if the
+// document refuses it. The insertion is part of the same answer as the decryption:
+// replace_with_content registers the IDs before it changes the tree, so a refusal leaves
+// the element as it was.
+static bool insert_decrypted(xml::Node data, xml::DetachedNodes content) {
+    try {
+        xml::replace_with_content(data.raw, std::move(content));
+    } catch (const Refusal &refusal) {
+        if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
+            throw;
+        }
+        return false;
+    }
+    return true;
+}
+
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
-                     const DecryptionKeys &keys, const Limits &limits, profiles::Profile profile) {
+                     const DecryptionKeys &keys, const DecryptionRules &rules) {
     std::optional<EncryptedElement> original = encrypted_element(element);
     if (!original.has_value()) {
         return false;
@@ -881,7 +941,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
 
     // The element is examined one time, before xmlsec gets it.
     EncryptedShape shape;
-    if (!encrypted_permitted(original.value(), profile, shape)) {
+    if (!encrypted_permitted(original.value(), rules.profile, shape)) {
         return false;
     }
 
@@ -891,11 +951,8 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     // original tree, so xmlsec examines the same names and references.
     xml::Doc working_document = xml::copy_to_own_document(element);
     if (working_document == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::DECRYPTION,
-            .message = "no memory for the copy of an encrypted element",
-        };
+        throw internal_error(ErrorDetail::DECRYPTION,
+                             "no memory for the copy of an encrypted element");
     }
     xml::Node working = xml::root_of(working_document.get());
     xml::register_ids(working_document.get());
@@ -909,10 +966,9 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     move_keys_into_key_info(working_encrypted.value());
     std::vector<xml::Node> encrypted_key_nodes;
     collect_encrypted_keys(working, encrypted_key_nodes);
-    remove_encrypted_key_key_info(encrypted_key_nodes);
+    sanitize_encrypted_keys(encrypted_key_nodes);
 
     size_t count = keys.keys.size();
-    xml::Name expected = decrypted_name(element);
     xml::DetachedNodes content;
     for (size_t tried = 0; tried < count && content == nullptr; tried++) {
         size_t index = (keys.last_used + tried) % count;
@@ -926,112 +982,32 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         // private key operation, which takes much more time than other work.
         key_operations = key_operations + shape.encrypted_keys;
         if (key_operations > MAX_KEY_OPERATIONS) {
-            throw Refusal{
-                .reason = ErrorReason::LIMIT,
-                .detail = ErrorDetail::KEY_OPERATIONS,
-                .message = "the message needs too many private key operations",
-            };
+            throw limit_error(ErrorDetail::KEY_OPERATIONS,
+                              "the message needs too many private key operations");
         }
 
         if (shape.key_agreement) {
             name_recipient_keys(encrypted_key_nodes, keys.keys[index].name);
         }
-        EncContext context(xmlSecEncCtxCreate(keys.keys[index].manager.get()));
-        if (context == nullptr) {
-            throw Refusal{
-                .reason = ErrorReason::INTERNAL_ERROR,
-                .detail = ErrorDetail::ENCRYPTION_CONTEXT,
-                .message = "xmlsec cannot make an encryption context",
-            };
-        }
-        context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
-        context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
-        if (shape.key_agreement) {
-            // The agreement is inside the xenc:EncryptedKey inside the key info of the
-            // data. Only the key data of that structure is enabled.
-            context->keyInfoReadCtx.maxEncryptedKeyLevel = 2;
-            context->keyInfoWriteCtx.maxEncryptedKeyLevel = 2;
-            for (const char *name :
-                 {"enc-key", "agreement-method", "key-value", "key-name", "ec"}) {
-                xmlSecKeyDataId key_data = xmlSecKeyDataIdListFindByName(
-                    xmlSecKeyDataIdsGet(), BAD_CAST name, xmlSecKeyDataUsageAny);
-                if (key_data == xmlSecKeyDataIdUnknown ||
-                    xmlSecPtrListAdd(&context->keyInfoReadCtx.enabledKeyData, (xmlSecPtr)key_data) <
-                        0 ||
-                    xmlSecPtrListAdd(&context->keyInfoWriteCtx.enabledKeyData,
-                                     (xmlSecPtr)key_data) < 0) {
-                    throw Refusal{
-                        .reason = ErrorReason::INTERNAL_ERROR,
-                        .detail = ErrorDetail::ENCRYPTION_CONTEXT,
-                        .message = "xmlsec cannot restrict the key data",
-                    };
-                }
-            }
-        }
-
-        // The decrypted data goes to a buffer and not to the document, so that the limits
-        // apply before the XML parser reads it. The context owns the buffer.
-        xmlSecBuffer *buffer =
-            xmlSecEncCtxDecryptToBuffer(context.get(), working_encrypted.value().data.raw);
-        if (buffer == nullptr || context->type == nullptr) {
+        EncContext context = decryption_context(keys.keys[index], shape);
+        std::optional<std::string_view> plain =
+            decrypt_to_view(context.get(), working_encrypted.value().data);
+        if (!plain.has_value()) {
             continue;
         }
-        // Only an element or the content of an element can be put in the document.
-        if (xmlStrEqual(context->type, xmlSecTypeEncElement) != 1 &&
-            xmlStrEqual(context->type, xmlSecTypeEncContent) != 1) {
-            continue;
+        content = parse_decrypted(element, plain.value(), counts, rules.limits);
+        if (content != nullptr) {
+            keys.last_used = index;
         }
-        // A view of the buffer: a copy would stay in the memory. The context clears the buffer
-        // when it is released, also for a key that is not the correct one.
-        std::string_view plain = "";
-        if (xmlSecBufferGetData(buffer) != nullptr) {
-            plain = std::string_view(reinterpret_cast<const char *>(xmlSecBufferGetData(buffer)),
-                                     xmlSecBufferGetSize(buffer));
-        }
-
-        // Each cause of a failed decryption has the same answer: the element stays
-        // encrypted. A key that is not the correct one and changed encrypted data give data
-        // that is not XML. If the answer for data that is XML were different, an attacker
-        // could find the plain text from many changed messages (SPECIFICATION.md, section
-        // 6.7). Thus the data is parsed and examined before it goes into the document, and
-        // each refusal here is the same as no key.
-        xml::Counts with_plain = counts;
-        try {
-            xml::DetachedNodes parsed =
-                xml::parse_added_content(element.raw, plain, with_plain, limits);
-            if (!is_one_element(parsed.get(), expected)) {
-                continue;
-            }
-            content = std::move(parsed);
-        } catch (const Refusal &refusal) {
-            // A defect of the process is not a cause of the message.
-            if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
-                throw;
-            }
-            continue;
-        }
-        counts = with_plain;
-        keys.last_used = index;
     }
     if (content == nullptr) {
         return false;
     }
-    // The insertion is part of the same answer as the decryption: replace_with_content
-    // registers the IDs before it changes the tree, so a refusal leaves the element as it
-    // was. The encrypted keys that were beside the data go with it.
-    try {
-        xml::replace_with_content(data.raw, std::move(content));
-    } catch (const Refusal &refusal) {
-        if (refusal.reason == ErrorReason::INTERNAL_ERROR) {
-            throw;
-        }
+    if (!insert_decrypted(data, std::move(content))) {
         return false;
     }
-    std::vector<xml::Node> sibling_keys;
+    // The encrypted keys that were beside the data go with it.
     for (xml::Node key : element.children(xml::XENC.EncryptedKey)) {
-        sibling_keys.push_back(key);
-    }
-    for (xml::Node key : sibling_keys) {
         xml::remove_node(key.raw);
     }
     return true;

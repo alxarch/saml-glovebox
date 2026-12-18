@@ -7,9 +7,7 @@
 #include "descriptor_forms.hpp"
 #include "text.hpp"
 
-namespace {
-thread_local std::string current_path;
-} // namespace
+static thread_local std::string current_path;
 
 // ---- Errors ----
 

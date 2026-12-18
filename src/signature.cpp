@@ -22,11 +22,7 @@
 KeysManager key_manager_of(const Certificate &certificate) {
     KeysManager manager(xmlSecKeysMngrCreate());
     if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::KEYS_MANAGER,
-            .message = "xmlsec cannot make a keys manager",
-        };
+        throw internal_error(ErrorDetail::KEYS_MANAGER, "xmlsec cannot make a keys manager");
     }
     // The key of the certificate, from its DER bytes. The manager owns the key after
     // xmlSecCryptoAppDefaultKeysMngrAdoptKey.
@@ -35,18 +31,12 @@ KeysManager key_manager_of(const Certificate &certificate) {
                                      static_cast<xmlSecSize>(certificate.der.size()),
                                      xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr));
     if (key == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::CERTIFICATE,
-            .message = "xmlsec cannot read a certificate of the metadata",
-        };
+        throw internal_error(ErrorDetail::CERTIFICATE,
+                             "xmlsec cannot read a certificate of the metadata");
     }
     if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key.get()) < 0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::CERTIFICATE,
-            .message = "xmlsec cannot use a certificate of the metadata",
-        };
+        throw internal_error(ErrorDetail::CERTIFICATE,
+                             "xmlsec cannot use a certificate of the metadata");
     }
     (void)key.release();
     return manager;
@@ -106,7 +96,7 @@ static std::optional<int64_t> digest_bytes(DigestMethod digest) {
 }
 
 // The presence of an Attribute with the name "Algorithm".
-enum class AlgorithmAttribute : std::uint8_t { REQUIRED, OPTIONAL };
+enum class AlgorithmAttribute : uint8_t { REQUIRED, OPTIONAL };
 
 // True if the element has at most one Attribute, named "Algorithm", with the value
 // `algorithm`. An absent Attribute is permitted only for OPTIONAL.
@@ -240,6 +230,81 @@ ElementPosition position_of(xml::Node element, xml::Node root) {
     return ElementPosition::CHILD;
 }
 
+// What the reference of a signature covers, or nothing if it is not to the signed element.
+// `id` is the ID of the signed element: the URI is "#" and that ID. An empty URI is "the
+// whole document", which is permitted only for the root. A URI with an XPointer expression
+// can make xmlsec work for more than a minute.
+static std::optional<SignatureTarget> reference_target(xml::Node reference, const std::string &id,
+                                                       ElementPosition position) {
+    std::string uri = reference.attr("URI").transform(copy_text).value_or("");
+    if (uri.empty()) {
+        if (position != ElementPosition::ROOT) {
+            return std::nullopt;
+        }
+        return SignatureTarget::WHOLE_DOCUMENT;
+    }
+    if (id.empty() || uri != "#" + id) {
+        return std::nullopt;
+    }
+    return SignatureTarget::ELEMENT;
+}
+
+// What the permitted transforms of a reference do.
+struct ExaminedTransforms {
+    // The last canonicalization, or nothing if the reference names none.
+    std::optional<ReferenceTransform> canonicalization;
+    // The PrefixList of that canonicalization.
+    std::vector<std::string> value_prefixes;
+};
+
+// Examines the children of a ds:Transforms element. Returns nothing if one is not permitted.
+// Only the transforms that keep all the content of the element are permitted: the enveloped
+// signature transform and exclusive canonicalization, as SAML tells. A transform that
+// selects a part of the element (XPath) makes a signature that is not for all of it.
+static std::optional<ExaminedTransforms> examine_transforms(xml::Node transform_list,
+                                                            const Limits &limits) {
+    if (transform_list.count() > MAX_TRANSFORMS) {
+        return std::nullopt;
+    }
+    ExaminedTransforms examined;
+    for (xml::Node transform : transform_list.children()) {
+        if (transform.name() != xml::DSIG.Transform) {
+            return std::nullopt;
+        }
+        std::optional<ReferenceTransform> kind =
+            reference_transform_from_uri(algorithm_of(transform));
+        if (!kind.has_value()) {
+            return std::nullopt;
+        }
+        switch (kind.value()) {
+        case ReferenceTransform::ENVELOPED_SIGNATURE:
+            // Enveloped-signature has no parameters. InclusiveNamespaces belongs only to
+            // exclusive canonicalization.
+            if (transform.count() != 0) {
+                return std::nullopt;
+            }
+            break;
+        case ReferenceTransform::EXCLUSIVE_CANONICALIZATION:
+        case ReferenceTransform::EXCLUSIVE_CANONICALIZATION_WITH_COMMENTS:
+            if (!only_inclusive_namespaces(transform, limits)) {
+                return std::nullopt;
+            }
+            // The last canonicalization transform produces the bytes that the digest
+            // covers. Only its PrefixList describes the declarations that it covers.
+            examined.canonicalization = kind;
+            examined.value_prefixes.clear();
+            for (xml::Node inclusive : transform.children(xml::EXC_C14N.InclusiveNamespaces)) {
+                for (const std::string &word :
+                     split_words(inclusive.attr("PrefixList").value_or(""))) {
+                    examined.value_prefixes.push_back(word);
+                }
+            }
+            break;
+        }
+    }
+    return examined;
+}
+
 // Examines a signature before xmlsec gets it, with the rules of SPECIFICATION.md, section
 // 6.4.1. `id` is the ID of the signed element. An InvalidSignature is a rule that refuses
 // the signature; an ExaminedSignature has passed every rule before xmlsec.
@@ -292,17 +357,8 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
         return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
     }
 
-    // The reference is to the signed element: "#" and its ID. An empty URI is "the whole
-    // document", which is permitted only for the root. A URI with an XPointer expression
-    // can make xmlsec work for more than a minute.
-    std::string uri = reference.attr("URI").transform(copy_text).value_or("");
-    SignatureTarget target = SignatureTarget::ELEMENT;
-    if (uri.empty()) {
-        if (position != ElementPosition::ROOT) {
-            return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
-        }
-        target = SignatureTarget::WHOLE_DOCUMENT;
-    } else if (id.empty() || uri != "#" + id) {
+    std::optional<SignatureTarget> target = reference_target(reference, id, position);
+    if (!target.has_value()) {
         return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
     }
 
@@ -323,59 +379,20 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
         return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
     }
 
-    // Only the transforms that keep all the content of the element: the enveloped
-    // signature transform and exclusive canonicalization, as SAML tells. A transform that
-    // selects a part of the element (XPath) makes a signature that is not for all of it.
-    // With no ds:Transforms, the list is MISSING, and the loop runs zero times.
+    // With no ds:Transforms, the list is MISSING, and the loop over it runs zero times.
     xml::Node transform_list = reference.find_child(xml::DSIG.Transforms).value_or(xml::MISSING);
-    if (transform_list.count() > MAX_TRANSFORMS) {
+    std::optional<ExaminedTransforms> transforms = examine_transforms(transform_list, limits);
+    if (!transforms.has_value()) {
         return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
-    }
-    std::optional<ReferenceTransform> effective_canonicalization;
-    std::vector<std::string> value_prefixes;
-    for (xml::Node transform : transform_list.children()) {
-        if (transform.name() != xml::DSIG.Transform) {
-            return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
-        }
-        std::optional<ReferenceTransform> kind =
-            reference_transform_from_uri(algorithm_of(transform));
-        if (!kind.has_value()) {
-            return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
-        }
-        switch (kind.value()) {
-        case ReferenceTransform::ENVELOPED_SIGNATURE:
-            // Enveloped-signature has no parameters. InclusiveNamespaces belongs only to
-            // exclusive canonicalization.
-            if (transform.count() != 0) {
-                return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
-            }
-            break;
-        case ReferenceTransform::EXCLUSIVE_CANONICALIZATION:
-        case ReferenceTransform::EXCLUSIVE_CANONICALIZATION_WITH_COMMENTS:
-            if (!only_inclusive_namespaces(transform, limits)) {
-                return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
-            }
-            // The last canonicalization transform produces the bytes that the digest
-            // covers. Only its PrefixList describes the declarations that it covers.
-            effective_canonicalization = kind;
-            value_prefixes.clear();
-            for (xml::Node inclusive : transform.children(xml::EXC_C14N.InclusiveNamespaces)) {
-                for (const std::string &word :
-                     split_words(inclusive.attr("PrefixList").value_or(""))) {
-                    value_prefixes.push_back(word);
-                }
-            }
-            break;
-        }
     }
     return ExaminedSignature{
         .method = method.value(),
         .digest = digest.value(),
         .coverage =
             {
-                .target = target,
-                .canonicalization = effective_canonicalization,
-                .value_prefixes = std::move(value_prefixes),
+                .target = target.value(),
+                .canonicalization = transforms.value().canonicalization,
+                .value_prefixes = std::move(transforms.value().value_prefixes),
             },
     };
 }
@@ -453,20 +470,12 @@ static std::string canonical_signed_info(xml::Node signed_info) {
     // writes only the declarations that are used or that the prefix list names.
     xml::Doc copy_document = xml::copy_to_own_document(signed_info);
     if (copy_document == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::CANONICALIZATION,
-            .message = "no memory for the canonical form",
-        };
+        throw internal_error(ErrorDetail::CANONICALIZATION, "no memory for the canonical form");
     }
 
     XmlOutputBuffer output(xmlAllocOutputBuffer(nullptr));
     if (output == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::CANONICALIZATION,
-            .message = "no memory for the canonical form",
-        };
+        throw internal_error(ErrorDetail::CANONICALIZATION, "no memory for the canonical form");
     }
     std::string canonical;
     int32_t status = xmlC14NExecute(copy_document.get(), nullptr, nullptr, XML_C14N_EXCLUSIVE_1_0,
@@ -498,11 +507,8 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
                                  const std::string &id, ElementPosition position) {
     DSigContext context(xmlSecDSigCtxCreate(manager));
     if (context == nullptr) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNATURE_CONTEXT,
-            .message = "xmlsec cannot make a signature context",
-        };
+        throw internal_error(ErrorDetail::SIGNATURE_CONTEXT,
+                             "xmlsec cannot make a signature context");
     }
 
     // The key comes only from the keys manager, which has the key of the certificate of
@@ -515,11 +521,7 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
         xmlSecPtrListAdd(&context->keyInfoReadCtx.enabledKeyData, (xmlSecPtr)raw_certificate) < 0 ||
         xmlSecPtrListAdd(&context->keyInfoWriteCtx.enabledKeyData, (xmlSecPtr)raw_certificate) <
             0) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNATURE_CONTEXT,
-            .message = "xmlsec cannot restrict the key data",
-        };
+        throw internal_error(ErrorDetail::SIGNATURE_CONTEXT, "xmlsec cannot restrict the key data");
     }
     context->keyInfoReadCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
     context->keyInfoWriteCtx.flags |= XMLSEC_KEYINFO_FLAGS_LAX_KEY_SEARCH;
@@ -528,11 +530,8 @@ static XmlsecVerdict verify_with(xmlSecKeysMngr *manager, xml::Node signature,
         xmlSecTransformUriTypeEmpty | xmlSecTransformUriTypeSameDocument;
     context->flags |= XMLSEC_DSIG_FLAGS_IGNORE_MANIFESTS;
     if (!enable_permitted_transforms(context.get())) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNATURE_CONTEXT,
-            .message = "xmlsec cannot enable the permitted algorithms",
-        };
+        throw internal_error(ErrorDetail::SIGNATURE_CONTEXT,
+                             "xmlsec cannot enable the permitted algorithms");
     }
 
     int32_t status = xmlSecDSigCtxVerify(context.get(), signature.raw);

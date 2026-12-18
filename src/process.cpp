@@ -93,11 +93,7 @@ ContentPolicy make_content_policy() {
 
 SigningContext make_signing_context(int64_t now) {
     if (!state.key_plan.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNING_KEY,
-            .message = "the local entity has no signing key",
-        };
+        throw internal_error(ErrorDetail::SIGNING_KEY, "the local entity has no signing key");
     }
     return {
         .local_entity = state.entity,
@@ -278,10 +274,9 @@ static void start_feed() {
         state.feed_sources[url] = trust;
     }
     state.feed_input_dir = state.settings.feed_input_dir;
-    state.feed_input_directory =
-        open_start_folder(state.feed_input_dir, "the feed input folder", false);
+    state.feed_input_directory = open_start_folder(state.feed_input_dir, "the feed input folder");
     state.store_dir = state.settings.store_dir;
-    state.store_directory = open_start_folder(state.store_dir, "the store", true);
+    state.store_directory = open_start_store(state.store_dir);
 }
 
 // The start of the publish mode: the publisher key and certificate, and the store.
@@ -296,7 +291,7 @@ static void start_publish() {
     state.publisher_key.emplace(std::move(keys[0]));
     state.publisher_certificate = std::move(certificates[0]);
     state.store_dir = state.settings.store_dir;
-    state.store_directory = open_start_folder(state.store_dir, "the store", true);
+    state.store_directory = open_start_store(state.store_dir);
 }
 
 void start_process(const Settings &settings, Mode mode) {
@@ -342,22 +337,14 @@ PublishContext make_publish_context() {
 
 const PrivateKey &publisher_key() {
     if (!state.publisher_key.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNING_KEY,
-            .message = "the process has no publisher key",
-        };
+        throw internal_error(ErrorDetail::SIGNING_KEY, "the process has no publisher key");
     }
     return state.publisher_key.value();
 }
 
 const Certificate &publisher_certificate() {
     if (!state.publisher_certificate.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::SIGNING_KEY,
-            .message = "the process has no publisher certificate",
-        };
+        throw internal_error(ErrorDetail::SIGNING_KEY, "the process has no publisher certificate");
     }
     return state.publisher_certificate.value();
 }

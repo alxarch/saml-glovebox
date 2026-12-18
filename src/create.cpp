@@ -9,28 +9,15 @@
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "signature.hpp"
+#include "text.hpp"
 #include "times.hpp"
 #include "words.hpp"
 #include "xml/xml.hpp"
 
 // ---- Small helpers ----
 
-// "true" or "false": the text of an xs:boolean attribute.
-static std::string bool_text(bool value) {
-    if (value) {
-        return "true";
-    }
-    return "false";
-}
-
 // The NameFormat of every eIDAS requested attribute.
 static constexpr char ATTRNAME_URI[] = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
-
-// The text of a whole number. std::to_string has more than one form, so `.transform()`
-// cannot call it.
-static std::string number_text(int64_t value) {
-    return std::to_string(value);
-}
 
 // `text`, or nothing if `text` is "": for an attribute that is not written for "".
 static std::optional<std::string> text_if_not_empty(const std::string &text) {
@@ -67,14 +54,9 @@ static Endpoint peer_endpoint(const PeerMetadata &metadata, EndpointKind kind,
             }
         }
     }
-    throw Refusal{
-        .reason = ErrorReason::METADATA,
-        .detail = MetadataCause::NO_ENDPOINT,
-        .message = "the metadata of the entity has no endpoint for the binding",
-        .data = MetadataErrorData{.cause = MetadataCause::NO_ENDPOINT,
-                                  .entity = entity_id,
-                                  .path = metadata.path},
-    };
+    throw metadata_error(
+        {.cause = MetadataCause::NO_ENDPOINT, .entity = entity_id, .path = metadata.path},
+        "the metadata of the entity has no endpoint for the binding");
 }
 
 // ---- Elements that more than one message has ----
@@ -215,11 +197,9 @@ static std::string local_consumer_service(const std::optional<int64_t> &index,
         }
     }
     if (consumer.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::ASSERTION_CONSUMER_SERVICE,
-            .message = "the descriptor has no such assertion consumer service with HTTP-POST",
-        };
+        throw invalid_params(
+            ErrorDetail::ASSERTION_CONSUMER_SERVICE,
+            "the descriptor has no such assertion consumer service with HTTP-POST");
     }
     return consumer;
 }
@@ -238,11 +218,9 @@ static xml::Element name_id_policy_element(const NameIdPolicy &policy) {
 
 static xml::Element requested_authn_context_element(const RequestedAuthnContext &context) {
     if (context.class_refs.empty() == context.decl_refs.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::REQUESTED_AUTHN_CONTEXT,
-            .message = "the requested context must have class_refs or decl_refs, and not the two",
-        };
+        throw invalid_params(
+            ErrorDetail::REQUESTED_AUTHN_CONTEXT,
+            "the requested context must have class_refs or decl_refs, and not the two");
     }
     xml::Element element = {
         .name = xml::SAMLP.RequestedAuthnContext,
@@ -345,24 +323,16 @@ EncodedMessage authn_request_create(const AuthnRequestCreateParams &params,
     // NameIDPolicy, RequestedAuthnContext, Scoping.
     if (eidas) {
         if (!options.eidas.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::EIDAS,
-                .message = "an eidas AuthnRequest needs the eidas member",
-                .rule = ErrorRule::EIDAS_REQ_07,
-            };
+            throw invalid_params(ErrorDetail::EIDAS, ErrorRule::EIDAS_REQ_07,
+                                 "an eidas AuthnRequest needs the eidas member");
         }
         const EidasRequest &eidas_request = options.eidas.value();
         std::optional<SpType> sp_type = context.signing.local_entity.sp_type.has_value()
                                             ? context.signing.local_entity.sp_type
                                             : eidas_request.sp_type;
         if (!sp_type.has_value()) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::SP_TYPE,
-                .message = "the metadata or the request must give SPType",
-                .rule = ErrorRule::EIDAS_REQ_07,
-            };
+            throw invalid_params(ErrorDetail::SP_TYPE, ErrorRule::EIDAS_REQ_07,
+                                 "the metadata or the request must give SPType");
         }
         xml::Element extensions = {
             .name = xml::SAMLP.Extensions,
@@ -463,11 +433,8 @@ struct AttributeValueElement {
         xml::check_xml_text({.text = value.type.name, .what = "type"});
         if (value.type.namespace_uri.empty() || value.type.name.empty() ||
             value.type.name.find(':') != std::string::npos) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::ATTRIBUTE_VALUE,
-                .message = "the type of a value is not correct",
-            };
+            throw invalid_params(ErrorDetail::ATTRIBUTE_VALUE,
+                                 "the type of a value is not correct");
         }
         xml::Element element = {.name = xml::SAML.AttributeValue};
         element.attributes = {{xml::XSI.type, "xs:" + value.type.name}};
@@ -561,11 +528,7 @@ static xml::Element authn_statement_element(const AuthnStatementInput &statement
     // present time can tell that an old login is new.
     const std::string &instant = statement.authn_instant;
     if (!parse_utc_time(instant).has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::TIME,
-            .message = "authn_instant is not a time in UTC",
-        };
+        throw invalid_params(ErrorDetail::TIME, "authn_instant is not a time in UTC");
     }
     std::string session_index = statement.session_index;
     if (session_index.empty()) {
@@ -596,12 +559,9 @@ static xml::Element authn_statement_element(const AuthnStatementInput &statement
 
     xml::Element context = {.name = xml::SAML.AuthnContext};
     if (statement.context.class_ref.has_value() == statement.context.decl_ref.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::AUTHN_CONTEXT,
-            .message = "an authentication context must have a class_ref or a decl_ref, "
-                       "and not the two",
-        };
+        throw invalid_params(ErrorDetail::AUTHN_CONTEXT,
+                             "an authentication context must have a class_ref or a decl_ref, "
+                             "and not the two");
     }
     if (statement.context.class_ref.has_value()) {
         context.children.push_back(
@@ -689,14 +649,9 @@ static std::string peer_consumer_service(const PeerMetadata &metadata,
         }
     }
     if (location.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::METADATA,
-            .detail = MetadataCause::NO_ENDPOINT,
-            .message = "the destination is not an assertion consumer service of the entity",
-            .data = MetadataErrorData{.cause = MetadataCause::NO_ENDPOINT,
-                                      .entity = params.sp,
-                                      .path = metadata.path},
-        };
+        throw metadata_error(
+            {.cause = MetadataCause::NO_ENDPOINT, .entity = params.sp, .path = metadata.path},
+            "the destination is not an assertion consumer service of the entity");
     }
     return location;
 }
@@ -723,18 +678,12 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
     // caller.
     bool success = params.status.code == STATUS_SUCCESS;
     if (success && params.assertions.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::STATUS,
-            .message = "a response with the status success must have assertions",
-        };
+        throw invalid_params(ErrorDetail::STATUS,
+                             "a response with the status success must have assertions");
     }
     if (!success && !params.assertions.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::STATUS,
-            .message = "a response with a status that is not success cannot have assertions",
-        };
+        throw invalid_params(ErrorDetail::STATUS,
+                             "a response with a status that is not success cannot have assertions");
     }
     // Web SSO 4.1.4.2: the set of assertions of a success response has at least one
     // AuthnStatement.
@@ -746,11 +695,8 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
             }
         }
         if (!has_authn_statement) {
-            throw Refusal{
-                .reason = ErrorReason::INVALID_PARAMS,
-                .detail = ErrorDetail::AUTHN_STATEMENT,
-                .message = "a success response needs an assertion with an AuthnStatement",
-            };
+            throw invalid_params(ErrorDetail::AUTHN_STATEMENT,
+                                 "a success response needs an assertion with an AuthnStatement");
         }
     }
 
@@ -767,8 +713,6 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
     // setting, so that no response is unsigned.
     bool sign_response =
         context.response_signing != ResponseSign::ASSERTIONS || params.assertions.empty();
-    // A POST response always signs its assertions: the Web SSO profile requires it.
-    bool sign_assertions = true;
     KeyTransportAlgorithm transport = context.response_key_transport;
     Certificate encryption_certificate;
     bool has_encryption_certificate = false;
@@ -789,15 +733,11 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
         // assertion unencrypted: the operator selected the transport explicitly.
         if (has_encryption_certificate ||
             context.response_encryption == EncryptAssertions::REQUIRED) {
-            throw Refusal{
-                .reason = ErrorReason::METADATA,
-                .detail = MetadataCause::NO_CERTIFICATE,
-                .message = "the metadata of the entity has no encryption certificate for the "
-                           "configured key transport",
-                .data = MetadataErrorData{.cause = MetadataCause::NO_CERTIFICATE,
-                                          .entity = params.sp,
-                                          .path = metadata.path},
-            };
+            throw metadata_error({.cause = MetadataCause::NO_CERTIFICATE,
+                                  .entity = params.sp,
+                                  .path = metadata.path},
+                                 "the metadata of the entity has no encryption certificate for the "
+                                 "configured key transport");
         }
         encrypt = false;
     }
@@ -831,11 +771,10 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
     }
     xml::Doc document = xml::build_document(response, context.signing.limits);
 
-    // Order of the work: sign each assertion, encrypt it, sign the response.
-    if (sign_assertions) {
-        for (const std::string &assertion_id : assertion_ids) {
-            sign_element(document.get(), assertion_id, context.signing);
-        }
+    // Order of the work: sign each assertion, encrypt it, sign the response. A POST response
+    // always signs its assertions: the Web SSO profile requires it.
+    for (const std::string &assertion_id : assertion_ids) {
+        sign_element(document.get(), assertion_id, context.signing);
     }
     size_t encrypted_count = 0;
     if (encrypt) {
@@ -876,11 +815,9 @@ EncodedMessage logout_request_create(const LogoutRequestCreateParams &params,
     const profiles::Profile &profile = profiles::for_peer(context.profiles, params.peer);
     if (profiles::logout_needs_session_index(profile, context.signing.local_entity.role) &&
         params.session_indexes.empty()) {
-        throw Refusal{
-            .reason = ErrorReason::INVALID_PARAMS,
-            .detail = ErrorDetail::SESSION_INDEX,
-            .message = "a logout request of a session participant needs at least one SessionIndex",
-        };
+        throw invalid_params(
+            ErrorDetail::SESSION_INDEX,
+            "a logout request of a session participant needs at least one SessionIndex");
     }
     if (params.binding.has_value()) {
         profiles::check_logout_create(profile, params.binding.value(), profiles::LOGOUT_REQUEST);

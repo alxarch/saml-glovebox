@@ -17,6 +17,7 @@
 #include "../refusal.hpp"
 #include "descriptor_parts.hpp"
 #include "publication.hpp"
+#include "results.hpp"
 
 namespace json {
 
@@ -171,72 +172,32 @@ std::string encode_entity_file(const EntityFacts &facts) {
     yyjson_mut_val *file = entity_file_value(doc.get(), facts);
     std::optional<std::string> text = write_document(doc.get(), file);
     if (!text.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::JSON,
-            .message = "a JSON file cannot be written",
-        };
+        throw internal_error(ErrorDetail::JSON, "a JSON file cannot be written");
     }
     return text.value() + "\n";
 }
 
-} // namespace json
-
-namespace json {
-
-namespace {
-
-yyjson_mut_val *publication_value(yyjson_mut_doc *doc, const PublicationInfoParams &publication) {
-    yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_text(doc, object, "publisher", publication.publisher);
-    put_value(doc, object, "creation_instant",
-              publication.creation_instant.has_value()
-                  ? text_value(doc, publication.creation_instant.value())
-                  : yyjson_mut_null(doc));
-    put_value(doc, object, "publication_id",
-              publication.publication_id.has_value()
-                  ? text_value(doc, publication.publication_id.value())
-                  : yyjson_mut_null(doc));
-    return object;
-}
-
-} // namespace
-
-std::string encode_descriptor_sign_sidecar(const std::string &signed_sha256,
-                                           const std::string &valid_until,
-                                           const std::string &certificate_sha256,
-                                           const std::string &certificate_not_after,
-                                           const std::optional<PublicationInfoParams> &removed,
-                                           const EntityFacts &facts,
-                                           const std::vector<PublishedLogo> &logos) {
+std::string encode_descriptor_sign_sidecar(const SignSidecar &sidecar, const EntityFacts &facts) {
     MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
-    yyjson_mut_val *sidecar = yyjson_mut_obj(doc);
-    put_text(doc, sidecar, "signed_sha256", signed_sha256);
-    put_text(doc, sidecar, "valid_until", valid_until);
-    put_text(doc, sidecar, "certificate_sha256", certificate_sha256);
-    put_text(doc, sidecar, "certificate_not_after", certificate_not_after);
-    if (removed.has_value()) {
-        put_value(doc, sidecar, "removed_publication", publication_value(doc, removed.value()));
-    } else {
-        put_value(doc, sidecar, "removed_publication", yyjson_mut_null(doc));
-    }
-    put_value(doc, sidecar, "facts", entity_file_value(doc, facts));
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "signed_sha256", sidecar.signed_sha256);
+    put_text(doc, object, "valid_until", sidecar.valid_until);
+    put_text(doc, object, "certificate_sha256", sidecar.certificate_sha256);
+    put_text(doc, object, "certificate_not_after", sidecar.certificate_not_after);
+    put_publication_or_null(doc, object, "removed_publication", sidecar.removed_publication);
+    put_value(doc, object, "facts", entity_file_value(doc, facts));
     yyjson_mut_val *logo_array = yyjson_mut_arr(doc);
-    for (const PublishedLogo &logo : logos) {
+    for (const PublishedLogo &logo : sidecar.logos) {
         yyjson_mut_val *item = yyjson_mut_obj(doc);
         put_text(doc, item, "path", logo.path);
         put_text(doc, item, "text", logo.text);
         yyjson_mut_arr_append(logo_array, item);
     }
-    put_value(doc, sidecar, "logos", logo_array);
-    std::optional<std::string> text = write_document(doc, sidecar, YYJSON_WRITE_PRETTY_TWO_SPACES);
+    put_value(doc, object, "logos", logo_array);
+    std::optional<std::string> text = write_document(doc, object, YYJSON_WRITE_PRETTY_TWO_SPACES);
     if (!text.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::INTERNAL_ERROR,
-            .detail = ErrorDetail::JSON,
-            .message = "a JSON file cannot be written",
-        };
+        throw internal_error(ErrorDetail::JSON, "a JSON file cannot be written");
     }
     return text.value() + "\n";
 }

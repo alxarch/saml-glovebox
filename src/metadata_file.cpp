@@ -11,8 +11,7 @@
 #include "folder.hpp"
 #include "handles.hpp"
 
-MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
-                                std::size_t max_bytes) {
+MetadataFile read_metadata_file(int32_t directory, const std::string &name, size_t max_bytes) {
     MetadataFile result;
     FileDescriptor file;
     FolderOpen opened = open_file_beneath(directory, name, file);
@@ -42,14 +41,14 @@ MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
         if (count == 0) {
             break;
         }
-        result.bytes.append(buffer.data(), static_cast<std::size_t>(count));
+        result.bytes.append(buffer.data(), static_cast<size_t>(count));
         if (result.bytes.size() > max_bytes) {
             read_status = MetadataFileStatus::TOO_LARGE;
             break;
         }
     }
 
-    std::int32_t descriptor = file.value;
+    int32_t descriptor = file.value;
     file.value = -1;
     bool close_failed = close(descriptor) != 0;
     if (read_status != MetadataFileStatus::OK) {
@@ -63,6 +62,6 @@ MetadataFile read_metadata_file(std::int32_t directory, const std::string &name,
         return result;
     }
     result.status = MetadataFileStatus::OK;
-    result.modified_seconds = static_cast<std::int64_t>(status.st_mtime);
+    result.modified_seconds = static_cast<int64_t>(status.st_mtime);
     return result;
 }

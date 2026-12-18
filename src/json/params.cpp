@@ -10,14 +10,6 @@ namespace json {
 
 // ---- The refusals ----
 
-Refusal invalid_params(ErrorDetail detail, std::string message) {
-    return Refusal{
-        .reason = ErrorReason::INVALID_PARAMS,
-        .detail = detail,
-        .message = std::move(message),
-    };
-}
-
 Refusal unknown_parameter() {
     return invalid_params(ErrorDetail::UNKNOWN_PARAMETER,
                           "the method does not have this parameter");

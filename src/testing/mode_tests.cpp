@@ -368,7 +368,7 @@ TEST_CASE("the folders of the process") {
         write_file(root + "/in/feed.xml", "<x/>");
         write_file(root + "/outside.xml", "<x/>");
         REQUIRE(symlink("../outside.xml", (root + "/in/link.xml").c_str()) == 0);
-        FileDescriptor folder = open_start_folder(root + "/in", "the feed input folder", false);
+        FileDescriptor folder = open_start_folder(root + "/in", "the feed input folder");
         FileDescriptor file;
         CHECK(open_file_beneath(folder.value, "feed.xml", file) == FolderOpen::OK);
         for (const char *name : {"../outside.xml", "link.xml", "missing.xml"}) {
@@ -381,10 +381,10 @@ TEST_CASE("the folders of the process") {
     }
     SUBCASE("a store directory is made only beneath the store") {
         std::string root = temporary_directory();
-        FileDescriptor store = open_start_folder(root, "the store", true);
-        CHECK(open_store_directory(store.value, "feeds/a/b", true).has_value());
-        CHECK_THROWS_AS((void)open_store_directory(store.value, "../escape", true), Refusal);
-        CHECK_THROWS_AS((void)open_store_directory(store.value, "/tmp", true), Refusal);
+        FileDescriptor store = open_start_store(root);
+        CHECK(make_store_directory(store.value, "feeds/a/b").value >= 0);
+        CHECK_THROWS_AS((void)make_store_directory(store.value, "../escape"), Refusal);
+        CHECK_THROWS_AS((void)make_store_directory(store.value, "/tmp"), Refusal);
         write_new_store_file(store.value, {.name = "file.txt", .bytes = "bytes"});
         CHECK_EQ(read_store_file(store.value, "file.txt", 100).value_or(""), "bytes");
         CHECK_FALSE(read_store_file(store.value, "../file.txt", 100).has_value());
@@ -392,8 +392,8 @@ TEST_CASE("the folders of the process") {
     SUBCASE("a store that other users can write is a start error") {
         std::string root = temporary_directory();
         REQUIRE(chmod(root.c_str(), 0777) == 0);
-        CHECK_THROWS_AS((void)open_start_folder(root, "the store", true), StartError);
-        CHECK_THROWS_AS((void)open_start_folder(root + "/missing", "the store", true), StartError);
+        CHECK_THROWS_AS((void)open_start_store(root), StartError);
+        CHECK_THROWS_AS((void)open_start_store(root + "/missing"), StartError);
     }
 }
 

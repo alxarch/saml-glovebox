@@ -44,8 +44,7 @@ namespace json {
 
 // ---- The refusals ----
 
-// The refusal "invalid_params" with a detail word and a message.
-Refusal invalid_params(ErrorDetail detail, std::string message);
+// Each one is an `invalid_params` (refusal.hpp) with its detail word.
 // A member that the object does not have, or has two times. The text of the request is
 // not in the message.
 Refusal unknown_parameter();

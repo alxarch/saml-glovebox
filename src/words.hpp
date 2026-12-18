@@ -126,9 +126,6 @@ enum class RsaPadding {
     PSS,   // RSASSA-PSS with MGF1 and a salt length that is the length of the digest
 };
 
-// The word of a padding in the settings: "pkcs1" or "pss".
-std::string_view rsa_padding_text(RsaPadding padding);
-
 // The padding of a word, or nothing if the text is not "pkcs1" or "pss".
 std::optional<RsaPadding> rsa_padding_from_text(std::string_view text);
 
@@ -528,9 +525,6 @@ std::string_view error_rule_text(ErrorRule rule);
 
 // The stable detail word in data.detail.
 std::string_view error_detail_text(ErrorDetail detail);
-
-// The detail of a word, or nothing if the word is not a known detail.
-std::optional<ErrorDetail> error_detail_from_text(std::string_view text);
 
 // Two values of SAML that the code names. The lists of these values are open: a message can
 // have a value that is not here, so they are text and not an enum.

@@ -522,7 +522,20 @@ Command parse_command(const std::vector<std::string> &arguments) {
             return PrintHelp{.command = std::nullopt};
         }
         return PrintHelp{.command = definition_of_words(rest).name};
-    default:
+    // The commands with settings returned above.
+    case CommandName::SP_JSONRPC:
+    case CommandName::SP_CHECK:
+    case CommandName::SP_SELF_TEST:
+    case CommandName::IDP_JSONRPC:
+    case CommandName::IDP_CHECK:
+    case CommandName::IDP_SELF_TEST:
+    case CommandName::PEERS_JSONRPC:
+    case CommandName::PEERS_CHECK:
+    case CommandName::FEED_JSONRPC:
+    case CommandName::FEED_CHECK:
+    case CommandName::PUBLISH_JSONRPC:
+    case CommandName::PUBLISH_CHECK:
+    case CommandName::PUBLISH_SELF_TEST:
         break;
     }
     throw std::logic_error("a CommandName with no parser");
@@ -538,7 +551,10 @@ static std::string usage_text(const CommandDefinition &definition) {
     }
     if (definition.settings_mode.has_value()) {
         std::string required = required_settings_usage(definition.settings_mode.value());
-        text += (required.empty() ? "" : " " + required) + " [OPTION VALUE ...]";
+        if (!required.empty()) {
+            text += " " + required;
+        }
+        text += " [OPTION VALUE ...]";
     }
     for (const OptionDefinition &option : definition.options) {
         const std::string value = option.value.empty() ? "" : " " + option.value;
@@ -605,8 +621,7 @@ std::string help_text(std::optional<CommandName> command) {
     for (const CommandDefinition &definition : shown) {
         text += "\n" + details_text(definition);
         if (definition.settings_mode.has_value() &&
-            std::find(modes.begin(), modes.end(), definition.settings_mode.value()) ==
-                modes.end()) {
+            !std::ranges::contains(modes, definition.settings_mode.value())) {
             modes.push_back(definition.settings_mode.value());
         }
     }

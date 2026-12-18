@@ -31,12 +31,8 @@ static std::optional<bool> optional_flag(xml::Node element, const char *name) {
     if (text.value() == "false" || text.value() == "0") {
         return false;
     }
-    throw Refusal{
-        .reason = ErrorReason::MALFORMED,
-        .detail = ErrorDetail::BOOLEAN,
-        .message =
-            std::string("the attribute ") + name + " of the metadata is not true, false, 1 or 0",
-    };
+    throw malformed_error(ErrorDetail::BOOLEAN, std::string("the attribute ") + name +
+                                                    " of the metadata is not true, false, 1 or 0");
 }
 
 // The value of an xs:boolean attribute whose absence means false.
@@ -48,11 +44,8 @@ static bool flag(xml::Node element, const char *name) {
 static std::string certificate_time_text(const ASN1_TIME *time, const std::string &what) {
     std::tm parts = {};
     if (ASN1_TIME_to_tm(time, &parts) != 1) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::CERTIFICATE,
-            .message = "a certificate of the metadata has no correct " + what,
-        };
+        throw malformed_error(ErrorDetail::CERTIFICATE,
+                              "a certificate of the metadata has no correct " + what);
     }
     std::array<char, 32> text = {};
     std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", &parts);
@@ -69,11 +62,8 @@ static Certificate read_certificate(const std::string &element_content) {
     }
     std::optional<std::string> der = decode_base64(certificate.base64);
     if (!der.has_value()) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::CERTIFICATE,
-            .message = "a certificate of the metadata is not base64 text",
-        };
+        throw malformed_error(ErrorDetail::CERTIFICATE,
+                              "a certificate of the metadata is not base64 text");
     }
     certificate.der = der.value();
 
@@ -92,11 +82,7 @@ Certificate certificate_from_der(const std::string &der) {
     const uint8_t *end = position + der.size();
     X509Certificate parsed(d2i_X509(nullptr, &position, static_cast<int64_t>(der.size())));
     if (parsed == nullptr || position != end) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::CERTIFICATE,
-            .message = "a certificate cannot be read",
-        };
+        throw malformed_error(ErrorDetail::CERTIFICATE, "a certificate cannot be read");
     }
     certificate.sha256 = sha256_hex(der);
     certificate.not_before = certificate_time_text(X509_get0_notBefore(parsed.get()), "start time");
@@ -110,11 +96,8 @@ static void read_certificates(xml::Node role_element, RoleDescriptor &role) {
         // A key with no `use` is for signatures and for encryption.
         std::string_view use = key_descriptor.attr("use").transform(trim).value_or("");
         if (use != "" && use != "signing" && use != "encryption") {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::KEY_USE,
-                .message = "a KeyDescriptor has a use that is not signing or encryption",
-            };
+            throw malformed_error(ErrorDetail::KEY_USE,
+                                  "a KeyDescriptor has a use that is not signing or encryption");
         }
         bool for_signing = use == "" || use == "signing";
         bool for_encryption = use == "" || use == "encryption";
@@ -173,19 +156,12 @@ static std::optional<SpType> read_sp_type(xml::Node parent, const std::string &w
     for (xml::Node extensions : parent.children(xml::MD.Extensions)) {
         for (xml::Node element : extensions.children(xml::EIDAS.SPType)) {
             if (result.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::EIDAS,
-                    .message = "the " + where + " has two eidas:SPType elements",
-                };
+                throw malformed_error(ErrorDetail::EIDAS,
+                                      "the " + where + " has two eidas:SPType elements");
             }
             result = sp_type_from_text(trim(element.expect_text()));
             if (!result.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::EIDAS,
-                    .message = "eidas:SPType must be public or private",
-                };
+                throw malformed_error(ErrorDetail::EIDAS, "eidas:SPType must be public or private");
             }
         }
     }
@@ -201,33 +177,24 @@ static void read_eidas_extensions(std::optional<SpType> entity_sp_type, xml::Nod
     role.sp_type = read_sp_type(role_element, "role descriptor");
     if (entity_sp_type.has_value()) {
         if (role.sp_type.has_value() && role.sp_type != entity_sp_type) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::EIDAS,
-                .message = "the eidas:SPType of the entity descriptor and of the "
-                           "role descriptor are different",
-            };
+            throw malformed_error(ErrorDetail::EIDAS,
+                                  "the eidas:SPType of the entity descriptor and of the "
+                                  "role descriptor are different");
         }
         role.sp_type = entity_sp_type;
     }
     for (xml::Node extensions : role_element.children(xml::MD.Extensions)) {
         for (xml::Node element : extensions.children(xml::EIDAS.NodeCountry)) {
             if (role.node_country.has_value()) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::EIDAS,
-                    .message = "the role descriptor has two eidas:NodeCountry elements",
-                };
+                throw malformed_error(ErrorDetail::EIDAS,
+                                      "the role descriptor has two eidas:NodeCountry elements");
             }
             std::string country(trim(element.expect_text()));
             bool valid = country.size() == 2 && country[0] >= 'A' && country[0] <= 'Z' &&
                          country[1] >= 'A' && country[1] <= 'Z';
             if (!valid) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::EIDAS,
-                    .message = "eidas:NodeCountry is not an ISO 3166-1 alpha-2 code",
-                };
+                throw malformed_error(ErrorDetail::EIDAS,
+                                      "eidas:NodeCountry is not an ISO 3166-1 alpha-2 code");
             }
             role.node_country = country;
         }
@@ -252,11 +219,8 @@ static void read_endpoints(xml::Node role_element, const xml::Name &name, Endpoi
             .location = element.attr("Location").transform(trim).transform(copy_text).value_or(""),
         };
         if (endpoint.location.empty()) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::ENDPOINT,
-                .message = "an endpoint of the metadata has no Location",
-            };
+            throw malformed_error(ErrorDetail::ENDPOINT,
+                                  "an endpoint of the metadata has no Location");
         }
         endpoint.response_location =
             element.attr("ResponseLocation").transform(trim).transform(copy_text);
@@ -266,11 +230,9 @@ static void read_endpoints(xml::Node role_element, const xml::Name &name, Endpoi
             const std::string &text = index.value();
             if (text.empty() || text.size() > 5 ||
                 text.find_first_not_of("0123456789") != std::string::npos) {
-                throw Refusal{
-                    .reason = ErrorReason::MALFORMED,
-                    .detail = ErrorDetail::ENDPOINT,
-                    .message = "an endpoint of the metadata has an index that is not a number",
-                };
+                throw malformed_error(
+                    ErrorDetail::ENDPOINT,
+                    "an endpoint of the metadata has an index that is not a number");
             }
             endpoint.index = std::stol(text);
         }
@@ -300,21 +262,15 @@ xml::Node expect_role_element(xml::Node root, Role role) {
     case Role::SP:
         elements = saml2_role_elements(root, xml::MD.SPSSODescriptor);
         if (elements.empty()) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::NO_ROLE,
-                .message = "the entity descriptor has no SPSSODescriptor",
-            };
+            throw malformed_error(ErrorDetail::NO_ROLE,
+                                  "the entity descriptor has no SPSSODescriptor");
         }
         break;
     case Role::IDP:
         elements = saml2_role_elements(root, xml::MD.IDPSSODescriptor);
         if (elements.empty()) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::NO_ROLE,
-                .message = "the entity descriptor has no IDPSSODescriptor",
-            };
+            throw malformed_error(ErrorDetail::NO_ROLE,
+                                  "the entity descriptor has no IDPSSODescriptor");
         }
         break;
     }
@@ -323,41 +279,28 @@ xml::Node expect_role_element(xml::Node root, Role role) {
 
 RoleDescriptor read_role_descriptor(xml::Node root, std::optional<Role> role) {
     if (root.name() != xml::MD.EntityDescriptor) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::NOT_AN_ENTITY_DESCRIPTOR,
-            .message = "the document is not an md:EntityDescriptor",
-        };
+        throw malformed_error(ErrorDetail::NOT_AN_ENTITY_DESCRIPTOR,
+                              "the document is not an md:EntityDescriptor");
     }
     RoleDescriptor result;
     result.entity_id = root.attr("entityID").transform(trim).transform(copy_text).value_or("");
     if (result.entity_id.empty() || result.entity_id.size() > MAX_ENTITY_ID_BYTES) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ENTITY_ID,
-            .message = "the entity descriptor has no correct entityID",
-        };
+        throw malformed_error(ErrorDetail::ENTITY_ID,
+                              "the entity descriptor has no correct entityID");
     }
 
     size_t sp_count = saml2_role_elements(root, xml::MD.SPSSODescriptor).size();
     size_t idp_count = saml2_role_elements(root, xml::MD.IDPSSODescriptor).size();
     if (sp_count > 1 || idp_count > 1) {
-        throw Refusal{
-            .reason = ErrorReason::MALFORMED,
-            .detail = ErrorDetail::ROLE,
-            .message = "the entity descriptor has one role two times",
-        };
+        throw malformed_error(ErrorDetail::ROLE, "the entity descriptor has one role two times");
     }
 
     if (role.has_value()) {
         result.role = role.value();
     } else {
         if (sp_count + idp_count != 1) {
-            throw Refusal{
-                .reason = ErrorReason::MALFORMED,
-                .detail = ErrorDetail::ROLE,
-                .message = "the entity descriptor does not have exactly one role",
-            };
+            throw malformed_error(ErrorDetail::ROLE,
+                                  "the entity descriptor does not have exactly one role");
         }
         if (sp_count == 1) {
             result.role = Role::SP;
