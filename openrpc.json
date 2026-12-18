@@ -2502,7 +2502,42 @@
               "maximum",
               "better"
             ],
-            "description": "`Comparison`. Default: `exact`."
+            "description": "`Comparison` of a request that the process read. Default: `exact`."
+          },
+          "class_refs": {
+            "type": "array",
+            "description": "`AuthnContextClassRef` values.",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 100000
+          },
+          "decl_refs": {
+            "type": "array",
+            "description": "`AuthnContextDeclRef` values.",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "maxItems": 100000
+          }
+        }
+      },
+      "RequestedAuthnContextOptions": {
+        "type": "object",
+        "description": "`RequestedAuthnContext` of a request that the process makes.",
+        "additionalProperties": false,
+        "properties": {
+          "comparison": {
+            "type": "string",
+            "enum": [
+              "exact",
+              "minimum"
+            ],
+            "description": "`Comparison`. Default: `exact`. The words `maximum` and `better` of SAML are refused: `response.verify` has no check of a response for them."
           },
           "class_refs": {
             "type": "array",
@@ -3135,7 +3170,7 @@
             "$ref": "#/components/schemas/NameIdPolicy"
           },
           "requested_authn_context": {
-            "$ref": "#/components/schemas/RequestedAuthnContext"
+            "$ref": "#/components/schemas/RequestedAuthnContextOptions"
           },
           "scoping": {
             "$ref": "#/components/schemas/Scoping"

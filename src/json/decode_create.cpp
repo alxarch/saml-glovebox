@@ -46,9 +46,14 @@ static RequestedAuthnContext read_requested_authn_context(yyjson_val *value) {
     Members members = expect_members(value, "requested_authn_context");
     while (members.next()) {
         if (members.take("comparison")) {
+            // SAML also has `maximum` and `better`. The process has no check of a response
+            // for them (require.authn_context of response.verify), so it does not ask an
+            // identity provider for them.
             context.comparison = comparison_from_text(expect_word(members.value, members.name));
-            if (!context.comparison.has_value()) {
-                throw invalid_params(ErrorDetail::COMPARISON, "the comparison is not known");
+            if (context.comparison != Comparison::EXACT &&
+                context.comparison != Comparison::MINIMUM) {
+                throw invalid_params(ErrorDetail::COMPARISON,
+                                     "the comparison must be exact or minimum");
             }
         } else if (members.take("class_refs")) {
             context.class_refs = expect_texts(members.value, members.name, MAX_PARAM_TEXT_BYTES);
