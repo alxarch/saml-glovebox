@@ -74,6 +74,8 @@ struct Settings {
     Limits limits;
     // The requests after which the process stops. 0 is no limit.
     int64_t max_requests = 0;
+    // process.sandbox: the process restricts its system calls before the first request.
+    bool sandbox = true;
     // "" for the default directory.
     std::string metadata_dir;
     // 0 is no limit.

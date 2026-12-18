@@ -164,6 +164,16 @@ const std::vector<SettingDefinition> &setting_definitions() {
          "The requests after which the process stops with the status 0, after it writes the "
          "last response. A bound for memory that grows. 0 is no limit.",
          ROLE_MODES},
+        {"process.sandbox",
+         SettingType::BOOLEAN,
+         "true",
+         0,
+         0,
+         {},
+         "If true, the process restricts its system calls before it reads the first request "
+         "(a seccomp filter): no socket, no new process, and only the calls of the mode. The "
+         "process does not start if the kernel refuses the filter. Default: true.",
+         ROLE_MODES},
         {"metadata.dir",
          SettingType::PATH,
          "",
@@ -743,6 +753,7 @@ static void read_limits(const GivenSettings &given, Settings &settings) {
     settings.limits.encrypted_in_child = integer_in(given, "limits.encrypted_in_child");
     settings.limits.certificates = integer_in(given, "limits.certificates");
     settings.max_requests = integer_in(given, "process.max_requests");
+    settings.sandbox = value_in(given, "process.sandbox") == "true";
 }
 
 // The metadata settings and the trust decision of the metadata of the peers. The setting and

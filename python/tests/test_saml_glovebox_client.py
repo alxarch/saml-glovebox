@@ -192,6 +192,7 @@ PROCESS_INFO = {
     "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
+    "sandbox": {"system_calls": True},
     "limits": {
         "request_bytes": 1,
         "response_bytes": 2,
@@ -279,6 +280,7 @@ PEERS_PROCESS_INFO = {
     "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
+    "sandbox": {"system_calls": True},
     "limits": {
         **FIXED_LIMITS,
         "metadata_bytes": 15,
@@ -301,6 +303,7 @@ FEED_PROCESS_INFO = {
     "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
+    "sandbox": {"system_calls": True},
     "limits": {**FIXED_LIMITS, "feed_bytes": 16},
     "sources": [
         {
@@ -321,6 +324,7 @@ PUBLISH_PROCESS_INFO = {
     "version": PROCESS_VERSION,
     "interface": "1",
     "libraries": LIBRARIES,
+    "sandbox": {"system_calls": True},
     "limits": {
         **FIXED_LIMITS,
         "metadata_bytes": 15,

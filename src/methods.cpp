@@ -11,6 +11,7 @@
 #include "process.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
+#include "sandbox.hpp"
 #include "times.hpp"
 #include "verify.hpp"
 #include "version.hpp"
@@ -58,6 +59,7 @@ ProcessInfo process_info() {
         .interface = "1",
         .mode = std::string(mode_text(state.mode)),
     };
+    info.sandbox_system_calls = system_calls_restricted();
     for (const Library &library : library_versions()) {
         LibraryInfo entry = {
             .name = library.name,

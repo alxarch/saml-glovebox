@@ -143,7 +143,7 @@ The keyless peer metadata mode. `jsonrpc` serves `metadata.describe` in addition
 argument. `check` validates the settings and stops. It has no descriptor, no key
 option and no `self-test`.
 
-The mode reads `metadata.*`, `profile`, `process.max_requests` and its limits. The
+The mode reads `metadata.*`, `profile`, `process.max_requests`, `process.sandbox` and its limits. The
 metadata trust decision is necessary, as for `sp` and `idp`.
 
 ## `feed`
@@ -162,7 +162,7 @@ and `process.describe`. `check` loads the sources and opens the folders, and sto
 | `feed.input_dir` | The folder of the downloaded feed bodies, read only. Necessary |
 | `store.dir` | The content-addressed store, written. The group and other users must not write it. Necessary |
 
-The mode also reads `process.max_requests` and its limits. The process reads no clock.
+The mode also reads `process.max_requests`, `process.sandbox` and its limits. The process reads no clock.
 
 ## `publish`
 
@@ -188,7 +188,7 @@ the publisher key.
 | `mdrpi.publisher` | The publisher of the `mdrpi:PublicationInfo`. With it, each request gives `publication_id` and `creation_instant` |
 | `assets_base_url` | The `http` or `https` URL, ending with `/`, of the published logos |
 
-The mode also reads `process.max_requests` and its limits. The process reads no
+The mode also reads `process.max_requests`, `process.sandbox` and its limits. The process reads no
 clock: a request gives `now`. The signature method comes from the key type and the
 computed profiles, as for `sign-metadata`.
 
@@ -237,6 +237,7 @@ Grouped setting names and their CLI forms:
 | `profile` | none | File only. Default profile and exact peer map |
 | `limits.*` | `--limits-...` | Request and parser limits. See `SPECIFICATION.md`, section 11 |
 | `process.max_requests` | `--process-max-requests` | Stop after N requests. 0 is no limit |
+| `process.sandbox` | `--process-sandbox` | Restrict the system calls of the process before the first request. Default `true`. See `SPECIFICATION.md`, section 4.7 |
 | `metadata.dir` | `--metadata-dir` | Metadata directory |
 | `metadata.max_age_seconds` | `--metadata-max-age-seconds` | Default 3600; 0 is no limit |
 | `metadata.require_valid_until` | `--metadata-require-valid-until` | Default false |

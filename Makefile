@@ -109,7 +109,7 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/content_tests.o \
   build/testing/rpc_tests.o build/testing/mode_tests.o \
   build/testing/descriptor_test_support.o build/testing/descriptor_json_tests.o \
-  build/testing/refusal_tests.o \
+  build/testing/refusal_tests.o build/testing/sandbox_tests.o \
   build/testing/descriptor_xml_tests.o \
   build/testing/decrypt_tests.o build/testing/key_tests.o \
   build/testing/xml_test_support.o build/testing/worst_tests.o

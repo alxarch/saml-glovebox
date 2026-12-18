@@ -35,9 +35,9 @@ caller.
   directory that the application fills. The `feed` and `publish` modes write only fixed
   content-addressed paths in a store folder that they open at start. The process creates
   the default metadata directory if it is missing.
-- **Not a sandbox.** The process does not restrict itself with seccomp, Landlock or
-  namespaces. No mode needs the network, and each mode reads and writes only the folders
-  that its options name, so the deployment can add a strict sandbox.
+- **Restricts itself.** Before the first request the process puts a seccomp filter on
+  itself: no socket, no new process, and only the system calls of its mode. The filter
+  does not restrict the files that the process can read.
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 
