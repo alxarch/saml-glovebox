@@ -218,4 +218,6 @@ tests against PostgreSQL 16, 17 and 18 and the SQL replay tests.
 
 ## License
 
-The package is licensed under the [Apache License, Version 2.0](LICENSE).
+Copyright 2026 Alexandros Sigalas.
+
+The package is licensed under the [Apache License, Version 2.0](LICENSE) and [NOTICE](NOTICE).

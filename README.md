@@ -160,5 +160,8 @@ editor, CI and release instructions.
 
 ## License
 
+Copyright 2026 Alexandros Sigalas.
+
 The repository is licensed under the [Apache License, Version 2.0](LICENSE). Third-party
-components included in release binaries remain under their own licenses.
+components included in release binaries remain under their own licenses; see
+[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) and the license texts in [licenses/](licenses/).
