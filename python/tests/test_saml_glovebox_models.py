@@ -11,7 +11,14 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, RootModel
 
-from saml_glovebox.client import ERRORS, GloveboxClient
+from saml_glovebox.client import (
+    ERRORS,
+    FeedClient,
+    IdpClient,
+    PeersClient,
+    PublishClient,
+    SpClient,
+)
 from saml_glovebox.models import METHODS
 
 OPENRPC = Path(__file__).resolve().parents[2] / "openrpc.json"
@@ -191,9 +198,35 @@ CLIENT_FUNCTIONS = {
 }
 
 
-@pytest.mark.parametrize("name", sorted(set(METHOD_SCHEMAS) | {"rpc.discover"}))
-def test_each_method_has_a_client_function(name):
-    assert callable(getattr(GloveboxClient, CLIENT_FUNCTIONS[name], None)), name
+ROLE_CLIENTS = {
+    "sp": SpClient,
+    "idp": IdpClient,
+    "peers": PeersClient,
+    "feed": FeedClient,
+    "publish": PublishClient,
+}
+
+
+def test_each_mode_has_a_client():
+    # `process` is the group of the method; its other tags are the modes.
+    tags = {tag["name"] for tag in METHOD_SCHEMAS["process.describe"]["tags"]}
+    assert tags - {"process"} == set(ROLE_CLIENTS)
+
+
+@pytest.mark.parametrize("mode", ROLE_CLIENTS)
+def test_a_client_has_exactly_the_methods_of_its_mode(mode):
+    # The mode tags of openrpc.json are the mode allowlist. `rpc.discover` is in each mode.
+    allowed = {"rpc.discover"} | {
+        name
+        for name, method in METHOD_SCHEMAS.items()
+        if mode in {tag["name"] for tag in method["tags"]}
+    }
+    functions = {
+        name
+        for name in dir(ROLE_CLIENTS[mode])
+        if not name.startswith("_") and callable(getattr(ROLE_CLIENTS[mode], name))
+    }
+    assert functions == {CLIENT_FUNCTIONS[name] for name in allowed}
 
 
 def test_metadata_describe_is_in_the_file():
