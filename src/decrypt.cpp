@@ -484,6 +484,18 @@ struct EncryptedParts {
     std::vector<xml::Node> references;
 };
 
+// True if an element is in an xenc:EncryptedKey, at any depth. SAML has no encrypted key
+// in an encrypted key. The sanitizing of decrypt_element removes the ds:KeyInfo of an
+// encrypted key, so an encrypted key in that ds:KeyInfo would be gone before its turn.
+static bool in_encrypted_key(xml::Node element) {
+    for (xml::Node above = element.parent(); above != xml::MISSING; above = above.parent()) {
+        if (above.name() == xml::XENC.EncryptedKey) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Examines the elements in `parent`. Returns false if one of them is not permitted. The
 // function calls itself for each level: the depth of the document has a limit.
 static bool examine_tree(xml::Node parent, EncryptedParts &parts, profiles::Profile profile) {
@@ -496,7 +508,7 @@ static bool examine_tree(xml::Node parent, EncryptedParts &parts, profiles::Prof
         if (name == xml::XENC.EncryptedKey) {
             parts.encrypted_keys = parts.encrypted_keys + 1;
             if (parts.encrypted_keys > MAX_ENCRYPTED_KEYS ||
-                child.count(xml::XENC.EncryptionMethod) != 1) {
+                child.count(xml::XENC.EncryptionMethod) != 1 || in_encrypted_key(child)) {
                 return false;
             }
             std::optional<xml::Node> found_method =
