@@ -65,7 +65,7 @@
             "name": "result",
             "value": {
               "name": "saml-glovebox",
-              "version": "0.1.0",
+              "version": "0.2.0",
               "interface": "1",
               "limits": {
                 "request_ms": 500,
@@ -182,7 +182,7 @@
             "name": "result",
             "value": {
               "name": "saml-glovebox",
-              "version": "0.1.0",
+              "version": "0.2.0",
               "interface": "1",
               "mode": "peers",
               "libraries": {
@@ -231,7 +231,7 @@
             "name": "result",
             "value": {
               "name": "saml-glovebox",
-              "version": "0.1.0",
+              "version": "0.2.0",
               "interface": "1",
               "mode": "feed",
               "libraries": {
@@ -283,7 +283,7 @@
             "name": "result",
             "value": {
               "name": "saml-glovebox",
-              "version": "0.1.0",
+              "version": "0.2.0",
               "interface": "1",
               "mode": "publish",
               "libraries": {

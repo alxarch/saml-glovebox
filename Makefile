@@ -275,6 +275,16 @@ analyze:
 check-dependencies:
 	$(PYTHON) tools/check-dependencies.py
 
+release-version:
+	@if [ -n "$(RELEASE_VERSION)" ]; then \
+	  $(PYTHON) tools/set-version.py "$(RELEASE_VERSION)"; \
+	elif [ -n "$(RELEASE_BUMP)" ]; then \
+	  $(PYTHON) tools/set-version.py --bump "$(RELEASE_BUMP)"; \
+	else \
+	  echo "usage: make release-version RELEASE_VERSION=0.2.0 | RELEASE_BUMP=minor" >&2; \
+	  exit 2; \
+	fi
+
 # The compiler options of `lint`, one on each line. `compile-commands` gives them to an
 # editor in the dev container, with the sources of `ALL_SOURCES`.
 editor-flags:
@@ -307,4 +317,5 @@ clean:
 	rm -rf build
 
 .PHONY: all analyze check-dependencies clean compile-commands editor-flags lint lint-changed \
-  lint-fast lint-full format check unit-tests test test-integration test-sdk build profile
+  lint-fast lint-full format check unit-tests test test-integration test-sdk build profile \
+  release-version
