@@ -21,13 +21,14 @@ static std::string collapsed_text_of(const std::string &text) {
 // isDefault true are refused (descriptor-XML-09).
 static int64_t default_index(const std::vector<int64_t> &indexes,
                              const std::vector<std::optional<bool>> &defaults,
-                             const std::string &where) {
+                             const xml::Name &item) {
     std::optional<int64_t> marked_true;
     std::optional<int64_t> no_attribute;
     for (size_t i = 0; i < indexes.size(); i++) {
         if (defaults[i] == true) {
             if (marked_true.has_value()) {
-                throw xml_error("09", "two items of " + where + " have isDefault true");
+                throw xml_error("09",
+                                "two items of " + xml::clark_name(item) + " have isDefault true");
             }
             marked_true = indexes[i];
         }
@@ -263,8 +264,8 @@ static AssertionConsumerServices read_assertion_consumer_services(Children &chil
         expect_all_children_taken(children, marked.where);
         throw xml_error("16", "the md:SPSSODescriptor has no md:AssertionConsumerService");
     }
-    services.default_index = {.number =
-                                  default_index(indexes, defaults, "md:AssertionConsumerService")};
+    services.default_index = {
+        .number = default_index(indexes, defaults, xml::MD.AssertionConsumerService)};
     return services;
 }
 
@@ -286,14 +287,14 @@ static SpDescriptor read_sp_role(Children &children, const Marked &marked,
     }
     if (!consuming.services.items.empty()) {
         consuming.default_index = {.number = default_index(service_indexes, service_defaults,
-                                                           "md:AttributeConsumingService")};
+                                                           xml::MD.AttributeConsumingService)};
         sp.attribute_consuming_services = consuming;
     }
     if (!extensions.discovery_responses.empty()) {
         sp.discovery_responses = DiscoveryResponses{
             .default_index = {.number = default_index(extensions.discovery_indexes,
                                                       extensions.discovery_defaults,
-                                                      "idpdisc:DiscoveryResponse")},
+                                                      xml::IDPDISC.DiscoveryResponse)},
             .endpoints = {.items = extensions.discovery_responses},
         };
     }

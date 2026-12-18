@@ -11,13 +11,20 @@
 
 namespace xml {
 
+// A new element with the name `name`. `ns` is a declaration of the namespace of the name, or
+// nullptr if the caller sets it later. nullptr if there is no memory.
+static xmlNode *new_element(xmlDoc *document, xmlNs *ns, const Name &name) {
+    const std::string local_name(name.local_name);
+    return xmlNewDocNode(document, ns, BAD_CAST local_name.c_str(), nullptr);
+}
+
 xmlNode *ensure_extensions(xmlDoc *document) {
     Node root = root_of(document);
     std::optional<Node> existing = root.find_child(MD.Extensions);
     if (existing.has_value()) {
         return existing.value().raw;
     }
-    xmlNode *extensions = xmlNewDocNode(document, root.raw->ns, BAD_CAST "Extensions", nullptr);
+    xmlNode *extensions = new_element(document, root.raw->ns, MD.Extensions);
     if (extensions == nullptr) {
         throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
     }
@@ -81,8 +88,8 @@ void set_valid_until(xmlDoc *document, const std::string &valid_until) {
 }
 
 // A new element in the mdrpi namespace, with a declaration of the prefix "mdrpi" on it.
-static xmlNode *new_mdrpi_element(xmlDoc *document, const char *local_name) {
-    XmlNodeOwner element_owner(xmlNewDocNode(document, nullptr, BAD_CAST local_name, nullptr));
+static xmlNode *new_mdrpi_element(xmlDoc *document, const Name &name) {
+    XmlNodeOwner element_owner(new_element(document, nullptr, name));
     if (element_owner == nullptr) {
         throw internal_error(ErrorDetail::MDRPI, "libxml2 cannot make an element");
     }
@@ -120,7 +127,7 @@ std::optional<PublicationValues> add_publication(xmlDoc *document, const Publica
         removed = publication_values(own_info.value().raw);
         remove_node(own_info.value().raw);
     }
-    xmlNode *info = new_mdrpi_element(document, "PublicationInfo");
+    xmlNode *info = new_mdrpi_element(document, MDRPI.PublicationInfo);
     set_publication_attributes(info, ours);
     xmlAddChild(extensions, info);
 
@@ -141,11 +148,11 @@ std::optional<PublicationValues> add_publication(xmlDoc *document, const Publica
     if (publications.empty()) {
         return removed;
     }
-    XmlNodeOwner path_owner(new_mdrpi_element(document, "PublicationPath"));
+    XmlNodeOwner path_owner(new_mdrpi_element(document, MDRPI.PublicationPath));
     xmlNode *path = path_owner.get();
     for (const PublicationValues &values : publications) {
-        xmlNode *publication = xmlNewChild(path, path->ns, BAD_CAST "Publication", nullptr);
-        if (publication == nullptr) {
+        xmlNode *publication = new_element(document, path->ns, MDRPI.Publication);
+        if (publication == nullptr || xmlAddChild(path, publication) == nullptr) {
             throw internal_error(ErrorDetail::MDRPI, "libxml2 cannot make an element");
         }
         set_publication_attributes(publication, values);
@@ -230,7 +237,7 @@ static xmlNode *ensure_role_extensions(xmlDoc *document, Node parent) {
     if (existing.has_value()) {
         return existing.value().raw;
     }
-    xmlNode *extensions = xmlNewDocNode(document, parent.raw->ns, BAD_CAST "Extensions", nullptr);
+    xmlNode *extensions = new_element(document, parent.raw->ns, MD.Extensions);
     if (extensions == nullptr) {
         throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
     }
@@ -284,7 +291,7 @@ void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::s
                               "the entity descriptor has no SAML 2.0 role descriptor");
     }
     xmlNode *extensions = ensure_role_extensions(document, role_element.value());
-    XmlNodeOwner claim_owner(xmlNewDocNode(document, nullptr, BAD_CAST "ConformsTo", nullptr));
+    XmlNodeOwner claim_owner(new_element(document, nullptr, SG_METADATA.ConformsTo));
     if (claim_owner == nullptr) {
         throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
     }
@@ -298,7 +305,7 @@ void add_conformance_claim(xmlDoc *document, Role role, const std::vector<std::s
         throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot set the version attribute");
     }
     for (const std::string &profile : profiles) {
-        xmlNode *child = xmlNewDocNode(document, ns, BAD_CAST "Profile", nullptr);
+        xmlNode *child = new_element(document, ns, SG_METADATA.Profile);
         if (child == nullptr) {
             throw internal_error(ErrorDetail::EXTENSIONS, "libxml2 cannot make an element");
         }

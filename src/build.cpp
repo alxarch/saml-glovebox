@@ -540,14 +540,9 @@ static void add_ec_key_value(xmlNode *parent, EVP_PKEY *key) {
 
 // Removes the ds:KeyName children of a KeyInfo node: they are for the lookup during the
 // encryption, not for the message that a peer reads.
-static void remove_key_names(xmlNode *key_info) {
-    for (xmlNode *child = key_info->children; child != nullptr;) {
-        xmlNode *next = child->next;
-        if (child->type == XML_ELEMENT_NODE && xmlStrEqual(child->name, BAD_CAST "KeyName") == 1 &&
-            child->ns != nullptr && xmlStrEqual(child->ns->href, xmlSecDSigNs) == 1) {
-            xml::remove_node(child);
-        }
-        child = next;
+static void remove_key_names(xml::Node key_info) {
+    for (xml::Node key_name : key_info.children(xml::DSIG.KeyName)) {
+        xml::remove_node(key_name.raw);
     }
 }
 
@@ -665,11 +660,13 @@ static DataAlgorithm data_algorithm_of(DataEncryption algorithm) {
     return result;
 }
 
-// Puts `element` in a new SAML element with the name `wrapper_name`, in the place of the
+// Puts `element` in a new SAML element with the name `name`, in the place of the
 // element. The wrapper carries the encrypted data later.
-static void wrap_element(xmlNode *element, const char *wrapper_name) {
-    xmlNode *wrapper = xmlNewDocNode(element->doc, xml::namespace_in_scope(element, xml::NS_SAML),
-                                     BAD_CAST wrapper_name, nullptr);
+static void wrap_element(xmlNode *element, const xml::Name &name) {
+    const std::string local_name(name.local_name);
+    xmlNode *wrapper =
+        xmlNewDocNode(element->doc, xml::namespace_in_scope(element, name.namespace_uri),
+                      BAD_CAST local_name.c_str(), nullptr);
     if (wrapper == nullptr || xmlAddPrevSibling(element, wrapper) == nullptr) {
         throw internal_error(ErrorDetail::OUT_OF_MEMORY, "no memory for the message");
     }
@@ -798,14 +795,14 @@ static void remove_agreement_names(xmlNode *encrypted_key) {
     for (const xml::Name &name : {xml::XENC.OriginatorKeyInfo, xml::XENC.RecipientKeyInfo}) {
         std::optional<xml::Node> party = agreement.value().find_one_child(name);
         if (party.has_value()) {
-            remove_key_names(party.value().raw);
+            remove_key_names(party.value());
         }
     }
 }
 
 void encrypt_element(const EncryptElement &input) {
     const DataAlgorithm algorithm = data_algorithm_of(input.data_algorithm);
-    wrap_element(input.element, input.wrapper_name);
+    wrap_element(input.element, input.wrapper);
     // After the wrapper has its namespace: the encryption releases the element and its
     // declarations, so no node outside the element can use them.
     declare_namespaces_in_scope(input.element);

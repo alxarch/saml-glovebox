@@ -31,7 +31,7 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
     bool entity_attributes = false;
     for (xml::Node child : marked.parts.elements) {
         xml::Name name = child.name();
-        std::string where = display_name(name);
+        std::string where = xml::clark_name(name);
         if (name == xml::MDRPI.RegistrationInfo && !registration) {
             registration = true;
             Marked info = marked_parts(child);
@@ -47,8 +47,8 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             std::vector<LocalizedUrl> policies;
             for (xml::Node policy : info.parts.elements) {
                 if (policy.name() != xml::MDRPI.RegistrationPolicy) {
-                    throw xml_error("01", "mdrpi:RegistrationInfo has the element " +
-                                              display_name(policy.name()));
+                    throw xml_error("01", "the element " + info.where + " has the element " +
+                                              xml::clark_name(policy.name()));
                 }
                 policies.push_back(localized_url(policy));
             }
@@ -74,8 +74,8 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             }
             for (xml::Node item : attributes.parts.elements) {
                 if (item.name() != xml::SAML.Attribute) {
-                    throw xml_error("01", "mdattr:EntityAttributes has the element " +
-                                              display_name(item.name()));
+                    throw xml_error("01", "the element " + attributes.where + " has the element " +
+                                              xml::clark_name(item.name()));
                 }
                 common.entity_attributes.push_back(read_attribute(item));
             }
@@ -112,7 +112,8 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
                 throw xml_error("01", "an element of algorithm support has a child element");
             }
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "md:Extensions of the entity has the element " + where +
+            throw xml_error("10", "the element " + marked.where +
+                                      " of the entity has the element " + where +
                                       ", which the descriptor has no type for at that place");
         } else {
             common.entity_extensions.push_back(read_extension_element_1(child, count));
@@ -180,11 +181,9 @@ static Contact read_contact(xml::Node element) {
 // True for a role descriptor of SAML metadata, of each type.
 static bool is_role_descriptor(const xml::Name &name) {
     return name == xml::MD.SPSSODescriptor || name == xml::MD.IDPSSODescriptor ||
-           (name.namespace_uri == xml::NS_METADATA &&
-            (name.local_name == "AuthnAuthorityDescriptor" ||
-             name.local_name == "AttributeAuthorityDescriptor" ||
-             name.local_name == "PDPDescriptor" || name.local_name == "RoleDescriptor" ||
-             name.local_name == "AffiliationDescriptor"));
+           name == xml::MD.AuthnAuthorityDescriptor ||
+           name == xml::MD.AttributeAuthorityDescriptor || name == xml::MD.PDPDescriptor ||
+           name == xml::MD.RoleDescriptor || name == xml::MD.AffiliationDescriptor;
 }
 
 // The descriptor must agree with the schema and with the rules with a code

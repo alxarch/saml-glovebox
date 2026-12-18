@@ -21,47 +21,10 @@ DescriptorError xml_error(const std::string &number, const std::string &message)
     return error;
 }
 
-std::string name_text(const xml::Name &name) {
-    if (name.namespace_uri.empty()) {
-        return std::string(name.local_name);
-    }
-    return "{" + std::string(name.namespace_uri) + "}" + std::string(name.local_name);
-}
-
-// The prefixes of the namespaces in the specifications, for display_name.
-struct NamespacePrefix {
-    std::string_view uri;
-    std::string_view prefix;
-};
-
-static constexpr NamespacePrefix NAMESPACE_PREFIXES[] = {
-    {.uri = xml::NS_SAML, .prefix = "saml"},     {.uri = xml::NS_SAMLP, .prefix = "samlp"},
-    {.uri = xml::NS_METADATA, .prefix = "md"},   {.uri = xml::NS_DSIG, .prefix = "ds"},
-    {.uri = xml::NS_DSIG11, .prefix = "dsig11"}, {.uri = xml::NS_XENC, .prefix = "xenc"},
-    {.uri = xml::NS_XENC11, .prefix = "xenc11"}, {.uri = xml::NS_XSI, .prefix = "xsi"},
-    {.uri = xml::NS_XML, .prefix = "xml"},       {.uri = xml::NS_SHIBMD, .prefix = "shibmd"},
-    {.uri = xml::NS_EIDAS, .prefix = "eidas"},   {.uri = xml::NS_ALG, .prefix = "alg"},
-    {.uri = xml::NS_MDRPI, .prefix = "mdrpi"},   {.uri = xml::NS_MDUI, .prefix = "mdui"},
-    {.uri = xml::NS_MDATTR, .prefix = "mdattr"}, {.uri = xml::NS_IDPDISC, .prefix = "idpdisc"},
-    {.uri = xml::NS_XS, .prefix = "xs"},
-};
-
-std::string display_name(const xml::Name &name) {
-    if (name.namespace_uri.empty()) {
-        return std::string(name.local_name);
-    }
-    for (const NamespacePrefix &entry : NAMESPACE_PREFIXES) {
-        if (entry.uri == name.namespace_uri) {
-            return std::string(entry.prefix) + ":" + std::string(name.local_name);
-        }
-    }
-    return name_text(name);
-}
-
 XmlPath::XmlPath(xml::Node element) : previous(current_path) {
     std::vector<std::string> names;
     for (xml::Node node = element; node.exists(); node = node.parent()) {
-        names.push_back(name_text(node.name()));
+        names.push_back(xml::clark_name(node.name()));
     }
     current_path.clear();
     for (std::vector<std::string>::reverse_iterator it = names.rbegin(); it != names.rend(); ++it) {
@@ -84,7 +47,7 @@ Marked marked_parts(xml::Node element) {
     Marked marked = {
         .element = element,
         .parts = xml::element_parts(element),
-        .where = display_name(element.name()),
+        .where = xml::clark_name(element.name()),
         .path = std::make_shared<XmlPath>(element),
     };
     marked.used.assign(marked.parts.attributes.size(), false);
@@ -112,8 +75,8 @@ std::optional<std::string> take(Marked &marked, const xml::Name &name) {
 std::string take_necessary(Marked &marked, const xml::Name &name) {
     std::optional<std::string> value = take(marked, name);
     if (!value.has_value()) {
-        throw xml_error("16",
-                        "the element " + marked.where + " has no attribute " + display_name(name));
+        throw xml_error("16", "the element " + marked.where + " has no attribute " +
+                                  xml::clark_name(name));
     }
     return value.value();
 }
@@ -125,11 +88,11 @@ void expect_all_taken(const Marked &marked) {
         }
         const xml::Name &name = marked.parts.attributes[i].name;
         if (name.namespace_uri == xml::NS_XML) {
-            throw xml_error("08", "the element " + marked.where + " has the attribute xml:" +
-                                      std::string(name.local_name) + ", which it cannot have");
+            throw xml_error("08", "the element " + marked.where + " has the attribute " +
+                                      xml::clark_name(name) + ", which it cannot have");
         }
         throw xml_error("01", "the element " + marked.where + " has the attribute " +
-                                  display_name(name) + ", which the descriptor cannot hold");
+                                  xml::clark_name(name) + ", which the descriptor cannot hold");
     }
 }
 
@@ -157,7 +120,7 @@ std::string only_text(const Marked &marked) {
 // ---- The values of attributes and elements ----
 
 // A text that the reader examines, and the name of its place for a message: an attribute
-// and its element ("index of md:AssertionConsumerService"), or an element ("md:Company").
+// and its element ("index of {urn:...:metadata}AssertionConsumerService"), or an element.
 struct PlacedText {
     std::string text;
     std::string where;
@@ -165,7 +128,7 @@ struct PlacedText {
 
 static PlacedText necessary_attribute(Marked &marked, const xml::Name &name) {
     std::string text = take_necessary(marked, name);
-    return {.text = text, .where = display_name(name) + " of " + marked.where};
+    return {.text = text, .where = xml::clark_name(name) + " of " + marked.where};
 }
 
 static std::optional<PlacedText> optional_attribute(Marked &marked, const xml::Name &name) {
@@ -173,7 +136,7 @@ static std::optional<PlacedText> optional_attribute(Marked &marked, const xml::N
     if (!text.has_value()) {
         return std::nullopt;
     }
-    return PlacedText{.text = text.value(), .where = display_name(name) + " of " + marked.where};
+    return PlacedText{.text = text.value(), .where = xml::clark_name(name) + " of " + marked.where};
 }
 
 static PlacedText element_text(const Marked &marked) {
@@ -314,7 +277,7 @@ xml::Node take_child(Children &children) {
 void expect_all_children_taken(const Children &children, const std::string &where) {
     if (children.next < children.elements.size()) {
         throw xml_error("01", "the element " + where + " has the child " +
-                                  display_name(children.elements[children.next].name()) +
+                                  xml::clark_name(children.elements[children.next].name()) +
                                   ", which the descriptor cannot hold at its place");
     }
 }
@@ -384,7 +347,7 @@ static std::vector<DescriptorAttributeValue> attribute_values(const Marked &mark
     for (xml::Node child : marked.parts.elements) {
         if (child.name() != xml::SAML.AttributeValue) {
             throw xml_error("01", "the element " + marked.where + " has the child " +
-                                      display_name(child.name()) +
+                                      xml::clark_name(child.name()) +
                                       ", which the descriptor cannot hold");
         }
         values.push_back(attribute_value(child));

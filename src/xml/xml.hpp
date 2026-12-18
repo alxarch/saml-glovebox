@@ -134,8 +134,6 @@ struct Node {
     // The name of the element: `if (child.name() == SAML.Assertion)`. Two empty texts for
     // no element, which is equal to no name of xml_names.hpp. The texts are in the document.
     Name name() const;
-    // The local name as a std::string, for a message or a result.
-    std::string local_name() const;
     Node parent() const;
 
     // The child elements for a `for` loop, in document order: all, or those with a name.

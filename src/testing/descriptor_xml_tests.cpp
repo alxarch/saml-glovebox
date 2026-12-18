@@ -439,27 +439,32 @@ TEST_CASE("descriptor XML errors name the attribute or the element of the value"
          .attribute = "index",
          .value = "x",
          .code = "descriptor-XML-07",
-         .message = "the value of index of md:AssertionConsumerService is not a number"},
+         .message =
+             "the value of index of {urn:oasis:names:tc:SAML:2.0:metadata}AssertionConsumerService "
+             "is not a number"},
         {.name = "boolean",
          .xpath = "//md:SPSSODescriptor",
          .attribute = "WantAssertionsSigned",
          .value = "yes",
          .code = "descriptor-XML-07",
-         .message = "the value of WantAssertionsSigned of md:SPSSODescriptor is not true, false, "
+         .message = "the value of WantAssertionsSigned of "
+                    "{urn:oasis:names:tc:SAML:2.0:metadata}SPSSODescriptor is not true, false, "
                     "1 or 0"},
         {.name = "time",
          .xpath = "/md:EntityDescriptor",
          .attribute = "validUntil",
          .value = "tomorrow",
          .code = "descriptor-XML-07",
-         .message = "the time of validUntil of md:EntityDescriptor does not have the form "
+         .message = "the time of validUntil of "
+                    "{urn:oasis:names:tc:SAML:2.0:metadata}EntityDescriptor does not have the form "
                     "2026-12-06T10:00:00Z"},
         {.name = "collapsed",
          .xpath = "/md:EntityDescriptor",
          .attribute = "entityID",
          .value = " ",
          .code = "descriptor-XML-06",
-         .message = "the value of entityID of md:EntityDescriptor is empty"},
+         .message = "the value of entityID of "
+                    "{urn:oasis:names:tc:SAML:2.0:metadata}EntityDescriptor is empty"},
     };
     for (const Row &row : rows) {
         CAPTURE(row.name);
@@ -493,7 +498,8 @@ TEST_CASE("descriptor XML errors name the attribute or the element of the value"
                        {profiles::WEB_SSO});
     } catch (const DescriptorError &error) {
         refused = true;
-        CHECK_EQ(error.problem.message, "the value of md:NameIDFormat is empty");
+        CHECK_EQ(error.problem.message,
+                 "the value of {urn:oasis:names:tc:SAML:2.0:metadata}NameIDFormat is empty");
     }
     CHECK(refused);
 }

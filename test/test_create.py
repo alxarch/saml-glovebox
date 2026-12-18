@@ -283,7 +283,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         self.assertEqual(verified["result"]["signed_request"]["id"], result["id"])
         self.assertEqual(
             [item["element"] for item in verified["result"]["signatures"]],
-            ["AuthnRequest"],
+            [saml.AUTHN_REQUEST_NAME],
         )
 
     def test_ec_key(self):
@@ -1104,7 +1104,7 @@ class ResponseCreateTest(IdpTestCase):
         self.assertNotIn("unsigned", content)
         self.assertEqual(
             sorted(item["element"] for item in content["signatures"]),
-            ["Assertion", "Response"],
+            [saml.ASSERTION_NAME, saml.RESPONSE_NAME],
         )
         assertion = content["assertions"][0]
         self.assertEqual(
@@ -1166,8 +1166,8 @@ class ResponseCreateTest(IdpTestCase):
 
     def test_what_is_signed(self):
         for setting, names in [
-            ("both", ["Assertion", "Response"]),
-            ("assertions", ["Assertion"]),
+            ("both", [saml.ASSERTION_NAME, saml.RESPONSE_NAME]),
+            ("assertions", [saml.ASSERTION_NAME]),
         ]:
             result = self.result(
                 {"assertions": [ASSERTION]},
@@ -1496,7 +1496,7 @@ class ResponseCreateTest(IdpTestCase):
         self.assertIn("result", verified, verified)
         self.assertEqual(
             [item["element"] for item in verified["result"]["signatures"]],
-            ["Response"],
+            [saml.RESPONSE_NAME],
         )
         self.assertEqual(verified["result"]["signed_response"]["status"], status)
         self.assertEqual(verified["result"]["assertions"], [])

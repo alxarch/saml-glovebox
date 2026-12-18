@@ -84,15 +84,6 @@ struct CommonParts {
 // The error of a code of the reader: "01" is descriptor-XML-01.
 DescriptorError xml_error(const std::string &number, const std::string &message);
 
-// The text that names an element in the XML path of an error:
-// "{urn:oasis:names:tc:SAML:2.0:metadata}KeyDescriptor".
-std::string name_text(const xml::Name &name);
-
-// The text that names an element or an attribute in a message, with the prefix that the
-// specifications use: "md:KeyDescriptor", "index". A namespace with no such prefix gives
-// the form of name_text.
-std::string display_name(const xml::Name &name);
-
 // ---- The parts of one element ----
 
 // The parts of an element. Throws descriptor-XML-14 for a processing instruction, and

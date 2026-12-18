@@ -325,7 +325,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed message verification") {
     CHECK(result.root_signed);
     CHECK(result.removed.empty());
     const VerifiedSignature &signature = single_signature(result);
-    CHECK_EQ(signature.element, "Response");
+    CHECK_EQ(signature.element, xml::clark_name(xml::SAMLP.Response));
     CHECK_EQ(signature.id, "_r1");
     CHECK_EQ(signature.algorithm, SignatureMethod::RSA_SHA256);
     CHECK(signature.digest.has_value());
@@ -346,7 +346,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed message verification") {
         verify_post_message(encoded_assertion, response_expectation());
     CHECK(!assertion_result.root_signed);
     const VerifiedSignature &assertion_signature = single_signature(assertion_result);
-    CHECK_EQ(assertion_signature.element, "Assertion");
+    CHECK_EQ(assertion_signature.element, xml::clark_name(xml::SAML.Assertion));
     CHECK_EQ(assertion_signature.id, "_a1");
     const xml::Node signed_assertion_node = single_top_assertion(assertion_result);
     CHECK(has_verified_signature(assertion_result, signed_assertion_node));
@@ -553,10 +553,10 @@ TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
         verify_post_message(encode_base64(assertion_only), response_expectation());
     CHECK_EQ(assertion_result.issuer, idp_entity_id);
 
-    Expectation expected{.root_names = {"Response"}, .expected_issuer = idp_entity_id};
+    Expectation expected{.root_names = {xml::SAMLP.Response}, .expected_issuer = idp_entity_id};
     VerifiedMessage expected_result = verify_post_message(encode_base64(signed_response), expected);
     CHECK_EQ(expected_result.issuer, idp_entity_id);
-    Expectation other{.root_names = {"Response"},
+    Expectation other{.root_names = {xml::SAMLP.Response},
                       .expected_issuer = "https://other.example.org/idp"};
     expect_verify_refused(encode_base64(signed_response), other, CODE_ISSUER, "not_expected");
 
@@ -630,7 +630,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
         verify_post_message(encode_base64(unsigned_assertion), response_expectation());
     CHECK(top_assertions(none).empty());
     const RemovedElement &none_removed = single_removed(none);
-    CHECK_EQ(none_removed.name, "Assertion");
+    CHECK_EQ(none_removed.name, xml::clark_name(xml::SAML.Assertion));
     CHECK_EQ(none_removed.id, "_a1");
     CHECK_EQ(none_removed.reason, SignatureReason::NOT_SIGNED);
 
@@ -671,7 +671,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
     VerifiedMessage bad_advice =
         verify_post_message(encode_base64(signed_assertion_bad_advice), response_expectation());
     const RemovedElement &bad_advice_removed = single_removed(bad_advice);
-    CHECK_EQ(bad_advice_removed.name, "Assertion");
+    CHECK_EQ(bad_advice_removed.name, xml::clark_name(xml::SAML.Assertion));
     CHECK_EQ(bad_advice_removed.id, "_advice");
     CHECK_EQ(bad_advice_removed.reason, SignatureReason::NOT_VERIFIED);
     const xml::Node bad_advice_assertion = single_top_assertion(bad_advice);
@@ -782,7 +782,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
             encode_base64(response_wrong_signature_namespace), response_expectation());
         CHECK(top_assertions(wrong_namespace).empty());
         const RemovedElement &removed = single_removed(wrong_namespace);
-        CHECK_EQ(removed.name, "Assertion");
+        CHECK_EQ(removed.name, xml::clark_name(xml::SAML.Assertion));
         CHECK_EQ(removed.id, "_a1");
         CHECK_EQ(removed.reason, SignatureReason::NOT_SIGNED);
     }

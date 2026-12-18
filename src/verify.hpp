@@ -23,8 +23,9 @@ std::string status_code(xml::Node root);
 // signature of its own, or has no signature of its own.
 struct VerifiedMessage {
     xml::Doc document;
-    // The local name of the root element, for example "Response".
-    std::string root_name;
+    // The name of the root element, for example SAMLP.Response: one of the names of the
+    // Expectation, so it stays valid when the document changes.
+    xml::Name root_name;
     std::string issuer;
     // The profile of the issuer, selected from the settings by the issuer entity ID.
     profiles::Profile profile = profiles::WEB_SSO;
@@ -58,9 +59,9 @@ enum class EncryptedElementPolicy : uint8_t {
 
 // What the caller of verify_message expects.
 struct Expectation {
-    // The local names that the root element can have, in the SAML protocol namespace: for
-    // example "Response", or "LogoutRequest" and "LogoutResponse".
-    std::vector<std::string> root_names;
+    // The names that the root element can have, for example SAMLP.Response. Each is a
+    // constant of xml/names.hpp.
+    std::vector<xml::Name> root_names;
     // The issuer that the message must have, or "" for each issuer.
     std::string expected_issuer;
     // The effective signature policy of the message.
@@ -78,7 +79,7 @@ struct Expectation {
     // What a logout method expects of a message: the root `root_name`, from `issuer` ("" for
     // each issuer). A logout message always needs a signature: of the XML, or of the query
     // string. The body is in methods.cpp.
-    static Expectation for_logout(const std::string &root_name, const std::string &issuer);
+    static Expectation for_logout(const xml::Name &root_name, const std::string &issuer);
 };
 
 // The policy and the data of one verification: the limits, the profiles of the peers, the

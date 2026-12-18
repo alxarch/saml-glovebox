@@ -783,7 +783,7 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
         for (xml::Node assertion : xml::root_of(document.get()).children(xml::SAML.Assertion)) {
             encrypt_element({
                 .element = assertion.raw,
-                .wrapper_name = "EncryptedAssertion",
+                .wrapper = xml::SAML.EncryptedAssertion,
                 .certificate = encryption_certificate,
                 .data_algorithm = context.response_encryption_algorithm,
                 .key_transport = transport,
