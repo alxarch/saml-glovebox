@@ -1,18 +1,23 @@
-// The agnostic publication methods: feed.verify in the metadata mode and descriptor.sign
-// in the publish mode. SPECIFICATION.md, section 13.5.
+// The publication methods: feed.verify in the feed mode and descriptor.sign in the publish
+// mode. SPECIFICATION.md, section 13.5. Each mode fixes its context at start: the feed
+// sources and the folders of feed, the publisher key, the store and the publisher policy of
+// publish. A request names one item of work.
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "algorithms.hpp"
 #include "descriptor.hpp"
+#include "keys.hpp"
+#include "limits.hpp"
 
-// The trust decision of one feed source, from the request.
 struct EntityFacts;
 
+// The trust decision of one feed source, from the setting feed.sources.
 struct PublicationTrust {
     bool signature = true;
     std::vector<Certificate> certificates;
@@ -21,12 +26,36 @@ struct PublicationTrust {
     bool require_valid_until = true;
 };
 
+// The context of feed.verify: fixed at the start of the feed mode.
+struct FeedContext {
+    // The feed sources, by exact URL.
+    const std::map<std::string, PublicationTrust> &sources;
+    // The open input folder (read only) and the open store.
+    int32_t input_dir = -1;
+    int32_t store = -1;
+    Limits limits;
+};
+
+// The context of descriptor.sign: fixed at the start of the publish mode.
+struct PublishContext {
+    const PrivateKey &key;
+    const Certificate &certificate;
+    // The open store.
+    int32_t store = -1;
+    Limits limits;
+    // The publisher of the MDRPI publication. Nothing: no publication.
+    std::optional<std::string> mdrpi_publisher;
+    // The start of each changed logo URL. Nothing: no logo changes.
+    std::optional<std::string> assets_base_url;
+    int64_t max_validity_seconds = 0;
+};
+
 struct FeedVerifyParams {
     int64_t version = 1;
-    std::string input;
-    std::string out_dir;
+    // The exact URL of a source of feed.sources.
     std::string url;
-    PublicationTrust trust;
+    // The relative name of the feed body beneath the input folder.
+    std::string input;
 };
 
 struct FeedVerifyResult {
@@ -59,16 +88,36 @@ struct PublishedLogo {
 
 struct DescriptorSignParams {
     int64_t version = 1;
-    std::string input;
-    std::string out_dir;
+    // The feed bundle in the store, by content address: feeds/<body_sha256>/<verify_key>.
+    std::string body_sha256;
+    std::string verify_key;
+    // The descriptor of the bundle: descriptors/<descriptor_sha256>.xml.
+    std::string descriptor_sha256;
     std::string now_text;
     int64_t now = 0;
-    std::string max_valid_until_text;
-    int64_t max_valid_until = 0;
-    SignatureMethod signature_method = SignatureMethod::RSA_SHA256;
-    std::optional<MdrpiParams> mdrpi;
-    std::optional<PublicationInfoParams> feed_publication;
+    // The MDRPI values of the release. Both are present only if the process has the setting
+    // mdrpi.publisher.
+    std::optional<std::string> publication_id;
+    std::optional<std::string> creation_instant;
+};
+
+// The signing inputs of descriptor.sign: sign_inputs_key is the SHA-256 of their canonical
+// JSON (SPECIFICATION.md, section 13.5.2).
+struct SignInputs {
     std::optional<std::string> assets_base_url;
+    std::string certificate_sha256;
+    std::string descriptor_sha256;
+    // The publication of the root of the feed, from verified.json of the bundle.
+    std::optional<PublicationInfoParams> feed_publication;
+    std::optional<MdrpiParams> mdrpi;
+    SignatureMethod signature_method = SignatureMethod::RSA_SHA256;
+    std::string valid_until;
+};
+
+// What descriptor.sign reads from verified.json of a feed bundle.
+struct VerifiedBundle {
+    std::string body_sha256;
+    std::optional<PublicationInfoParams> publication;
 };
 
 struct DescriptorSignResult {
@@ -82,5 +131,6 @@ struct DescriptorSignResult {
     std::string result_sha256;
 };
 
-FeedVerifyResult feed_verify_method(const FeedVerifyParams &params);
-DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params);
+FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedContext &context);
+DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
+                                            const PublishContext &context);

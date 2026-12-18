@@ -1,8 +1,11 @@
-// What the process knows after its start, for all requests: the settings, the local entity
-// and the metadata directory. SPECIFICATION.md, section 13.
+// What the process knows after its start, for all requests: the mode, the settings, and the
+// context of the mode: the local entity and the metadata folder (sp, idp), the metadata
+// folder (peers), the feed sources and the folders (feed), or the publisher key and the store
+// (publish). SPECIFICATION.md, sections 4.1 and 13.
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -11,6 +14,7 @@
 #include "descriptor.hpp"
 #include "keys.hpp"
 #include "mode.hpp"
+#include "publication.hpp"
 #include "settings.hpp"
 
 // A descriptor of descriptor_model.hpp. Only local_descriptor() names it here, so a file
@@ -24,8 +28,8 @@ struct SigningContext;
 struct CreationContext;
 
 struct ProcessState {
-    // The mode of this process. LEGACY is the internal context of the C++ tests.
-    Mode mode = Mode::LEGACY;
+    // The mode of this process.
+    Mode mode = Mode::SP;
     Settings settings;
     // The local entity, as the XML of the descriptor has it, with has_key on each
     // certificate. The requests use this view.
@@ -45,29 +49,33 @@ struct ProcessState {
     // The key managers for the keys that can decrypt a message. They belong to this process
     // state and are not shared by another state.
     DecryptionKeys decryption;
+    // The feed sources of the feed mode, by exact URL, with their certificates.
+    std::map<std::string, PublicationTrust> feed_sources;
+    // The input folder of the feed mode, and the store of the feed and publish modes:
+    // opened at start, and each file access of a request is beneath them.
+    std::string feed_input_dir;
+    FileDescriptor feed_input_directory;
+    std::string store_dir;
+    FileDescriptor store_directory;
     // The publisher key and certificate of the publish mode.
     std::optional<PrivateKey> publisher_key;
     std::optional<Certificate> publisher_certificate;
 };
 
-// Does all the work of the start with the settings of the command line: reads the
-// descriptor and the keys, pairs the keys with the certificates, and prepares the metadata
-// directory. Throws StartError if something is not correct. After this call,
-// process_state() gives the result. A mode with a role refuses a descriptor of another
-// role.
-void start_process(const Settings &settings, Mode mode = Mode::LEGACY);
+// Does all the work of the start of `mode` with the settings of the command line. sp and idp
+// read the descriptor and the keys, pair the keys with the certificates, and
+// prepare the metadata folder; peers prepares the metadata folder; feed reads the
+// certificates of the feed sources and opens the input folder and the store; publish reads
+// the publisher key and certificate and opens the store. Throws StartError if something is
+// not correct. After this call, process_state() gives the result. A mode with a role refuses
+// a descriptor of another role.
+void start_process(const Settings &settings, Mode mode);
 
-// Starts the keyless metadata mode with its settings and metadata directory.
-void start_metadata_process(const Settings &settings);
+// The context of feed.verify in the started feed mode.
+FeedContext make_feed_context();
 
-// The publisher key and certificate files of the publish mode.
-struct PublisherPaths {
-    std::filesystem::path key;
-    std::filesystem::path certificate;
-};
-
-// Starts the publisher mode with the publisher key and its certificate.
-void start_publish_process(const PublisherPaths &paths);
+// The context of descriptor.sign in the started publish mode.
+PublishContext make_publish_context();
 
 // The publisher key and certificate of the publish mode.
 const PrivateKey &publisher_key();
@@ -79,10 +87,6 @@ const ProcessState &process_state();
 // The descriptor of the local entity that start_process read, with each certificate inline
 // (resolve_descriptor). The file that uses it includes descriptor_model.hpp.
 const SamlDescriptor &local_descriptor();
-
-// Throws the Refusal "unsupported" if the local entity does not have the role `role`. A
-// method that is for one role calls it first.
-void expect_role(Role role);
 
 // The metadata policy of the started process with the time `now`. The caller captures the
 // time once for a request and gives the policy to the metadata and verification layers.

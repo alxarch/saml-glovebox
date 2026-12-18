@@ -340,7 +340,7 @@ void prepare_signature_environment() {
 
 void start_signature_fixture() {
     prepare_signature_environment();
-    start_process(fixture_settings());
+    start_process(fixture_settings(), Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id_fixture()),
                idp_metadata_fixture());
 }

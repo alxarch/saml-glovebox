@@ -73,14 +73,19 @@ void prepare_descriptor(xmlDoc *document, const std::string &valid_until) {
         remove_node(signature);
     }
     xmlUnsetProp(root.raw, BAD_CAST "cacheDuration");
-    if (xmlSetProp(root.raw, BAD_CAST "validUntil", BAD_CAST valid_until.c_str()) == nullptr) {
+    set_valid_until(document, valid_until);
+    remove_comments(document->children);
+}
+
+void set_valid_until(xmlDoc *document, const std::string &valid_until) {
+    if (xmlSetProp(root_of(document).raw, BAD_CAST "validUntil", BAD_CAST valid_until.c_str()) ==
+        nullptr) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
             .detail = ErrorDetail::VALID_UNTIL,
             .message = "libxml2 cannot set validUntil",
         };
     }
-    remove_comments(document->children);
 }
 
 // A new element in the mdrpi namespace, with a declaration of the prefix "mdrpi" on it.

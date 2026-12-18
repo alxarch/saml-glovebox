@@ -41,10 +41,11 @@ std::string encode_descriptor_sign_sidecar(const std::string &signed_sha256,
                                            const EntityFacts &facts,
                                            const std::vector<PublishedLogo> &logos);
 
+// The body hash and the root publication of verified.json of a feed bundle. Throws an
+// internal error if the file does not have the form that feed.verify writes.
+VerifiedBundle decode_verified_bundle(const std::string &text);
+
 std::string canonical_verify_key(const std::string &url, const PublicationTrust &trust);
-std::string canonical_sign_inputs(const DescriptorSignParams &params,
-                                  const std::string &descriptor_sha256,
-                                  const std::string &certificate_sha256,
-                                  const std::string &valid_until);
+std::string canonical_sign_inputs(const SignInputs &inputs);
 
 } // namespace json

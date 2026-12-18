@@ -40,19 +40,26 @@ from saml_glovebox.models import (
     AuthnRequestOptions,
     DecodedAuthnRequest,
     DescriptorIdpEidas,
+    DescriptorSignResult,
     DescriptorSpEidas,
     EncodedRedirectMessage,
     ExtensionName,
+    FeedProcessInfo,
+    FeedVerifyResult,
+    IdpProcessInfo,
     MetadataDescription,
     NameId,
     NameIdPolicy,
+    PeersProcessInfo,
     PostMessage,
     ProcessInfo,
+    PublishProcessInfo,
     RedirectMessage,
     ReplayContract,
     ReplayEntry,
     SelfMetadata,
     SolicitedRequirement,
+    SpProcessInfo,
     Status,
     UnsolicitedRequirement,
     VerifiedLogoutRequest,
@@ -164,16 +171,20 @@ ENCODED = {
     "query": "SAMLRequest=x",
 }
 
+LIBRARIES = {"libxml2": "2.15.4", "xmlsec": "1.3.13", "openssl": "4.1.1"}
+
 PROCESS_INFO = {
     "name": "saml-glovebox",
     "mode": "sp",
     "version": "0.1.0",
     "interface": "1",
+    "libraries": LIBRARIES,
     "limits": {
         "request_ms": 500,
         "request_bytes": 1,
         "response_bytes": 2,
         "message_bytes": 3,
+        "metadata_bytes": 15,
         "elements": 4,
         "attributes": 5,
         "namespaces": 6,
@@ -202,11 +213,6 @@ PROCESS_INFO = {
     "profile": {"default": "web_sso", "peers": {}, "rules": {"web_sso": []}},
     "policy": {
         "verification": {"signature": "descriptor"},
-        "response": {
-            "signing": "both",
-            "encryption": "if_supported",
-            "encryption_algorithm": "aes256-gcm",
-        },
         "decryption": {"signed_only": False},
         "checks": {
             "allow_unsolicited": False,
@@ -226,6 +232,123 @@ PROCESS_INFO = {
         "function_version": 1,
     },
     "methods": ["process.describe"],
+}
+
+IDP_PROCESS_INFO = {
+    **PROCESS_INFO,
+    "mode": "idp",
+    "entity": {**PROCESS_INFO["entity"], "role": "idp"},
+    "policy": {
+        "response": {
+            "signing": "both",
+            "encryption": "if_supported",
+            "encryption_algorithm": "aes256-gcm",
+        },
+        "decryption": {"signed_only": False},
+        "checks": {
+            "enforce_destination_when_signed": True,
+            "clock_skew_seconds": 60,
+            "max_message_age_seconds": 300,
+        },
+    },
+}
+
+FIXED_LIMITS = {
+    "request_ms": 500,
+    "request_bytes": 1,
+    "response_bytes": 2,
+    "namespace_uri_bytes": 7,
+    "namespace_prefix_bytes": 8,
+    "inclusive_prefixes": 9,
+}
+
+PEERS_PROCESS_INFO = {
+    "name": "saml-glovebox",
+    "mode": "peers",
+    "version": "0.1.0",
+    "interface": "1",
+    "libraries": LIBRARIES,
+    "limits": {
+        **FIXED_LIMITS,
+        "metadata_bytes": 15,
+        "elements": 4,
+        "attributes": 5,
+        "namespaces": 6,
+        "certificates": 13,
+    },
+    "metadata_dir": "/m",
+    "metadata_max_age_seconds": 3600,
+    "metadata_trust": "signed",
+    "metadata_trust_certificates": 1,
+    "profile": {"default": "web_sso", "peers": {}, "rules": {"web_sso": []}},
+    "methods": ["rpc.discover", "process.describe", "metadata.describe"],
+}
+
+FEED_PROCESS_INFO = {
+    "name": "saml-glovebox",
+    "mode": "feed",
+    "version": "0.1.0",
+    "interface": "1",
+    "libraries": LIBRARIES,
+    "limits": {**FIXED_LIMITS, "feed_bytes": 16},
+    "sources": [
+        {
+            "url": "https://feed.example.org/feed.xml",
+            "mode": "signature",
+            "certificate_sha256": ["b" * 64],
+            "require_valid_until": True,
+        }
+    ],
+    "input_dir": "/in",
+    "store_dir": "/cas",
+    "methods": ["rpc.discover", "process.describe", "feed.verify"],
+}
+
+PUBLISH_PROCESS_INFO = {
+    "name": "saml-glovebox",
+    "mode": "publish",
+    "version": "0.1.0",
+    "interface": "1",
+    "libraries": LIBRARIES,
+    "limits": {
+        **FIXED_LIMITS,
+        "metadata_bytes": 15,
+        "elements": 4,
+        "attributes": 5,
+        "namespaces": 6,
+    },
+    "publisher": {
+        "sha256": "c" * 64,
+        "certificate": "MIIC",
+        "not_after": "2030-01-01T00:00:00Z",
+        "has_key": True,
+    },
+    "store_dir": "/cas",
+    "mdrpi_publisher": "https://mdq.example.org/",
+    "max_validity_seconds": 345600,
+    "methods": ["rpc.discover", "process.describe", "descriptor.sign"],
+}
+
+FEED_VERIFY_RESULT = {
+    "version": 1,
+    "body_sha256": "0" * 64,
+    "verify_key": "1" * 64,
+    "out": "feeds/" + "0" * 64 + "/" + "1" * 64,
+    "descriptor_count": 2,
+    "descriptors_sha256": "2" * 64,
+    "verified_sha256": "3" * 64,
+    "feed_valid_until": "2026-12-13T12:00:00Z",
+}
+
+DESCRIPTOR_SIGN_RESULT = {
+    "version": 1,
+    "descriptor_sha256": "4" * 64,
+    "certificate_sha256": "5" * 64,
+    "sign_inputs_key": "6" * 64,
+    "out": "signatures/" + "4" * 64 + "/" + "6" * 64,
+    "signed_sha256": "7" * 64,
+    "valid_until": "2026-12-13T12:00:00Z",
+    "result_sha256": "8" * 64,
 }
 
 DESCRIPTION = {
@@ -349,6 +472,69 @@ POST = PostMessage(binding="post", encoded="PHI=")
 
 CALLS = [
     ("get_process_info", {}, "process.describe", None, PROCESS_INFO, ProcessInfo),
+    ("get_process_info", {}, "process.describe", None, IDP_PROCESS_INFO, ProcessInfo),
+    ("get_process_info", {}, "process.describe", None, PEERS_PROCESS_INFO, ProcessInfo),
+    ("get_process_info", {}, "process.describe", None, FEED_PROCESS_INFO, ProcessInfo),
+    (
+        "get_process_info",
+        {},
+        "process.describe",
+        None,
+        PUBLISH_PROCESS_INFO,
+        ProcessInfo,
+    ),
+    (
+        "verify_feed",
+        {"version": 1, "url": "https://feed.example.org/feed.xml", "input": "a.xml"},
+        "feed.verify",
+        {"version": 1, "url": "https://feed.example.org/feed.xml", "input": "a.xml"},
+        FEED_VERIFY_RESULT,
+        FeedVerifyResult,
+    ),
+    (
+        "sign_descriptor",
+        {
+            "version": 1,
+            "body_sha256": "0" * 64,
+            "verify_key": "1" * 64,
+            "descriptor_sha256": "4" * 64,
+            "now": "2026-12-09T12:00:00Z",
+        },
+        "descriptor.sign",
+        {
+            "version": 1,
+            "body_sha256": "0" * 64,
+            "verify_key": "1" * 64,
+            "descriptor_sha256": "4" * 64,
+            "now": "2026-12-09T12:00:00Z",
+        },
+        DESCRIPTOR_SIGN_RESULT,
+        DescriptorSignResult,
+    ),
+    (
+        "sign_descriptor",
+        {
+            "version": 1,
+            "body_sha256": "0" * 64,
+            "verify_key": "1" * 64,
+            "descriptor_sha256": "4" * 64,
+            "now": "2026-12-09T12:00:00Z",
+            "publication_id": "release-1",
+            "creation_instant": "2026-12-09T12:00:00Z",
+        },
+        "descriptor.sign",
+        {
+            "version": 1,
+            "body_sha256": "0" * 64,
+            "verify_key": "1" * 64,
+            "descriptor_sha256": "4" * 64,
+            "now": "2026-12-09T12:00:00Z",
+            "publication_id": "release-1",
+            "creation_instant": "2026-12-09T12:00:00Z",
+        },
+        DESCRIPTOR_SIGN_RESULT,
+        DescriptorSignResult,
+    ),
     ("discover_rpc", {}, "rpc.discover", None, {"openrpc": "1.3.2"}, dict),
     (
         "get_self_metadata",
@@ -780,7 +966,77 @@ def test_verify_logout_request_requires_the_issuer():
 
 def test_extra_limits_are_kept():
     client, _ = client_with(PROCESS_INFO)
-    assert client.get_process_info().limits.model_extra == {"other_limit": 14}
+    assert client.get_process_info().root.limits.model_extra == {"other_limit": 14}
+
+
+@pytest.mark.parametrize(
+    ("result", "shape", "absent"),
+    [
+        (PROCESS_INFO, SpProcessInfo, ["sources", "publisher", "store_dir"]),
+        (IDP_PROCESS_INFO, IdpProcessInfo, ["sources", "publisher", "store_dir"]),
+        (PEERS_PROCESS_INFO, PeersProcessInfo, ["entity", "policy", "replay"]),
+        (FEED_PROCESS_INFO, FeedProcessInfo, ["entity", "metadata_dir", "profile"]),
+        (
+            PUBLISH_PROCESS_INFO,
+            PublishProcessInfo,
+            ["entity", "metadata_dir", "sources"],
+        ),
+    ],
+)
+def test_process_info_has_one_shape_for_each_mode(result, shape, absent):
+    client, _ = client_with(result)
+    info = client.get_process_info().root
+    assert isinstance(info, shape)
+    assert info.mode == result["mode"]
+    for member in absent:
+        assert not hasattr(info, member)
+
+
+def test_process_info_refuses_the_policy_of_the_other_side():
+    # The idp mode has no response.verify: its policy has no verification and no checks
+    # of a response. The sp mode builds no response: its policy has no response member.
+    sp_policy = PROCESS_INFO["policy"]
+    idp_policy = IDP_PROCESS_INFO["policy"]
+    for result in [
+        {
+            **IDP_PROCESS_INFO,
+            "policy": {**idp_policy, "verification": sp_policy["verification"]},
+        },
+        {**IDP_PROCESS_INFO, "policy": {**idp_policy, "checks": sp_policy["checks"]}},
+        {**PROCESS_INFO, "policy": {**sp_policy, "response": idp_policy["response"]}},
+    ]:
+        client, _ = client_with(result)
+        with pytest.raises(UnexpectedResult):
+            client.get_process_info()
+
+
+def test_process_info_refuses_the_members_of_another_mode():
+    client, _ = client_with({**FEED_PROCESS_INFO, "entity": PROCESS_INFO["entity"]})
+    with pytest.raises(UnexpectedResult):
+        client.get_process_info()
+    client, _ = client_with({**PROCESS_INFO, "mode": "feed"})
+    with pytest.raises(UnexpectedResult):
+        client.get_process_info()
+
+
+def test_feed_verify_has_no_trust_parameters():
+    client, _ = client_with(FEED_VERIFY_RESULT)
+    with pytest.raises(TypeError):
+        client.verify_feed(
+            version=1,
+            url="https://feed.example.org/feed.xml",
+            input="a.xml",
+            source={"url": "https://feed.example.org/feed.xml"},
+        )
+    with pytest.raises(TypeError):
+        client.sign_descriptor(
+            version=1,
+            body_sha256="0" * 64,
+            verify_key="1" * 64,
+            descriptor_sha256="4" * 64,
+            now="2026-12-09T12:00:00Z",
+            signature_method="rsa-sha256",
+        )
 
 
 @pytest.mark.parametrize(
@@ -1039,7 +1295,7 @@ def real_client(tmp_path):
 def test_real_process_info(real_client, caplog):
     client, transport, metadata_dir = real_client
     caplog.set_level(logging.DEBUG, logger="saml-glovebox.test.real")
-    info = client.get_process_info()
+    info = client.get_process_info().root
     assert info.name == "saml-glovebox"
     assert info.entity.entity_id == "https://sp.example.org/sp"
     assert info.entity.role == "sp"

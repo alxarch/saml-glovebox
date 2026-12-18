@@ -24,14 +24,16 @@ obligations.
 - **Memory-safe.** All the C and C++ code, also the libraries, is compiled with
   [Fil-C](https://fil-c.org/). A memory error stops the process.
 - **No network.** No mode opens a socket. The `sp` and `idp` modes read peer metadata from
-  a directory that the application fills. The `metadata` and `publish` modes write only
-  fixed content-addressed paths under `out_dir`. The process creates the default metadata
+  a directory that the application fills. The `feed` and `publish` modes write only
+  fixed content-addressed paths in a store folder that they open at start. The process creates the default metadata
   directory if it is missing.
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 
-It has four fixed role modes: `sp` and `idp` for local entities, `metadata` for keyless
-peer metadata and feed verification, and `publish` for descriptor signing. The required
+It has five fixed role modes: `sp` and `idp` for local entities, `peers` for keyless
+peer metadata, `feed` for keyless feed verification, and `publish` for descriptor
+signing. Each mode has one secret, at most one source of trust anchors and its own
+settings; a request carries one item of work. The required
 subcommand selects `jsonrpc` or an offline operation. [openrpc.json](openrpc.json)
 describes each method, and [python/](python/README.md) has a typed Python client.
 [DEVELOPMENT.md](DEVELOPMENT.md) has the build instructions. The `docker build --output
@@ -64,8 +66,10 @@ private keys of the certificates in it, from a key directory (`--active-keys`, a
 `--retired-keys` for keys that only decrypt). Each key file is named
 `spki-sha256-<SHA-256 of its public key>.pem`. It refuses to start if a key and the
 descriptor do not agree. Each setting is an option, and `--settings FILE` can give the same
-settings as JSON ([settings.schema.json](settings.schema.json)). The `metadata` and
-`publish` modes take their own options and no descriptor.
+settings as JSON ([settings.schema.json](settings.schema.json)); the file names its mode,
+as in `{"mode": "sp"}`. The `peers`, `feed`
+and `publish` modes take only the settings of their own column and no descriptor: a
+setting of another mode stops the start.
 
 The metadata trust decision is explicit. `--metadata-trust signed` with one or more
 `--metadata-trust-certificate` files checks every peer document against those

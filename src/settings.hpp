@@ -1,10 +1,12 @@
 // The settings of the process. SPECIFICATION.md, section 13.3.
 //
 // Most settings are command line options, and a JSON file (--settings FILE) can give the
-// same settings. The `profile` setting is an object that only the file can give. One table,
-// setting_definitions(), defines each setting. The options, the file and the help come from
-// that table. settings.schema.json, the JSON Schema of the file, states the same settings,
-// and a test compares the schema and the table.
+// same settings. The `profile` and `feed.sources` settings are objects that only the file
+// can give. One table, setting_definitions(), defines each setting and the role modes that
+// use it. The options, the file, the help and process.describe come from that table: a mode
+// refuses a setting that its column does not have. A settings file names its mode in the
+// field `mode`. settings.schema.json, the JSON Schema of the file, has one branch for each
+// mode with the settings of its column, and a test compares the schema and the table.
 #pragma once
 
 #include <cstdint>
@@ -12,7 +14,10 @@
 #include <string>
 #include <vector>
 
+#include <map>
+
 #include "limits.hpp"
+#include "mode.hpp"
 #include "profiles/profiles.hpp"
 #include "words.hpp"
 
@@ -22,7 +27,9 @@ enum class SettingType {
     CHOICE,    // One of `choices`.
     PATH,      // The path of a file or a directory.
     PATH_LIST, // Paths. The option can be given more than one time.
+    TEXT,      // A text that is not empty.
     PROFILE,   // The profile object of the settings file. It has no command line option.
+    SOURCES,   // The feed source map of the settings file. It has no command line option.
 };
 
 struct SettingDefinition {
@@ -36,10 +43,27 @@ struct SettingDefinition {
     int64_t maximum;
     std::vector<std::string> choices;
     std::string description;
+    // The role modes that use the setting: the column of the mode. Each other mode refuses
+    // the setting at start, and its help does not name it.
+    std::vector<Mode> modes;
 };
 
 // The table of all settings.
 const std::vector<SettingDefinition> &setting_definitions();
+
+// True if the column of `mode` in the table has the setting at `path`.
+bool mode_uses_setting(Mode mode, const std::string &path);
+
+// The trust decision of one feed source of the setting feed.sources: the pinned
+// certificates that sign the root of a feed of the source, or the trust of the operator.
+struct FeedSourceSetting {
+    // True: the root of the feed must have a signature of one of `certificates`.
+    // False ("configured"): the operator vouches for the source, and no signature is read.
+    bool signature = true;
+    // The paths of the PEM certificate files, one certificate in each.
+    std::vector<std::string> certificates;
+    bool require_valid_until = true;
+};
 
 // The values of all settings, after the defaults, the file and the options.
 struct Settings {
@@ -86,28 +110,39 @@ struct Settings {
     // Nothing: the descriptor decides. RESPONSE or ASSERTIONS: a stricter policy than that
     // of the descriptor.
     std::optional<SignaturePolicy> verification_signature_policy;
-    // The paths of the settings that the options or the file gave. The start uses this list
-    // to refuse a setting for the other role.
+    // The feed sources of the feed mode, by exact URL.
+    std::map<std::string, FeedSourceSetting> feed_sources;
+    // The folder of the feed bodies that feed.verify reads, and the store that feed.verify
+    // writes and descriptor.sign reads and writes.
+    std::string feed_input_dir;
+    std::string store_dir;
+    // The publisher key and certificate of the publish mode.
+    std::string publisher_key;
+    std::string publisher_certificate;
+    // The publisher policy of the publish mode. Nothing: descriptor.sign adds no MDRPI
+    // publication, or changes no logo.
+    std::optional<std::string> mdrpi_publisher;
+    std::optional<std::string> assets_base_url;
+    // The longest validity of a signed descriptor, from the `now` of the request.
+    int64_t publish_max_validity_seconds = 0;
+    // The paths of the settings that the options or the file gave.
     std::vector<std::string> given_settings;
 };
 
-// Reads the settings from the command line options (without the name of the program) and
-// from the file of --settings. An option overrides the file. Throws StartError for an
-// option or a field that is not known, a value of a wrong type, and a value out of range.
-Settings read_settings(const std::vector<std::string> &options);
+// Reads the settings of `mode` from the command line options (without the name of the
+// program) and from the file of --settings. An option overrides the file. Throws StartError
+// for an option or a field that is not known, a setting that the column of the mode does not
+// have, a value of a wrong type, a value out of range, and a necessary setting of the mode
+// that is missing.
+Settings read_settings(Mode mode, const std::vector<std::string> &options);
 
-// The settings of the metadata mode: the same parser. Throws StartError for a setting that
-// the mode does not use (metadata_mode_uses_setting), also the descriptor and the keys.
-Settings read_metadata_settings(const std::vector<std::string> &options);
-
-// True if the keyless metadata mode uses the setting at `path`: the limits,
-// process.max_requests, the metadata settings and the profile. The mode has no local entity,
-// so it has no descriptor, key, checks, signature, response or decryption setting.
-bool metadata_mode_uses_setting(const std::string &path);
+// The usage of the necessary settings of a mode, for the usage line of the help:
+// "--descriptor FILE --active-keys DIR".
+std::string required_settings_usage(Mode mode);
 
 // The options of the help of the commands with settings: --settings, and one entry for each
-// setting. With `metadata_mode`, only the settings of metadata_mode_uses_setting.
-std::string settings_help_text(bool metadata_mode);
+// setting of the column of `mode`. Nothing: each setting, with the modes that use it.
+std::string settings_help_text(std::optional<Mode> mode);
 
 // The JSON Schema of the settings file: the bytes of settings.schema.json.
 std::string settings_schema_text();

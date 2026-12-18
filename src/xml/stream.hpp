@@ -9,7 +9,6 @@
 #pragma once
 
 #include <cstdint>
-#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +25,10 @@ struct StreamLimits {
     int64_t max_bytes = 0;
     int64_t max_tags = 0;
     int64_t max_equals = 0;
+    // The bytes of the URI and of the prefix of one namespace declaration: the settings
+    // limits.namespace_uri_bytes and limits.namespace_prefix_bytes.
+    int64_t namespace_uri_bytes = 0;
+    int64_t namespace_prefix_bytes = 0;
 };
 
 // The state of one read of a file: the counts, the last bytes and the SHA-256. The read
@@ -53,14 +56,14 @@ struct FeedDocument {
     std::string sha256;
 };
 
-// Parses the file at `path` to a document, with the read function and the parser options of
+// Parses the open file `file` to a document, with the read function and the parser options of
 // a feed: those of section 6.3, a dictionary, and XML_PARSE_COMPACT. The dictionary is the
 // parser's own and is freed with the document. Then examines the tree: at most
 // MAX_ELEMENT_DEPTH levels, MAX_ELEMENT_ATTRIBUTES attributes on an element, attribute values
 // that are one text, and namespace declarations in the limits of section 11. Throws a
 // Refusal ("limit" or "malformed") if a rule is broken, and an internal error if the file
 // cannot be read.
-FeedDocument parse_feed(const std::filesystem::path &path, const StreamLimits &limits);
+FeedDocument parse_feed(FileDescriptor file, const StreamLimits &limits);
 
 // The values of an mdrpi:PublicationInfo element.
 struct PublicationValues {
@@ -109,8 +112,8 @@ struct FeedReader {
     std::optional<PublicationValues> root_publication;
 };
 
-// A reader of the file at `path`, with the read function and the limits of a feed.
-FeedReader open_feed_reader(const std::filesystem::path &path, const StreamLimits &limits);
+// A reader of the open file `file`, with the read function and the limits of a feed.
+FeedReader open_feed_reader(FileDescriptor file, const StreamLimits &limits);
 
 // The next md:EntityDescriptor of the feed, or nothing at the end. Throws a Refusal if the
 // file breaks a limit or is not XML.
@@ -119,10 +122,5 @@ std::optional<FeedEntity> next_entity(FeedReader &reader);
 // Reads the bytes after the end of the document with the same counts, and returns the
 // SHA-256 of all the bytes of the file. Throws a Refusal if a limit is broken.
 std::string finish_feed_reader(FeedReader &reader);
-
-// The value of the attribute `name` (with no namespace) of the root element of the file at
-// `path`. The reader of libxml2 reads the file only to the root element. Nothing if the file
-// cannot be read, is not XML, or the root has no such attribute.
-std::optional<std::string> read_root_attribute(const std::filesystem::path &path, const char *name);
 
 } // namespace xml

@@ -21,8 +21,17 @@ process:
 - Each JSON-RPC request has one time limit. The caller stops a process that goes over the
   limit.
 - No mode uses the network.
-- The `sp` and `idp` JSON-RPC modes write no file. The `metadata` and `publish` JSON-RPC
-  modes write only fixed content-addressed paths under `out_dir`.
+- Each mode reads and writes only the folders and files of its context (section 4.1.1):
+  - `sp` and `idp` read their descriptor, their keys and the peer metadata folder. They
+    write no file; if the settings name no metadata folder, the start makes the default
+    folder `saml-glovebox-UID/metadata` in the temporary directory (section 9.1).
+  - `peers` reads the peer metadata folder, with the same default folder, and writes no
+    file.
+  - `feed` reads the certificates of its feed sources and the feed input folder, and
+    writes only fixed content-addressed paths in the store.
+  - `publish` reads the publisher key and certificate and the store, and writes only fixed
+    content-addressed paths in the store.
+  - `feed` and `publish` make no metadata folder and read no peer metadata.
 - The result is data that a signature covers, as JSON. The caller cannot read a value that
   no signature covers and think that it is verified. The result of `response.verify` has
   only signed data. The result of `authn_request.decode` has a signed or an unsigned shape,
@@ -36,7 +45,12 @@ process:
 | Message | One SAML protocol message: `Response`, `AuthnRequest`, `LogoutRequest` or `LogoutResponse` |
 | Peer | The entity that sent a message, or that gets a message |
 | Local entity | The one entity that an `sp` or `idp` process serves, in one role. Its metadata document, the descriptor, tells the process its entity ID, endpoints and certificates |
-| Role mode | One of `sp`, `idp`, `metadata` or `publish`. The mode fixes the process context and the method allowlist |
+| Role mode | One of `sp`, `idp`, `peers`, `feed` or `publish`. The mode fixes the process context, its one secret, its one source of trust anchors, its slice of the settings and the method allowlist (section 4.1.1) |
+| Process context | What the process fixes at start and a request cannot change: the policy, the trust anchors, the identity and the folders that the process may touch |
+| Folder | A directory that the process opens at start and holds open. A request names an entry inside a folder by a relative name, never by an absolute path, and the process opens it beneath the folder (`openat2` with `RESOLVE_BENEATH`) |
+| Store | The content-addressed folder of the `feed` and `publish` modes: the feed bundles and the signature bundles (section 13.5) |
+| Online mode | `sp`, `idp` and `peers`: the process reads the system clock |
+| Batch mode | `feed` and `publish`: the process reads no clock, and a request gives the time where a method needs one |
 | Descriptor | The JSON description of the local entity in its role (section 13.1): the configuration of the process. Its XML is the metadata that the operator publishes to peers and federations |
 | Settings | The limits and policies that the descriptor does not have. Each one is a command line option, and an optional JSON file can give them |
 | Root | The root element of a message |
@@ -89,12 +103,15 @@ saml-glovebox idp check --descriptor FILE --active-keys DIR --metadata-trust sig
 saml-glovebox idp self-test --descriptor FILE --active-keys DIR --metadata-trust signed|source ...
 saml-glovebox idp sign-metadata --descriptor FILE --signing-key FILE
                      --valid-until TIME [--now TIME]
-saml-glovebox metadata jsonrpc [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox metadata check [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox publish jsonrpc --publisher-key FILE --certificate FILE
-saml-glovebox publish check --publisher-key FILE --certificate FILE
-saml-glovebox publish self-test --publisher-key FILE --certificate FILE
-saml-glovebox schema openrpc|settings|descriptor|metadata-methods|publish-methods
+saml-glovebox peers jsonrpc --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox peers check --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox feed jsonrpc --settings FILE [--SETTING VALUE ...]
+saml-glovebox feed check --settings FILE [--SETTING VALUE ...]
+saml-glovebox publish jsonrpc --publisher-key FILE --publisher-certificate FILE --store-dir DIR
+                     --publish-max-validity-seconds NUMBER [--SETTING VALUE ...]
+saml-glovebox publish check --publisher-key FILE --publisher-certificate FILE ...
+saml-glovebox publish self-test --publisher-key FILE --publisher-certificate FILE ...
+saml-glovebox schema openrpc|settings|descriptor|feed-methods|publish-methods
 saml-glovebox sql migrations [--format sql|json]
 saml-glovebox sql schema-version
 saml-glovebox version
@@ -118,12 +135,19 @@ The command line is a list of commands, and each command has its own words and o
   and keys. The descriptor role must agree with the mode. `check` validates the context and
   stops. `self-test` also runs the known-answer signature check. `sign-metadata` signs the
   local descriptor and writes XML to stdout.
-- **Keyless and publisher modes.** `metadata` has no descriptor and no private key option.
-  It takes only the settings that it uses: `limits`, `process.max_requests`, `metadata` and
-  `profile`. Any other setting, from an option or from the settings file, is a start error,
-  and its help lists only these settings. `metadata check` validates its settings and stops. `publish` takes only the publisher key
-  and certificate. `publish check` validates them and `publish self-test` also signs and
-  verifies a fixed document.
+- **Keyless and publisher modes.** `peers` and `feed` have no private key. `peers` has
+  the peer metadata folder, its trust and the profiles. `feed` has the feed sources with
+  their pinned certificates (the setting `feed.sources`, only in the settings file), the
+  feed input folder and the store. `publish` has the publisher key and certificate, the
+  store and the publisher policy. `check` validates the context of the mode and stops;
+  `publish self-test` also signs and verifies a fixed document.
+- **Each mode has its own settings.** Each setting of the table of the settings (section
+  13.3) has a column: the modes that use it. A setting of another mode, from an option or
+  from the settings file, is a start error ("the setting X is not for the Y mode"). The
+  help of a mode lists only the settings of its column; `saml-glovebox help` gives the
+  modes of each setting. The settings file names its mode, `settings.schema.json` has one
+  branch for each mode with the settings of its column, and `process.describe` gives only
+  the context of the mode.
 - **One table.** One table in the code has the words, the argument and the options of each
   command. The parser and the help use that table, so the help cannot be different from what
   the parser accepts. The options of the commands that use settings come from the table of
@@ -144,12 +168,53 @@ Each `jsonrpc` process has one fixed context:
 | --- | --- | --- |
 | `sp` | Local SP descriptor, SP keys, settings, metadata directory | `rpc.discover`, `process.describe`, `response.verify`, `authn_request.create`, all four logout methods, `metadata.describe`, `metadata.sign` when configured |
 | `idp` | Local IdP descriptor, IdP keys, settings, metadata directory | `rpc.discover`, `process.describe`, `authn_request.decode`, `response.create`, all four logout methods, `metadata.describe`, `metadata.sign` when configured |
-| `metadata` | Metadata directory, trust settings and limits. No local entity key | `rpc.discover`, `process.describe`, `metadata.describe`, `feed.verify` |
-| `publish` | Publisher key and certificate | `rpc.discover`, `process.describe`, `descriptor.sign` |
+| `peers` | Peer metadata folder, its trust, the profiles and the limits. No key | `rpc.discover`, `process.describe`, `metadata.describe` |
+| `feed` | The feed sources by URL with their pinned certificates and `require_valid_until`, the feed input folder (read only), the store (write) and the limits. No key, no clock | `rpc.discover`, `process.describe`, `feed.verify` |
+| `publish` | Publisher key and certificate, the store (read and write), the publisher policy (`mdrpi.publisher`, `assets_base_url`, `publish.max_validity_seconds`) and the limits. No clock | `rpc.discover`, `process.describe`, `descriptor.sign` |
 
-In `metadata` mode, `metadata.describe` requires the explicit `role` argument because the
-mode has no local entity role. The other role modes report `mode` in `process.describe`; the
-`entity` member is present only for `sp` and `idp`.
+In `peers` mode, `metadata.describe` requires the explicit `role` argument because the
+mode has no local entity role. `process.describe` has one shape for each mode, tagged by
+`mode`, with only the context of the mode and no member that the mode does not use:
+
+| Mode | Members besides `name`, `version`, `interface`, `libraries`, `limits` and `methods` |
+| --- | --- |
+| `sp` | `entity`, the peer metadata (`metadata_dir`, `metadata_max_age_seconds`, `metadata_trust`, `metadata_trust_certificates`), `policy` with `verification`, `decryption` and the `checks` of `response.verify` and of the other incoming messages, `replay`, `profile` |
+| `idp` | `entity`, the peer metadata, `policy` with `response`, `decryption` and the `checks` of the incoming requests (`enforce_destination_when_signed`, `clock_skew_seconds`, `max_message_age_seconds`), `replay`, `profile` |
+| `peers` | The peer metadata, `profile` |
+| `feed` | `sources`, `input_dir`, `store_dir` |
+| `publish` | `publisher`, `store_dir`, `mdrpi_publisher` and `assets_base_url` when set, `max_validity_seconds` |
+
+`limits` has `request_ms`, `request_bytes`, `response_bytes`, the limits of the documents
+that the methods of the mode read (`message_bytes` and `metadata_bytes` for `sp` and `idp`,
+`metadata_bytes` for `peers` and `publish`, `feed_bytes` for `feed`), and the limits
+settings of the column of the mode. `methods` comes from the mode table. The OpenRPC
+result schema has one shape for each mode, and the Python `ProcessInfo` is the same tagged
+union.
+
+#### 4.1.1 The three rules of the role modes
+
+1. **A request carries one item of work.** The policy, the trust anchors, the identity and
+   the folders that the process may touch are the process context, fixed at start. A
+   request cannot name a trust anchor, a key, a policy value or a folder. `feed.verify`
+   names a feed source by its URL, and the settings give its trust; `descriptor.sign` gives
+   the time of the run and the values of one release, and the settings give the policy.
+2. **Every file access goes through a folder opened at start.** The process opens each
+   folder of its mode at start (the metadata folder, the feed input folder, the store) and
+   holds it open. A request names an entry inside a folder by a relative name with no
+   empty, `.` or `..` component; the process opens it with `openat2` and
+   `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`, so a symbolic link that leaves the folder is
+   refused. A request never gives an absolute path. The store refuses a folder that the
+   group or other users can write.
+3. **Each mode has one secret, at most one source of trust anchors, and its own slice of
+   the settings.** `sp` and `idp` have the keys of the local entity and the peer metadata
+   trust; `peers` has no secret and the peer metadata trust; `feed` has no secret and the
+   pinned certificates of the feed sources; `publish` has the publisher key and no trust
+   anchor. The column of the table of the settings gives the slice.
+
+**Time.** The online modes (`sp`, `idp`, `peers`) read the system clock. The batch modes
+(`feed`, `publish`) read no clock: `descriptor.sign` takes `now` as input, and
+`feed.verify` needs no time (it checks that a `validUntil` is a time, not that it is in the
+future). Thus a batch run gives the same output for the same input.
 
 An `sp` or `idp` process serves one local entity in one role. The descriptor of that entity
 is the configuration of the process. The metadata that the operator publishes is the XML of the
@@ -161,8 +226,9 @@ be different. Section 13 has the rules.
 For `sp` and `idp`, all that does not change between requests comes from the descriptor,
 the key directories and the settings (command line options, which a JSON file can also
 give).
-A request has only the data of one operation. The `metadata` and `publish` modes get their
-fixed context from their own options. A request cannot change a mode context.
+A request has only the data of one operation. The `peers`, `feed` and `publish` modes get
+their fixed context from the settings of their column. A request cannot change a mode
+context.
 
 `saml-glovebox schema openrpc` writes the OpenRPC document of the interface, the bytes of
 [openrpc.json](openrpc.json), and stops. The build puts the file in the executable, so an
@@ -320,7 +386,7 @@ outside the allowlist is refused with `method_not_found` before parameter decodi
 | Method | Modes | Parameters (`*` is necessary) | Purpose |
 | --- | --- | --- | --- |
 | `rpc.discover` | all | | The OpenRPC document of this interface, with only the methods of the current mode |
-| `process.describe` | all | | Version, the mode, the effective limits, the local entity for `sp` and `idp`, and the `replay` mode and contract (section 6.6) |
+| `process.describe` | all | | Version, the mode, the limits that the methods of the mode apply and the context of the mode: one shape for each mode, tagged by `mode` (section 4.1). For `sp` and `idp`, the local entity, the policy of the settings of the side and the `replay` mode and contract (section 6.6) |
 | `response.verify` | `sp` | `message`* (only HTTP-POST), `require`* | Verify and decrypt a `Response`. Do the SAML checks. Give the verified content as JSON |
 | `authn_request.decode` | `idp` | `message`* | Decode an `AuthnRequest` |
 | `logout_request.verify` | `sp`, `idp` | `message`*, `issuer`* | Verify the `LogoutRequest` of a peer |
@@ -329,10 +395,10 @@ outside the allowlist is refused with `method_not_found` before parameter decodi
 | `response.create` | `idp` | `sp`*, `destination`, `in_response_to`, `status`, `assertions`, `extensions` | Build a `Response` with zero or more assertions, sign, encrypt if the configuration says so, encode |
 | `logout_request.create` | `sp`, `idp` | `peer`*, `name_id`*, `session_indexes`, `reason`, `binding`, `relay_state` | Build, sign and encode a `LogoutRequest` |
 | `logout_response.create` | `sp`, `idp` | `peer`*, `in_response_to`*, `status`, `binding`, `relay_state` | Build, sign and encode a `LogoutResponse` |
-| `metadata.describe` | `sp`, `idp`, `metadata` | `entity`*, `role`, `extension_names` | The facts of the metadata file of a peer that the verification does not return, as JSON (section 9.8). `role` is necessary in `metadata` mode |
+| `metadata.describe` | `sp`, `idp`, `peers` | `entity`*, `role`, `extension_names` | The facts of the metadata file of a peer that the verification does not return, as JSON (section 9.8). `role` is necessary in `peers` mode |
 | `metadata.sign` | `sp`, `idp` | | The signed `md:EntityDescriptor` of the local entity, made from its descriptor. Only with the setting `self_metadata.valid_for_seconds` (section 13.1.6) |
-| `feed.verify` | `metadata` | `version`*, `input`*, `out_dir`*, `source`* | Verify one feed body and write its content-addressed bundle (section 13.5.1) |
-| `descriptor.sign` | `publish` | `version`*, `input`*, `out_dir`*, `now`*, `max_valid_until`*, `signature_method`*, `mdrpi`*, `feed_publication`*, `assets_base_url`* | Change and sign one descriptor and write its content-addressed bundle (section 13.5.2) |
+| `feed.verify` | `feed` | `version`*, `url`*, `input`* | Verify one feed body of the feed input folder with the trust of its source in the settings, and write its content-addressed bundle to the store (section 13.5.1) |
+| `descriptor.sign` | `publish` | `version`*, `body_sha256`*, `verify_key`*, `descriptor_sha256`*, `now`*, `publication_id`, `creation_instant` | Change and sign one descriptor of the store, named by its content address, and write its content-addressed bundle to the store (section 13.5.2). `publication_id` and `creation_instant` are necessary exactly with the setting `mdrpi.publisher` |
 
 Each method name has the form `<resource>.<action>`. The action is one of:
 
@@ -344,8 +410,8 @@ Each method name has the form `<resource>.<action>`. The action is one of:
 - `discover`: the OpenRPC standard method `rpc.discover`.
 
 The binding is not in the method name: `message.binding` or the `binding` parameter gives it.
-The mode is not in the method name: each method has mode tags (`sp`, `idp`, `metadata`,
-`publish`), and `rpc.discover` gives only the methods of the current mode. The tags state the
+The mode is not in the method name: each method has mode tags (`sp`, `idp`, `peers`,
+`feed`, `publish`), and `rpc.discover` gives only the methods of the current mode. The tags state the
 one mode table of the code (`src/mode.cpp`) exactly, and a unit test compares the two. The
 request loop, `rpc.discover` and `process.describe` use that table, so a method that a mode
 does not have, also `metadata.sign` with no `self_metadata.valid_for_seconds`, is
@@ -1258,7 +1324,7 @@ source.
   wrong in form (the XML rules, the entity ID check), and not against metadata that a false
   source gives. No signature coverage check applies to an `xsi:type` in this mode. Thus the
   metadata source is in the trusted computing base in this mode.
-- A publication host uses `feed.verify` in the `metadata` mode and `descriptor.sign` in the
+- A publication host uses `feed.verify` in the `feed` mode and `descriptor.sign` in the
   `publish` mode (section 13.5). With its signed descriptors, `metadata.trust: signed` and
   the publisher certificate replace `source` mode.
 
@@ -1321,7 +1387,7 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
 
 - Parameters: `entity`, the entity ID of the peer. `role`, the role descriptor to read
   (`sp` or `idp`). In `sp` and `idp` modes the default is the role that the local entity
-  does not have. In `metadata` mode the parameter is necessary. `extension_names`, a list of
+  does not have. In `peers` mode the parameter is necessary. `extension_names`, a list of
   element names (`{namespace, name}`), 64 at most.
 - The result is a projection of the descriptor (section 13.1): the content of the file for
   one role, with the names and the forms of `descriptor.schema.json`. It has `role` and
@@ -1403,10 +1469,10 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   64 KiB at most, with one PEM private key with no password. Only white space may come
   before or after the PEM block: a second key, a certificate or other text in the file
   refuses the start, so that a file never holds a key that the process ignores. A symbolic
-  link to such a file is permitted: each file of a Kubernetes secret is a symbolic link. In a key directory the
-  link must resolve inside the directory (section 10.1.1); `--signing-key` and
-  `--publisher-key` name one file, and their link can resolve anywhere. The `metadata` mode
-  opens no private key.
+  link to such a file is permitted: each file of a Kubernetes secret is a symbolic link. In
+  a key directory the link must resolve inside the directory (section 10.1.1);
+  `--signing-key` and `--publisher-key` name one file, and their link can resolve anywhere.
+  The `peers` and `feed` modes open no private key.
 - If the group or other users have a permission for the key file, the log has the warning
   `key_permissions`, and the command continues. It is not an error, because a Kubernetes
   secret has the mode 0644 by default, and a process that is not root reads a secret with
@@ -1877,11 +1943,13 @@ no profile, as for each other method.
   uses (6.3.1). The key is the signing key of the entity: the first key of `keys` that
   signs and has a private key. `saml-glovebox sp|idp sign-metadata` makes the same signature (section
   13.4.3).
-- **The signature method** is the method of the messages of the process: ECDSA-SHA256 for
-  an EC key; for an RSA key, RSA-SHA256 or RSA-PSS as the setting `signature.rsa_padding`
-  says. The start rules connect that setting with the profiles: saml2int needs `pkcs1`,
-  and eIDAS needs `pss` for an RSA key. So the metadata has the method that each profile
-  in use needs, and one process gives one document.
+- **The signature method** is that of the table of section 13.4.3, the one table of the
+  three descriptor signers (`sign-metadata`, `metadata.sign` and `descriptor.sign`):
+  ECDSA-SHA256 for an EC key; for an RSA key, RSA-PSS-SHA256 when `conforms_to` has
+  `eidas` and RSA-SHA256 otherwise. The setting `signature.rsa_padding` is for messages
+  and is not read. The start checks that the algorithm support of the descriptor permits
+  the method of the table. So the metadata has the method that each profile in use needs,
+  and one process gives one document.
 - **The check.** Before the answer, the process reads the XML again with the strict
   reader, compares the descriptor (rule 1 of 13.1.5), and verifies the signature with the
   signing certificate.
@@ -1936,7 +2004,8 @@ The private keys stay in the key directories of the settings (`active_keys`,
 
 Each setting is a command line option. Each setting has a default. A JSON file can give
 the same settings: `--settings FILE`. A command line option overrides the value of the
-file.
+file. A settings file is for one mode: its `mode` field is the mode of the command
+(`{"mode": "sp", ...}`), and it has no command line option.
 
 The name of an option is the path of the setting in the file, with `-` in the place of `.`
 and `_`:
@@ -1958,10 +2027,47 @@ and `_`:
   and `retired_keys` in the file are the same as `--descriptor`, `--active-keys` and
   `--retired-keys`. Each one is one path, not a list. Thus one file can have the full
   configuration, and a process can start with no file.
-- `sp` and `idp` read the full settings. `metadata jsonrpc` and `metadata check` read the
-  same table without `descriptor`, `active_keys` and `retired_keys`; those options and fields are
-  refused. `publish` reads only `--publisher-key` and `--certificate`; it reads no settings file.
-  `sign-metadata` reads no settings.
+- Each setting has a column: the role modes that use it (section 4.1.1). A mode reads only
+  the settings of its column, and refuses the others at start with "the setting X is not
+  for the Y mode", from an option and from the file. The parser, the help of each mode,
+  `settings.schema.json` and `process.describe` come from the column, so they cannot be
+  different. `sign-metadata` reads no settings.
+- The `mode` field of the file is necessary, and it must be the mode of the command. A
+  file without it ("the settings file has no field mode"), of another mode ("the settings
+  file is for the idp mode, not the sp mode") or with a word that is not a mode is a start
+  error. Thus `settings.schema.json` is a union with one branch for each mode, picked by
+  `mode`: `definitions/modes` has the schema of each mode, with only the settings of its
+  column, and `definitions/settings` has the schema of each setting once. A JSON Schema
+  validator refuses a setting of another mode, as the process does.
+
+  | Settings | Modes |
+  | --- | --- |
+  | `descriptor`, `active_keys`, `retired_keys`, `checks.enforce_destination_when_signed`, `checks.clock_skew_seconds`, `checks.max_message_age_seconds`, `signature.*`, `self_metadata.*`, `decryption.*`, `limits.signatures`, `limits.nested_levels`, `limits.encrypted_in_child` | `sp`, `idp` |
+  | `checks.allow_unsolicited`, `checks.enforce_audience`, `checks.enforce_authn_statement`, `verification.signature_policy` (the settings of `response.verify` only) | `sp` |
+  | `response.*` | `idp` |
+  | `metadata.*`, `profile`, `limits.certificates` | `sp`, `idp`, `peers` |
+  | `limits.elements`, `limits.attributes`, `limits.namespaces` | `sp`, `idp`, `peers`, `publish` |
+  | `limits.request_ms`, `limits.namespace_uri_bytes`, `limits.namespace_prefix_bytes`, `limits.inclusive_prefixes`, `process.max_requests` | all five |
+  | `feed.sources`, `feed.input_dir` | `feed` |
+  | `store.dir` | `feed`, `publish` |
+  | `publisher.key`, `publisher.certificate`, `publish.max_validity_seconds`, `mdrpi.publisher`, `assets_base_url` | `publish` |
+
+- The setting `feed.sources` is an object in the file and has no command line option. It
+  maps each exact source URL (`http`, `https` or `file`) to its trust decision:
+  `{"https://fed.example.org/feed.xml": {"mode": "signature", "certificates":
+  ["feed.crt"], "require_valid_until": true}}` pins 1 to 16 PEM certificate files (one
+  certificate in each, relative to the file), and `{"mode": "configured",
+  "require_valid_until": false}` is the trust of the operator. `require_valid_until` is
+  necessary. The start loads each certificate; a source with a certificate that cannot be
+  loaded refuses the start.
+- `feed.input_dir` and `store.dir` are folders (section 4.1.1). The process opens them at
+  start, and refuses a store that the group or other users can write.
+- `publish.max_validity_seconds` (3600 to 31622400, no default) is the longest validity of
+  a signed descriptor after the `now` of a request. `mdrpi.publisher` (at most 1024 bytes)
+  is the publisher of the `mdrpi:PublicationInfo` that `descriptor.sign` adds. With it, a
+  request gives `publication_id` and `creation_instant`; with no value, a request has
+  neither. `assets_base_url` is an `http` or `https` URL that ends with `/`; with it,
+  `descriptor.sign` changes each logo with a path to this URL plus the logo path.
 - The trust decision is not implicit: `metadata.trust` is `signed` or `source`. A trust
   certificate without the setting means `signed`; no certificate and no setting is a start
   error. `source` with a trust certificate is a start error. The process refuses an option
@@ -1988,6 +2094,7 @@ A full file:
 
 ```json
 {
+  "mode": "sp",
   "descriptor": "sp.json",
   "active_keys": "/etc/saml-glovebox/keys/active",
   "retired_keys": "/etc/saml-glovebox/keys/retired",
@@ -2006,7 +2113,7 @@ A full file:
 
 For the `idp` mode, the settings also have `response` (`signing`, `encryption`, the
 encryption algorithm and the key transport). The `sp` mode refuses a `response` setting
-at start.
+at start: "the setting response.signing is not for the sp mode".
 
 The baseline that every profile adds to, and the tests that prove it, is
 [docs/assurance/conformance-web-sso.md](docs/assurance/conformance-web-sso.md).
@@ -2101,14 +2208,19 @@ deployment applies them.
 
 #### 13.4.3 The signature
 
-The signature is the signature of `metadata.sign`: enveloped, the first child of the root
+The three descriptor signers, `sign-metadata`, `metadata.sign` (section 13.1.6) and
+`descriptor.sign` (section 13.5.2), make the same signature with the same table. The
+signature is enveloped, the first child of the root
 `md:EntityDescriptor`, one reference with an empty URI, exclusive canonicalization with
 `xs` in the `PrefixList`, a SHA-256 digest, and the signing certificate in `ds:KeyInfo`.
 xmlsec makes it (`signature_template` and `sign_template` in `src/build.cpp`).
 
-The key and `conforms_to` give the signature method:
+The key and the profiles give the signature method. For `sign-metadata` and
+`metadata.sign` the profiles are the `conforms_to` of the descriptor; for
+`descriptor.sign` they are the computed conformance claims of the signed descriptor (one
+role with `eidas` is enough):
 
-| Key | `conforms_to` has `eidas` | `conforms_to` does not have `eidas` |
+| Key | The profiles have `eidas` | The profiles do not have `eidas` |
 | --- | --- | --- |
 | RSA | RSA-PSS-SHA256 | RSA-SHA256 (PKCS #1 v1.5) |
 | EC | ECDSA-SHA256 | ECDSA-SHA256 |
@@ -2116,7 +2228,7 @@ The key and `conforms_to` give the signature method:
 This is the method that each profile of the list needs (section 13.1.3): saml2int needs
 RSA-SHA256 and eIDAS needs RSA-PSS for an RSA key, so a descriptor with an RSA signing key
 does not name the two. The setting `signature.rsa_padding` of the process is not read.
-There is no option for a different method or digest.
+There is no option and no request parameter for a different method or digest.
 
 The signature value of two runs with the same input can be different: an RSA-PSS and an
 ECDSA signature have a random part. The two documents are the same but for
@@ -2175,7 +2287,7 @@ request loop. It starts the crypto libraries, checks, signs and stops.
 ### 13.5 Publication of a signed metadata directory
 
 Publication has two JSON-RPC methods in two separate role modes. `feed.verify` runs in the
-keyless `metadata` mode and verifies one feed body. `descriptor.sign` runs in the `publish`
+keyless `feed` mode and verifies one feed body. `descriptor.sign` runs in the `publish`
 mode with the publisher key and certificate and signs one descriptor. The host does the
 network, download cache, selection, channel, manifest, release, logo and image work.
 saml-glovebox does all XML parsing, signature checks, XML changes, signed output checks and
@@ -2183,20 +2295,49 @@ descriptor fact extraction. A separate packager can package the artifact directo
 `out` into OCI artifacts; registry state and push stay outside saml-glovebox. This section
 is the contract for the two methods.
 
+Both modes are batch modes (section 4.1.1): they read no clock. The trust of each feed
+source, the folders and the publisher policy are settings, fixed at start:
+
 ```sh
-saml-glovebox metadata jsonrpc --metadata-trust-certificate feed.crt
-saml-glovebox publish jsonrpc --publisher-key publisher.key --certificate publisher.crt
+saml-glovebox feed jsonrpc --settings feed.json
+saml-glovebox publish jsonrpc --publisher-key publisher.key \
+    --publisher-certificate publisher.crt --store-dir /var/lib/mdx/cas \
+    --publish-max-validity-seconds 345600 --mdrpi-publisher https://mdq.example.org/
 ```
 
-#### 13.5.1 `feed.verify` in the `metadata` mode
+```json
+{
+  "mode": "feed",
+  "feed": {
+    "sources": {
+      "https://fed.example.org/feed.xml": {
+        "mode": "signature", "certificates": ["feed.crt"], "require_valid_until": true
+      }
+    },
+    "input_dir": "/var/lib/mdx/downloads"
+  },
+  "store": {"dir": "/var/lib/mdx/cas"}
+}
+```
 
-The method takes `version` 1, the absolute `input` path of a feed body, the absolute
-`out_dir` path of the content-addressed store and the `source` object with its `url` and
-trust decision. The trust is either `signature` with one to 16 pinned PEM certificates and
+The limits settings of the mode apply: `feed.verify` checks the signature of the feed and
+the namespaces of the feed with them, and `descriptor.sign` parses the stored descriptor
+with them. `process.max_requests` stops either process after its last response.
+
+#### 13.5.1 `feed.verify` in the `feed` mode
+
+The method takes `version` 1, the `url` of a feed source of the setting `feed.sources`, and
+`input`, the name of the feed body inside the feed input folder. It has no trust data: a
+URL that the settings do not name is `invalid_params` with `not_permitted`, and a member
+such as `source`, `trust` or `out_dir` is `unknown_parameter`. `input` is a relative name
+with no empty, `.` or `..` component (`wrong_type` otherwise); the process opens it beneath
+the input folder for each of its two passes, and a name that is not a regular file there,
+also by a symbolic link that leaves the folder, is an internal error with `read`. The
+trust of the source is either `signature` with its pinned certificates and
 `require_valid_until`, or `configured` with `require_valid_until`. The method has no
 clock. It writes no bundle and changes no existing output on a refusal.
 
-It writes the bundle `out_dir/feeds/<body_sha256>/<verify_key>/` with:
+It writes the bundle `feeds/<body_sha256>/<verify_key>/` in the store with:
 
 - `verified.json`: the URL, trust record, `feed_valid_until`, root publication, skip
   counts and the hash of `descriptors.jsonl`.
@@ -2205,26 +2346,48 @@ It writes the bundle `out_dir/feeds/<body_sha256>/<verify_key>/` with:
 - `descriptors/<descriptor_sha256>.xml` and `.json`: the descriptor XML and its facts.
 - `logos.jsonl`: the logo path and source text of the body.
 
-The logo source text is also stored one time at `out_dir/logos/<logo_path>.source`. The
-result is the small summary with `body_sha256`, `verify_key`, `out`, `descriptor_count`,
-`descriptors_sha256`, `verified_sha256` and `feed_valid_until`. Each fact object in
-`descriptors/<descriptor_sha256>.json` has the computed `conforms_to` list of its role (the
-same peer metadata rules, before publication changes). The method checks the expiry,
-`max_validity_seconds` and `max_stale_seconds` of the host not at all: the host does that
-with its clock.
+A stored descriptor has the validity of the feed: its root `validUntil` is the earliest of
+its own and those of each `md:EntitiesDescriptor` around it, so `descriptor.sign` needs
+no time of the feed. `descriptor_sha256` is the hash of these bytes. The process writes the
+bundle in a stage directory of the store and renames it to its content address.
+
+The logo source text is also stored one time at `logos/<logo_path>.source` in the store.
+The result is the small summary with `body_sha256`, `verify_key`, `out` (the name of the
+bundle in the store), `descriptor_count`, `descriptors_sha256`, `verified_sha256` and
+`feed_valid_until`. Each fact object in `descriptors/<descriptor_sha256>.json` has the
+computed `conforms_to` list of its role (the same peer metadata rules, before publication
+changes). The method checks the expiry, `max_validity_seconds` and `max_stale_seconds` of
+the host not at all: the host does that with its clock.
+
+`verify_key` is the SHA-256 of the canonical rules version, URL and trust record (the
+mode, the sorted SHA-256 of the pinned certificates and `require_valid_until`). Two
+sources with the same body have different bundles.
 
 #### 13.5.2 `descriptor.sign` in the `publish` mode
 
-The method takes `version` 1, the absolute `input` path of one descriptor XML, the absolute
-`out_dir`, the explicit `now` and `max_valid_until` UTC times, `signature_method`
-(`rsa-sha256`, `rsa-pss-sha256` or `ecdsa-sha256`), `mdrpi` or null, `feed_publication` or
-null, and `assets_base_url` or null. The publisher key and certificate are process
-arguments and never request parameters.
+The method takes `version` 1, the `body_sha256` and `verify_key` of a `feed.verify` result,
+the `descriptor_sha256` of a descriptor of that bundle, and `now`, the UTC time of the
+run. With the setting `mdrpi.publisher`, it also takes `publication_id` and
+`creation_instant`, the values of this release; without it, a request with either is
+`invalid_params` with `not_permitted`, and with it, a request without both is
+`missing_parameter`. The publisher key and certificate, the store and the publisher policy
+are settings and never request parameters: `signature_method`, `mdrpi`, `feed_publication`,
+`assets_base_url`, `max_valid_until`, `input` and `out_dir` are `unknown_parameter`. Each
+hash is 64 lowercase hexadecimal digits (`wrong_type` otherwise), so a request names
+entries of the store and never a path.
 
-The effective `validUntil` is the earlier of `max_valid_until` and the certificate end. The
-method adds or updates the MDRPI publication, removes the old publication that
-`feed_publication` names and changes each logo with a path to `assets_base_url` plus the
-logo path.
+The process reads `feeds/<body_sha256>/<verify_key>/verified.json` and the descriptor
+`descriptors/<descriptor_sha256>.xml` of the bundle. A bundle or a descriptor that the
+store does not have is `invalid_params` with `missing`; a stored descriptor whose SHA-256
+is not its name is an internal error with `descriptor_hash`. The root publication of
+`verified.json` is the old publication that the method removes.
+
+The effective `validUntil` is the earliest of `now` plus `publish.max_validity_seconds`,
+the end of the publisher certificate, and the `validUntil` of the stored descriptor (the
+earliest of the feed, section 13.5.1). A certificate that is not valid at `now`, and an
+effective `validUntil` that is not after `now`, are `condition`. The method adds or
+updates the MDRPI publication with `mdrpi.publisher`, removes the old publication and
+changes each logo with a path to `assets_base_url` plus the logo path.
 
 The method then removes every existing saml-glovebox conformance claim from each SAML 2.0
 role descriptor. It computes the claim for each role with the peer metadata rules: `web_sso`
@@ -2241,34 +2404,41 @@ The closed shape and the versioned namespace make the claim deterministic and in
 of caller input. The process removes an old or malformed claim before it adds the computed
 claim, so a stale claim cannot survive re-signing.
 
-It signs the root with the publisher key, checks the signed metadata before it writes, and
-writes `out_dir/signatures/<descriptor_sha256>/<sign_inputs_key>/` with `signed.xml` and
-`result.json`. `result.json` has the signed hash, `validUntil`, certificate hash and end,
-the removed publication, the facts and the logos. The facts JSON (`entity.schema.json`) has the same `conforms_to` list in each role
-object (`idp` and `sp`). The result
-is the small summary with the paths and hashes. No request parameter and no process flag
-changes the claim; the claim is a function of the final signed descriptor and the peer
-metadata rules.
+It signs the root with the publisher key and the method of the table of section 13.4.3
+(the key type, and the computed claims), checks the signed metadata before it writes, and
+writes `signatures/<descriptor_sha256>/<sign_inputs_key>/` in the store with `signed.xml`
+and `result.json`. `result.json` has the signed hash, `validUntil`, certificate hash and
+end, the removed publication, the facts and the logos. The facts JSON
+(`entity.schema.json`) has the same `conforms_to` list in each role object (`idp` and
+`sp`). The result is the small summary with the names and hashes. No request parameter and
+no process flag changes the claim; the claim is a function of the final signed descriptor
+and the peer metadata rules.
 
 `sign_inputs_key` is the SHA-256 of the canonical signing inputs: the rules version, the
 descriptor hash, the publisher certificate hash, the signature method, the effective
-`valid_until`, `mdrpi`, `feed_publication` and `assets_base_url`. A later request at the
-same key reuses the existing bundle. Different signing inputs have a different key.
+`valid_until`, the MDRPI values, the feed publication and `assets_base_url`. A later
+request at the same key reuses the existing bundle. Different signing inputs have a
+different key.
 
 #### 13.5.3 Boundaries and tests
 
 The parameter and result schemas are in `openrpc.json`, and `saml-glovebox schema
-metadata-methods` and `saml-glovebox schema publish-methods` give the closed parameter
-objects. All file paths are absolute. Unknown members, missing members, a wrong version, a
-duplicate member and a path with `..` are refused before any file is read or written.
-Private key bytes are never in a request, response or log.
+feed-methods` and `saml-glovebox schema publish-methods` give the closed parameter
+objects. A request has no file path: `feed.verify` names a file of the input folder and
+`descriptor.sign` names entries of the store by their hashes. Unknown members, missing
+members, a wrong version, a duplicate member and a name with `..` are refused before any
+file is read or written. Private key bytes are never in a request, response or log.
 
-`test/test_publication_methods.py` covers the two modes, the method allowlists and discovery,
-the CAS layout, the refusal rules, the signature and result checks, the certificate cap,
-the MDRPI and logo changes, the signing input address and the reuse of a bundle. The common
-artifact contract is `python/saml_glovebox/publication.py`. The reference host is split
-into `python/scripts/prepare.py`, `publish.py` and `images.py`. `prepare.py` runs fetch and
-`feed.verify` without a publisher key. `publish.py` runs `descriptor.sign` without network
+`test/test_publication_methods.py` covers the three keyless and publisher modes, their
+settings and help, the method allowlists and discovery, the per-mode `process.describe`,
+the locked folders, the source map, the CAS layout, the refusal rules, the signature
+method table, the signature and result checks, the validity bounds, the MDRPI and logo
+changes, the signing input address, the reuse of a bundle and `process.max_requests`. The
+common artifact contract is `python/saml_glovebox/publication.py`. The reference host is
+split into `python/scripts/prepare.py`, `publish.py` and `images.py`. `prepare.py` writes
+the sources of its channels to the settings file of a `feed` pool and runs fetch and
+`feed.verify` without a publisher key. `publish.py` runs one `publish` pool for each
+publisher policy (the assets base URL of a channel) and `descriptor.sign` without network
 access. `images.py` downloads or decodes logo sources and normalizes them with a command or
 a local-filesystem imgproxy without a publisher key. The scripts write releases,
 `channels.json`, `logos/` and `logos.json` under `out`.
@@ -2285,7 +2455,7 @@ a local-filesystem imgproxy without a publisher key. The scripts write releases,
 | The clock | |
 | `metadata.trust_certificate`, in `signed` mode | |
 | The publisher key and certificate, in `publish` mode | The operator gives them as process arguments |
-| The feed body and its signature, in `metadata` mode | The trust decision selects the pinned certificates or configured trust (section 13.5.1) |
+| The feed body and its signature, in `feed` mode | The trust decision of the source in the settings selects the pinned certificates or configured trust (section 13.5.1) |
 
 The obligations that this trust puts on the caller are in
 [docs/assumptions-of-use.md](docs/assumptions-of-use.md): stderr, memory, rate, replay
@@ -2432,8 +2602,8 @@ executable.
   (`response.py`, `request.py`, `entity.py`, `sigver.py`, `mdstore.py`) with calls to this
   interface, or SATOSA front ends and back ends call the interface directly.
 - A sandbox for the process (seccomp, Landlock, no network, a read-only file system). No
-  mode needs network access. `sp` and `idp` write no file, `metadata` and `publish` write
-  only their fixed CAS paths under `out_dir`, and `sign-metadata` writes only stdout, so a
+  mode needs network access. `sp`, `idp` and `peers` write no file, `feed` and
+  `publish` write only their fixed CAS paths in the store, and `sign-metadata` writes only stdout, so a
   strict mode-specific sandbox is possible. It is a good addition, in the deployment.
 - OCI packaging, registry state, tags and push. The host writes artifact directories under
   `out`; a separate packager owns them.

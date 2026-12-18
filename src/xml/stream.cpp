@@ -4,9 +4,9 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
-#include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <fcntl.h>
 #include <libxml/parser.h>
@@ -144,12 +144,11 @@ static int32_t read_part(void *context, char *buffer, int32_t size) {
     return static_cast<int32_t>(got);
 }
 
-// Opens the file at `path` for a read with these limits. Throws an internal error if the
-// file cannot be opened.
-static std::unique_ptr<StreamRead> open_read(const std::filesystem::path &path,
-                                             const StreamLimits &limits) {
+// A read of the open file `file` with these limits. Throws an internal error if the file is
+// not open.
+static std::unique_ptr<StreamRead> open_read(FileDescriptor file, const StreamLimits &limits) {
     std::unique_ptr<StreamRead> read = std::make_unique<StreamRead>();
-    read->file = FileDescriptor(open(path.c_str(), O_RDONLY));
+    read->file = std::move(file);
     if (read->file.value < 0) {
         throw Refusal{
             .reason = ErrorReason::INTERNAL_ERROR,
@@ -230,7 +229,7 @@ static bool is_one_text(const xmlAttr *attribute) {
 // Examines `element` and the elements in it: the levels, the attributes of one element,
 // attribute values, and the size of each namespace declaration. `depth` is 1 for the root.
 // The counts of the whole feed are the counts of the read function.
-static void check_feed_tree(xmlNode *element, int64_t depth) {
+static void check_feed_tree(xmlNode *element, int64_t depth, const StreamLimits &limits) {
     if (depth > MAX_ELEMENT_DEPTH) {
         throw Refusal{
             .reason = ErrorReason::LIMIT,
@@ -257,8 +256,8 @@ static void check_feed_tree(xmlNode *element, int64_t depth) {
         };
     }
     for (xmlNs *item = element->nsDef; item != nullptr; item = item->next) {
-        if (xmlStrlen(item->href) > DEFAULT_NAMESPACE_URI_BYTES ||
-            xmlStrlen(item->prefix) > DEFAULT_NAMESPACE_PREFIX_BYTES) {
+        if (xmlStrlen(item->href) > limits.namespace_uri_bytes ||
+            xmlStrlen(item->prefix) > limits.namespace_prefix_bytes) {
             throw Refusal{
                 .reason = ErrorReason::LIMIT,
                 .detail = ErrorDetail::NAMESPACE_TOO_LONG,
@@ -268,13 +267,13 @@ static void check_feed_tree(xmlNode *element, int64_t depth) {
     }
     for (xmlNode *child = element->children; child != nullptr; child = child->next) {
         if (child->type == XML_ELEMENT_NODE) {
-            check_feed_tree(child, depth + 1);
+            check_feed_tree(child, depth + 1, limits);
         }
     }
 }
 
-FeedDocument parse_feed(const std::filesystem::path &path, const StreamLimits &limits) {
-    std::unique_ptr<StreamRead> read = open_read(path, limits);
+FeedDocument parse_feed(FileDescriptor file, const StreamLimits &limits) {
+    std::unique_ptr<StreamRead> read = open_read(std::move(file), limits);
     ParserContext context(xmlNewParserCtxt());
     if (context == nullptr) {
         throw Refusal{
@@ -327,7 +326,7 @@ FeedDocument parse_feed(const std::filesystem::path &path, const StreamLimits &l
             .message = "the feed has no root element",
         };
     }
-    check_feed_tree(root, 1);
+    check_feed_tree(root, 1, read->limits);
     drain(*read);
     std::string sha256 = finish_digest(*read);
     return {.document = std::move(document), .sha256 = sha256};
@@ -347,9 +346,9 @@ std::optional<PublicationValues> publication_values(xmlNode *element) {
     };
 }
 
-FeedReader open_feed_reader(const std::filesystem::path &path, const StreamLimits &limits) {
+FeedReader open_feed_reader(FileDescriptor file, const StreamLimits &limits) {
     FeedReader feed;
-    feed.read = open_read(path, limits);
+    feed.read = open_read(std::move(file), limits);
     feed.reader = TextReader(
         xmlReaderForIO(read_part, nullptr, feed.read.get(), "feed.xml", nullptr, feed_options()));
     if (feed.reader == nullptr) {
@@ -599,28 +598,6 @@ std::optional<FeedEntity> next_entity(FeedReader &feed) {
             feed.positioned = true;
             return entity;
         }
-    }
-}
-
-std::optional<std::string> read_root_attribute(const std::filesystem::path &path,
-                                               const char *name) {
-    TextReader reader(xmlReaderForFile(path.c_str(), nullptr, feed_options()));
-    if (reader == nullptr) {
-        return std::nullopt;
-    }
-    for (;;) {
-        int32_t status = xmlTextReaderRead(reader.get());
-        if (status != 1) {
-            return std::nullopt;
-        }
-        if (xmlTextReaderNodeType(reader.get()) != XML_READER_TYPE_ELEMENT) {
-            continue;
-        }
-        XmlText value(xmlTextReaderGetAttribute(reader.get(), BAD_CAST name));
-        if (value == nullptr) {
-            return std::nullopt;
-        }
-        return std::string(reinterpret_cast<const char *>(value.get()));
     }
 }
 

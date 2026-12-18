@@ -43,7 +43,6 @@ from .models import (
     EncodedRedirectMessage,
     ErrorData,
     ExtensionName,
-    FeedSource,
     FeedVerifyParams,
     FeedVerifyResult,
     IncomingMessage,
@@ -51,13 +50,11 @@ from .models import (
     LogoutRequestVerifyParams,
     LogoutResponseCreateParams,
     LogoutResponseVerifyParams,
-    Mdrpi,
     MetadataDescribeParams,
     MetadataDescription,
     NameId,
     PostMessage,
     ProcessInfo,
-    PublicationInfo,
     ReplayContract,
     ReplayEntry,
     Requirement,
@@ -390,7 +387,10 @@ class GloveboxClient:
         return self._call("rpc.discover", None, deadline, validate)
 
     def get_process_info(self) -> ProcessInfo:
-        """Returns the facts and settings of the process (`process.describe`)."""
+        """Returns the facts and settings of the process (`process.describe`).
+
+        `root` is the shape of the mode of the process, tagged by `mode`.
+        """
         deadline = Deadline.after(self.timeout)
         return self._typed("process.describe", None, ProcessInfo, deadline)
 
@@ -574,47 +574,47 @@ class GloveboxClient:
         self,
         *,
         version: int,
+        url: str,
         input: str,
-        out_dir: str,
-        source: FeedSource,
     ) -> FeedVerifyResult:
-        """Verifies one feed body and writes its CAS bundle (`feed.verify`)."""
+        """Verifies one feed body of the feed input folder and writes its bundle to the
+        store (`feed.verify`).
+
+        `url` names a feed source of the setting `feed.sources`, which gives its trust;
+        `input` is the name of the body inside the setting `feed.input_dir`.
+        """
         deadline = Deadline.after(self.timeout)
-        params = _params(
-            FeedVerifyParams,
-            version=version,
-            input=input,
-            out_dir=out_dir,
-            source=source,
-        )
+        params = _params(FeedVerifyParams, version=version, url=url, input=input)
         return self._typed("feed.verify", params, FeedVerifyResult, deadline)
 
     def sign_descriptor(
         self,
         *,
         version: int,
-        input: str,
-        out_dir: str,
+        body_sha256: str,
+        verify_key: str,
+        descriptor_sha256: str,
         now: str,
-        max_valid_until: str,
-        signature_method: str,
-        mdrpi: Optional[Mdrpi],
-        feed_publication: Optional[PublicationInfo],
-        assets_base_url: Optional[str],
+        publication_id: Optional[str] = None,
+        creation_instant: Optional[str] = None,
     ) -> DescriptorSignResult:
-        """Changes and signs one descriptor XML document (`descriptor.sign`)."""
+        """Changes and signs one descriptor of a feed bundle of the store
+        (`descriptor.sign`).
+
+        The publisher key, the store and the publisher policy are settings of the process.
+        `publication_id` and `creation_instant` are necessary exactly when the process has
+        the setting `mdrpi.publisher`.
+        """
         deadline = Deadline.after(self.timeout)
         params = _params(
             DescriptorSignParams,
             version=version,
-            input=input,
-            out_dir=out_dir,
+            body_sha256=body_sha256,
+            verify_key=verify_key,
+            descriptor_sha256=descriptor_sha256,
             now=now,
-            max_valid_until=max_valid_until,
-            signature_method=signature_method,
-            mdrpi=mdrpi,
-            feed_publication=feed_publication,
-            assets_base_url=assets_base_url,
+            publication_id=publication_id,
+            creation_instant=creation_instant,
         )
         return self._typed("descriptor.sign", params, DescriptorSignResult, deadline)
 

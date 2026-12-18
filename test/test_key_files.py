@@ -104,13 +104,19 @@ def metadata_sign(path):
 
 def publish(path):
     """The command line of the publish mode check with the key `path`."""
+    store = os.path.join(DIRECTORY, "key-files-store")
+    os.makedirs(store, exist_ok=True)
     return [
         "publish",
         "check",
         "--publisher-key",
         path,
-        "--certificate",
+        "--publisher-certificate",
         key("main").certificate_path,
+        "--store-dir",
+        store,
+        "--publish-max-validity-seconds",
+        "86400",
     ]
 
 
@@ -465,7 +471,9 @@ class KeyDirectoryTest(unittest.TestCase):
         os.mkdir(os.path.join(root, "retired"))
         settings = os.path.join(root, "settings.json")
         with open(settings, "w") as file:
-            json.dump({"active_keys": "active", "retired_keys": "retired"}, file)
+            json.dump(
+                {"mode": "sp", "active_keys": "active", "retired_keys": "retired"}, file
+            )
         arguments = jsonrpc("check", "unused", "--settings", settings)
         index = arguments.index("--active-keys")
         del arguments[index : index + 2]

@@ -1,6 +1,6 @@
-"""Tests of the metadata and publish modes and the feed.verify and descriptor.sign methods.
+"""Tests of the peers, feed and publish modes and their methods.
 
-SPECIFICATION.md, sections 13.5.1 and 13.5.2.
+SPECIFICATION.md, sections 4.1, 5, 13.3, 13.4.3, 13.5.1 and 13.5.2.
 """
 
 import hashlib
@@ -11,14 +11,19 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ElementTree
 
-import saml
 import schema
-from harness import DIRECTORY, EXECUTABLE, key, key_directory, schema_path
-from publication_fixtures import FEED, entity, feed, logo_idp, pem, signed, utc
+from harness import DIRECTORY, EXECUTABLE, key, key_directory
+from publication_fixtures import FEED, OTHER, entity, feed, logo_idp, signed, utc
 
 MD = "urn:oasis:names:tc:SAML:2.0:metadata"
-MDRPI = "urn:oasis:names:tc:SAML:metadata:rpi"
 DS = "http://www.w3.org/2000/09/xmldsig#"
+SIGNATURE_METHODS = {
+    "rsa-sha256": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+    "rsa-pss-sha256": "http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1",
+    "ecdsa-sha256": "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256",
+}
+# The longest validity of the publish mode in the tests: four days.
+MAX_VALIDITY = 4 * 86400
 
 
 def rpc(command, requests, timeout=120):
@@ -43,40 +48,17 @@ def rpc(command, requests, timeout=120):
     return result.returncode, responses, log
 
 
-def metadata_command():
-    return ["metadata", "jsonrpc", "--metadata-trust", "source"]
-
-
-def publish_command(key_item):
-    return [
-        "publish",
-        "jsonrpc",
-        "--publisher-key",
-        key_item.path,
-        "--certificate",
-        key_item.path.replace(".key", ".crt"),
-    ]
-
-
-def source_signature():
-    return {
-        "url": FEED,
-        "trust": {
-            "mode": "signature",
-            "certificates": [pem("feed-signer")],
-            "require_valid_until": True,
-        },
-    }
-
-
-def source_configured(require_valid_until=False):
-    return {
-        "url": FEED,
-        "trust": {
-            "mode": "configured",
-            "require_valid_until": require_valid_until,
-        },
-    }
+def run(*arguments):
+    """Runs the executable with no request. Returns (exit status, stdout, stderr)."""
+    result = subprocess.run(
+        [EXECUTABLE, *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        timeout=10,
+    )
+    return result.returncode, result.stdout, result.stderr
 
 
 def request(method, params, request_id=1):
@@ -86,83 +68,206 @@ def request(method, params, request_id=1):
     return message
 
 
+def certificate_path(name):
+    return key(name).path.replace(".key", ".crt")
+
+
+def signature_source(require_valid_until=True):
+    return {
+        "mode": "signature",
+        "certificates": [certificate_path("feed-signer")],
+        "require_valid_until": require_valid_until,
+    }
+
+
+def configured_source(require_valid_until=False):
+    return {"mode": "configured", "require_valid_until": require_valid_until}
+
+
 class Workspace:
+    """The folders of the feed and publish modes: the feed input folder and the store."""
+
     def __init__(self):
         self.root = tempfile.mkdtemp(prefix="publication-", dir=DIRECTORY)
+        self.input = os.path.join(self.root, "in")
         self.cas = os.path.join(self.root, "cas")
+        os.makedirs(self.input)
         os.makedirs(self.cas)
-        self.body = os.path.join(self.root, "feed.xml")
         self.publisher = key("publisher")
+        self.sources = {FEED: signature_source()}
+
+    def settings(self, name="feed-settings.json", **members):
+        """The settings file of the feed mode with the feed sources of the workspace."""
+        value = {
+            "mode": "feed",
+            "feed": {"sources": self.sources, "input_dir": self.input},
+            "store": {"dir": self.cas},
+            **members,
+        }
+        path = os.path.join(self.root, name)
+        with open(path, "w") as file:
+            json.dump(value, file)
+        return path
+
+    def feed_command(self, *options):
+        return ["feed", "jsonrpc", "--settings", self.settings(), *options]
+
+    def publish_command(self, publisher=None, *options):
+        publisher = publisher or self.publisher
+        return [
+            "publish",
+            "jsonrpc",
+            "--publisher-key",
+            publisher.path,
+            "--publisher-certificate",
+            publisher.path.replace(".key", ".crt"),
+            "--store-dir",
+            self.cas,
+            "--publish-max-validity-seconds",
+            str(MAX_VALIDITY),
+            *options,
+        ]
+
+    def write_body(self, body, name="feed.xml"):
+        with open(os.path.join(self.input, name), "wb") as file:
+            file.write(body)
+        return name
 
 
-class MetadataModeTest(unittest.TestCase):
-    def test_mode_methods_and_discover(self):
+def feed_params(name="feed.xml", url=FEED, **changes):
+    return {"version": 1, "url": url, "input": name, **changes}
+
+
+def foreign_methods_refused(test, command, methods):
+    """Each method of another mode is method_not_found, before its parameters."""
+    code, responses, log = rpc(
+        command,
+        [request(method, {"bogus": 1}, index) for index, method in enumerate(methods)],
+    )
+    test.assertEqual(code, 0, log)
+    test.assertEqual(len(responses), len(methods))
+    for method, response in zip(methods, responses):
+        with test.subTest(method=method):
+            test.assertEqual(response["error"]["code"], -32601, response)
+            test.assertEqual(response["error"]["data"]["detail"], "method_not_found")
+
+
+def help_options(test, arguments, present, absent):
+    code, output, error = run(*arguments)
+    test.assertEqual(code, 0, error)
+    for option in present:
+        test.assertIn("  " + option + " ", output)
+    for option in absent:
+        test.assertNotIn("  " + option + " ", output)
+
+
+class PeersModeTest(unittest.TestCase):
+    def command(self, root):
+        metadata_path = os.path.join(root, "metadata")
+        os.makedirs(metadata_path, exist_ok=True)
+        return [
+            "peers",
+            "jsonrpc",
+            "--metadata-trust",
+            "source",
+            "--metadata-dir",
+            metadata_path,
+        ]
+
+    def test_mode_methods_and_describe(self):
         with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
-            metadata_path = os.path.join(root, "metadata")
-            os.makedirs(metadata_path)
-            command = [
-                "metadata",
-                "jsonrpc",
-                "--metadata-trust",
-                "source",
-                "--metadata-dir",
-                metadata_path,
-            ]
             code, responses, log = rpc(
-                command,
+                self.command(root),
                 [request("process.describe", None), request("rpc.discover", None)],
             )
         self.assertEqual(code, 0, log)
         info = responses[0]["result"]
-        self.assertEqual(info["mode"], "metadata")
-        self.assertNotIn("entity", info)
+        self.assertEqual(info["mode"], "peers")
+        for member in ["entity", "policy", "replay", "sources", "store_dir"]:
+            self.assertNotIn(member, info)
+        self.assertIn("metadata_dir", info)
+        self.assertIn("profile", info)
+        self.assertEqual(info["metadata_trust"], "source")
+        # The limits of the methods of the mode: metadata.describe reads metadata files,
+        # not SAML messages.
+        self.assertNotIn("signatures", info["limits"])
+        self.assertNotIn("message_bytes", info["limits"])
+        self.assertEqual(info["limits"]["metadata_bytes"], 1024 * 1024)
         self.assertEqual(
             set(info["methods"]),
-            {"rpc.discover", "process.describe", "metadata.describe", "feed.verify"},
+            {"rpc.discover", "process.describe", "metadata.describe"},
         )
         names = {method["name"] for method in responses[1]["result"]["methods"]}
-        self.assertEqual(
-            names, {"process.describe", "metadata.describe", "feed.verify"}
-        )
+        self.assertEqual(names, {"process.describe", "metadata.describe"})
         self.assertEqual(
             schema.problems(info, schema.result_schema("process.describe")), []
         )
 
-    def test_metadata_mode_has_no_key_option(self):
-        result = subprocess.run(
-            [
-                EXECUTABLE,
-                "metadata",
+    def test_methods_of_other_modes_fail_before_parameter_decoding(self):
+        with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
+            foreign_methods_refused(
+                self,
+                self.command(root),
+                [
+                    "response.verify",
+                    "authn_request.decode",
+                    "authn_request.create",
+                    "response.create",
+                    "logout_request.verify",
+                    "logout_response.create",
+                    "metadata.sign",
+                    "feed.verify",
+                    "descriptor.sign",
+                ],
+            )
+
+    def test_metadata_describe_needs_the_role(self):
+        with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
+            code, responses, log = rpc(
+                self.command(root),
+                [
+                    request(
+                        "metadata.describe", {"entity": "https://idp.example.org/idp"}
+                    )
+                ],
+            )
+        self.assertEqual(code, 0, log)
+        self.assertEqual(responses[0]["error"]["code"], -32602)
+        self.assertEqual(responses[0]["error"]["data"]["detail"], "missing_member")
+
+    def test_check_accepts_the_settings_that_the_mode_uses(self):
+        with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
+            path = os.path.join(root, "settings.json")
+            with open(path, "w") as file:
+                json.dump(
+                    {"mode": "peers", "profile": {"default": {"name": "web_sso"}}}, file
+                )
+            code, output, error = run(
+                "peers",
                 "check",
+                "--settings",
+                path,
                 "--metadata-trust",
                 "source",
-                "--active-keys",
-                key_directory(key("main").path),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("no descriptor or key option", result.stderr)
+                "--metadata-max-age-seconds",
+                "60",
+                "--limits-request-ms",
+                "250",
+                "--limits-elements",
+                "5000",
+                "--process-max-requests",
+                "10",
+            )
+        self.assertEqual(code, 0, error)
+        self.assertNotEqual(output, "")
 
-    def test_check_accepts_the_metadata_settings(self):
-        result = subprocess.run(
-            [EXECUTABLE, "metadata", "check", "--metadata-trust", "source"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotEqual(result.stdout, "")
-
-    def test_check_refuses_the_settings_of_a_local_entity(self):
-        """The metadata mode has no local entity: a setting that only a local entity uses
-        is a start error, from an option and from the settings file."""
-        base = [EXECUTABLE, "metadata", "check", "--metadata-trust", "source"]
+    def test_check_refuses_the_settings_of_other_modes(self):
+        """The peers mode has no local entity, no store and no feed sources: their
+        settings are start errors, from an option and from the settings file."""
+        base = ["peers", "check", "--metadata-trust", "source"]
         for options, path in [
+            (["--active-keys", key_directory(key("main").path)], "active_keys"),
+            (["--descriptor", "/no/such.json"], "descriptor"),
             (["--response-signing", "both"], "response.signing"),
             (["--checks-allow-unsolicited", "true"], "checks.allow_unsolicited"),
             (["--signature-rsa-padding", "pss"], "signature.rsa_padding"),
@@ -171,141 +276,230 @@ class MetadataModeTest(unittest.TestCase):
                 ["--self-metadata-valid-for-seconds", "3600"],
                 "self_metadata.valid_for_seconds",
             ),
-            (
-                ["--verification-signature-policy", "assertions"],
-                "verification.signature_policy",
-            ),
+            (["--store-dir", "/tmp"], "store.dir"),
+            (["--feed-input-dir", "/tmp"], "feed.input_dir"),
+            (["--publisher-key", "/no/such.key"], "publisher.key"),
         ]:
             with self.subTest(path=path):
-                result = subprocess.run(
-                    [*base, *options],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=10,
-                )
-                self.assertEqual((result.returncode, result.stdout), (2, ""))
-                self.assertIn(
-                    f"the setting {path} is not for the metadata mode", result.stderr
-                )
+                code, output, error = run(*base, *options)
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn(f"the setting {path} is not for the peers mode", error)
         with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
             path = os.path.join(root, "settings.json")
             with open(path, "w") as file:
-                json.dump({"response": {"encryption": "never"}}, file)
-            result = subprocess.run(
-                [*base, "--settings", path],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=10,
-            )
-        self.assertEqual((result.returncode, result.stdout), (2, ""))
+                json.dump({"mode": "peers", "response": {"encryption": "never"}}, file)
+            code, output, error = run(*base, "--settings", path)
+        self.assertEqual((code, output), (2, ""))
         self.assertIn(
-            "the setting response.encryption is not for the metadata mode",
-            result.stderr,
+            "the setting response.encryption is not for the peers mode", error
         )
-
-    def test_check_accepts_the_settings_that_the_mode_uses(self):
-        with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
-            path = os.path.join(root, "settings.json")
-            with open(path, "w") as file:
-                json.dump({"profile": {"default": {"name": "web_sso"}}}, file)
-            result = subprocess.run(
-                [
-                    EXECUTABLE,
-                    "metadata",
-                    "check",
-                    "--settings",
-                    path,
-                    "--metadata-trust",
-                    "source",
-                    "--metadata-max-age-seconds",
-                    "60",
-                    "--limits-request-ms",
-                    "250",
-                    "--limits-elements",
-                    "5000",
-                    "--process-max-requests",
-                    "10",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=10,
-            )
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_help_has_only_the_settings_of_the_mode(self):
-        for arguments in [
-            ("metadata", "jsonrpc", "--help"),
-            ("help", "metadata", "check"),
-        ]:
+        for arguments in [("peers", "jsonrpc", "--help"), ("help", "peers", "check")]:
             with self.subTest(arguments=arguments):
-                result = subprocess.run(
-                    [EXECUTABLE, *arguments],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=10,
+                help_options(
+                    self,
+                    arguments,
+                    [
+                        "--metadata-dir",
+                        "--metadata-trust",
+                        "--limits-request-ms",
+                        "--process-max-requests",
+                    ],
+                    [
+                        "--descriptor",
+                        "--active-keys",
+                        "--retired-keys",
+                        "--response-signing",
+                        "--checks-allow-unsolicited",
+                        "--self-metadata-valid-for-seconds",
+                        "--store-dir",
+                        "--publisher-key",
+                    ],
                 )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                for option in [
-                    "--metadata-dir",
-                    "--metadata-trust",
-                    "--limits-request-ms",
-                    "--process-max-requests",
-                ]:
-                    self.assertIn("  " + option + " ", result.stdout)
-                for option in [
-                    "--descriptor",
-                    "--active-keys",
-                    "--retired-keys",
-                    "--response-signing",
-                    "--checks-allow-unsolicited",
-                    "--signature-rsa-padding",
-                    "--self-metadata-valid-for-seconds",
-                ]:
-                    self.assertNotIn("  " + option + " ", result.stdout)
 
-    def test_methods_of_other_modes_fail_before_parameter_decoding(self):
-        methods = [
-            "response.verify",
-            "authn_request.decode",
-            "authn_request.create",
-            "response.create",
-            "logout_request.verify",
-            "logout_response.create",
-            "metadata.sign",
-            "descriptor.sign",
-        ]
+
+class MetadataFolderTest(unittest.TestCase):
+    """Only the modes that read peer metadata (sp, idp, peers) prepare the default
+    metadata folder `$TMPDIR/saml-glovebox-UID/metadata`."""
+
+    def check_in(self, temporary, *arguments):
+        environment = {**os.environ, "TMPDIR": temporary}
+        result = subprocess.run(
+            [EXECUTABLE, *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            timeout=10,
+            env=environment,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_feed_and_publish_make_no_metadata_folder(self):
+        workspace = Workspace()
+        folder = f"saml-glovebox-{os.getuid()}"
+        for arguments in [
+            ["feed", "check", "--settings", workspace.settings()],
+            ["publish", "check", *workspace.publish_command()[2:]],
+        ]:
+            with self.subTest(mode=arguments[0]):
+                with tempfile.TemporaryDirectory(dir=DIRECTORY) as temporary:
+                    self.check_in(temporary, *arguments)
+                    self.assertEqual(os.listdir(temporary), [])
+        with tempfile.TemporaryDirectory(dir=DIRECTORY) as temporary:
+            self.check_in(temporary, "peers", "check", "--metadata-trust", "source")
+            self.assertTrue(os.path.isdir(os.path.join(temporary, folder, "metadata")))
+
+
+class FeedModeTest(unittest.TestCase):
+    def test_mode_methods_and_describe(self):
+        workspace = Workspace()
+        workspace.sources[OTHER] = configured_source()
         code, responses, log = rpc(
-            metadata_command(),
-            [
-                request(method, {"bogus": 1}, index)
-                for index, method in enumerate(methods)
-            ],
+            workspace.feed_command(),
+            [request("process.describe", None), request("rpc.discover", None)],
         )
         self.assertEqual(code, 0, log)
-        self.assertEqual(len(responses), len(methods))
-        for method, response in zip(methods, responses):
-            with self.subTest(method=method):
-                self.assertEqual(response["error"]["code"], -32601, response)
-                self.assertEqual(
-                    response["error"]["data"]["detail"], "method_not_found"
+        info = responses[0]["result"]
+        self.assertEqual(info["mode"], "feed")
+        for member in ["entity", "metadata_dir", "metadata_trust", "policy", "profile"]:
+            self.assertNotIn(member, info)
+        self.assertEqual(info["input_dir"], os.path.realpath(workspace.input))
+        self.assertEqual(info["store_dir"], os.path.realpath(workspace.cas))
+        with open(certificate_path("feed-signer"), "rb") as file:
+            text = file.read().decode()
+        self.assertEqual(len(info["sources"]), 2)
+        by_url = {source["url"]: source for source in info["sources"]}
+        self.assertEqual(by_url[FEED]["mode"], "signature")
+        self.assertEqual(len(by_url[FEED]["certificate_sha256"]), 1)
+        self.assertTrue(text.startswith("-----BEGIN CERTIFICATE-----"))
+        self.assertEqual(by_url[OTHER]["mode"], "configured")
+        self.assertEqual(by_url[OTHER]["certificate_sha256"], [])
+        self.assertFalse(by_url[OTHER]["require_valid_until"])
+        self.assertEqual(
+            set(info["limits"]),
+            {
+                "request_ms",
+                "request_bytes",
+                "response_bytes",
+                "feed_bytes",
+                "namespace_uri_bytes",
+                "namespace_prefix_bytes",
+                "inclusive_prefixes",
+            },
+        )
+        self.assertEqual(
+            set(info["methods"]), {"rpc.discover", "process.describe", "feed.verify"}
+        )
+        names = {method["name"] for method in responses[1]["result"]["methods"]}
+        self.assertEqual(names, {"process.describe", "feed.verify"})
+        self.assertEqual(
+            schema.problems(info, schema.result_schema("process.describe")), []
+        )
+
+    def test_methods_of_other_modes_fail_before_parameter_decoding(self):
+        workspace = Workspace()
+        foreign_methods_refused(
+            self,
+            workspace.feed_command(),
+            [
+                "response.verify",
+                "authn_request.decode",
+                "response.create",
+                "logout_request.create",
+                "metadata.describe",
+                "metadata.sign",
+                "descriptor.sign",
+            ],
+        )
+
+    def test_check_and_its_refusals(self):
+        workspace = Workspace()
+        code, output, error = run("feed", "check", "--settings", workspace.settings())
+        self.assertEqual(code, 0, error)
+        self.assertIn("feed sources", output)
+        for options, path in [
+            (["--metadata-dir", "/tmp"], "metadata.dir"),
+            (["--metadata-trust", "source"], "metadata.trust"),
+            (["--active-keys", key_directory(key("main").path)], "active_keys"),
+            (["--publisher-key", workspace.publisher.path], "publisher.key"),
+            (["--response-signing", "both"], "response.signing"),
+            (["--limits-signatures", "8"], "limits.signatures"),
+            (["--mdrpi-publisher", "https://mdq.example.org/"], "mdrpi.publisher"),
+        ]:
+            with self.subTest(path=path):
+                code, output, error = run(
+                    "feed", "check", "--settings", workspace.settings(), *options
                 )
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn(f"the setting {path} is not for the feed mode", error)
+        # The mode needs its sources, its input folder and its store.
+        code, output, error = run(
+            "feed",
+            "check",
+            "--feed-input-dir",
+            workspace.input,
+            "--store-dir",
+            workspace.cas,
+        )
+        self.assertEqual((code, output), (2, ""))
+        self.assertIn("feed.sources", error)
+        # A store that other users can write is a start error.
+        os.chmod(workspace.cas, 0o777)
+        try:
+            code, output, error = run(
+                "feed", "check", "--settings", workspace.settings()
+            )
+        finally:
+            os.chmod(workspace.cas, 0o755)
+        self.assertEqual((code, output), (2, ""))
+        self.assertIn("store", error)
+
+    def test_a_certificate_file_of_a_source_is_read_at_start(self):
+        workspace = Workspace()
+        workspace.sources[FEED] = {
+            **signature_source(),
+            "certificates": [os.path.join(workspace.root, "missing.pem")],
+        }
+        code, output, error = run("feed", "check", "--settings", workspace.settings())
+        self.assertEqual((code, output), (2, ""))
+        # A certificate path is relative to the settings file.
+        with open(certificate_path("feed-signer"), "rb") as source:
+            with open(os.path.join(workspace.root, "signer.pem"), "wb") as target:
+                target.write(source.read())
+        workspace.sources[FEED] = {**signature_source(), "certificates": ["signer.pem"]}
+        code, output, error = run("feed", "check", "--settings", workspace.settings())
+        self.assertEqual(code, 0, error)
+
+    def test_help_has_only_the_settings_of_the_mode(self):
+        help_options(
+            self,
+            ("feed", "jsonrpc", "--help"),
+            [
+                "--feed-input-dir",
+                "--store-dir",
+                "--limits-request-ms",
+                "--process-max-requests",
+            ],
+            [
+                "--metadata-dir",
+                "--metadata-trust",
+                "--descriptor",
+                "--active-keys",
+                "--publisher-key",
+                "--mdrpi-publisher",
+                "--limits-signatures",
+            ],
+        )
 
     def test_feed_verify_writes_the_cas_bundle(self):
         workspace = Workspace()
         body = signed(feed([entity("https://idp.example.org/idp")]))
-        with open(workspace.body, "wb") as file:
-            file.write(body)
-        params = {
-            "version": 1,
-            "input": workspace.body,
-            "out_dir": workspace.cas,
-            "source": source_signature(),
-        }
-        code, responses, log = rpc(metadata_command(), [request("feed.verify", params)])
+        params = feed_params(workspace.write_body(body))
+        code, responses, log = rpc(
+            workspace.feed_command(), [request("feed.verify", params)]
+        )
         self.assertEqual(code, 0, log)
         result = responses[0]["result"]
         self.assertEqual(
@@ -315,9 +509,8 @@ class MetadataModeTest(unittest.TestCase):
         self.assertEqual(result["descriptor_count"], 1)
         self.assertEqual(result["body_sha256"], hashlib.sha256(body).hexdigest())
         bundle = os.path.join(workspace.cas, result["out"])
-        self.assertTrue(os.path.isfile(os.path.join(bundle, "verified.json")))
-        self.assertTrue(os.path.isfile(os.path.join(bundle, "descriptors.jsonl")))
-        self.assertTrue(os.path.isfile(os.path.join(bundle, "logos.jsonl")))
+        for name in ["verified.json", "descriptors.jsonl", "logos.jsonl"]:
+            self.assertTrue(os.path.isfile(os.path.join(bundle, name)))
         with open(os.path.join(bundle, "descriptors.jsonl")) as file:
             line = json.loads(file.readline())
         self.assertEqual(line["entity_id"], "https://idp.example.org/idp")
@@ -325,8 +518,8 @@ class MetadataModeTest(unittest.TestCase):
         self.assertRegex(line["sha256"], "^[0-9a-f]{64}$")
         descriptor_xml = os.path.join(bundle, "descriptors", line["sha256"] + ".xml")
         descriptor_json = os.path.join(bundle, "descriptors", line["sha256"] + ".json")
-        self.assertTrue(os.path.isfile(descriptor_xml))
-        self.assertTrue(os.path.isfile(descriptor_json))
+        with open(descriptor_xml, "rb") as file:
+            self.assertEqual(hashlib.sha256(file.read()).hexdigest(), line["sha256"])
         with open(descriptor_json) as file:
             facts = json.load(file)
         self.assertEqual(facts["version"], 2)
@@ -339,13 +532,68 @@ class MetadataModeTest(unittest.TestCase):
         with open(os.path.join(bundle, "verified.json"), "rb") as file:
             verified_sha256 = hashlib.sha256(file.read()).hexdigest()
         self.assertEqual(result["verified_sha256"], verified_sha256)
+        # No stage directory is left in the store.
+        self.assertEqual(sorted(os.listdir(workspace.cas)), ["feeds"])
         # A second call reuses the content-addressed path.
-        code, responses, log = rpc(metadata_command(), [request("feed.verify", params)])
+        code, responses, log = rpc(
+            workspace.feed_command(), [request("feed.verify", params)]
+        )
         self.assertEqual(code, 0, log)
         self.assertEqual(responses[0]["result"], result)
 
+    def test_a_descriptor_inherits_the_validity_of_the_feed(self):
+        workspace = Workspace()
+        feed_end = utc(2 * 86400)
+        body = signed(
+            feed([entity("https://idp.example.org/idp")], valid_until=feed_end)
+        )
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [request("feed.verify", feed_params(workspace.write_body(body)))],
+        )
+        self.assertEqual(code, 0, log)
+        result = responses[0]["result"]
+        bundle = os.path.join(workspace.cas, result["out"])
+        with open(os.path.join(bundle, "descriptors.jsonl")) as file:
+            line = json.loads(file.readline())
+        xml = ElementTree.parse(
+            os.path.join(bundle, "descriptors", line["sha256"] + ".xml")
+        ).getroot()
+        self.assertEqual(xml.get("validUntil"), feed_end)
+
+    def test_the_source_map_gives_the_trust_of_each_url(self):
+        """The request names a source of the settings; its trust gives the verify key."""
+        workspace = Workspace()
+        workspace.sources[OTHER] = configured_source()
+        body = feed([entity("https://idp.example.org/idp")]).encode()
+        name = workspace.write_body(body)
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [
+                request("feed.verify", feed_params(name, url=OTHER), 1),
+                request("feed.verify", feed_params(name, url=FEED), 2),
+            ],
+        )
+        self.assertEqual(code, 0, log)
+        # The configured source accepts the unsigned body; the signature source refuses it.
+        self.assertIn("result", responses[0], responses[0])
+        self.assertEqual(responses[1]["error"]["code"], -32003, responses[1])
+        signed_name = workspace.write_body(signed(body.decode()), "signed.xml")
+        code, more, log = rpc(
+            workspace.feed_command(),
+            [
+                request("feed.verify", feed_params(signed_name, url=FEED), 1),
+                request("feed.verify", feed_params(signed_name, url=OTHER), 2),
+            ],
+        )
+        self.assertEqual(code, 0, log)
+        first, second = more[0]["result"], more[1]["result"]
+        self.assertEqual(first["body_sha256"], second["body_sha256"])
+        self.assertNotEqual(first["verify_key"], second["verify_key"])
+
     def test_feed_verify_configured_trust_has_no_clock(self):
         workspace = Workspace()
+        workspace.sources = {FEED: configured_source()}
         body = feed(
             [
                 entity(
@@ -355,15 +603,10 @@ class MetadataModeTest(unittest.TestCase):
             ],
             valid_until="2000-01-01T00:00:00Z",
         ).encode()
-        with open(workspace.body, "wb") as file:
-            file.write(body)
-        params = {
-            "version": 1,
-            "input": workspace.body,
-            "out_dir": workspace.cas,
-            "source": source_configured(),
-        }
-        code, responses, log = rpc(metadata_command(), [request("feed.verify", params)])
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [request("feed.verify", feed_params(workspace.write_body(body)))],
+        )
         self.assertEqual(code, 0, log)
         result = responses[0]["result"]
         self.assertEqual(result["feed_valid_until"], "2000-01-01T00:00:00Z")
@@ -371,145 +614,200 @@ class MetadataModeTest(unittest.TestCase):
 
     def test_feed_verify_requires_valid_until_when_configured_so(self):
         workspace = Workspace()
-        body = feed(
-            [entity("https://idp.example.org/idp")],
-        ).replace(' validUntil="', ' data-x="')
-        # Remove the root validUntil attribute.
-        root = ElementTree.fromstring(body.encode())
+        workspace.sources = {FEED: configured_source(require_valid_until=True)}
+        root = ElementTree.fromstring(
+            feed([entity("https://idp.example.org/idp")]).encode()
+        )
         root.attrib.pop("validUntil", None)
-        body = ElementTree.tostring(root)
-        with open(workspace.body, "wb") as file:
-            file.write(body)
-        params = {
-            "version": 1,
-            "input": workspace.body,
-            "out_dir": workspace.cas,
-            "source": source_configured(require_valid_until=True),
-        }
-        code, responses, log = rpc(metadata_command(), [request("feed.verify", params)])
+        name = workspace.write_body(ElementTree.tostring(root))
+        code, responses, log = rpc(
+            workspace.feed_command(), [request("feed.verify", feed_params(name))]
+        )
         self.assertEqual(code, 0, log)
-        self.assertIn("error", responses[0])
         self.assertEqual(responses[0]["error"]["code"], -32002)
         self.assertFalse(os.path.exists(os.path.join(workspace.cas, "feeds")))
 
     def test_feed_verify_refusal_writes_no_bundle(self):
         workspace = Workspace()
         body = feed([entity("https://idp.example.org/idp")]).encode()
-        with open(workspace.body, "wb") as file:
-            file.write(body)
-        params = {
-            "version": 1,
-            "input": workspace.body,
-            "out_dir": workspace.cas,
-            "source": source_signature(),
-        }
-        code, responses, log = rpc(metadata_command(), [request("feed.verify", params)])
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [request("feed.verify", feed_params(workspace.write_body(body)))],
+        )
         self.assertEqual(code, 0, log)
         self.assertEqual(responses[0]["error"]["code"], -32003)
-        self.assertFalse(os.path.exists(os.path.join(workspace.cas, "feeds")))
-        self.assertFalse(os.path.exists(os.path.join(workspace.cas, "logos")))
+        self.assertEqual(os.listdir(workspace.cas), [])
 
     def test_feed_verify_parameter_checks(self):
         workspace = Workspace()
-        base = {
-            "version": 1,
-            "input": workspace.body,
-            "out_dir": workspace.cas,
-            "source": source_configured(),
-        }
+        workspace.write_body(b"<x/>")
+        base = feed_params()
         cases = [
-            ("relative input", {**base, "input": "feed.xml"}, "wrong_type"),
-            ("traversal", {**base, "input": "/a/../b.xml"}, "wrong_type"),
-            ("relative out_dir", {**base, "out_dir": "cas"}, "wrong_type"),
+            (
+                "absolute input",
+                {**base, "input": os.path.join(workspace.input, "feed.xml")},
+                "wrong_type",
+            ),
+            ("parent input", {**base, "input": "../feed.xml"}, "wrong_type"),
+            ("traversal", {**base, "input": "a/../../feed.xml"}, "wrong_type"),
+            ("dot component", {**base, "input": "./feed.xml"}, "wrong_type"),
+            (
+                "not a source URL",
+                {**base, "url": "ftp://feed.example.org/"},
+                "wrong_type",
+            ),
+            (
+                "a URL that the settings do not name",
+                {**base, "url": OTHER},
+                "not_permitted",
+            ),
+            ("trust data", {**base, "source": {"url": FEED}}, "unknown_parameter"),
+            (
+                "trust member",
+                {**base, "trust": configured_source()},
+                "unknown_parameter",
+            ),
+            ("an output path", {**base, "out_dir": workspace.cas}, "unknown_parameter"),
             ("wrong version", {**base, "version": 2}, "out_of_range"),
-            ("unknown member", {**base, "extra": 1}, "unknown_parameter"),
             (
                 "missing input",
                 {k: v for k, v in base.items() if k != "input"},
+                "missing_parameter",
+            ),
+            (
+                "missing url",
+                {k: v for k, v in base.items() if k != "url"},
                 "missing_parameter",
             ),
         ]
         for name, params, detail in cases:
             with self.subTest(name=name):
                 code, responses, log = rpc(
-                    metadata_command(), [request("feed.verify", params)]
+                    workspace.feed_command(), [request("feed.verify", params)]
                 )
                 self.assertEqual(code, 0, log)
                 self.assertEqual(responses[0]["error"]["code"], -32602, responses[0])
                 self.assertEqual(responses[0]["error"]["data"]["detail"], detail)
 
-    def test_metadata_describe_needs_role_in_metadata_mode(self):
-        with tempfile.TemporaryDirectory(dir=DIRECTORY) as root:
-            metadata_path = os.path.join(root, "metadata")
-            os.makedirs(metadata_path)
-            command = [
-                "metadata",
-                "jsonrpc",
-                "--metadata-trust",
-                "source",
-                "--metadata-dir",
-                metadata_path,
-            ]
-            code, responses, log = rpc(
-                command,
-                [
-                    request(
-                        "metadata.describe",
-                        {"entity": "https://idp.example.org/idp"},
-                    )
-                ],
-            )
+    def test_the_input_folder_is_locked(self):
+        """A name that leaves the input folder by a symbolic link is not read."""
+        workspace = Workspace()
+        body = feed([entity("https://idp.example.org/idp")]).encode()
+        outside = os.path.join(workspace.root, "outside.xml")
+        with open(outside, "wb") as file:
+            file.write(body)
+        os.symlink(outside, os.path.join(workspace.input, "link.xml"))
+        os.symlink(workspace.root, os.path.join(workspace.input, "up"))
+        workspace.sources = {FEED: configured_source()}
+        for name in ["link.xml", "up/outside.xml", "missing.xml"]:
+            with self.subTest(name=name):
+                code, responses, log = rpc(
+                    workspace.feed_command(),
+                    [request("feed.verify", feed_params(name))],
+                )
+                self.assertEqual(code, 0, log)
+                self.assertEqual(responses[0]["error"]["code"], -32603, responses[0])
+                self.assertEqual(responses[0]["error"]["data"]["detail"], "read")
+        self.assertEqual(os.listdir(workspace.cas), [])
+
+    def test_max_requests(self):
+        workspace = Workspace()
+        code, responses, log = rpc(
+            workspace.feed_command("--process-max-requests", "1"),
+            [
+                request("process.describe", None, 1),
+                request("process.describe", None, 2),
+            ],
+        )
         self.assertEqual(code, 0, log)
-        self.assertEqual(responses[0]["error"]["code"], -32602)
-        self.assertEqual(responses[0]["error"]["data"]["detail"], "missing_member")
+        self.assertEqual(len(responses), 1)
 
 
 class PublishModeTest(unittest.TestCase):
-    def verify_feed(self, workspace, body, source=None):
-        with open(workspace.body, "wb") as file:
-            file.write(body)
-        params = {
-            "version": 1,
-            "input": workspace.body,
-            "out_dir": workspace.cas,
-            "source": source or source_signature(),
-        }
-        code, responses, log = rpc(metadata_command(), [request("feed.verify", params)])
+    def verify_feed(self, workspace, body):
+        code, responses, log = rpc(
+            workspace.feed_command(),
+            [request("feed.verify", feed_params(workspace.write_body(body)))],
+        )
         self.assertEqual(code, 0, log)
         self.assertIn("result", responses[0], responses[0])
         return responses[0]["result"]
 
-    def descriptor_path(self, workspace, verified):
+    def descriptor_sha256(self, workspace, verified):
         bundle = os.path.join(workspace.cas, verified["out"])
         with open(os.path.join(bundle, "descriptors.jsonl")) as file:
-            line = json.loads(file.readline())
-        return os.path.join(bundle, "descriptors", line["sha256"] + ".xml")
+            return json.loads(file.readline())["sha256"]
 
-    def sign_params(self, workspace, descriptor_path, **changes):
+    def descriptor_path(self, workspace, verified, descriptor_sha256):
+        return os.path.join(
+            workspace.cas, verified["out"], "descriptors", descriptor_sha256 + ".xml"
+        )
+
+    def sign_params(self, verified, descriptor_sha256, **changes):
         params = {
             "version": 1,
-            "input": descriptor_path,
-            "out_dir": workspace.cas,
+            "body_sha256": verified["body_sha256"],
+            "verify_key": verified["verify_key"],
+            "descriptor_sha256": descriptor_sha256,
             "now": utc(0),
-            "max_valid_until": utc(4 * 86400),
-            "signature_method": "rsa-sha256",
-            "mdrpi": None,
-            "feed_publication": None,
-            "assets_base_url": None,
         }
         params.update(changes)
         return params
 
-    def test_mode_methods_and_discover(self):
+    def prepared(self, body=None, valid_until=None):
+        workspace = Workspace()
+        if body is None:
+            body = signed(
+                feed([entity("https://idp.example.org/idp")], valid_until=valid_until)
+            )
+        verified = self.verify_feed(workspace, body)
+        return workspace, verified, self.descriptor_sha256(workspace, verified)
+
+    def sign(self, workspace, params, publisher=None, *options):
+        code, responses, log = rpc(
+            workspace.publish_command(publisher, *options),
+            [request("descriptor.sign", params)],
+        )
+        self.assertEqual(code, 0, log)
+        return responses[0]
+
+    def test_mode_methods_and_describe(self):
         workspace = Workspace()
         code, responses, log = rpc(
-            publish_command(workspace.publisher),
+            workspace.publish_command(
+                None,
+                "--mdrpi-publisher",
+                "https://mdq.example.org/",
+                "--assets-base-url",
+                "https://mdq.example.org/logos/",
+            ),
             [request("process.describe", None), request("rpc.discover", None)],
         )
         self.assertEqual(code, 0, log)
         info = responses[0]["result"]
         self.assertEqual(info["mode"], "publish")
-        self.assertNotIn("entity", info)
+        for member in ["entity", "metadata_dir", "sources", "input_dir", "profile"]:
+            self.assertNotIn(member, info)
+        self.assertEqual(info["store_dir"], os.path.realpath(workspace.cas))
+        self.assertTrue(info["publisher"]["has_key"])
+        self.assertEqual(info["mdrpi_publisher"], "https://mdq.example.org/")
+        self.assertEqual(info["assets_base_url"], "https://mdq.example.org/logos/")
+        self.assertEqual(info["max_validity_seconds"], MAX_VALIDITY)
+        self.assertEqual(
+            set(info["limits"]),
+            {
+                "request_ms",
+                "request_bytes",
+                "response_bytes",
+                "metadata_bytes",
+                "elements",
+                "attributes",
+                "namespaces",
+                "namespace_uri_bytes",
+                "namespace_prefix_bytes",
+                "inclusive_prefixes",
+            },
+        )
         self.assertEqual(
             set(info["methods"]),
             {"rpc.discover", "process.describe", "descriptor.sign"},
@@ -522,105 +820,87 @@ class PublishModeTest(unittest.TestCase):
 
     def test_methods_of_other_modes_fail_before_parameter_decoding(self):
         workspace = Workspace()
-        methods = [
-            "response.verify",
-            "authn_request.create",
-            "response.create",
-            "logout_request.create",
-            "metadata.describe",
-            "metadata.sign",
-            "feed.verify",
-        ]
-        code, responses, log = rpc(
-            publish_command(workspace.publisher),
+        foreign_methods_refused(
+            self,
+            workspace.publish_command(),
             [
-                request(method, {"bogus": 1}, index)
-                for index, method in enumerate(methods)
+                "response.verify",
+                "authn_request.create",
+                "response.create",
+                "logout_request.create",
+                "metadata.describe",
+                "metadata.sign",
+                "feed.verify",
             ],
         )
-        self.assertEqual(code, 0, log)
-        self.assertEqual(len(responses), len(methods))
-        for method, response in zip(methods, responses):
-            with self.subTest(method=method):
-                self.assertEqual(response["error"]["code"], -32601, response)
-                self.assertEqual(
-                    response["error"]["data"]["detail"], "method_not_found"
-                )
 
-    def test_publish_check(self):
+    def test_publish_check_and_self_test(self):
         workspace = Workspace()
-        result = subprocess.run(
-            [
-                EXECUTABLE,
-                "publish",
-                "check",
-                "--publisher-key",
-                workspace.publisher.path,
-                "--certificate",
-                workspace.publisher.path.replace(".key", ".crt"),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        options = workspace.publish_command()[2:]
+        code, output, error = run("publish", "check", *options)
+        self.assertEqual(code, 0, error)
         other = key("publisher-other", "ec:P-256")
-        result = subprocess.run(
-            [
-                EXECUTABLE,
-                "publish",
-                "check",
-                "--publisher-key",
-                workspace.publisher.path,
-                "--certificate",
-                other.path.replace(".key", ".crt"),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
+        mismatched = [*options]
+        mismatched[3] = other.path.replace(".key", ".crt")
+        code, output, error = run("publish", "check", *mismatched)
+        self.assertEqual(code, 2)
+        self.assertIn("not the key of the publisher certificate", error)
+        code, output, error = run("publish", "self-test", *options)
+        self.assertEqual(code, 0, error)
+        self.assertIn("self-test passed", output)
+        for extra, path in [
+            (["--active-keys", key_directory(workspace.publisher.path)], "active_keys"),
+            (["--metadata-dir", "/tmp"], "metadata.dir"),
+            (["--feed-input-dir", "/tmp"], "feed.input_dir"),
+        ]:
+            with self.subTest(path=path):
+                code, output, error = run("publish", "check", *options, *extra)
+                self.assertEqual(code, 2)
+                self.assertIn(f"the setting {path} is not for the publish mode", error)
+        # The maximum validity is necessary, and has a range.
+        code, output, error = run("publish", "check", *options[:-2])
+        self.assertEqual(code, 2)
+        self.assertIn("--publish-max-validity-seconds", error)
+        code, output, error = run("publish", "check", *options[:-1], "60")
+        self.assertEqual(code, 2)
+        # The base URL of the logos ends with "/".
+        code, output, error = run(
+            "publish",
+            "check",
+            *options,
+            "--assets-base-url",
+            "https://mdq.example.org/logos",
         )
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("not the key of the publisher certificate", result.stderr)
-        result = subprocess.run(
+        self.assertEqual(code, 2)
+        self.assertIn("assets_base_url", error)
+
+    def test_help_has_only_the_settings_of_the_mode(self):
+        help_options(
+            self,
+            ("help", "publish", "jsonrpc"),
             [
-                EXECUTABLE,
-                "publish",
-                "self-test",
                 "--publisher-key",
-                workspace.publisher.path,
-                "--certificate",
-                workspace.publisher.path.replace(".key", ".crt"),
+                "--publisher-certificate",
+                "--store-dir",
+                "--mdrpi-publisher",
+                "--assets-base-url",
+                "--publish-max-validity-seconds",
+                "--process-max-requests",
             ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
+            ["--active-keys", "--descriptor", "--metadata-dir", "--feed-input-dir"],
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("self-test passed", result.stdout)
 
     def test_descriptor_sign_writes_bundle_and_result(self):
-        workspace = Workspace()
-        verified = self.verify_feed(
-            workspace, signed(feed([entity("https://idp.example.org/idp")]))
-        )
-        descriptor = self.descriptor_path(workspace, verified)
-        params = self.sign_params(workspace, descriptor)
-        code, responses, log = rpc(
-            publish_command(workspace.publisher), [request("descriptor.sign", params)]
-        )
-        self.assertEqual(code, 0, log)
-        result = responses[0]["result"]
+        workspace, verified, descriptor = self.prepared()
+        response = self.sign(workspace, self.sign_params(verified, descriptor))
+        result = response["result"]
         self.assertEqual(
             schema.problems(result, schema.result_schema("descriptor.sign")), []
         )
+        self.assertEqual(result["descriptor_sha256"], descriptor)
         bundle = os.path.join(workspace.cas, result["out"])
         signed_path = os.path.join(bundle, "signed.xml")
         result_path = os.path.join(bundle, "result.json")
-        self.assertTrue(os.path.isfile(signed_path))
-        self.assertTrue(os.path.isfile(result_path))
         with open(result_path) as file:
             sidecar = json.load(file)
         self.assertEqual(sidecar["signed_sha256"], result["signed_sha256"])
@@ -632,94 +912,124 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(sidecar["logos"], [])
         self.assertIsNone(sidecar["removed_publication"])
         with open(result_path, "rb") as file:
-            result_sha256 = hashlib.sha256(file.read()).hexdigest()
-        self.assertEqual(result["result_sha256"], result_sha256)
+            self.assertEqual(
+                result["result_sha256"], hashlib.sha256(file.read()).hexdigest()
+            )
         xml = ElementTree.parse(signed_path).getroot()
         self.assertEqual(xml.tag, f"{{{MD}}}EntityDescriptor")
-        self.assertEqual(xml.get("entityID"), "https://idp.example.org/idp")
         self.assertEqual(xml.get("validUntil"), result["valid_until"])
-        self.assertIsNotNone(xml.find(f"{{{DS}}}Signature"))
+        method = xml.find(
+            f"{{{DS}}}Signature/{{{DS}}}SignedInfo/{{{DS}}}SignatureMethod"
+        )
+        self.assertEqual(method.get("Algorithm"), SIGNATURE_METHODS["rsa-sha256"])
         claim = xml.find(
             f".//{{{MD}}}IDPSSODescriptor/{{{MD}}}Extensions/"
             f"{{urn:saml-glovebox:metadata:1}}ConformsTo"
         )
-        self.assertIsNotNone(claim)
         self.assertEqual(claim.get("version"), "1")
         values = [
-            item.text
-            for item in claim.findall(
-                "{urn:saml-glovebox:metadata:1}Profile"
-            )
+            item.text for item in claim.findall("{urn:saml-glovebox:metadata:1}Profile")
         ]
         self.assertEqual(values, ["saml2int"])
 
-    def test_conformance_claim_replaces_an_old_claim(self):
-        workspace = Workspace()
-        verified = self.verify_feed(
-            workspace, signed(feed([entity("https://idp.example.org/idp")]))
+    def test_the_signature_method_comes_from_the_key(self):
+        """The table of section 13.4.3: an EC key signs with ECDSA-SHA256; the request
+        names no signature method."""
+        workspace, verified, descriptor = self.prepared()
+        ec = key("publisher-ec", "ec:P-256")
+        response = self.sign(workspace, self.sign_params(verified, descriptor), ec)
+        result = response["result"]
+        xml = ElementTree.parse(
+            os.path.join(workspace.cas, result["out"], "signed.xml")
         )
-        descriptor = self.descriptor_path(workspace, verified)
-        with open(descriptor) as file:
+        method = xml.getroot().find(
+            f"{{{DS}}}Signature/{{{DS}}}SignedInfo/{{{DS}}}SignatureMethod"
+        )
+        self.assertEqual(method.get("Algorithm"), SIGNATURE_METHODS["ecdsa-sha256"])
+        response = self.sign(
+            workspace,
+            self.sign_params(verified, descriptor, signature_method="rsa-sha256"),
+        )
+        self.assertEqual(response["error"]["data"]["detail"], "unknown_parameter")
+
+    def test_conformance_claim_replaces_an_old_claim(self):
+        workspace, verified, descriptor = self.prepared()
+        with open(self.descriptor_path(workspace, verified, descriptor)) as file:
             text = file.read()
         old = (
             '<md:Extensions><sg:ConformsTo xmlns:sg="urn:saml-glovebox:metadata:1"'
             ' version="1"><sg:Profile>eidas</sg:Profile></sg:ConformsTo></md:Extensions>'
         )
         text = text.replace("</md:IDPSSODescriptor>", old + "</md:IDPSSODescriptor>")
-        with open(descriptor, "w") as file:
+        # The changed descriptor goes into the bundle under its own content address.
+        changed = hashlib.sha256(text.encode()).hexdigest()
+        with open(self.descriptor_path(workspace, verified, changed), "w") as file:
             file.write(text)
-        params = self.sign_params(workspace, descriptor)
-        code, responses, log = rpc(
-            publish_command(workspace.publisher), [request("descriptor.sign", params)]
-        )
-        self.assertEqual(code, 0, log)
-        result = responses[0]["result"]
+        response = self.sign(workspace, self.sign_params(verified, changed))
+        result = response["result"]
         with open(os.path.join(workspace.cas, result["out"], "signed.xml")) as file:
             xml = file.read()
         self.assertEqual(xml.count("<sg:ConformsTo"), 1)
         self.assertNotIn(">eidas<", xml)
 
-    def test_valid_until_is_capped_at_certificate_end(self):
-        workspace = Workspace()
-        verified = self.verify_feed(
-            workspace, signed(feed([entity("https://idp.example.org/idp")]))
-        )
-        descriptor = self.descriptor_path(workspace, verified)
-        params = self.sign_params(
-            workspace, descriptor, max_valid_until=utc(60 * 86400)
-        )
+    def test_a_changed_descriptor_of_the_store_is_refused(self):
+        workspace, verified, descriptor = self.prepared()
+        path = self.descriptor_path(workspace, verified, descriptor)
+        with open(path) as file:
+            text = file.read()
+        with open(path, "w") as file:
+            file.write(text.replace("idp.example.org", "idq.example.org"))
+        response = self.sign(workspace, self.sign_params(verified, descriptor))
+        self.assertEqual(response["error"]["code"], -32603, response)
+        self.assertEqual(response["error"]["data"]["detail"], "descriptor_hash")
+        self.assertFalse(os.path.exists(os.path.join(workspace.cas, "signatures")))
+
+    def test_valid_until_is_the_earliest_bound(self):
+        # The maximum validity of the settings.
+        workspace, verified, descriptor = self.prepared(valid_until=utc(20 * 86400))
+        now = utc(0)
+        result = self.sign(workspace, self.sign_params(verified, descriptor, now=now))[
+            "result"
+        ]
+        self.assertGreater(result["valid_until"], utc(MAX_VALIDITY - 60))
+        self.assertLessEqual(result["valid_until"], utc(MAX_VALIDITY + 60))
+        # The validity of the feed, which the stored descriptor has.
+        feed_end = utc(86400)
+        workspace, verified, descriptor = self.prepared(valid_until=feed_end)
+        result = self.sign(workspace, self.sign_params(verified, descriptor))["result"]
+        self.assertEqual(result["valid_until"], feed_end)
+        # The end of the publisher certificate (30 days).
+        workspace, verified, descriptor = self.prepared(valid_until=utc(60 * 86400))
         code, responses, log = rpc(
-            publish_command(workspace.publisher), [request("descriptor.sign", params)]
+            [
+                *workspace.publish_command()[:-1],
+                str(60 * 86400),
+            ],
+            [request("descriptor.sign", self.sign_params(verified, descriptor))],
         )
         self.assertEqual(code, 0, log)
         result = responses[0]["result"]
-        certificate_not_after = None
         with open(os.path.join(workspace.cas, result["out"], "result.json")) as file:
             certificate_not_after = json.load(file)["certificate_not_after"]
         self.assertEqual(result["valid_until"], certificate_not_after)
 
-    def test_mdrpi_and_logos_and_input_key(self):
-        workspace = Workspace()
+    def test_mdrpi_and_logos_come_from_the_settings(self):
         logo = "https://logos.example.org/logo.png"
         body = signed(feed([logo_idp("https://idp.example.org/idp", [logo])]))
-        verified = self.verify_feed(workspace, body)
-        descriptor = self.descriptor_path(workspace, verified)
-        mdrpi = {
-            "publisher": "https://mdq.example.org/",
-            "creation_instant": utc(0),
-            "publication_id": "publication-1",
-        }
+        workspace, verified, descriptor = self.prepared(body)
+        policy = [
+            "--mdrpi-publisher",
+            "https://mdq.example.org/",
+            "--assets-base-url",
+            "https://mdq.example.org/logos/",
+        ]
         params = self.sign_params(
-            workspace,
+            verified,
             descriptor,
-            mdrpi=mdrpi,
-            assets_base_url="https://mdq.example.org/logos/",
+            publication_id="publication-1",
+            creation_instant=utc(0),
         )
-        code, responses, log = rpc(
-            publish_command(workspace.publisher), [request("descriptor.sign", params)]
-        )
-        self.assertEqual(code, 0, log)
-        result = responses[0]["result"]
+        result = self.sign(workspace, params, None, *policy)["result"]
         bundle = os.path.join(workspace.cas, result["out"])
         with open(os.path.join(bundle, "result.json")) as file:
             sidecar = json.load(file)
@@ -729,110 +1039,123 @@ class PublishModeTest(unittest.TestCase):
         with open(os.path.join(bundle, "signed.xml")) as file:
             xml = file.read()
         self.assertIn("publication-1", xml)
+        self.assertIn('publisher="https://mdq.example.org/"', xml)
         self.assertIn(
             "https://mdq.example.org/logos/" + sidecar["logos"][0]["path"], xml
         )
-        # A different assets base URL gives a different sign inputs key.
-        params2 = {**params, "assets_base_url": "https://mdq.example.org/other/"}
-        code, second, log = rpc(
-            publish_command(workspace.publisher), [request("descriptor.sign", params2)]
-        )
-        self.assertEqual(code, 0, log)
-        self.assertNotEqual(
-            second[0]["result"]["sign_inputs_key"], result["sign_inputs_key"]
-        )
+        # A different assets base URL of the settings gives a different sign inputs key.
+        other = [*policy[:3], "https://mdq.example.org/other/"]
+        second = self.sign(workspace, params, None, *other)["result"]
+        self.assertNotEqual(second["sign_inputs_key"], result["sign_inputs_key"])
 
-    def test_same_inputs_reuse_the_bundle(self):
-        workspace = Workspace()
-        verified = self.verify_feed(
-            workspace, signed(feed([entity("https://idp.example.org/idp")]))
+    def test_the_publisher_policy_members_follow_the_settings(self):
+        """With no mdrpi.publisher the request has no MDRPI members; with it, the request
+        has both."""
+        workspace, verified, descriptor = self.prepared()
+        response = self.sign(
+            workspace,
+            self.sign_params(verified, descriptor, publication_id="publication-1"),
         )
-        descriptor = self.descriptor_path(workspace, verified)
-        ec = key("publisher-ec", "ec:P-256")
-        params = self.sign_params(
-            workspace, descriptor, signature_method="ecdsa-sha256"
+        self.assertEqual(response["error"]["code"], -32602, response)
+        self.assertEqual(response["error"]["data"]["detail"], "not_permitted")
+        response = self.sign(
+            workspace,
+            self.sign_params(verified, descriptor),
+            None,
+            "--mdrpi-publisher",
+            "https://mdq.example.org/",
         )
-        command = publish_command(ec)
-        code, first, log = rpc(command, [request("descriptor.sign", params)])
-        self.assertEqual(code, 0, log)
-        code, second, log = rpc(command, [request("descriptor.sign", params)])
-        self.assertEqual(code, 0, log)
-        self.assertEqual(first[0]["result"], second[0]["result"])
-        self.assertEqual(first[0]["result"]["out"], second[0]["result"]["out"])
-
-    def test_descriptor_sign_refusals_write_no_bundle(self):
-        workspace = Workspace()
-        verified = self.verify_feed(
-            workspace, signed(feed([entity("https://idp.example.org/idp")]))
-        )
-        descriptor = self.descriptor_path(workspace, verified)
-        cases = [
-            (
-                "certificate not valid now",
-                self.sign_params(workspace, descriptor, now="2000-01-01T00:00:00Z"),
-                -32005,
-            ),
-            (
-                "validity before now",
-                self.sign_params(
-                    workspace,
-                    descriptor,
-                    now=utc(0),
-                    max_valid_until="2000-01-01T00:00:00Z",
-                ),
-                -32005,
-            ),
-            (
-                "missing nullable member",
-                {
-                    k: v
-                    for k, v in self.sign_params(workspace, descriptor).items()
-                    if k != "feed_publication"
-                },
-                -32602,
-            ),
-            (
-                "unknown member",
-                {**self.sign_params(workspace, descriptor), "extra": 1},
-                -32602,
-            ),
-            (
-                "relative path",
-                self.sign_params(workspace, descriptor, input="descriptor.xml"),
-                -32602,
-            ),
-            (
-                "traversal",
-                self.sign_params(workspace, descriptor, input="/a/../b.xml"),
-                -32602,
-            ),
-        ]
-        for name, params, code_value in cases:
-            with self.subTest(name=name):
-                code, responses, log = rpc(
-                    publish_command(workspace.publisher),
-                    [request("descriptor.sign", params)],
+        self.assertEqual(response["error"]["code"], -32602, response)
+        self.assertEqual(response["error"]["data"]["detail"], "missing_parameter")
+        # The policy itself is never a member of the request.
+        for member, value in [
+            ("mdrpi", {"publisher": "https://mdq.example.org/"}),
+            ("assets_base_url", "https://mdq.example.org/logos/"),
+            ("max_valid_until", utc(86400)),
+            ("feed_publication", None),
+            ("input", "descriptor.xml"),
+            ("out_dir", workspace.cas),
+        ]:
+            with self.subTest(member=member):
+                response = self.sign(
+                    workspace, self.sign_params(verified, descriptor, **{member: value})
                 )
-                self.assertEqual(code, 0, log)
                 self.assertEqual(
-                    responses[0]["error"]["code"], code_value, responses[0]
+                    response["error"]["data"]["detail"], "unknown_parameter"
                 )
         self.assertFalse(os.path.exists(os.path.join(workspace.cas, "signatures")))
 
-    def test_signature_method_must_agree_with_key(self):
+    def test_same_inputs_reuse_the_bundle(self):
+        workspace, verified, descriptor = self.prepared()
+        ec = key("publisher-ec", "ec:P-256")
+        params = self.sign_params(verified, descriptor)
+        first = self.sign(workspace, params, ec)
+        second = self.sign(workspace, params, ec)
+        self.assertEqual(first["result"], second["result"])
+
+    def test_descriptor_sign_refusals_write_no_bundle(self):
+        workspace, verified, descriptor = self.prepared()
+        cases = [
+            (
+                "certificate not valid now",
+                self.sign_params(verified, descriptor, now="2000-01-01T00:00:00Z"),
+                -32005,
+                None,
+            ),
+            (
+                "no bundle of the body",
+                self.sign_params(verified, descriptor, body_sha256="0" * 64),
+                -32602,
+                "missing",
+            ),
+            (
+                "no descriptor in the bundle",
+                self.sign_params(verified, "0" * 64),
+                -32602,
+                "missing",
+            ),
+            (
+                "a content address that is a path",
+                self.sign_params(verified, "../" + descriptor[3:]),
+                -32602,
+                "wrong_type",
+            ),
+            (
+                "missing now",
+                {
+                    k: v
+                    for k, v in self.sign_params(verified, descriptor).items()
+                    if k != "now"
+                },
+                -32602,
+                "missing_parameter",
+            ),
+            (
+                "unknown member",
+                {**self.sign_params(verified, descriptor), "extra": 1},
+                -32602,
+                "unknown_parameter",
+            ),
+        ]
+        for name, params, code_value, detail in cases:
+            with self.subTest(name=name):
+                response = self.sign(workspace, params)
+                self.assertEqual(response["error"]["code"], code_value, response)
+                if detail is not None:
+                    self.assertEqual(response["error"]["data"]["detail"], detail)
+        self.assertFalse(os.path.exists(os.path.join(workspace.cas, "signatures")))
+
+    def test_max_requests(self):
         workspace = Workspace()
-        verified = self.verify_feed(
-            workspace, signed(feed([entity("https://idp.example.org/idp")]))
-        )
-        descriptor = self.descriptor_path(workspace, verified)
-        params = self.sign_params(
-            workspace, descriptor, signature_method="ecdsa-sha256"
-        )
         code, responses, log = rpc(
-            publish_command(workspace.publisher), [request("descriptor.sign", params)]
+            workspace.publish_command(None, "--process-max-requests", "1"),
+            [
+                request("process.describe", None, 1),
+                request("process.describe", None, 2),
+            ],
         )
         self.assertEqual(code, 0, log)
-        self.assertEqual(responses[0]["error"]["code"], -32007)
+        self.assertEqual(len(responses), 1)
 
 
 if __name__ == "__main__":

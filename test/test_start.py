@@ -98,6 +98,34 @@ def info(*options):
     return response["result"]
 
 
+MODES = ["sp", "idp", "peers", "feed", "publish"]
+
+
+def settings_json(value, mode="sp"):
+    """The JSON text of a settings file of mode with the settings of value."""
+    return json.dumps({"mode": mode, **value})
+
+
+def schema_settings_of_mode(schema, mode):
+    """The settings of the branch of mode in settings.schema.json, by path, with the
+    schema of each setting from definitions/settings."""
+
+    def resolve(field):
+        prefix = "#/definitions/settings/"
+        return schema["definitions"]["settings"][field["$ref"].removeprefix(prefix)]
+
+    found = {}
+    for name, field in schema["definitions"]["modes"][mode]["properties"].items():
+        if name == "mode":
+            continue
+        if "$ref" in field:
+            found[name] = resolve(field)
+        else:
+            for leaf, setting in field["properties"].items():
+                found[name + "." + leaf] = resolve(setting)
+    return found
+
+
 def main_sp(name="sp.json", **members):
     """The file of a service provider with the key "main" for the two uses."""
     keys = [signing_and_encryption_key(key("main").certificate)]
@@ -131,7 +159,9 @@ class StartTest(unittest.TestCase):
         descriptor = main_sp(authn_requests_signed=True, want_assertions_signed=True)
         with open(descriptor, "rb") as file:
             content = file.read()
-        result = info("--descriptor", descriptor, "--active-keys", key_directory(main.path))
+        result = info(
+            "--descriptor", descriptor, "--active-keys", key_directory(main.path)
+        )
         entity = result["entity"]
         self.assertEqual(entity["entity_id"], "https://sp.example.org/sp")
         self.assertEqual(entity["role"], "sp")
@@ -171,19 +201,15 @@ class StartTest(unittest.TestCase):
         self.assertEqual(result["limits"]["request_bytes"], 4 * 1024 * 1024)
         self.assertEqual(result["limits"]["elements"], 10000)
         self.assertEqual(result["limits"]["certificates"], 8)
+        self.assertEqual(result["limits"]["message_bytes"], 2 * 1024 * 1024)
+        self.assertEqual(result["limits"]["metadata_bytes"], 1024 * 1024)
         self.assertEqual(result["metadata_dir"], os.path.realpath(metadata_dir()))
         self.assertEqual(result["metadata_max_age_seconds"], 3600)
         self.assertEqual(result["metadata_trust"], "source")
         self.assertEqual(result["metadata_trust_certificates"], 0)
         self.assertEqual(result["policy"]["verification"]["signature"], "descriptor")
-        self.assertEqual(
-            result["policy"]["response"],
-            {
-                "signing": "both",
-                "encryption": "if_supported",
-                "encryption_algorithm": "aes256-gcm",
-            },
-        )
+        # A service provider builds no response: its policy has no response member.
+        self.assertNotIn("response", result["policy"])
         self.assertFalse(result["policy"]["decryption"]["signed_only"])
         self.assertEqual(
             result["policy"]["checks"],
@@ -222,17 +248,21 @@ class StartTest(unittest.TestCase):
             self.assertEqual(
                 schema.problems(result, schema.result_schema("process.describe")), []
             )
-        # The checker finds a result that is not correct.
+        # The checker finds a result that is not correct, in the shape of its mode.
         result["entity"]["role"] = "other"
         del result["version"]
         result["extra"] = 1
-        self.assertEqual(
-            len(schema.problems(result, schema.result_schema("process.describe"))), 3
+        entity_shape = {"$ref": "#/components/schemas/ProcessInfoIdp"}
+        self.assertEqual(len(schema.problems(result, entity_shape)), 3)
+        self.assertNotEqual(
+            schema.problems(result, schema.result_schema("process.describe")), []
         )
 
     def test_info_has_no_key_and_no_path_of_a_key(self):
         main = key("main")
-        text = json.dumps(info("--descriptor", main_sp(), "--active-keys", key_directory(main.path)))
+        text = json.dumps(
+            info("--descriptor", main_sp(), "--active-keys", key_directory(main.path))
+        )
         self.assertNotIn(main.path, text)
         self.assertNotIn("PRIVATE", text)
         with open(main.path) as file:
@@ -247,7 +277,10 @@ class StartTest(unittest.TestCase):
             want_authn_requests_signed=True,
         )
         result = info(
-            "--descriptor", descriptor_file("idp.json", value), "--active-keys", key_directory(main.path)
+            "--descriptor",
+            descriptor_file("idp.json", value),
+            "--active-keys",
+            key_directory(main.path),
         )
         entity = result["entity"]
         self.assertEqual(entity["role"], "idp")
@@ -266,19 +299,32 @@ class StartTest(unittest.TestCase):
         descriptor = descriptor_file(
             "ec.json", sp_descriptor([signing_and_encryption_key(ec.certificate)])
         )
-        self.assertEqual(check("--descriptor", descriptor, "--active-keys", key_directory(ec.path))[0], 0)
+        self.assertEqual(
+            check("--descriptor", descriptor, "--active-keys", key_directory(ec.path))[
+                0
+            ],
+            0,
+        )
 
     def test_check_gives_status_0_and_does_not_read_stdin(self):
         main = key("main")
         descriptor = main_sp()
-        status, error, output = check("--descriptor", descriptor, "--active-keys", key_directory(main.path))
+        status, error, output = check(
+            "--descriptor", descriptor, "--active-keys", key_directory(main.path)
+        )
         self.assertEqual((status, error), (0, ""))
         self.assertIn("correct", output)
         # The flags of the earlier command line are not commands and not options.
         for old in ["--check", "--self-test", "--schema", "--version", "--help"]:
             self.assert_start_error(start(old), "the command is not known: " + old)
         self.assert_start_error(
-            check("--descriptor", descriptor, "--active-keys", key_directory(main.path), "--check"),
+            check(
+                "--descriptor",
+                descriptor,
+                "--active-keys",
+                key_directory(main.path),
+                "--check",
+            ),
             "the option is not known: --check",
         )
 
@@ -343,7 +389,8 @@ class CommandLineTest(unittest.TestCase):
         status, error, output = start("sp", "jsonrpc", "--help")
         self.assertEqual((status, error), (0, ""))
         self.assertIn(
-            "usage: saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR", output
+            "usage: saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR",
+            output,
         )
         self.assertIn("--limits-request-ms", output)
         self.assertNotIn("saml-glovebox schema NAME", output)
@@ -395,46 +442,155 @@ class RoleTest(unittest.TestCase):
             (idp_descriptor(self.keys), "idp"),
         ]:
             descriptor = descriptor_file("role.json", value)
-            result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
+            result = info(
+                "--descriptor",
+                descriptor,
+                "--active-keys",
+                key_directory(self.main.path),
+            )
             self.assertEqual(result["entity"]["role"], role)
 
     def test_role_option_is_removed(self):
         descriptor = descriptor_file("sp.json", sp_descriptor(self.keys))
         status, error, _ = check(
-            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path), "--role", "sp"
+            "--descriptor",
+            descriptor,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--role",
+            "sp",
         )
         self.assertEqual(status, 2, error)
         self.assertIn("the option is not known: --role", error)
         path = write_file("settings.json", json.dumps({"role": "sp"}))
         status, error, _ = check(
-            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path), "--settings", path
+            "--descriptor",
+            descriptor,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--settings",
+            path,
         )
         self.assertEqual(status, 2, error)
         self.assertIn("has a field that is not known: role", error)
         status, _, output = start("schema", "settings")
-        self.assertNotIn("role", json.loads(output)["properties"])
+        schema = json.loads(output)
+        self.assertNotIn("role", schema["definitions"]["settings"])
+        for mode in MODES:
+            self.assertNotIn("role", schema["definitions"]["modes"][mode]["properties"])
 
     def test_response_settings_are_only_for_idp_mode(self):
         sp = descriptor_file("settings-role-sp.json", sp_descriptor(self.keys))
         idp = descriptor_file("settings-role-idp.json", idp_descriptor(self.keys))
         result = check(
-            "--descriptor", sp, "--active-keys", key_directory(self.main.path), "--response-signing", "both"
+            "--descriptor",
+            sp,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--response-signing",
+            "both",
         )
         self.assertEqual(result[0], 2, result[1])
-        self.assertIn("response.signing is only for the idp mode", result[1])
+        self.assertIn("the setting response.signing is not for the sp mode", result[1])
         path = write_file(
             "response-settings.json",
-            json.dumps({"response": {"encryption": "if_supported"}}),
+            json.dumps({"mode": "sp", "response": {"encryption": "if_supported"}}),
         )
         result = check(
-            "--descriptor", sp, "--active-keys", key_directory(self.main.path), "--settings", path
+            "--descriptor",
+            sp,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--settings",
+            path,
         )
         self.assertEqual(result[0], 2, result[1])
-        self.assertIn("response.encryption is only for the idp mode", result[1])
+        self.assertIn(
+            "the setting response.encryption is not for the sp mode", result[1]
+        )
         result = check(
-            "--descriptor", idp, "--active-keys", key_directory(self.main.path), "--response-signing", "both"
+            "--descriptor",
+            idp,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--response-signing",
+            "both",
         )
         self.assertEqual(result[0], 0, result[1])
+
+    def test_response_verify_settings_are_only_for_sp_mode(self):
+        """The settings of response.verify only: the idp mode refuses them, as the sp mode
+        refuses response.*. The settings of the other incoming messages are for both."""
+        sp = descriptor_file("verify-role-sp.json", sp_descriptor(self.keys))
+        idp = descriptor_file("verify-role-idp.json", idp_descriptor(self.keys))
+        sp_only = [
+            ("--checks-allow-unsolicited", "true", "checks.allow_unsolicited"),
+            ("--checks-enforce-audience", "false", "checks.enforce_audience"),
+            (
+                "--checks-enforce-authn-statement",
+                "false",
+                "checks.enforce_authn_statement",
+            ),
+            (
+                "--verification-signature-policy",
+                "assertions",
+                "verification.signature_policy",
+            ),
+        ]
+        for option, value, path in sp_only:
+            with self.subTest(path=path):
+                result = check(
+                    "--descriptor",
+                    idp,
+                    "--active-keys",
+                    key_directory(self.main.path),
+                    option,
+                    value,
+                )
+                self.assertEqual(result[0], 2, result[1])
+                self.assertIn(f"the setting {path} is not for the idp mode", result[1])
+                result = check(
+                    "--descriptor",
+                    sp,
+                    "--active-keys",
+                    key_directory(self.main.path),
+                    option,
+                    value,
+                )
+                self.assertEqual(result[0], 0, result[1])
+        path = write_file(
+            "verify-settings.json",
+            json.dumps({"mode": "idp", "checks": {"allow_unsolicited": True}}),
+        )
+        result = check(
+            "--descriptor",
+            idp,
+            "--active-keys",
+            key_directory(self.main.path),
+            "--settings",
+            path,
+        )
+        self.assertEqual(result[0], 2, result[1])
+        self.assertIn(
+            "the setting checks.allow_unsolicited is not for the idp mode", result[1]
+        )
+        for option, value in [
+            ("--checks-enforce-destination-when-signed", "false"),
+            ("--checks-clock-skew-seconds", "120"),
+            ("--checks-max-message-age-seconds", "600"),
+            ("--decryption-signed-only", "true"),
+        ]:
+            for descriptor in [sp, idp]:
+                with self.subTest(option=option, descriptor=descriptor):
+                    result = check(
+                        "--descriptor",
+                        descriptor,
+                        "--active-keys",
+                        key_directory(self.main.path),
+                        option,
+                        value,
+                    )
+                    self.assertEqual(result[0], 0, result[1])
 
 
 class KeyPairingTest(unittest.TestCase):
@@ -468,7 +624,9 @@ class KeyPairingTest(unittest.TestCase):
             "saml-glovebox: descriptor-PAIR-01: no certificate of the descriptor has the public "
             "key of the key",
         )
-        result = check("--descriptor", descriptor, "--active-keys", key_directory(self.other.path))
+        result = check(
+            "--descriptor", descriptor, "--active-keys", key_directory(self.other.path)
+        )
         self.assert_error(result, "descriptor-PAIR-01")
 
     def test_encryption_certificate_with_no_key(self):
@@ -478,7 +636,12 @@ class KeyPairingTest(unittest.TestCase):
         ]:
             keys = [signing_key(self.main.certificate), second]
             descriptor = self.descriptor("enc.json", keys)
-            result = check("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
+            result = check(
+                "--descriptor",
+                descriptor,
+                "--active-keys",
+                key_directory(self.main.path),
+            )
             self.assert_error(
                 result,
                 "saml-glovebox: descriptor-PAIR-02: the descriptor has an encryption",
@@ -492,7 +655,9 @@ class KeyPairingTest(unittest.TestCase):
             signing_key(self.second.certificate),
         ]
         descriptor = self.descriptor("rotation.json", keys)
-        result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
+        result = info(
+            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path)
+        )
         signing = result["entity"]["signing"]
         self.assertEqual(
             [certificate["has_key"] for certificate in signing], [True, False]
@@ -521,7 +686,9 @@ class KeyPairingTest(unittest.TestCase):
             signing_key(self.second.certificate),
         ]
         descriptor = self.descriptor("nosign.json", keys)
-        result = check("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
+        result = check(
+            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path)
+        )
         self.assert_error(
             result,
             "saml-glovebox: descriptor-PAIR-03: no signing certificate of the descriptor has a key",
@@ -552,7 +719,9 @@ class KeyPairingTest(unittest.TestCase):
             encryption_key(self.main.certificate),
         ]
         descriptor = self.descriptor("twice.json", keys)
-        result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
+        result = info(
+            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path)
+        )
         self.assertEqual(len(result["entity"]["signing"]), 1)
         self.assertEqual(len(result["entity"]["decryption"]), 1)
 
@@ -622,7 +791,9 @@ class KeyPairingTest(unittest.TestCase):
             "small.json", [signing_and_encryption_key(small.certificate)]
         )
         self.assert_error(
-            check("--descriptor", descriptor, "--active-keys", key_directory(small.path)),
+            check(
+                "--descriptor", descriptor, "--active-keys", key_directory(small.path)
+            ),
             "the RSA key is too small",
         )
 
@@ -690,7 +861,13 @@ class DescriptorFileTest(unittest.TestCase):
 
     def start_with(self, value, *options, name="descriptor.json"):
         descriptor = descriptor_file(name, value)
-        return check("--descriptor", descriptor, "--active-keys", key_directory(self.main.path), *options)
+        return check(
+            "--descriptor",
+            descriptor,
+            "--active-keys",
+            key_directory(self.main.path),
+            *options,
+        )
 
     def assert_refused(self, value, code, *options):
         status, error, output = self.start_with(value, *options)
@@ -759,6 +936,7 @@ class DescriptorFileTest(unittest.TestCase):
             "conform-settings.json",
             json.dumps(
                 {
+                    "mode": "sp",
                     "profile": {
                         "default": {"name": "web_sso"},
                         "peers": {saml.IDP: {"name": "saml2int"}},
@@ -802,7 +980,9 @@ class DescriptorFileTest(unittest.TestCase):
             [{"use": "signing_and_encryption", "certificate": source}]
         )
         descriptor = descriptor_file("relative/sp.json", value)
-        result = info("--descriptor", descriptor, "--active-keys", key_directory(self.main.path))
+        result = info(
+            "--descriptor", descriptor, "--active-keys", key_directory(self.main.path)
+        )
         self.assertEqual(
             result["entity"]["signing"][0]["certificate"], self.main.certificate
         )
@@ -1030,7 +1210,12 @@ class SettingsTest(unittest.TestCase):
         self.main = key("main")
         # conforms_to has saml2int: the settings of a test can name that profile.
         self.descriptor = main_sp(conforms_to=["saml2int"])
-        self.base = ["--descriptor", self.descriptor, "--active-keys", key_directory(self.main.path)]
+        self.base = [
+            "--descriptor",
+            self.descriptor,
+            "--active-keys",
+            key_directory(self.main.path),
+        ]
 
     def assert_error(self, result, text):
         self.assertEqual(result[0], 2, result[1])
@@ -1044,7 +1229,7 @@ class SettingsTest(unittest.TestCase):
             "signature": {"rsa_padding": "pkcs1"},
         }
         value.update(overrides)
-        return write_file("saml2int-settings.json", json.dumps(value))
+        return write_file("saml2int-settings.json", settings_json(value))
 
     def eidas_sp(self, signer=None):
         eidas = signer or key("eidas", "ec:P-384")
@@ -1068,7 +1253,7 @@ class SettingsTest(unittest.TestCase):
     def eidas_settings(self):
         return write_file(
             "eidas-settings.json",
-            json.dumps(
+            settings_json(
                 {
                     "profile": {"default": {"name": "eidas"}},
                     "metadata": {"require_valid_until": True},
@@ -1092,8 +1277,6 @@ class SettingsTest(unittest.TestCase):
             "20000",
             "--metadata-max-age-seconds",
             "0",
-            "--verification-signature-policy",
-            "assertions",
             "--response-signing",
             "assertions",
             "--response-encryption",
@@ -1102,13 +1285,15 @@ class SettingsTest(unittest.TestCase):
             "aes128-gcm",
             "--decryption-signed-only",
             "true",
-            "--checks-enforce-audience",
+            "--checks-enforce-destination-when-signed",
             "false",
         )
         self.assertEqual(result["limits"]["request_ms"], 250)
         self.assertEqual(result["limits"]["elements"], 20000)
         self.assertEqual(result["metadata_max_age_seconds"], 0)
-        self.assertEqual(result["policy"]["verification"]["signature"], "assertions")
+        # An identity provider has no response.verify: no verification policy and no
+        # checks of a response.
+        self.assertNotIn("verification", result["policy"])
         self.assertEqual(
             result["policy"]["response"],
             {
@@ -1118,7 +1303,14 @@ class SettingsTest(unittest.TestCase):
             },
         )
         self.assertTrue(result["policy"]["decryption"]["signed_only"])
-        self.assertFalse(result["policy"]["checks"]["enforce_audience"])
+        self.assertEqual(
+            result["policy"]["checks"],
+            {
+                "enforce_destination_when_signed": False,
+                "clock_skew_seconds": 60,
+                "max_message_age_seconds": 300,
+            },
+        )
 
     def test_response_only_signing_is_not_permitted(self):
         result = check(*self.base, "--response-signing", "response")
@@ -1138,7 +1330,7 @@ class SettingsTest(unittest.TestCase):
                 "peers": {"https://idp.example.org/metadata": {"name": "web_sso"}},
             }
         }
-        path = write_file("settings.json", json.dumps(settings))
+        path = write_file("settings.json", settings_json(settings))
         result = info(*self.base, "--settings", path)
         self.assertEqual(result["profile"]["default"], "web_sso")
         self.assertEqual(
@@ -1150,9 +1342,9 @@ class SettingsTest(unittest.TestCase):
     def test_profile_names_round_trip(self):
         status, error, output = start("schema", "settings")
         self.assertEqual((status, error), (0, ""))
-        names = json.loads(output)["properties"]["profile"]["properties"]["default"][
-            "properties"
-        ]["name"]["enum"]
+        names = json.loads(output)["definitions"]["settings"]["profile"]["properties"][
+            "default"
+        ]["properties"]["name"]["enum"]
         for name in names:
             if name == "web_sso":
                 self.assertEqual(info(*self.base)["profile"]["default"], name)
@@ -1175,7 +1367,7 @@ class SettingsTest(unittest.TestCase):
         # An unknown name is refused with the complete list from profiles::names_text().
         path = write_file(
             "settings.json",
-            json.dumps({"profile": {"default": {"name": "unknown"}}}),
+            settings_json({"profile": {"default": {"name": "unknown"}}}),
         )
         result = check(*self.base, "--settings", path)
         for name in names:
@@ -1195,7 +1387,7 @@ class SettingsTest(unittest.TestCase):
         # The clock skew is the profile's 3 to 5 minutes.
         bad = write_file(
             "settings.json",
-            json.dumps(
+            settings_json(
                 {
                     "profile": {"default": {"name": "saml2int"}},
                     "metadata": {"require_valid_until": True},
@@ -1206,7 +1398,7 @@ class SettingsTest(unittest.TestCase):
         # The metadata must have validUntil.
         bad = write_file(
             "settings.json",
-            json.dumps(
+            settings_json(
                 {
                     "profile": {"default": {"name": "saml2int"}},
                     "checks": {"clock_skew_seconds": 180},
@@ -1217,7 +1409,7 @@ class SettingsTest(unittest.TestCase):
         # PSS is not in the saml2int signature algorithm.
         bad = write_file(
             "settings.json",
-            json.dumps(
+            settings_json(
                 {
                     "profile": {"default": {"name": "saml2int"}},
                     "checks": {"clock_skew_seconds": 180},
@@ -1292,13 +1484,20 @@ class SettingsTest(unittest.TestCase):
             ({"other": 1}, "has a field that is not known: other"),
             (5, "must be an object"),
         ]:
-            path = write_file("settings.json", json.dumps({"profile": profile}))
+            path = write_file("settings.json", settings_json({"profile": profile}))
             self.assert_error(check(*self.base, "--settings", path), text)
 
     def test_eidas_key_transport_needs_aes_gcm(self):
+        # The response settings are in the column of the idp mode only.
+        idp = descriptor_file(
+            "aes-gcm-idp.json", idp_descriptor([signing_key(self.main.certificate)])
+        )
         for transport in ["rsa-oaep-sha256", "ecdh-es"]:
             result = check(
-                *self.base,
+                "--descriptor",
+                idp,
+                "--active-keys",
+                key_directory(self.main.path),
                 "--response-key-transport",
                 transport,
                 "--response-encryption-algorithm",
@@ -1313,7 +1512,7 @@ class SettingsTest(unittest.TestCase):
             "limits": {"request_ms": 300},
             "metadata": {"dir": "metadata", "max_age_seconds": 60},
         }
-        path = write_file("settings.json", json.dumps(settings))
+        path = write_file("settings.json", settings_json(settings))
         # The paths of the file are relative to the directory of the file.
         with Process("--settings", path, entity=False, request_ms=None) as process:
             result = process.request("process.describe")["result"]
@@ -1325,7 +1524,9 @@ class SettingsTest(unittest.TestCase):
     def test_option_overrides_the_file(self):
         path = write_file(
             "settings.json",
-            json.dumps({"limits": {"request_ms": 300}, "active_keys": "/no/such/keys"}),
+            settings_json(
+                {"limits": {"request_ms": 300}, "active_keys": "/no/such/keys"}
+            ),
         )
         result = info(*self.base, "--settings", path, "--limits-request-ms", "400")
         self.assertEqual(result["limits"]["request_ms"], 400)
@@ -1386,7 +1587,7 @@ class SettingsTest(unittest.TestCase):
             {"limits": {"request_ms": {"deep": 1}}},
             {"limits": 5},
         ]:
-            path = write_file("settings.json", json.dumps(settings))
+            path = write_file("settings.json", settings_json(settings))
             result = check(*self.base, "--settings", path)
             self.assertEqual(result[0], 2, settings)
             self.assertIn("settings file", result[1])
@@ -1422,7 +1623,10 @@ class SettingsTest(unittest.TestCase):
             ({"limits": {"request_ms": 5.5}}, "must be a whole number"),
             ({"limits": {"request_ms": -5}}, "must be a whole number"),
             ({"limits": {"request_ms": 10}}, "must be from 50 to 5000"),
-            ({"active_keys": ["keys"]}, "active_keys of the settings file must be text"),
+            (
+                {"active_keys": ["keys"]},
+                "active_keys of the settings file must be text",
+            ),
             ({"retired_keys": ""}, "must not be empty"),
             (
                 {"metadata": {"trust_certificate": "a.pem"}},
@@ -1441,7 +1645,7 @@ class SettingsTest(unittest.TestCase):
             ({"descriptor": ""}, "must not be empty"),
         ]
         for settings, text in cases:
-            path = write_file("settings.json", json.dumps(settings))
+            path = write_file("settings.json", settings_json(settings))
             self.assert_error(check(*self.base, "--settings", path), text)
 
     def test_file_that_is_not_json(self):
@@ -1453,6 +1657,19 @@ class SettingsTest(unittest.TestCase):
         self.assert_error(
             check(*self.base, "--settings", "/no/such/file"), "cannot be read"
         )
+
+    def test_file_names_its_mode(self):
+        """A settings file is for one mode: its mode field is the mode of the command."""
+        for settings, text in [
+            ({}, 'the settings file has no field mode; for this command it is "sp"'),
+            ({"mode": "idp"}, "the settings file is for the idp mode, not the sp mode"),
+            ({"mode": "proxy"}, "the field mode of the settings file must be one of"),
+            ({"mode": 1}, "the field mode of the settings file must be text"),
+        ]:
+            path = write_file("mode.json", json.dumps(settings))
+            self.assert_error(check(*self.base, "--settings", path), text)
+        path = write_file("mode.json", json.dumps({"mode": "sp"}))
+        self.assertEqual(check(*self.base, "--settings", path)[:2], (0, ""))
 
     def test_file_with_too_many_json_levels(self):
         content = '{"limits":' + "[" * 64 + "]" * 64 + "}"
@@ -1472,7 +1689,10 @@ class SettingsTest(unittest.TestCase):
                        "--response-key-transport", "--signature-rsa-padding",
                        "--decryption-signed-only", "--checks-enforce-audience",
                        "--settings", "--signing-key", "--publisher-key",
-                       "sp check"]:  # fmt: skip
+                       "--publisher-certificate", "--feed-input-dir", "--store-dir",
+                       "--publish-max-validity-seconds", "--mdrpi-publisher",
+                       "--assets-base-url", "feed.sources", "sp check", "peers check",
+                       "feed check", "publish self-test"]:  # fmt: skip
             self.assertIn(option, output)
 
     def test_settings_schema_is_the_file_of_the_repository(self):
@@ -1481,9 +1701,16 @@ class SettingsTest(unittest.TestCase):
         with open(schema_path("settings.schema.json")) as file:
             self.assertEqual(output, file.read())
         schema = json.loads(output)
-        self.assertEqual(schema["additionalProperties"], False)
         self.assertEqual(
-            schema["properties"]["limits"]["properties"]["request_ms"]["maximum"], 5000
+            schema["oneOf"], [{"$ref": f"#/definitions/modes/{mode}"} for mode in MODES]
+        )
+        for mode in MODES:
+            branch = schema["definitions"]["modes"][mode]
+            self.assertEqual(branch["additionalProperties"], False, mode)
+            self.assertEqual(branch["required"], ["mode"], mode)
+            self.assertEqual(branch["properties"]["mode"]["const"], mode)
+        self.assertEqual(
+            schema["definitions"]["settings"]["limits.request_ms"]["maximum"], 5000
         )
 
     def test_settings_schema_states_the_table_of_the_settings(self):
@@ -1496,30 +1723,40 @@ class SettingsTest(unittest.TestCase):
         status, error, help_text = start("help")
         self.assertEqual((status, error), (0, ""))
         # One entry of --help for each setting: the value of the option, the
-        # description, and the path in the file.
+        # description, the path in the file and the modes of its column.
         entries = re.findall(
-            r"^  --\S+ (.*)\n      (.*)\n      In the settings file: (\S+)$",
+            r"^  --\S+ (.*)\n      (.*)\n      In the settings file: (\S+)\n"
+            r"      Modes: (.*)$",
             help_text,
             re.MULTILINE,
         )
-        settings = {path: (value, text) for value, text, path in entries}
-        profile = re.search(
-            r"^  In the settings file: profile\n      (.*)$", help_text, re.MULTILINE
-        )
-        self.assertIsNotNone(profile)
+        settings = {path: (value, text, modes) for value, text, path, modes in entries}
+        # The settings with no command line option: profile and feed.sources.
+        objects = {
+            path: (text, modes)
+            for path, text, modes in re.findall(
+                r"^  In the settings file: (\S+)\n      (.*)\n      Modes: (.*)$",
+                help_text,
+                re.MULTILINE,
+            )
+        }
+        self.assertEqual(set(objects), {"profile", "feed.sources"})
 
-        def fields(properties, prefix=""):
-            for name, field in properties.items():
-                if "properties" in field and name != "profile":
-                    yield from fields(field["properties"], prefix + name + ".")
-                else:
-                    yield prefix + name, field
+        found = schema["definitions"]["settings"]
+        self.assertEqual(set(found), set(settings) | set(objects))
+        # The column of each mode is the branch of the mode: a setting is in the
+        # branch of each mode of its column, and in no other.
+        branches = {mode: schema_settings_of_mode(schema, mode) for mode in MODES}
 
-        found = dict(fields(schema["properties"]))
-        self.assertEqual(set(found), set(settings) | {"profile"})
-        self.assertEqual(found["profile"]["description"], profile.group(1))
-        for path, (value, text) in settings.items():
+        def modes_of(path):
+            return [mode for mode in MODES if path in branches[mode]]
+
+        for path, (text, modes) in objects.items():
+            self.assertEqual(found[path]["description"], text, path)
+            self.assertEqual(modes_of(path), modes.split(", "), path)
+        for path, (value, text, modes) in settings.items():
             field = found[path]
+            self.assertEqual(modes_of(path), modes.split(", "), path)
             if value == "NUMBER":
                 description = (
                     f"{field['description']} From {field['minimum']} to"
@@ -1532,7 +1769,7 @@ class SettingsTest(unittest.TestCase):
                 default = "true" if field["default"] else "false"
                 description = f"{field['description']} Default: {default}."
                 self.assertEqual((field["type"], text), ("boolean", description), path)
-            elif value == "PATH":
+            elif value in ("PATH", "TEXT"):
                 self.assertEqual(
                     (field["type"], field["minLength"], field["description"]),
                     ("string", 1, text),
@@ -1550,6 +1787,26 @@ class SettingsTest(unittest.TestCase):
                     ("string", value, text),
                     path,
                 )
+
+    def test_the_help_of_each_mode_names_only_its_settings(self):
+        """The column of each mode in the table gives the options of its help."""
+        status, error, output = start("schema", "settings")
+        schema = json.loads(output)
+        found = schema["definitions"]["settings"]
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                branch = schema_settings_of_mode(schema, mode)
+                status, error, output = start("help", mode, "jsonrpc")
+                self.assertEqual((status, error), (0, ""))
+                for path in found:
+                    option = "  --" + re.sub("[._]", "-", path) + " "
+                    if path in ("profile", "feed.sources"):
+                        option = "  In the settings file: " + path + "\n"
+                    if path in branch:
+                        self.assertIn(option, output, path)
+                    else:
+                        self.assertNotIn(option, output, path)
+                self.assertNotIn("      Modes: ", output)
 
 
 class MetadataDirectoryTest(unittest.TestCase):

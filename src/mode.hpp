@@ -12,16 +12,24 @@ enum class Mode : uint8_t {
     SP,
     // The local identity provider.
     IDP,
-    // Peer metadata lookup and feed verification. The mode has no private key.
-    METADATA,
-    // Descriptor signing. The mode has a publisher key and certificate.
+    // Peer metadata lookup: the metadata folder of the peers and its trust. No private key.
+    PEERS,
+    // Feed verification: the feed sources, the input folder and the store. No private key.
+    FEED,
+    // Descriptor signing: the publisher key and certificate, the store and the publisher
+    // policy.
     PUBLISH,
-    // The internal context of the C++ tests: all methods, with no mode allowlist.
-    LEGACY,
 };
 
 // The word of a mode: "sp".
 std::string_view mode_text(Mode mode);
+
+// The five role modes of the command line, in the order of the help.
+const std::vector<Mode> &role_modes();
+
+// True for a mode that reads the system clock for each request: sp, idp and peers. The
+// batch modes feed and publish take the time as input (SPECIFICATION.md, section 4.1).
+bool mode_reads_clock(Mode mode);
 
 // True if the mode allowlist has `method`. `self_metadata` is true if the setting
 // self_metadata.valid_for_seconds is set: only then do the sp and idp modes have

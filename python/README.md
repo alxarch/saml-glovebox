@@ -142,9 +142,13 @@ uv run python/scripts/publish.py publish --config publish.toml
 uv run python/scripts/images.py images --config publish.toml
 ```
 
-`prepare.py` runs `fetch` and `verify`, or either subcommand. It starts keyless
-`metadata jsonrpc` processes for `feed.verify` and has no publisher key settings.
-`publish.py` starts only `publish jsonrpc` processes. It reads verified bundles from the
+`prepare.py` runs `fetch` and `verify`, or either subcommand. It writes the sources of
+its channels, with their pinned certificates, to the settings file of a keyless
+`feed jsonrpc` pool for `feed.verify` and has no publisher key settings.
+`publish.py` starts only `publish jsonrpc` processes, one pool for each assets base URL
+of its channels, with the publisher key, the CAS and the publisher policy as settings.
+The key type and the computed profiles give the signature method; a `signature_method`
+setting is refused. It reads verified bundles from the
 CAS and does not fetch or verify feeds. `images.py` is a separate phase after publish. It
 reads `channels.json` and the immutable manifest `logos.jsonl` files, not the mutable
 `current` symlink.

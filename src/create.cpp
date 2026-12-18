@@ -15,18 +15,6 @@
 
 // ---- Small helpers ----
 
-// The local entity must have the role `role`.
-static void expect_local_role(const RoleDescriptor &entity, Role role) {
-    if (entity.role != role) {
-        throw Refusal{
-            .reason = ErrorReason::METHOD_NOT_FOUND,
-            .detail = ErrorDetail::ROLE,
-            .message =
-                "the method is for a local entity with the role " + std::string(role_text(role)),
-        };
-    }
-}
-
 // "true" or "false": the text of an xs:boolean attribute.
 static std::string bool_text(bool value) {
     if (value) {
@@ -297,7 +285,6 @@ static xml::Element scoping_element(const Scoping &scoping) {
 
 EncodedMessage authn_request_create(const AuthnRequestCreateParams &params,
                                     const CreationContext &context) {
-    expect_local_role(context.signing.local_entity, Role::SP);
     const AuthnRequestDetails &options = params.options;
 
     // The destination is the single sign-on service of the metadata of the identity
@@ -726,7 +713,6 @@ static bool certificate_suits_key_transport(const Certificate &certificate,
 }
 
 EncodedMessage response_create(const ResponseCreateParams &params, const CreationContext &context) {
-    expect_local_role(context.signing.local_entity, Role::IDP);
 
     // A response with the status "success" has assertions, and a different status has none.
     // A service provider must not get a success with no assertion from a mistake of the

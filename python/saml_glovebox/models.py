@@ -9,9 +9,9 @@ used. Text values such as times and entity IDs stay `str`, as saml-glovebox give
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional, Union
+from typing import Annotated, Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, RootModel, model_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 # Fixed word lists of the interface.
 Role = Literal["idp", "sp"]
@@ -511,25 +511,49 @@ class LocalEntity(Closed):
     endpoints: list[Endpoint]
 
 
-class Limits(BaseModel):
-    """The limits in use. Other members are other limits, by the names of the settings."""
+class FixedLimits(BaseModel):
+    """The limits of each mode. Other members are other limits, by the names of the
+    settings."""
 
     model_config = ConfigDict(extra="allow")
 
     request_ms: int
     request_bytes: int
     response_bytes: int
-    message_bytes: int
-    elements: int
-    attributes: int
-    namespaces: int
     namespace_uri_bytes: int
     namespace_prefix_bytes: int
     inclusive_prefixes: int
+
+
+class FeedLimits(FixedLimits):
+    """The limits of the feed mode: also the bytes of a feed body."""
+
+    feed_bytes: int
+
+
+class PublishLimits(FixedLimits):
+    """The limits of the publish mode: also the bytes of a stored descriptor and those of
+    the parser."""
+
+    metadata_bytes: int
+    elements: int
+    attributes: int
+    namespaces: int
+
+
+class PeersLimits(PublishLimits):
+    """The limits of the peers mode: also the certificates of a metadata file."""
+
+    certificates: int
+
+
+class Limits(PeersLimits):
+    """The limits of the sp and idp modes: also those of a SAML message."""
+
+    message_bytes: int
     signatures: int
     nested_levels: int
     encrypted_in_child: int
-    certificates: int
 
 
 class VerificationPolicy(Closed):
@@ -548,20 +572,36 @@ class DecryptionPolicy(Closed):
     signed_only: bool
 
 
-class ChecksPolicy(Closed):
-    allow_unsolicited: bool
-    enforce_audience: bool
+class IdpChecksPolicy(Closed):
+    """The checks of the incoming requests of an identity provider."""
+
     enforce_destination_when_signed: bool
-    enforce_authn_statement: bool
     clock_skew_seconds: int
     max_message_age_seconds: int
 
 
-class PolicyInfo(Closed):
+class SpChecksPolicy(IdpChecksPolicy):
+    """The checks of a service provider: also those of `response.verify`."""
+
+    allow_unsolicited: bool
+    enforce_audience: bool
+    enforce_authn_statement: bool
+
+
+class SpPolicyInfo(Closed):
+    """The policy of the sp mode: the verification of a response and its checks."""
+
     verification: VerificationPolicy
+    decryption: DecryptionPolicy
+    checks: SpChecksPolicy
+
+
+class IdpPolicyInfo(Closed):
+    """The policy of the idp mode: the responses that the process builds."""
+
     response: ResponsePolicy
     decryption: DecryptionPolicy
-    checks: ChecksPolicy
+    checks: IdpChecksPolicy
 
 
 class ProfileInfo(Closed):
@@ -583,24 +623,112 @@ class ProcessReplay(Closed):
     script_sha256: Optional[str] = None
 
 
-class ProcessInfo(Closed):
-    """The result of `process.describe`."""
+class EntityProcessInfo(Closed):
+    """The members of `process.describe` in the sp and idp modes."""
 
     name: str
     version: str
     interface: str
-    mode: Literal["sp", "idp", "metadata", "publish"]
-    libraries: Optional[dict[str, str]] = None
+    libraries: dict[str, str]
     limits: Limits
-    entity: Optional[LocalEntity] = None
+    entity: LocalEntity
+    metadata_dir: str
+    metadata_max_age_seconds: int
+    metadata_trust: Literal["signed", "source"]
+    metadata_trust_certificates: int
+    replay: ProcessReplay
+    profile: ProfileInfo
+    methods: list[str]
+
+
+class SpProcessInfo(EntityProcessInfo):
+    """The result of `process.describe` in the sp mode."""
+
+    mode: Literal["sp"]
+    policy: SpPolicyInfo
+
+
+class IdpProcessInfo(EntityProcessInfo):
+    """The result of `process.describe` in the idp mode."""
+
+    mode: Literal["idp"]
+    policy: IdpPolicyInfo
+
+
+class PeersProcessInfo(Closed):
+    """The result of `process.describe` in the peers mode."""
+
+    name: str
+    version: str
+    interface: str
+    mode: Literal["peers"]
+    libraries: dict[str, str]
+    limits: PeersLimits
     metadata_dir: str
     metadata_max_age_seconds: int
     metadata_trust: Literal["signed", "source"]
     metadata_trust_certificates: int
     profile: ProfileInfo
-    policy: PolicyInfo
-    replay: ProcessReplay
     methods: list[str]
+
+
+class FeedSourceInfo(Closed):
+    """One feed source of the setting `feed.sources`."""
+
+    url: str
+    mode: Literal["signature", "configured"]
+    certificate_sha256: list[str]
+    require_valid_until: bool
+
+
+class FeedProcessInfo(Closed):
+    """The result of `process.describe` in the feed mode."""
+
+    name: str
+    version: str
+    interface: str
+    mode: Literal["feed"]
+    libraries: dict[str, str]
+    limits: FeedLimits
+    sources: list[FeedSourceInfo]
+    input_dir: str
+    store_dir: str
+    methods: list[str]
+
+
+class PublishProcessInfo(Closed):
+    """The result of `process.describe` in the publish mode."""
+
+    name: str
+    version: str
+    interface: str
+    mode: Literal["publish"]
+    libraries: dict[str, str]
+    limits: PublishLimits
+    publisher: KeyCertificate
+    store_dir: str
+    mdrpi_publisher: Optional[str] = None
+    assets_base_url: Optional[str] = None
+    max_validity_seconds: int
+    methods: list[str]
+
+
+class ProcessInfo(
+    RootModel[
+        Annotated[
+            Union[
+                SpProcessInfo,
+                IdpProcessInfo,
+                PeersProcessInfo,
+                FeedProcessInfo,
+                PublishProcessInfo,
+            ],
+            Field(discriminator="mode"),
+        ]
+    ]
+):
+    """The result of `process.describe`: one shape for each mode, tagged by `mode`, with
+    only the context of the mode. `root` is the shape of the mode."""
 
 
 # metadata.sign.
@@ -1044,35 +1172,13 @@ class LogoutResponseCreateParams(Closed):
     relay_state: Optional[str] = None
 
 
-class SignatureTrust(Closed):
-    """The root of the feed must have a signature that verifies with one of the pinned certificates."""
-
-    mode: Literal["signature"]
-    certificates: list[str]
-    require_valid_until: bool
-
-
-class ConfiguredTrust(Closed):
-    """The operator vouches for the source. The executable examines no feed signature."""
-
-    mode: Literal["configured"]
-    require_valid_until: bool
-
-
-class FeedSource(Closed):
-    """The source metadata and its trust decision."""
-
-    url: str
-    trust: Union[SignatureTrust, ConfiguredTrust]
-
-
 class FeedVerifyParams(Closed):
-    """The parameters of `feed.verify`."""
+    """The parameters of `feed.verify`: a feed source of the settings and the name of a
+    feed body inside the feed input folder. The request has no trust data."""
 
     version: Literal[1]
+    url: str
     input: str
-    out_dir: str
-    source: FeedSource
 
 
 class FeedVerifyResult(Closed):
@@ -1088,34 +1194,18 @@ class FeedVerifyResult(Closed):
     feed_valid_until: Optional[str]
 
 
-class Mdrpi(Closed):
-    """The MDRPI publication data that the publisher adds to each descriptor."""
-
-    publisher: str
-    creation_instant: str
-    publication_id: str
-
-
-class PublicationInfo(Closed):
-    """The mdrpi:PublicationInfo that the executable read from the root of the feed."""
-
-    publisher: str
-    creation_instant: Optional[str]
-    publication_id: Optional[str]
-
-
 class DescriptorSignParams(Closed):
-    """The parameters of `descriptor.sign`."""
+    """The parameters of `descriptor.sign`: a descriptor of a feed bundle of the store by
+    its content address, the time of the run, and the MDRPI values of the release when the
+    process has the setting `mdrpi.publisher`."""
 
     version: Literal[1]
-    input: str
-    out_dir: str
+    body_sha256: str
+    verify_key: str
+    descriptor_sha256: str
     now: str
-    max_valid_until: str
-    signature_method: Literal["rsa-sha256", "rsa-pss-sha256", "ecdsa-sha256"]
-    mdrpi: Optional[Mdrpi]
-    feed_publication: Optional[PublicationInfo]
-    assets_base_url: Optional[str]
+    publication_id: Optional[str] = None
+    creation_instant: Optional[str] = None
 
 
 class DescriptorSignResult(Closed):

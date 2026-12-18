@@ -116,7 +116,8 @@ class MaxRequestsTest(unittest.TestCase):
 
     def test_settings_file(self):
         path = write_file(
-            "max-requests.json", json.dumps({"process": {"max_requests": 1}})
+            "max-requests.json",
+            json.dumps({"mode": "sp", "process": {"max_requests": 1}}),
         )
         with Process("--settings", path) as process:
             self.assertIn("result", process.request("rpc.discover"))
@@ -124,7 +125,8 @@ class MaxRequestsTest(unittest.TestCase):
 
     def test_option_overrides_the_file(self):
         path = write_file(
-            "max-requests-file.json", json.dumps({"process": {"max_requests": 1}})
+            "max-requests-file.json",
+            json.dumps({"mode": "sp", "process": {"max_requests": 1}}),
         )
         with Process("--settings", path, "--process-max-requests", "2") as process:
             self.assertIn("result", process.request("rpc.discover"))
@@ -149,7 +151,7 @@ class MaxRequestsTest(unittest.TestCase):
             with self.subTest(value=value):
                 path = write_file(
                     "max-requests-bad.json",
-                    json.dumps({"process": {"max_requests": value}}),
+                    json.dumps({"mode": "sp", "process": {"max_requests": value}}),
                 )
                 status, error = start("--settings", path)
                 self.assertEqual(status, 2, error)

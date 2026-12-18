@@ -167,9 +167,9 @@ class MetadataSelfTest(unittest.TestCase):
             text=True,
             check=True,
         )
-        setting = json.loads(status.stdout)["properties"]["self_metadata"][
-            "properties"
-        ]["valid_for_seconds"]
+        setting = json.loads(status.stdout)["definitions"]["settings"][
+            "self_metadata.valid_for_seconds"
+        ]
         self.assertEqual((setting["minimum"], setting["maximum"]), (3600, 31622400))
         self.assertNotIn("default", setting)
 
@@ -210,11 +210,14 @@ class MetadataSelfTest(unittest.TestCase):
     def test_signature(self):
         for name, algorithm, more, method in [
             ("self-rsa", "rsa:2048", [], saml.RSA_SHA256),
+            # The table of SPECIFICATION.md, section 13.4.3, gives the method of a
+            # descriptor signature: signature.rsa_padding is for messages, and a
+            # descriptor that does not conform to eidas has RSA-SHA256.
             (
                 "self-pss",
                 "rsa:3072",
                 ["--signature-rsa-padding", "pss"],
-                saml.RSA_PSS_SHA256,
+                saml.RSA_SHA256,
             ),
             ("self-ec", "ec:P-256", [], saml.ECDSA_SHA256),
         ]:

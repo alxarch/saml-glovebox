@@ -152,7 +152,7 @@ def check_settings(conforms_to, role, key_item):
     """A settings file of a process whose default profile is the last profile of
     conforms_to, with the settings that its start rules need."""
     profile = conforms_to[-1]
-    value = {"profile": {"default": {"name": profile}}}
+    value = {"mode": role, "profile": {"default": {"name": profile}}}
     if profile == "web_sso":
         return write_file(unique("metadata-settings") + ".json", json.dumps(value))
     value["metadata"] = {"require_valid_until": True}

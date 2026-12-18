@@ -39,7 +39,12 @@ std::string call_method(const json::Request &request, const std::string &line, M
     const std::string &id = request.id;
     // The allowlist of the mode, before the parameters are read: a method that the mode
     // does not have, also metadata.sign with no self_metadata setting, is method_not_found.
-    if (mode != Mode::LEGACY && !mode_has_method(mode, name, self_metadata_enabled())) {
+    // The private hooks of the unit-test build: the production build has none.
+    std::optional<std::string> test_response = call_test_method(name, line, id);
+    if (test_response.has_value()) {
+        return test_response.value();
+    }
+    if (!mode_has_method(mode, name, self_metadata_enabled())) {
         throw Refusal{
             .reason = ErrorReason::METHOD_NOT_FOUND,
             .detail = ErrorDetail::METHOD_NOT_FOUND,
@@ -97,15 +102,13 @@ std::string call_method(const json::Request &request, const std::string &line, M
     }
     if (name == "feed.verify") {
         FeedVerifyParams decoded = json::decode_feed_verify_params(line);
-        return json::encode_feed_verify_result(id, feed_verify_method(decoded));
+        return json::encode_feed_verify_result(id,
+                                               feed_verify_method(decoded, make_feed_context()));
     }
     if (name == "descriptor.sign") {
         DescriptorSignParams decoded = json::decode_descriptor_sign_params(line);
-        return json::encode_descriptor_sign_result(id, descriptor_sign_method(decoded));
-    }
-    std::optional<std::string> test_response = call_test_method(name, line, id);
-    if (test_response.has_value()) {
-        return test_response.value();
+        return json::encode_descriptor_sign_result(
+            id, descriptor_sign_method(decoded, make_publish_context()));
     }
     throw Refusal{
         .reason = ErrorReason::METHOD_NOT_FOUND,

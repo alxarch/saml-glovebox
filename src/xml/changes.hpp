@@ -24,6 +24,9 @@ xmlNode *ensure_extensions(xmlDoc *document);
 // validUntil to `valid_until` (UTC text).
 void prepare_descriptor(xmlDoc *document, const std::string &valid_until);
 
+// Sets the validUntil attribute of the root to `valid_until`.
+void set_valid_until(xmlDoc *document, const std::string &valid_until);
+
 // Change 6: puts in the md:Extensions of the root an mdrpi:PublicationInfo with `ours`, in
 // the place of the one that the descriptor has, and an mdrpi:PublicationPath whose first
 // mdrpi:Publication has `source` (the mdrpi:PublicationInfo of the root of the feed),

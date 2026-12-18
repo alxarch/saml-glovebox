@@ -2,6 +2,7 @@
 // settings.schema.json.
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -9,17 +10,24 @@
 #include <vector>
 
 #include "../profiles/profiles.hpp"
+#include "../settings.hpp"
 
 namespace json {
 
 // The settings that a settings file gives.
 struct SettingsFile {
+    // The `mode` field: the role mode of the file ("sp"). A settings file is for one mode, and
+    // read_settings refuses a file without it or of another mode.
+    std::optional<std::string> mode;
     // The path of each setting of the file (setting_definitions()), with its values as
     // text, in the order of the file. A setting that is not a list has one value. A whole
     // number is its decimal digits, and true and false are the words.
     std::vector<std::pair<std::string, std::vector<std::string>>> values;
     // The `profile` field, if the file has it.
     std::optional<profiles::Selection> profile;
+    // The `feed.sources` field, if the file has it. The certificate paths are as the file
+    // has them.
+    std::optional<std::map<std::string, FeedSourceSetting>> feed_sources;
 };
 
 // The settings of the JSON text `bytes` of the settings file at `path`. Throws StartError

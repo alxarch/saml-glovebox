@@ -1,18 +1,19 @@
 #include "command.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
-#include "publish_common.hpp"
 #include "refusal.hpp"
 #include "times.hpp"
 
 const std::vector<SchemaName> &schema_names() {
     static const std::vector<SchemaName> names = {
-        SchemaName::OPENRPC,          SchemaName::SETTINGS,        SchemaName::DESCRIPTOR,
-        SchemaName::METADATA_METHODS, SchemaName::PUBLISH_METHODS,
+        SchemaName::OPENRPC,      SchemaName::SETTINGS,        SchemaName::DESCRIPTOR,
+        SchemaName::FEED_METHODS, SchemaName::PUBLISH_METHODS,
     };
     return names;
 }
@@ -25,8 +26,8 @@ std::string_view schema_name_text(SchemaName name) {
         return "settings";
     case SchemaName::DESCRIPTOR:
         return "descriptor";
-    case SchemaName::METADATA_METHODS:
-        return "metadata-methods";
+    case SchemaName::FEED_METHODS:
+        return "feed-methods";
     case SchemaName::PUBLISH_METHODS:
         return "publish-methods";
     }
@@ -80,269 +81,169 @@ static std::vector<OptionDefinition> sign_metadata_options() {
     };
 }
 
-// The descriptions of the key-bearing mode subcommands.
-static const char *mode_description(Mode mode, ModeAction action) {
-    bool sp = mode == Mode::SP;
+// The descriptions of the subcommands of the role modes.
+static std::string mode_description(Mode mode, ModeAction action) {
+    std::string word(mode_text(mode));
     switch (action) {
     case ModeAction::SERVE:
-        return sp ? "The local service provider mode. Reads JSON-RPC 2.0 requests from\n"
-                    "stdin, one for each line, and writes the responses to stdout. The\n"
-                    "mode has only the methods of the sp allowlist."
-                  : "The local identity provider mode. Reads JSON-RPC 2.0 requests from\n"
-                    "stdin, one for each line, and writes the responses to stdout. The\n"
-                    "mode has only the methods of the idp allowlist.";
+        switch (mode) {
+        case Mode::SP:
+            return "The local service provider mode. Reads JSON-RPC 2.0 requests from\n"
+                   "stdin, one for each line, and writes the responses to stdout. The\n"
+                   "mode has only the methods of the sp allowlist.";
+        case Mode::IDP:
+            return "The local identity provider mode. Reads JSON-RPC 2.0 requests from\n"
+                   "stdin, one for each line, and writes the responses to stdout. The\n"
+                   "mode has only the methods of the idp allowlist.";
+        case Mode::PEERS:
+            return "The peers mode: the metadata of the peers in the metadata folder, with\n"
+                   "no private key. Reads JSON-RPC 2.0 requests from stdin and writes the\n"
+                   "responses to stdout. It has metadata.describe, and reads the system clock.";
+        case Mode::FEED:
+            return "The feed mode: verifies a feed body of the input folder for a feed source\n"
+                   "of the settings and writes its bundle to the store, with no private key\n"
+                   "and no clock. Reads JSON-RPC 2.0 requests from stdin and writes the\n"
+                   "responses to stdout.";
+        case Mode::PUBLISH:
+            return "The publish mode: signs a descriptor of the store with the publisher key\n"
+                   "and the publisher policy of the settings. It reads no clock: each request\n"
+                   "gives now. Reads JSON-RPC 2.0 requests from stdin and writes the\n"
+                   "responses to stdout.";
+        }
+        return "";
     case ModeAction::CHECK:
-        return sp ? "Checks the sp context, the descriptor, the keys and the settings and\n"
-                    "stops. It reads no request."
-                  : "Checks the idp context, the descriptor, the keys and the settings and\n"
-                    "stops. It reads no request.";
+        if (mode == Mode::SP || mode == Mode::IDP) {
+            return "Checks the " + word +
+                   " context, the descriptor, the keys and the settings and\n"
+                   "stops. It reads no request.";
+        }
+        return "Checks the " + word + " context and its settings and stops. It reads no request.";
     case ModeAction::SELF_TEST:
-        return sp ? "Checks the sp context and runs the known-answer signature test, then\n"
-                    "stops. It reads no request."
-                  : "Checks the idp context and runs the known-answer signature test, then\n"
-                    "stops. It reads no request.";
+        if (mode == Mode::PUBLISH) {
+            return "Checks the publish context and signs and verifies a fixed document with\n"
+                   "the publisher key and certificate.";
+        }
+        return "Checks the " + word +
+               " context and runs the known-answer signature test, then\n"
+               "stops. It reads no request.";
     }
     return "";
 }
 
+// The definition of one subcommand of a role mode: the words, the settings of the mode and
+// the description.
+static CommandDefinition mode_command(CommandName name, Mode mode, ModeAction action) {
+    std::string subcommand = "jsonrpc";
+    if (action == ModeAction::CHECK) {
+        subcommand = "check";
+    } else if (action == ModeAction::SELF_TEST) {
+        subcommand = "self-test";
+    }
+    return {
+        .name = name,
+        .words = {std::string(mode_text(mode)), subcommand},
+        .argument = "",
+        .argument_choices = {},
+        .settings_mode = mode,
+        .action = action,
+        .options = {},
+        .description = mode_description(mode, action),
+    };
+}
+
+// The definition of `saml-glovebox sp|idp sign-metadata`.
+static CommandDefinition sign_metadata_command(CommandName name, Mode mode) {
+    std::string word(mode_text(mode));
+    return {
+        .name = name,
+        .words = {word, "sign-metadata"},
+        .argument = "",
+        .argument_choices = {},
+        .settings_mode = std::nullopt,
+        .action = ModeAction::SERVE,
+        .options = sign_metadata_options(),
+        .description = "Reads the " + word +
+                       " descriptor, checks it with the rules of each profile\n"
+                       "of conforms_to, writes its md:EntityDescriptor with validUntil,\n"
+                       "signs the root, checks the result and writes the XML to stdout.\n"
+                       "The key and conforms_to give the signature method. It reads no\n"
+                       "settings.",
+    };
+}
+
+// The definition of a command with listed options only.
+static CommandDefinition listed_command(CommandName name, std::vector<std::string> words,
+                                        std::vector<OptionDefinition> options,
+                                        std::string description) {
+    return {
+        .name = name,
+        .words = std::move(words),
+        .argument = "",
+        .argument_choices = {},
+        .settings_mode = std::nullopt,
+        .action = ModeAction::SERVE,
+        .options = std::move(options),
+        .description = std::move(description),
+    };
+}
+
 const std::vector<CommandDefinition> &command_definitions() {
     static const std::vector<CommandDefinition> definitions = {
-        {
-            .name = CommandName::SP_JSONRPC,
-            .words = {"sp", "jsonrpc"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = mode_description(Mode::SP, ModeAction::SERVE),
-        },
-        {
-            .name = CommandName::SP_CHECK,
-            .words = {"sp", "check"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = mode_description(Mode::SP, ModeAction::CHECK),
-        },
-        {
-            .name = CommandName::SP_SELF_TEST,
-            .words = {"sp", "self-test"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = mode_description(Mode::SP, ModeAction::SELF_TEST),
-        },
-        {
-            .name = CommandName::SP_SIGN_METADATA,
-            .words = {"sp", "sign-metadata"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options = sign_metadata_options(),
-            .description = "Reads the sp descriptor, checks it with the rules of each profile\n"
-                           "of conforms_to, writes its md:EntityDescriptor with validUntil,\n"
-                           "signs the root, checks the result and writes the XML to stdout.\n"
-                           "The key and conforms_to give the signature method. It reads no\n"
-                           "settings.",
-        },
-        {
-            .name = CommandName::METADATA_JSONRPC,
-            .words = {"metadata", "jsonrpc"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::METADATA_SETTINGS,
-            .options = {},
-            .description = "The keyless metadata mode. It reads JSON-RPC 2.0 requests from\n"
-                           "stdin and writes the responses to stdout. It takes only the\n"
-                           "limits, process, metadata and profile settings.",
-        },
-        {
-            .name = CommandName::METADATA_CHECK,
-            .words = {"metadata", "check"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::METADATA_SETTINGS,
-            .options = {},
-            .description = "Checks the metadata mode settings and stops. It reads no request.\n"
-                           "It takes only the limits, process, metadata and profile settings.",
-        },
-        {
-            .name = CommandName::PUBLISH_JSONRPC,
-            .words = {"publish", "jsonrpc"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options =
-                {
-                    {
-                        .name = "--publisher-key",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The PEM private key of the publisher.",
-                    },
-                    {
-                        .name = "--certificate",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The certificate of the publisher key.",
-                    },
-                },
-            .description = "The publisher mode. It reads JSON-RPC 2.0 requests from stdin and\n"
-                           "writes the responses to stdout.",
-        },
-        {
-            .name = CommandName::PUBLISH_CHECK,
-            .words = {"publish", "check"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options =
-                {
-                    {
-                        .name = "--publisher-key",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The PEM private key of the publisher.",
-                    },
-                    {
-                        .name = "--certificate",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The certificate of the publisher key.",
-                    },
-                },
-            .description = "Checks the publisher mode key and certificate and stops.",
-        },
-        {
-            .name = CommandName::PUBLISH_SELF_TEST,
-            .words = {"publish", "self-test"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options =
-                {
-                    {
-                        .name = "--publisher-key",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The PEM private key of the publisher.",
-                    },
-                    {
-                        .name = "--certificate",
-                        .value = "FILE",
-                        .count = OptionCount::REQUIRED,
-                        .choices = {},
-                        .description = "The certificate of the publisher key.",
-                    },
-                },
-            .description = "Checks the publisher mode and signs and verifies a fixed document\n"
-                           "with the publisher key and certificate.",
-        },
-        {
-            .name = CommandName::IDP_JSONRPC,
-            .words = {"idp", "jsonrpc"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = mode_description(Mode::IDP, ModeAction::SERVE),
-        },
-        {
-            .name = CommandName::IDP_CHECK,
-            .words = {"idp", "check"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = mode_description(Mode::IDP, ModeAction::CHECK),
-        },
-        {
-            .name = CommandName::IDP_SELF_TEST,
-            .words = {"idp", "self-test"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::SETTINGS,
-            .options = {},
-            .description = mode_description(Mode::IDP, ModeAction::SELF_TEST),
-        },
-        {
-            .name = CommandName::IDP_SIGN_METADATA,
-            .words = {"idp", "sign-metadata"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options = sign_metadata_options(),
-            .description = "Reads the idp descriptor, checks it with the rules of each profile\n"
-                           "of conforms_to, writes its md:EntityDescriptor with validUntil,\n"
-                           "signs the root, checks the result and writes the XML to stdout.\n"
-                           "The key and conforms_to give the signature method. It reads no\n"
-                           "settings.",
-        },
+        mode_command(CommandName::SP_JSONRPC, Mode::SP, ModeAction::SERVE),
+        mode_command(CommandName::SP_CHECK, Mode::SP, ModeAction::CHECK),
+        mode_command(CommandName::SP_SELF_TEST, Mode::SP, ModeAction::SELF_TEST),
+        sign_metadata_command(CommandName::SP_SIGN_METADATA, Mode::SP),
+        mode_command(CommandName::IDP_JSONRPC, Mode::IDP, ModeAction::SERVE),
+        mode_command(CommandName::IDP_CHECK, Mode::IDP, ModeAction::CHECK),
+        mode_command(CommandName::IDP_SELF_TEST, Mode::IDP, ModeAction::SELF_TEST),
+        sign_metadata_command(CommandName::IDP_SIGN_METADATA, Mode::IDP),
+        mode_command(CommandName::PEERS_JSONRPC, Mode::PEERS, ModeAction::SERVE),
+        mode_command(CommandName::PEERS_CHECK, Mode::PEERS, ModeAction::CHECK),
+        mode_command(CommandName::FEED_JSONRPC, Mode::FEED, ModeAction::SERVE),
+        mode_command(CommandName::FEED_CHECK, Mode::FEED, ModeAction::CHECK),
+        mode_command(CommandName::PUBLISH_JSONRPC, Mode::PUBLISH, ModeAction::SERVE),
+        mode_command(CommandName::PUBLISH_CHECK, Mode::PUBLISH, ModeAction::CHECK),
+        mode_command(CommandName::PUBLISH_SELF_TEST, Mode::PUBLISH, ModeAction::SELF_TEST),
         {
             .name = CommandName::SCHEMA,
             .words = {"schema"},
             .argument = "NAME",
             .argument_choices = schema_name_texts(),
-            .source = OptionSource::LISTED,
+            .settings_mode = std::nullopt,
+            .action = ModeAction::SERVE,
             .options = {},
             .description =
                 "Writes a JSON Schema that the executable has: openrpc is the interface\n"
                 "(the method rpc.discover gives it too), settings is the settings file,\n"
-                "descriptor is the descriptor file, metadata-methods has the parameters\n"
-                "of feed.verify and publish-methods has the parameters of descriptor.sign.",
+                "descriptor is the descriptor file, feed-methods has the parameters of\n"
+                "feed.verify and publish-methods has the parameters of descriptor.sign.",
         },
-        {
-            .name = CommandName::SQL_MIGRATIONS,
-            .words = {"sql", "migrations"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options =
+        listed_command(
+            CommandName::SQL_MIGRATIONS, {"sql", "migrations"},
+            {
                 {
-                    {
-                        .name = "--format",
-                        .value = "FORMAT",
-                        .count = OptionCount::OPTIONAL,
-                        .choices = {"sql", "json"},
-                        .description = "sql (the default) writes the bytes of each migration;\n"
-                                       "      json writes the version, name, SHA-256 and text of\n"
-                                       "      each migration as an array.",
-                    },
+                    .name = "--format",
+                    .value = "FORMAT",
+                    .count = OptionCount::OPTIONAL,
+                    .choices = {"sql", "json"},
+                    .description = "sql (the default) writes the bytes of each migration;\n"
+                                   "      json writes the version, name, SHA-256 and text of\n"
+                                   "      each migration as an array.",
                 },
-            .description = "Writes the SQL that the gate installs. The process never runs SQL.",
-        },
-        {
-            .name = CommandName::SQL_SCHEMA_VERSION,
-            .words = {"sql", "schema-version"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options = {},
-            .description = "Writes the version of the embedded SQL schema.",
-        },
-        {
-            .name = CommandName::VERSION,
-            .words = {"version"},
-            .argument = "",
-            .argument_choices = {},
-            .source = OptionSource::LISTED,
-            .options = {},
-            .description = "Writes the version of the executable and of each library.",
-        },
+            },
+            "Writes the SQL that the gate installs. The process never runs SQL."),
+        listed_command(CommandName::SQL_SCHEMA_VERSION, {"sql", "schema-version"}, {},
+                       "Writes the version of the embedded SQL schema."),
+        listed_command(CommandName::VERSION, {"version"}, {},
+                       "Writes the version of the executable and of each library."),
         {
             .name = CommandName::HELP,
             .words = {"help"},
             // The words of a command: parse_command reads them itself.
             .argument = "[COMMAND]",
             .argument_choices = {},
-            .source = OptionSource::LISTED,
+            .settings_mode = std::nullopt,
+            .action = ModeAction::SERVE,
             .options = {},
             .description = "Writes the help of all commands, or of one command. COMMAND --help\n"
                            "writes the same text.",
@@ -580,56 +481,15 @@ Command parse_command(const std::vector<std::string> &arguments) {
         return PrintHelp{.command = definition.name};
     }
 
-    switch (definition.name) {
-    case CommandName::METADATA_JSONRPC:
-    case CommandName::METADATA_CHECK: {
-        return MetadataRun{
-            .name = definition.name,
-            .action = definition.name == CommandName::METADATA_CHECK ? ModeAction::CHECK
-                                                                     : ModeAction::SERVE,
-            .settings = read_metadata_settings(rest),
-        };
-    }
-    case CommandName::PUBLISH_JSONRPC:
-    case CommandName::PUBLISH_CHECK:
-    case CommandName::PUBLISH_SELF_TEST: {
-        ListedOptions options = read_listed_options(definition, rest);
-        ModeAction action = ModeAction::SERVE;
-        if (definition.name == CommandName::PUBLISH_CHECK) {
-            action = ModeAction::CHECK;
-        } else if (definition.name == CommandName::PUBLISH_SELF_TEST) {
-            action = ModeAction::SELF_TEST;
-        }
-        return PublishRun{
-            .name = definition.name,
-            .action = action,
-            .key = one_value(options, "--publisher-key"),
-            .certificate = one_value(options, "--certificate"),
-        };
-    }
-    case CommandName::SP_JSONRPC:
-    case CommandName::SP_CHECK:
-    case CommandName::SP_SELF_TEST:
-    case CommandName::IDP_JSONRPC:
-    case CommandName::IDP_CHECK:
-    case CommandName::IDP_SELF_TEST: {
-        bool sp = definition.name == CommandName::SP_JSONRPC ||
-                  definition.name == CommandName::SP_CHECK ||
-                  definition.name == CommandName::SP_SELF_TEST;
-        ModeAction action = ModeAction::SERVE;
-        if (definition.name == CommandName::SP_CHECK || definition.name == CommandName::IDP_CHECK) {
-            action = ModeAction::CHECK;
-        } else if (definition.name == CommandName::SP_SELF_TEST ||
-                   definition.name == CommandName::IDP_SELF_TEST) {
-            action = ModeAction::SELF_TEST;
-        }
+    if (definition.settings_mode.has_value()) {
         return ModeRun{
             .name = definition.name,
-            .mode = sp ? Mode::SP : Mode::IDP,
-            .action = action,
-            .settings = read_settings(rest),
+            .mode = definition.settings_mode.value(),
+            .action = definition.action,
+            .settings = read_settings(definition.settings_mode.value(), rest),
         };
     }
+    switch (definition.name) {
     case CommandName::SP_SIGN_METADATA:
     case CommandName::IDP_SIGN_METADATA: {
         ListedOptions options = read_listed_options(definition, rest);
@@ -662,6 +522,8 @@ Command parse_command(const std::vector<std::string> &arguments) {
             return PrintHelp{.command = std::nullopt};
         }
         return PrintHelp{.command = definition_of_words(rest).name};
+    default:
+        break;
     }
     throw std::logic_error("a CommandName with no parser");
 }
@@ -674,15 +536,9 @@ static std::string usage_text(const CommandDefinition &definition) {
     if (!definition.argument.empty()) {
         text += " " + definition.argument;
     }
-    switch (definition.source) {
-    case OptionSource::SETTINGS:
-        text += " --descriptor FILE --active-keys DIR [OPTION VALUE ...]";
-        break;
-    case OptionSource::METADATA_SETTINGS:
-        text += " [OPTION VALUE ...]";
-        break;
-    case OptionSource::LISTED:
-        break;
+    if (definition.settings_mode.has_value()) {
+        std::string required = required_settings_usage(definition.settings_mode.value());
+        text += (required.empty() ? "" : " " + required) + " [OPTION VALUE ...]";
     }
     for (const OptionDefinition &option : definition.options) {
         const std::string value = option.value.empty() ? "" : " " + option.value;
@@ -742,28 +598,23 @@ std::string help_text(std::optional<CommandName> command) {
         text += prefix + "saml-glovebox " + usage_text(definition) + "\n";
         prefix = "       ";
     }
-    // The options of the shown commands with settings: all settings if a key-bearing mode is
-    // shown, else only those of the metadata mode, so that the help of `metadata` names no
-    // option that its parser refuses.
-    bool has_settings = false;
-    bool has_metadata_settings = false;
+    // The options of the shown commands with settings: the settings of the one mode that the
+    // shown commands have, so that the help of a mode names no option that its parser
+    // refuses; or each setting with its modes, for the help of all commands.
+    std::vector<Mode> modes;
     for (const CommandDefinition &definition : shown) {
         text += "\n" + details_text(definition);
-        switch (definition.source) {
-        case OptionSource::SETTINGS:
-            has_settings = true;
-            break;
-        case OptionSource::METADATA_SETTINGS:
-            has_metadata_settings = true;
-            break;
-        case OptionSource::LISTED:
-            break;
+        if (definition.settings_mode.has_value() &&
+            std::find(modes.begin(), modes.end(), definition.settings_mode.value()) ==
+                modes.end()) {
+            modes.push_back(definition.settings_mode.value());
         }
     }
-    if (has_settings) {
-        text += "\nThe options of the commands with settings:\n" + settings_help_text(false);
-    } else if (has_metadata_settings) {
-        text += "\nThe options of the metadata mode:\n" + settings_help_text(true);
+    if (modes.size() == 1) {
+        text += "\nThe options of the " + std::string(mode_text(modes[0])) + " mode:\n" +
+                settings_help_text(modes[0]);
+    } else if (!modes.empty()) {
+        text += "\nThe options of the commands with settings:\n" + settings_help_text(std::nullopt);
     }
     return text;
 }

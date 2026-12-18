@@ -3,7 +3,7 @@
 `saml-glovebox` supports a metadata publisher with two JSON-RPC methods in two
 separate role modes:
 
-- `feed.verify` runs in the keyless `metadata` mode and verifies one feed body.
+- `feed.verify` runs in the keyless `feed` mode and verifies one feed body.
 - `descriptor.sign` runs in the `publish` mode and signs one descriptor with the
   publisher key.
 
@@ -12,68 +12,96 @@ layout, manifests, image work and registry state. `saml-glovebox` owns all XML
 parsing, signature checks, XML changes, signed output checks and descriptor fact
 extraction. The host does not parse or build XML.
 
+Both modes follow the three rules of the role modes (`SPECIFICATION.md`, section
+4.1.1): a request carries one item of work; the trust, the policy and the folders are
+settings fixed at start; and every file access goes through a folder that the process
+opens at start. A request has no file path and no trust data. Both modes are batch
+modes: they read no clock, and `descriptor.sign` takes `now` from the request.
+
 `SPECIFICATION.md`, section 13.5, is the normative contract. The parameter schemas
-are `metadata-methods.schema.json` and `publish-methods.schema.json`.
+are `feed-methods.schema.json` and `publish-methods.schema.json`.
 
-## `feed.verify` in `metadata` mode
+## `feed.verify` in `feed` mode
 
-Start a keyless `metadata` process:
+Write the feed sources to a settings file. The trust of each source is a setting of
+the process, keyed by the exact URL:
 
-```sh
-saml-glovebox metadata jsonrpc --metadata-trust-certificate feed.crt
+```json
+{
+  "mode": "feed",
+  "feed": {
+    "sources": {
+      "https://feed.example.org/feed.xml": {
+        "mode": "signature",
+        "certificates": ["feed.crt"],
+        "require_valid_until": true
+      },
+      "file:///srv/local/feed.xml": {"mode": "configured", "require_valid_until": false}
+    },
+    "input_dir": "/var/lib/mdx/downloads"
+  },
+  "store": {"dir": "/var/lib/mdx/cas"}
+}
 ```
 
-Send one request for each feed body. All paths are absolute.
+- `{"mode": "signature", "certificates": [...], "require_valid_until": bool}`: the
+  feed root must have a signature from one of one to 16 pinned certificates. Each
+  entry is a PEM file with one certificate, relative to the settings file.
+- `{"mode": "configured", "require_valid_until": bool}`: the operator vouches for
+  the source. The process examines no feed signature.
+
+`feed.input_dir` is the folder of the downloaded bodies, which the process reads.
+`store.dir` is the content-addressed store, which the process writes; it must not be
+writable by the group or other users. Start a keyless `feed` process:
+
+```sh
+saml-glovebox feed jsonrpc --settings feed.json
+```
+
+Send one request for each feed body. `url` selects the source of the settings and
+`input` names the body inside the input folder:
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"feed.verify","params":{
   "version": 1,
-  "input": "/var/lib/mdx/downloads/bodies/abc.xml",
-  "out_dir": "/var/lib/mdx/cas",
-  "source": {
-    "url": "https://feed.example.org/feed.xml",
-    "trust": {
-      "mode": "signature",
-      "certificates": ["-----BEGIN CERTIFICATE-----\n..."],
-      "require_valid_until": true
-    }
-  }
+  "url": "https://feed.example.org/feed.xml",
+  "input": "bodies/abc.xml"
 }}
 ```
 
-The `source.trust` is one of:
-
-- `{"mode": "signature", "certificates": [...], "require_valid_until": bool}`:
-  the feed root must have a signature from one of one to 16 pinned PEM
-  certificates. The certificate material goes in the request.
-- `{"mode": "configured", "require_valid_until": bool}`: the operator vouches for
-  the source. The process examines no feed signature.
+A URL that the settings do not name is refused with `not_permitted`. `input` is a
+relative name with no `.` or `..` component; the process opens it beneath the input
+folder, so a symbolic link that leaves the folder is refused. A member such as
+`source`, `trust` or `out_dir` is an unknown parameter.
 
 The method has no clock. It reports `feed_valid_until` and each descriptor
 `valid_until`. The host checks expiry, `max_validity_seconds` and
-`max_stale_seconds` with its own clock.
+`max_stale_seconds` with its own clock. The stored descriptor carries the validity of
+the feed: its root `validUntil` is the earliest of its own and those of the
+`md:EntitiesDescriptor` elements around it.
 
 Output layout:
 
 ```text
-<out_dir>/feeds/<body_sha256>/<verify_key>/
+<store>/feeds/<body_sha256>/<verify_key>/
   verified.json
   descriptors.jsonl
   descriptors/<descriptor_sha256>.xml
   descriptors/<descriptor_sha256>.json
   logos.jsonl
-<out_dir>/logos/<logo_path>.source
+<store>/logos/<logo_path>.source
 ```
 
 - `body_sha256` is the SHA-256 of the feed body bytes.
-- `verify_key` is the SHA-256 of canonical JSON with the rules version,
-  `source.url` and the trust record.
+- `verify_key` is the SHA-256 of canonical JSON with the rules version, the source
+  URL and the trust record of its settings.
 - `descriptors.jsonl` has one line per descriptor with `entity_id`, `sha256`,
   `valid_until`, `roles` and `logos`.
 - `descriptors/<descriptor_sha256>.json` has the descriptor facts. The host reads
   this JSON directly.
 - `logos.jsonl` has the logo path and source text.
-- `logos/<logo_path>.source` stores each logo source text one time.
+- `logos/<logo_path>.source` stores each logo source text one time. A body with no
+  logo writes nothing under `logos/`.
 - `verified.json` has the URL, trust record, `feed_valid_until`, root publication,
   skip counts and file hashes.
 
@@ -91,46 +119,64 @@ same inputs returns the same result.
 
 ## `descriptor.sign` in `publish` mode
 
-Start a `publish` process with the publisher key and certificate:
+Start a `publish` process with the publisher key and certificate, the store and the
+publisher policy:
 
 ```sh
-saml-glovebox publish jsonrpc --publisher-key publisher.key --certificate publisher.crt
+saml-glovebox publish jsonrpc --publisher-key publisher.key \
+    --publisher-certificate publisher.crt --store-dir /var/lib/mdx/cas \
+    --publish-max-validity-seconds 345600 \
+    --mdrpi-publisher https://mdq.example.org/ \
+    --assets-base-url https://mdq.example.org/channel/default/logos/
 ```
 
-Send one request for each descriptor to sign:
+| Setting | Meaning |
+| --- | --- |
+| `publisher.key`, `publisher.certificate` | The publisher key and its certificate. Necessary |
+| `store.dir` | The content-addressed store of the `feed` processes. Necessary |
+| `publish.max_validity_seconds` | The longest validity after `now`, 3600 to 31622400. Necessary |
+| `mdrpi.publisher` | The publisher of the `mdrpi:PublicationInfo` that the method adds. Optional |
+| `assets_base_url` | The URL, ending with `/`, of the published logos. Optional |
+
+A host with channels that have different assets base URLs runs one pool for each.
+Send one request for each descriptor to sign. The request names the descriptor of the
+store by the addresses of a `feed.verify` result:
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"descriptor.sign","params":{
   "version": 1,
-  "input": "/var/lib/mdx/cas/feeds/abc/def/descriptors/0123.xml",
-  "out_dir": "/var/lib/mdx/cas",
+  "body_sha256": "<body_sha256>",
+  "verify_key": "<verify_key>",
+  "descriptor_sha256": "<descriptor_sha256>",
   "now": "2026-12-09T12:00:00Z",
-  "max_valid_until": "2026-12-13T12:00:00Z",
-  "signature_method": "rsa-sha256",
-  "mdrpi": {
-    "publisher": "https://mdq.example.org/",
-    "creation_instant": "2026-12-09T12:00:00Z",
-    "publication_id": "20261209T120000Z-0123456789ab-01234567"
-  },
-  "feed_publication": null,
-  "assets_base_url": "https://mdq.example.org/channel/default/logos/"
+  "publication_id": "20261209T120000Z-0123456789ab-01234567",
+  "creation_instant": "2026-12-09T12:00:00Z"
 }}
 ```
 
-The publisher key and certificate are process arguments, not request parameters.
-`signature_method` is `rsa-sha256`, `rsa-pss-sha256` or `ecdsa-sha256`. `mdrpi`,
-`feed_publication` and `assets_base_url` are nullable policy members.
-Send an explicit `null` for no value.
+`publication_id` and `creation_instant` are the values of this release. They are
+necessary with `mdrpi.publisher` and refused without it. The publisher key, the
+certificate and the policy are settings, not request parameters: `signature_method`,
+`mdrpi`, `feed_publication`, `assets_base_url`, `max_valid_until`, `input` and
+`out_dir` are unknown parameters. A bundle or a descriptor that is not in the store is
+refused with `missing`.
 
 The method:
 
-1. Caps the effective `validUntil` at the earlier of `max_valid_until` and the
-   certificate end.
-2. Adds or updates the MDRPI publication.
-3. Removes the old publication that `feed_publication` names.
+1. Caps the effective `validUntil` at the earliest of `now` plus
+   `publish.max_validity_seconds`, the certificate end and the `validUntil` of the
+   stored descriptor.
+2. Adds or updates the MDRPI publication with `mdrpi.publisher`.
+3. Removes the root publication of the feed, which `verified.json` gives.
 4. Rewrites each logo path to `assets_base_url` plus the logo path.
 5. Signs the root with the publisher key and checks the signed metadata before it
-   writes.
+   writes. The key type and the computed conformance claims give the signature
+   method, with the table of `SPECIFICATION.md`, section 13.4.3: ECDSA-SHA256 for an
+   EC key, RSA-PSS-SHA256 for an RSA key when a role conforms to `eidas`, RSA-SHA256
+   otherwise.
+
+The host's stale bound (`confirmed_at` plus `max_stale_seconds`) does not cap the
+signed validity: set `valid_for_seconds` at most `max_stale_seconds`.
 
 The method also removes an existing conformance claim and writes the computed peer
 metadata conformance claim for each SAML 2.0 role. The claim is `sg:ConformsTo` in the role
@@ -141,20 +187,20 @@ The same list is in each role object of the facts JSON `conforms_to`.
 Output layout:
 
 ```text
-<out_dir>/signatures/<descriptor_sha256>/<sign_inputs_key>/
+<store>/signatures/<descriptor_sha256>/<sign_inputs_key>/
   signed.xml
   result.json
 ```
 
-- `descriptor_sha256` is the SHA-256 of the input descriptor XML bytes.
+- `descriptor_sha256` is the SHA-256 of the stored descriptor XML bytes.
 - `sign_inputs_key` is the SHA-256 of canonical JSON with the rules version,
   descriptor hash, publisher certificate hash, signature method, effective
-  `valid_until`, `mdrpi`, `feed_publication` and `assets_base_url`.
+  `valid_until`, the MDRPI values, the feed publication and `assets_base_url`.
 - `signed.xml` is the signed descriptor.
 - `result.json` has `signed_sha256`, `valid_until`, `certificate_sha256`,
   `certificate_not_after`, `removed_publication`, `facts` and `logos`.
 
-The result is a small summary with paths and hashes. The output rule is
+The result is a small summary with the names in the store and the hashes. The output rule is
 create-once: a later request with the same `sign_inputs_key` reuses the existing
 bundle. A policy change gives a different key.
 
@@ -173,12 +219,14 @@ three capability profiles. They share the artifact contract in
 Suggested sequence:
 
 1. Download each unique source into the host cache.
-2. Start `metadata` processes and send one `feed.verify` request for each new body.
+2. Write the sources to the settings of a `feed` pool, start it and send one
+   `feed.verify` request for each new body.
 3. Read `descriptors.jsonl` and `descriptors/*.json` from the CAS.
 4. Select one descriptor for each entity and channel.
-5. Calculate `max_valid_until` for each selected descriptor.
-6. Start `publish` processes and send one `descriptor.sign` request for each distinct
-   signing input.
+5. Start one `publish` pool for each publisher policy (the assets base URL of a
+   channel).
+6. Send one `descriptor.sign` request for each selected descriptor, with the time of
+   the run and the MDRPI values of the release.
 7. Copy or hard-link signed XML and facts into the release layout.
 8. Build the manifest and `logos.jsonl`.
 9. Run the image phase: fetch or decode logo sources, normalize them to bounded
@@ -186,7 +234,7 @@ Suggested sequence:
 10. Package the artifact directories under `out` into OCI artifacts, push them and
     prune unreferenced CAS paths with a separate packager.
 
-Channels are a host concept. One feed body is verified one time in `metadata` mode
+Channels are a host concept. One feed body is verified one time in `feed` mode
 and the result serves each channel. Two channels with the same signing inputs share
 one signed bundle. Two channels with different inputs get different
 `sign_inputs_key` paths.
@@ -198,21 +246,24 @@ processes.
 ## Refusal and safety rules
 
 - Unknown members, missing members, a wrong `version`, a duplicate member and a
-  path with `..` are refused before any file is read or written.
-- All file paths are absolute.
+  name with `..` are refused before any file is read or written.
+- A request has no file path: `feed.verify` names a file of the input folder, and
+  `descriptor.sign` names entries of the store by their hashes.
+- A request has no trust data and no policy: they are settings of the process.
 - Private key bytes never appear in a request, response or log.
 - A refusal writes no output and changes no existing output.
 - CAS writes use a temporary name and one rename. Signing output uses create-once
   semantics.
-- `feed.verify` accepts one to 16 trust certificates.
+- A feed source has one to 16 pinned certificates.
 - The process never connects to a network. A host script that uses `httpx` is the
   only network user.
 
 ## Tests and reference files
 
-- `test/test_publication_methods.py` covers both modes, method allowlists,
-  discovery, the CAS layout, refusal rules, signature and result checks, the
-  certificate cap, MDRPI and logo changes, signing input addresses and bundle
-  reuse.
+- `test/test_publication_methods.py` covers the `peers`, `feed` and `publish`
+  modes, their settings and help, method allowlists, discovery, the per-mode
+  `process.describe`, the locked folders, the source map, the CAS layout, refusal
+  rules, the signature method table, signature and result checks, the validity
+  bounds, MDRPI and logo changes, signing input addresses and bundle reuse.
 - `python/saml_glovebox/publication.py` is the shared artifact module.
 - `python/tests/test_saml_glovebox_publication.py` tests the host helpers.

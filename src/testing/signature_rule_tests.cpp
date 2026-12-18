@@ -59,7 +59,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     };
     start_signature_fixture();
     Settings base = fixture_settings();
-    start_process(base);
+    start_process(base, Mode::SP);
 
     SUBCASE("encrypted assertion without data") {
         VerifiedMessage encrypted = verify_post_message(
@@ -90,7 +90,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     SUBCASE("signing certificate selection") {
         write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
                    idp_metadata_two_certs);
-        start_process(base);
+        start_process(base, Mode::SP);
         VerifiedMessage certificates =
             verify_post_message(encode_base64(signed_response), response_expectation());
         const std::optional<std::string> certificate_bytes = decode_base64(certificate_base64);
@@ -104,7 +104,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
 
     SUBCASE("ECDSA signing certificate") {
         write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_ec);
-        start_process(base);
+        start_process(base, Mode::SP);
         VerifiedMessage ec =
             verify_post_message(encode_base64(signed_response_ec), response_expectation());
         CHECK(ec.root_signed);
@@ -113,7 +113,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     SUBCASE("eight certificates with the IDP certificate last") {
         write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
                    idp_metadata_eight_idp_last);
-        start_process(base);
+        start_process(base, Mode::SP);
         VerifiedMessage eight =
             verify_post_message(encode_base64(signed_response), response_expectation());
         CHECK_EQ(eight.metadata.certificates_ignored, 0);
@@ -122,7 +122,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     SUBCASE("eight used certificates and one ignored") {
         write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
                    idp_metadata_eight_ignored);
-        start_process(base);
+        start_process(base, Mode::SP);
         VerifiedMessage ignored =
             verify_post_message(encode_base64(signed_response), response_expectation());
         CHECK_EQ(ignored.metadata.certificates_ignored, 1);
@@ -131,7 +131,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     SUBCASE("nine certificates with the IDP certificate ninth") {
         write_file(metadata_path(process_state().metadata_dir, idp_entity_id),
                    idp_metadata_nine_idp_ignored);
-        start_process(base);
+        start_process(base, Mode::SP);
         expect_verify_refused(encode_base64(signed_response), CODE_SIGNATURE, "not_verified");
     }
 }
@@ -241,9 +241,9 @@ TEST_CASE_FIXTURE(SignatureFixture, "whole document signature without an ID cove
     start_signature_fixture();
     Settings base = fixture_settings();
 
-    start_process(base);
+    start_process(base, Mode::SP);
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata);
-    start_process(base);
+    start_process(base, Mode::SP);
 
     VerifiedMessage message;
     message.document = parse_test_xml(R"XML(
@@ -304,7 +304,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "RSA-PSS signature parameters are reported")
     Settings base = fixture_settings();
 
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_pss);
-    start_process(base);
+    start_process(base, Mode::SP);
     check_signature_algorithm(
         verify_post_message(encode_base64(signed_pss_default), response_expectation()),
         SignatureMethod::RSA_PSS_SHA256, DigestMethod::SHA256);
@@ -341,7 +341,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "RSA-PSS parameter failures") {
     start_signature_fixture();
     Settings base = fixture_settings();
     write_file(metadata_path(process_state().metadata_dir, idp_entity_id), idp_metadata_pss);
-    start_process(base);
+    start_process(base, Mode::SP);
     struct PssParameterCase {
         const char *name;
         const char *document;

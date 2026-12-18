@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://saml-glovebox.invalid/feed-methods.schema.json",
+  "title": "saml-glovebox feed mode method parameters",
+  "description": "The closed parameter objects of the methods of the feed mode. The feed sources with their pinned certificates, the input folder and the store are settings of the process, not parameters: a request names one source and one file of the input folder, and has no trust data. The executable checks the rules that this schema cannot state.",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/FeedVerifyParams"
+    }
+  ],
+  "definitions": {
+    "SourceUrl": {
+      "description": "The URL of a feed source of the settings, as bytes. The executable does not fetch it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(https?|file)://[^\\s]+$"
+    },
+    "FolderName": {
+      "description": "A relative name inside a folder that the process opened at start: no leading /, and no empty, . or .. component. The executable opens it beneath the folder and refuses a symbolic link that leaves it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)[^\\u0000]+(?<!/)$"
+    },
+    "FeedVerifyParams": {
+      "description": "Parameters of the feed.verify method. The method verifies one feed body of the input folder with the trust of its source in the settings, and writes its content-addressed bundle to the store.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "url",
+        "input"
+      ],
+      "properties": {
+        "version": {
+          "const": 1,
+          "description": "The version of the parameters."
+        },
+        "url": {
+          "$ref": "#/definitions/SourceUrl"
+        },
+        "input": {
+          "$ref": "#/definitions/FolderName",
+          "description": "The name of the feed body inside the feed input folder (the setting feed.input_dir)."
+        }
+      }
+    }
+  }
+}

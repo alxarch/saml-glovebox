@@ -160,27 +160,23 @@ static Certificate paired_signing_certificate(const std::vector<Certificate> &ce
         }
     }
     if (found.size() != 1) {
-        throw StartError{"descriptor-PAIR-05: --signing-key must agree with exactly one certificate of a "
-                         "key that signs; it agrees with " +
-                         std::to_string(found.size())};
+        throw StartError{
+            "descriptor-PAIR-05: --signing-key must agree with exactly one certificate of a "
+            "key that signs; it agrees with " +
+            std::to_string(found.size())};
     }
     return found[0];
 }
 
-// The signature method of the metadata, from the key and conforms_to. SPECIFICATION.md,
-// section 13.4: ECDSA-SHA256 for an EC key; for an RSA key, RSA-PSS-SHA256 if conforms_to
-// has eidas, and RSA-SHA256 if not.
-static SignatureMethod metadata_signature_method(const PrivateKey &key,
-                                                 const SamlDescriptor &descriptor) {
-    if (EVP_PKEY_get_base_id(key.pkey.get()) == EVP_PKEY_EC) {
-        return SignatureMethod::ECDSA_SHA256;
-    }
+// True if conforms_to of the descriptor has eidas: the signature method of the metadata
+// (descriptor_signature_method) is then RSA-PSS for an RSA key.
+static bool conforms_to_eidas(const SamlDescriptor &descriptor) {
     for (profiles::Profile profile : conforms_to_of(descriptor.form)) {
         if (profile == profiles::EIDAS) {
-            return SignatureMethod::RSA_PSS_SHA256;
+            return true;
         }
     }
-    return SignatureMethod::RSA_SHA256;
+    return false;
 }
 
 // The start rules of each profile of conforms_to that need the certificates: the XML of the
@@ -246,7 +242,7 @@ static SignedMetadata sign_metadata(const ModeSignMetadata &sign) {
 
     PrivateKey key = load_private_key(std::filesystem::path(sign.key));
     Certificate signing = paired_signing_certificate(certificates, key);
-    SignatureMethod method = metadata_signature_method(key, resolved);
+    SignatureMethod method = descriptor_signature_method(key, conforms_to_eidas(resolved));
     std::vector<DescriptorProblem> problems =
         descriptor_signing_method_problems(resolved, method, key.bits);
     if (!problems.empty()) {

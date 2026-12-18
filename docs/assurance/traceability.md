@@ -133,18 +133,23 @@ has no named test is a gap; when a rule is added, its row is added here.
 
 ## Publication (§13.5)
 
-`test/test_publication_methods.py` covers the `metadata` and `publish` modes, their
-allowlists, discovery, `feed.verify`, `descriptor.sign`, the CAS bundles and refusals.
+`test/test_publication_methods.py` covers the `peers`, `feed` and `publish` modes, their
+settings, allowlists, discovery, `feed.verify`, `descriptor.sign`, the CAS bundles and refusals.
 `python/tests/test_saml_glovebox_publication.py` covers the artifact module, the three host
 scripts, incremental image state, local-filesystem imgproxy, release reuse and pruning.
 `test/test_modes.py` covers the role modes, subcommands and allowlists.
 
 | Rule | Test |
 | --- | --- |
-| 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py`; metadata mode settings and help: `test_publication_methods.py`, `src/testing/mode_tests.cpp` |
+| 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py`; per-mode settings, refusals and help: `test_publication_methods.py`, `test_start.py`, `StartTest.test_the_help_of_each_mode_names_only_its_settings`, `src/testing/mode_tests.cpp` |
+| 4.1.1 locked folders, the time rule and one secret for each mode | `src/testing/mode_tests.cpp` (folder names, `..`, absolute names, symbolic links, a writable store, `mode_reads_clock`); `test_publication_methods.py`, `FeedModeTest`, `PublishModeTest` |
 | 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover`, `test_methods_of_other_modes_fail_before_parameter_decoding`; `test_metadata_self.py`; mode tags against the mode table: `src/testing/mode_tests.cpp` |
-| 13.5.1 `feed.verify` parameters, trust, CAS bundle, logos and refusal | `test_publication_methods.py`, `MetadataModeTest` |
-| 13.5.2 `descriptor.sign` parameters, effective `validUntil`, MDRPI, logos and sidecar | `test_publication_methods.py`, `PublishModeTest` |
+| 9.8 `metadata.describe` in `peers` mode | `test_publication_methods.py`, `PeersModeTest` |
+| 13.3 the settings column, `feed.sources` and the publisher policy settings | `src/testing/mode_tests.cpp`; `test_start.py`; `test_publication_methods.py` |
+| 13.4.3 the signature method table of the three descriptor signers | `src/testing/mode_tests.cpp`; `test_metadata_self.py`; `test_publication_methods.py`, `PublishModeTest` |
+| 13.5.1 `feed.verify` parameters, the source map, trust data refused, CAS bundle, logos and refusal | `test_publication_methods.py`, `FeedModeTest` |
+| 13.5.2 `descriptor.sign` parameters, the publisher policy members, effective `validUntil`, MDRPI, logos and sidecar | `test_publication_methods.py`, `PublishModeTest` |
+| 5 per-mode `process.describe` shapes | `test_publication_methods.py`; `test_start.py`; `python/tests/test_saml_glovebox_client.py` |
 | 13.5.2 conformance claim `sg:ConformsTo` and facts JSON `conforms_to` | `test_publication_methods.py`, `test_descriptor_sign_writes_bundle_and_result`; `test_start.py`, `StartTest.test_service_provider`; `test_metadata_describe.py`, `FieldsTest.test_service_provider` |
 | 13.5.3 schemas, closed parameters, absolute paths, null policy objects and create-once reuse | `test_publication_methods.py`, `test_same_inputs_reuse_the_bundle`, `test_descriptor_sign_refusals_write_no_bundle`; `test_modes.py`; `python/tests/test_saml_glovebox_models.py` |
 | Host artifact module, fetch, keyless verify, release writes, channel locks, indexes and pruning | `python/tests/test_saml_glovebox_publication.py` |

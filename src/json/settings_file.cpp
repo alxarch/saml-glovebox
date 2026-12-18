@@ -1,10 +1,12 @@
-// The settings file with yyjson. The file is read as JSON values, and the table of the
-// settings (setting_definitions()) gives the fields and their types: the options, --help
+// The settings file with yyjson. The file is read as JSON values. The `mode` field names the
+// mode of the file, and the table of the settings (setting_definitions()) gives the other
+// fields and their types: the options, --help
 // and the file have the one table. settings.schema.json states the same fields; a test
 // compares the schema and the table.
 #include "settings_file.hpp"
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 
@@ -20,8 +22,8 @@ namespace json {
 static std::vector<std::string> setting_values(const SettingDefinition &definition,
                                                yyjson_val *value) {
     std::string source = "the field " + definition.path + " of the settings file";
-    if (definition.type == SettingType::PROFILE) {
-        throw StartError{source + " is read by the profile reader"};
+    if (definition.type == SettingType::PROFILE || definition.type == SettingType::SOURCES) {
+        throw StartError{source + " is read by the reader of its object"};
     }
     if (definition.type == SettingType::INTEGER) {
         std::optional<int64_t> number = integer_of(value);
@@ -128,6 +130,120 @@ static profiles::Selection read_profile_object(yyjson_val *value, const std::str
     return selection;
 }
 
+// The most certificates that one feed source pins.
+static const size_t MAX_SOURCE_CERTIFICATES = 16;
+
+// The longest URL of a feed source.
+static const size_t MAX_SOURCE_URL_BYTES = 4096;
+
+// True if `url` is an http, https or file URL with no white space or control character. The
+// process never fetches it: it is the name of the source.
+static bool is_source_url(const std::string &url) {
+    if (url.size() > MAX_SOURCE_URL_BYTES ||
+        !(url.starts_with("https://") || url.starts_with("http://") ||
+          url.starts_with("file://"))) {
+        return false;
+    }
+    for (char character : url) {
+        if (static_cast<unsigned char>(character) <= 0x20 ||
+            static_cast<unsigned char>(character) == 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The pinned certificate paths of a source: a list of 1 to 16 texts that are not empty.
+static std::vector<std::string> source_certificates(yyjson_val *value, const std::string &source) {
+    if (!yyjson_is_arr(value)) {
+        throw StartError{source + ".certificates must be a list of paths"};
+    }
+    std::vector<std::string> paths;
+    for (yyjson_val *item : items_of(value)) {
+        std::optional<std::string> text = text_of(item);
+        if (!text.has_value() || text.value().empty()) {
+            throw StartError{source + ".certificates must be a list of paths"};
+        }
+        paths.push_back(text.value());
+    }
+    if (paths.empty() || paths.size() > MAX_SOURCE_CERTIFICATES) {
+        throw StartError{source + ".certificates must have 1 to 16 paths"};
+    }
+    return paths;
+}
+
+// One feed source: {"mode": "signature", "certificates": [...], "require_valid_until": true}
+// or {"mode": "configured", "require_valid_until": false}. A tagged union: each mode has only
+// its own members, and each member is necessary.
+static FeedSourceSetting read_feed_source(yyjson_val *value, const std::string &source) {
+    if (!yyjson_is_obj(value)) {
+        throw StartError{source + " must be an object"};
+    }
+    std::optional<std::string> mode;
+    std::optional<std::vector<std::string>> certificates;
+    std::optional<bool> require_valid_until;
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
+        if (member.first == "mode" && !mode.has_value()) {
+            mode = text_of(member.second);
+            if (!mode.has_value()) {
+                throw StartError{source + ".mode must be text"};
+            }
+        } else if (member.first == "certificates" && !certificates.has_value()) {
+            certificates = source_certificates(member.second, source);
+        } else if (member.first == "require_valid_until" && !require_valid_until.has_value()) {
+            if (!yyjson_is_bool(member.second)) {
+                throw StartError{source + ".require_valid_until must be true or false"};
+            }
+            require_valid_until = yyjson_get_bool(member.second);
+        } else {
+            throw StartError{
+                source + " has a field that is not known or is given two times: " + member.first};
+        }
+    }
+    if (!require_valid_until.has_value()) {
+        throw StartError{source + " has no require_valid_until"};
+    }
+    FeedSourceSetting result = {.require_valid_until = require_valid_until.value()};
+    if (mode == "signature") {
+        if (!certificates.has_value()) {
+            throw StartError{source + " has the mode signature and no certificates"};
+        }
+        result.signature = true;
+        result.certificates = certificates.value();
+    } else if (mode == "configured") {
+        if (certificates.has_value()) {
+            throw StartError{source + " has the mode configured and certificates"};
+        }
+        result.signature = false;
+    } else {
+        throw StartError{source + ".mode must be signature or configured"};
+    }
+    return result;
+}
+
+// The feed.sources setting: an object with one member for each source, by exact URL.
+static std::map<std::string, FeedSourceSetting> read_feed_sources(yyjson_val *value,
+                                                                  const std::string &source) {
+    if (!yyjson_is_obj(value)) {
+        throw StartError{source + " must be an object"};
+    }
+    std::map<std::string, FeedSourceSetting> sources;
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
+        if (!is_source_url(member.first)) {
+            throw StartError{source +
+                             " has a name that is not an http, https or file URL: " + member.first};
+        }
+        if (sources.count(member.first) > 0) {
+            throw StartError{source + " names the source two times: " + member.first};
+        }
+        sources[member.first] = read_feed_source(member.second, source + "." + member.first);
+    }
+    if (sources.empty()) {
+        throw StartError{source + " must have one source at least"};
+    }
+    return sources;
+}
+
 // Reads one object of the settings file, in the order of the text. `prefix` is the path of
 // the object with a dot at its end, or "" for the root. The function calls itself for an
 // object in the object: the table has two levels, and a deeper object is an unknown field.
@@ -142,9 +258,21 @@ static void read_file_object(yyjson_val *object, const std::string &prefix,
             throw StartError{"the settings file has the field " + path + " two times"};
         }
 
+        if (prefix.empty() && path == "mode") {
+            file.mode = text_of(member.second);
+            if (!file.mode.has_value()) {
+                throw StartError{"the field mode of the settings file must be text"};
+            }
+            continue;
+        }
         if (prefix.empty() && path == "profile") {
             file.profile =
                 read_profile_object(member.second, "the field profile of the settings file");
+            continue;
+        }
+        if (path == "feed.sources") {
+            file.feed_sources =
+                read_feed_sources(member.second, "the field feed.sources of the settings file");
             continue;
         }
 

@@ -25,6 +25,7 @@ Two places name profiles:
 
 ```json
 {
+  "mode": "sp",
   "profile": {
     "default": {"name": "saml2int"},
     "peers": {
