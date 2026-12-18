@@ -278,10 +278,9 @@ static void start_feed() {
         state.feed_sources[url] = trust;
     }
     state.feed_input_dir = state.settings.feed_input_dir;
-    state.feed_input_directory =
-        open_start_folder(state.feed_input_dir, "the feed input folder", false);
+    state.feed_input_directory = open_start_folder(state.feed_input_dir, "the feed input folder");
     state.store_dir = state.settings.store_dir;
-    state.store_directory = open_start_folder(state.store_dir, "the store", true);
+    state.store_directory = open_start_store(state.store_dir);
 }
 
 // The start of the publish mode: the publisher key and certificate, and the store.
@@ -296,7 +295,7 @@ static void start_publish() {
     state.publisher_key.emplace(std::move(keys[0]));
     state.publisher_certificate = std::move(certificates[0]);
     state.store_dir = state.settings.store_dir;
-    state.store_directory = open_start_folder(state.store_dir, "the store", true);
+    state.store_directory = open_start_store(state.store_dir);
 }
 
 void start_process(const Settings &settings, Mode mode) {

@@ -58,9 +58,9 @@ void put_verification(yyjson_mut_doc *doc, yyjson_mut_val *object,
 void put_replay_contract(yyjson_mut_doc *doc, yyjson_mut_val *object,
                          const ReplayContract &contract);
 
-// The publication information of a feed or a descriptor, for the CAS files. Unlike the other
-// shapes, a member with no value is null.
-yyjson_mut_val *publication_info_value(yyjson_mut_doc *doc,
-                                       const PublicationInfoParams &publication);
+// Adds the publication information of a feed or a descriptor to a CAS file. Unlike the other
+// shapes, a member with no value is null, and so is an absent publication.
+void put_publication_or_null(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                             const std::optional<PublicationInfoParams> &publication);
 
 } // namespace json

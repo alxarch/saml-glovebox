@@ -28,13 +28,13 @@ struct CertificateRule {
 };
 
 // The rule set that a certificate check reports: start-time or peer metadata.
-enum class CertificateRuleScope : std::uint8_t { START, PEER };
+enum class CertificateRuleScope : uint8_t { START, PEER };
 
 // One part of a SIA value: the unique ID or the scope.
-enum class SiaPart : std::uint8_t { UNIQUE_ID, SCOPE };
+enum class SiaPart : uint8_t { UNIQUE_ID, SCOPE };
 
-constexpr std::size_t MAX_PROFILE_ENTITY_ID_BYTES = 256;
-constexpr std::size_t MAX_PROFILE_VALUE_BYTES = 256;
+constexpr size_t MAX_PROFILE_ENTITY_ID_BYTES = 256;
+constexpr size_t MAX_PROFILE_VALUE_BYTES = 256;
 constexpr char ATTRNAME_URI[] = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
 constexpr char NAMEID_TRANSIENT[] = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient";
 constexpr char SUBJECT_ID[] = "urn:oasis:names:tc:SAML:attribute:subject-id";
@@ -82,11 +82,11 @@ static bool absolute_uri(std::string_view text) {
     if (text.empty() || text.size() > MAX_PROFILE_ENTITY_ID_BYTES) {
         return false;
     }
-    std::size_t colon = text.find(':');
+    size_t colon = text.find(':');
     if (colon == std::string_view::npos || colon == 0) {
         return false;
     }
-    for (std::size_t i = 0; i < colon; i++) {
+    for (size_t i = 0; i < colon; i++) {
         char character = text[i];
         bool letter =
             (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
@@ -251,7 +251,7 @@ static bool sia_text(const AttributeValue &value, std::string &text) {
 
 // One part of a SIA value: the unique ID before "@", or the scope after it.
 static bool sia_part(std::string_view text, SiaPart part) {
-    const bool scope = part == SiaPart::SCOPE;
+    const char separator = part == SiaPart::SCOPE ? '.' : '=';
     if (text.empty() || text.size() > 127) {
         return false;
     }
@@ -263,8 +263,7 @@ static bool sia_part(std::string_view text, SiaPart part) {
         return false;
     }
     for (char character : text) {
-        bool permitted = alphanumeric(character) || character == '-' ||
-                         (scope ? character == '.' : character == '=');
+        bool permitted = alphanumeric(character) || character == '-' || character == separator;
         if (!permitted) {
             return false;
         }
@@ -274,7 +273,7 @@ static bool sia_part(std::string_view text, SiaPart part) {
 
 // True if a subject-id or pairwise-id value has the SIA syntax uniqueID@scope.
 static bool sia_value_is_valid(const std::string &value) {
-    std::size_t at = value.find('@');
+    size_t at = value.find('@');
     if (at == std::string::npos || value.find('@', at + 1) != std::string::npos) {
         return false;
     }

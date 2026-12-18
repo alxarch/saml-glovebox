@@ -177,9 +177,7 @@ std::string encode_feed_verify_result(const std::string &id, const FeedVerifyRes
     put_integer(doc, value, "descriptor_count", result.descriptor_count);
     put_text(doc, value, "descriptors_sha256", result.descriptors_sha256);
     put_text(doc, value, "verified_sha256", result.verified_sha256);
-    put_value(doc, value, "feed_valid_until",
-              result.feed_valid_until.has_value() ? text_value(doc, result.feed_valid_until.value())
-                                                  : yyjson_mut_null(doc));
+    put_text_or_null(doc, value, "feed_valid_until", result.feed_valid_until);
     return result_response(doc, id, value);
 }
 
@@ -199,37 +197,32 @@ std::string encode_descriptor_sign_result(const std::string &id,
     return result_response(doc, id, value);
 }
 
-std::string encode_publication_verified(const std::string &url, const std::string &body_sha256,
-                                        const PublicationTrust &trust,
-                                        const std::optional<std::string> &feed_valid_until,
-                                        const std::optional<PublicationInfoParams> &publication,
-                                        const std::map<std::string, int64_t> &skipped,
-                                        const std::string &descriptors_sha256,
-                                        int64_t descriptor_count) {
+// The word of the trust decision in the JSON files of a bundle.
+static std::string_view trust_mode(const PublicationTrust &trust) {
+    return trust.signature ? "signature" : "configured";
+}
+
+std::string encode_publication_verified(const VerifiedFile &verified) {
     MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
     yyjson_mut_val *value = yyjson_mut_obj(doc);
     put_integer(doc, value, "version", 1);
-    put_text(doc, value, "url", url);
-    put_text(doc, value, "body_sha256", body_sha256);
+    put_text(doc, value, "url", verified.url);
+    put_text(doc, value, "body_sha256", verified.body_sha256);
     yyjson_mut_val *trust_value = yyjson_mut_obj(doc);
-    put_text(doc, trust_value, "mode", trust.signature ? "signature" : "configured");
-    put_texts(doc, trust_value, "certificate_sha256", trust.certificate_sha256);
-    put_bool(doc, trust_value, "require_valid_until", trust.require_valid_until);
+    put_text(doc, trust_value, "mode", trust_mode(verified.trust));
+    put_texts(doc, trust_value, "certificate_sha256", verified.trust.certificate_sha256);
+    put_bool(doc, trust_value, "require_valid_until", verified.trust.require_valid_until);
     put_value(doc, value, "trust", trust_value);
-    put_value(doc, value, "feed_valid_until",
-              feed_valid_until.has_value() ? text_value(doc, feed_valid_until.value())
-                                           : yyjson_mut_null(doc));
-    put_value(doc, value, "publication",
-              publication.has_value() ? publication_info_value(doc, publication.value())
-                                      : yyjson_mut_null(doc));
+    put_text_or_null(doc, value, "feed_valid_until", verified.feed_valid_until);
+    put_publication_or_null(doc, value, "publication", verified.publication);
     yyjson_mut_val *skipped_value = yyjson_mut_obj(doc);
-    for (const auto &[reason, count] : skipped) {
+    for (const auto &[reason, count] : verified.skipped) {
         yyjson_mut_obj_add(skipped_value, text_value(doc, reason), yyjson_mut_int(doc, count));
     }
     put_value(doc, value, "skipped", skipped_value);
-    put_integer(doc, value, "descriptors", descriptor_count);
-    put_text(doc, value, "descriptors_sha256", descriptors_sha256);
+    put_integer(doc, value, "descriptors", verified.descriptor_count);
+    put_text(doc, value, "descriptors_sha256", verified.descriptors_sha256);
     return write_compact(doc, value, YYJSON_WRITE_PRETTY_TWO_SPACES) + "\n";
 }
 
@@ -246,29 +239,23 @@ std::string encode_publication_logo_lines(const std::map<std::string, std::strin
     return text;
 }
 
-std::string encode_publication_descriptor_line(const std::string &entity_id,
-                                               const std::string &sha256,
-                                               const std::optional<std::string> &valid_until,
-                                               const std::vector<std::string> &roles,
-                                               const std::vector<PublishedLogo> &logos) {
+std::string encode_publication_descriptor_line(const DescriptorLine &line) {
     MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
-    yyjson_mut_val *line = yyjson_mut_obj(doc);
-    put_text(doc, line, "entity_id", entity_id);
-    put_text(doc, line, "sha256", sha256);
-    put_value(doc, line, "valid_until",
-              valid_until.has_value() ? text_value(doc, valid_until.value())
-                                      : yyjson_mut_null(doc));
-    put_texts(doc, line, "roles", roles);
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_text(doc, object, "entity_id", line.entity_id);
+    put_text(doc, object, "sha256", line.sha256);
+    put_text_or_null(doc, object, "valid_until", line.valid_until);
+    put_texts(doc, object, "roles", line.roles);
     yyjson_mut_val *logo_array = yyjson_mut_arr(doc);
-    for (const PublishedLogo &logo : logos) {
+    for (const PublishedLogo &logo : line.logos) {
         yyjson_mut_val *item = yyjson_mut_obj(doc);
         put_text(doc, item, "path", logo.path);
         put_text(doc, item, "text", logo.text);
         yyjson_mut_arr_append(logo_array, item);
     }
-    put_value(doc, line, "logos", logo_array);
-    return write_compact(doc, line) + "\n";
+    put_value(doc, object, "logos", logo_array);
+    return write_compact(doc, object) + "\n";
 }
 
 std::string canonical_verify_key(const std::string &url, const PublicationTrust &trust) {
@@ -278,7 +265,7 @@ std::string canonical_verify_key(const std::string &url, const PublicationTrust 
     put_integer(doc, root, "rules_version", 1);
     yyjson_mut_val *trust_value = yyjson_mut_obj(doc);
     put_texts(doc, trust_value, "certificate_sha256", trust.certificate_sha256);
-    put_text(doc, trust_value, "mode", trust.signature ? "signature" : "configured");
+    put_text(doc, trust_value, "mode", trust_mode(trust));
     put_bool(doc, trust_value, "require_valid_until", trust.require_valid_until);
     put_value(doc, root, "trust", trust_value);
     put_text(doc, root, "url", url);
@@ -289,9 +276,7 @@ std::string canonical_sign_inputs(const SignInputs &inputs) {
     MutDoc holder = new_document();
     yyjson_mut_doc *doc = holder.get();
     yyjson_mut_val *root = yyjson_mut_obj(doc);
-    put_value(doc, root, "assets_base_url",
-              inputs.assets_base_url.has_value() ? text_value(doc, inputs.assets_base_url.value())
-                                                 : yyjson_mut_null(doc));
+    put_text_or_null(doc, root, "assets_base_url", inputs.assets_base_url);
     put_text(doc, root, "certificate_sha256", inputs.certificate_sha256);
     put_text(doc, root, "descriptor_sha256", inputs.descriptor_sha256);
     if (inputs.feed_publication.has_value()) {

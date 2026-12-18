@@ -125,6 +125,15 @@ void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *
     }
 }
 
+void put_text_or_null(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                      const std::optional<std::string> &text) {
+    if (text.has_value()) {
+        put_text(doc, object, name, text.value());
+    } else {
+        put_value(doc, object, name, yyjson_mut_null(doc));
+    }
+}
+
 void put_optional_integer(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                           const std::optional<int64_t> &number) {
     if (number.has_value()) {

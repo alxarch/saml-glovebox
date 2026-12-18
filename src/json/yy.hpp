@@ -81,7 +81,8 @@ yyjson_mut_val *text_value(yyjson_mut_doc *doc, std::string_view text);
 yyjson_mut_val *texts_value(yyjson_mut_doc *doc, const std::vector<std::string> &texts);
 
 // Each function adds the member `name` at the end of `object`. A put_optional_ function
-// adds nothing for no value: no JSON of the process has null for "no value".
+// adds nothing for no value. put_text_or_null adds null for no value: only the CAS files and
+// the results of the publication methods have null for "no value".
 void put_value(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                yyjson_mut_val *value);
 void put_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name, std::string_view text);
@@ -91,6 +92,8 @@ void put_texts(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                const std::vector<std::string> &texts);
 void put_optional_text(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                        const std::optional<std::string> &text);
+void put_text_or_null(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                      const std::optional<std::string> &text);
 void put_optional_integer(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
                           const std::optional<int64_t> &number);
 void put_optional_bool(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,

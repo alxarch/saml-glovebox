@@ -288,7 +288,7 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
         bool permitted = covered || !walk.policy.decrypt_signed_only;
         if (!permitted ||
             !decrypt_element(element.raw, walk.counts, walk.key_operations, walk.policy.decryption,
-                             walk.policy.limits, walk.message.profile)) {
+                             {.limits = walk.policy.limits, .profile = walk.message.profile})) {
             // No key decrypts it: it can be for a different recipient. It stays encrypted.
             walk.message.not_decrypted = walk.message.not_decrypted + 1;
             return;

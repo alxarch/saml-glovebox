@@ -235,8 +235,8 @@ static yyjson_val *input_at_pointer(yyjson_val *root, const std::string &pointer
     size_t start = 1;
     for (;;) {
         size_t slash = pointer.find('/', start);
-        std::string segment =
-            pointer.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+        // The last segment goes to the end of the text: substr stops there.
+        std::string segment = pointer.substr(start, slash - start);
         std::optional<std::string> name = decode_pointer_segment(segment);
         if (!name.has_value()) {
             return nullptr;

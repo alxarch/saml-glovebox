@@ -179,12 +179,15 @@ static std::optional<std::string> earliest_time(std::optional<std::string> curre
     if (!current.has_value()) {
         return candidate;
     }
-    std::optional<int64_t> a = parse_utc_time(current.value());
-    std::optional<int64_t> b = parse_utc_time(candidate);
-    if (!a.has_value() || !b.has_value()) {
+    std::optional<int64_t> current_seconds = parse_utc_time(current.value());
+    std::optional<int64_t> candidate_seconds = parse_utc_time(candidate);
+    if (!current_seconds.has_value() || !candidate_seconds.has_value()) {
         return current;
     }
-    return *b < *a ? candidate : current;
+    if (candidate_seconds.value() < current_seconds.value()) {
+        return candidate;
+    }
+    return current;
 }
 
 // The bundle of pass 2 in its stage directory, before the rename to its content address.
@@ -261,8 +264,13 @@ static void stage_descriptor(FeedStage &stage, xml::FeedEntity &item) {
     for (const PublishedLogo &logo : logos) {
         stage.logo_sources[logo.path] = logo.text;
     }
-    stage.descriptors_lines += json::encode_publication_descriptor_line(
-        item.entity_id, descriptor_hash, valid_limit, roles_of(item.document.get()), logos);
+    stage.descriptors_lines += json::encode_publication_descriptor_line({
+        .entity_id = item.entity_id,
+        .sha256 = descriptor_hash,
+        .valid_until = valid_limit,
+        .roles = roles_of(item.document.get()),
+        .logos = std::move(logos),
+    });
     stage.descriptor_count = stage.descriptor_count + 1;
 }
 
@@ -298,10 +306,8 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
     std::string stage_name = make_store_temporary_directory(context.store, ".verify-" + verify_key);
     try {
         FeedStage stage;
-        stage.directory =
-            open_store_directory(context.store, stage_name, false).value_or(FileDescriptor());
-        stage.descriptors = open_store_directory(stage.directory.value, "descriptors", true)
-                                .value_or(FileDescriptor());
+        stage.directory = make_store_directory(context.store, stage_name);
+        stage.descriptors = make_store_directory(stage.directory.value, "descriptors");
         std::string final_hash =
             stage_descriptors(stage, open_feed_input(context, params.input), context.limits);
         if (final_hash != body_hash) {
@@ -316,13 +322,18 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
                                     stage.descriptors_lines);
         write_store_file_atomically(stage.directory.value, "logos.jsonl",
                                     json::encode_publication_logo_lines(stage.logo_sources));
-        std::string verified_text = json::encode_publication_verified(
-            params.url, body_hash, trust, feed_valid_until, stage.publication, stage.skipped,
-            descriptors_sha256, stage.descriptor_count);
+        std::string verified_text = json::encode_publication_verified({
+            .url = params.url,
+            .body_sha256 = body_hash,
+            .trust = trust,
+            .feed_valid_until = feed_valid_until,
+            .publication = stage.publication,
+            .skipped = stage.skipped,
+            .descriptor_count = stage.descriptor_count,
+            .descriptors_sha256 = descriptors_sha256,
+        });
         write_store_file_atomically(stage.directory.value, "verified.json", verified_text);
-        FileDescriptor body_directory =
-            open_store_directory(context.store, "feeds/" + body_hash, true)
-                .value_or(FileDescriptor());
+        FileDescriptor body_directory = make_store_directory(context.store, "feeds/" + body_hash);
         if (store_entry_exists(body_directory.value, verify_key)) {
             remove_store_tree(context.store, stage_name);
         } else {
@@ -330,7 +341,7 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
         }
         FileDescriptor logos;
         if (!stage.logo_sources.empty()) {
-            logos = open_store_directory(context.store, "logos", true).value_or(FileDescriptor());
+            logos = make_store_directory(context.store, "logos");
         }
         for (const auto &[path, text] : stage.logo_sources) {
             if (!store_entry_exists(logos.value, path + ".source")) {
@@ -582,12 +593,18 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
     std::string signed_sha256 = sha256_hex(signed_bytes);
     EntityFacts facts = entity_facts(xml::root_of(document.get()), entity_id);
     std::string sidecar = json::encode_descriptor_sign_sidecar(
-        signed_sha256, inputs.valid_until, context.certificate.sha256,
-        context.certificate.not_after, removed, facts, logos);
+        {
+            .signed_sha256 = signed_sha256,
+            .valid_until = inputs.valid_until,
+            .certificate_sha256 = context.certificate.sha256,
+            .certificate_not_after = context.certificate.not_after,
+            .removed_publication = removed,
+            .logos = std::move(logos),
+        },
+        facts);
     std::string sign_inputs_key = sha256_hex(json::canonical_sign_inputs(inputs));
     std::string relative_out = "signatures/" + params.descriptor_sha256 + "/" + sign_inputs_key;
-    FileDescriptor out =
-        open_store_directory(context.store, relative_out, true).value_or(FileDescriptor());
+    FileDescriptor out = make_store_directory(context.store, relative_out);
     DescriptorSignResult result = {
         .version = 1,
         .descriptor_sha256 = params.descriptor_sha256,

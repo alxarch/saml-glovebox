@@ -390,7 +390,8 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
 // A signed message must have a Destination. Only a logout response can go to the
 // ResponseLocation of the endpoint: a logout request goes to the Location.
 static void check_destination(const VerifiedMessage &message, EndpointKind kind,
-                              const CheckPolicy &policy, bool allow_response_location) {
+                              const CheckPolicy &policy) {
+    const bool is_logout_response = message.root_name == "LogoutResponse";
     std::optional<std::string_view> destination =
         xml::root_of(message.document.get()).attr("Destination").transform(trim);
     if (!destination.has_value()) {
@@ -411,7 +412,7 @@ static void check_destination(const VerifiedMessage &message, EndpointKind kind,
         if (endpoint.location == destination.value()) {
             return;
         }
-        if (allow_response_location && endpoint.response_location == destination.value()) {
+        if (is_logout_response && endpoint.response_location == destination.value()) {
             return;
         }
     }
@@ -427,7 +428,7 @@ Endpoint check_authn_request(const VerifiedMessage &message, const CheckPolicy &
     xml::Node root = xml::root_of(message.document.get());
     check_identity(root, policy.now, policy.clock_skew_seconds);
     check_message_age(root, policy);
-    check_destination(message, EndpointKind::SINGLE_SIGN_ON_SERVICE, policy, false);
+    check_destination(message, EndpointKind::SINGLE_SIGN_ON_SERVICE, policy);
 
     // SAML core 3.4.1.1: the SPNameQualifier of NameIDPolicy is the requester (or an
     // affiliation of it, which this version does not have). A signature shows who sent
@@ -532,8 +533,7 @@ void check_logout(const VerifiedMessage &message, const Requirement &requirement
     }
     check_identity(root, now, skew);
     check_message_age(root, policy);
-    check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE, policy,
-                      message.root_name == "LogoutResponse");
+    check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE, policy);
 
     bool solicited = requirement_is_solicited(requirement);
     if (message.root_name == "LogoutResponse") {

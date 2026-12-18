@@ -858,7 +858,7 @@ static bool is_one_element(xmlNode *first, const xml::Name &expected) {
 }
 
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
-                     const DecryptionKeys &keys, const Limits &limits, profiles::Profile profile) {
+                     const DecryptionKeys &keys, const DecryptionRules &rules) {
     std::optional<xml::Node> found_data = element.find_one_child(xml::XENC.EncryptedData);
     if (!found_data.has_value()) {
         return false;
@@ -867,7 +867,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
 
     // The element is examined one time, before xmlsec gets it.
     EncryptedShape shape;
-    if (!encrypted_permitted(element, data, profile, shape)) {
+    if (!encrypted_permitted(element, data, rules.profile, shape)) {
         return false;
     }
 
@@ -993,7 +993,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
         xml::Counts with_plain = counts;
         try {
             xml::DetachedNodes parsed =
-                xml::parse_added_content(element.raw, plain, with_plain, limits);
+                xml::parse_added_content(element.raw, plain, with_plain, rules.limits);
             if (!is_one_element(parsed.get(), expected)) {
                 continue;
             }

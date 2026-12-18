@@ -1,10 +1,12 @@
 #include "content.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "algorithms.hpp"
 #include "checks.hpp"
@@ -323,15 +325,14 @@ static Identifier subject_identifier(const VerifiedMessage &message, xml::Node s
     return result;
 }
 
-// One saml:AttributeValue in the shape `AttributeValue`.
-static void expect_value_attributes(xml::Node value, bool allow_type) {
+// Refuses a saml:AttributeValue with an attribute other than the xsi attributes with the
+// names `permitted`.
+static void expect_only_xsi_attributes(xml::Node value,
+                                       const std::vector<std::string_view> &permitted) {
     for (const ElementAttribute &attribute : value.attributes()) {
         const bool xsi =
             attribute.namespace_uri.has_value() && attribute.namespace_uri.value() == xml::NS_XSI;
-        if (xsi && attribute.name == "nil") {
-            continue;
-        }
-        if (allow_type && xsi && attribute.name == "type") {
+        if (xsi && std::ranges::contains(permitted, std::string_view(attribute.name))) {
             continue;
         }
         throw Refusal{
@@ -342,10 +343,11 @@ static void expect_value_attributes(xml::Node value, bool allow_type) {
     }
 }
 
+// One saml:AttributeValue in the shape `AttributeValue`.
 AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml::Node value) {
     const std::optional<std::string_view> nil = value.attr(xml::XSI.nil);
     if (nil.has_value() && expect_boolean(nil.value())) {
-        expect_value_attributes(value, false);
+        expect_only_xsi_attributes(value, {"nil"});
         return AttributeNil{};
     }
 
@@ -353,7 +355,7 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
         // One NameID and no text, as in eduPersonTargetedID.
         std::optional<xml::Node> name_id = value.find_child(xml::SAML.NameID);
         if (value.count() == 1 && name_id.has_value() && trim(value.own_text()).empty()) {
-            expect_value_attributes(value, false);
+            expect_only_xsi_attributes(value, {"nil"});
             return AttributeNameId{.name_id = NameId::from_element(name_id.value())};
         }
         std::optional<CallerElement> element = CallerElement::from_element(value);
@@ -368,7 +370,7 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
     }
 
     std::string text = value.expect_text();
-    expect_value_attributes(value, true);
+    expect_only_xsi_attributes(value, {"nil", "type"});
     // xsi:type is a qualified name: a prefix and a name. The prefix is resolved to its
     // namespace with the declarations that are in scope for the value.
     std::optional<std::string_view> type = value.attr(xml::XSI.type);

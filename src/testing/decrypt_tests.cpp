@@ -37,7 +37,7 @@ TEST_CASE("decryption contract") {
         xml::Counts counts;
         int64_t key_operations = 0;
         const bool decrypted = decrypt_element(encrypted.value(), counts, key_operations,
-                                               process_state().decryption, Limits{});
+                                               process_state().decryption, {.limits = Limits{}});
         CHECK(!decrypted);
         CHECK_EQ(serialize(document.get()), before);
     }

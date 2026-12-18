@@ -948,8 +948,7 @@ Settings read_settings(Mode mode, const std::vector<std::string> &options) {
 bool mode_uses_setting(Mode mode, const std::string &path) {
     for (const SettingDefinition &definition : setting_definitions()) {
         if (definition.path == path) {
-            return std::find(definition.modes.begin(), definition.modes.end(), mode) !=
-                   definition.modes.end();
+            return std::ranges::contains(definition.modes, mode);
         }
     }
     return false;
