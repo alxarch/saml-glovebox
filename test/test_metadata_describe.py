@@ -1340,10 +1340,12 @@ class MetadataFilePermissionTest(unittest.TestCase):
                 ),
                 descriptor,
             )
-            key_path = os.path.join(directory, "sp.key")
-            shutil.copy(main.path, key_path)
             os.chmod(descriptor, 0o644)
-            os.chmod(key_path, 0o644)
+            # The process runs as NOBODY: its keys are in a directory that it owns.
+            keys = os.path.join(directory, "keys")
+            shutil.copytree(key_directory(main.path), keys)
+            for item in (keys, *(entry.path for entry in os.scandir(keys))):
+                os.chown(item, NOBODY, NOBODY)
             metadata_directory = os.path.join(directory, "metadata")
             os.mkdir(metadata_directory, 0o755)
             os.chmod(metadata_directory, 0o755)
@@ -1361,7 +1363,7 @@ class MetadataFilePermissionTest(unittest.TestCase):
                 "--descriptor",
                 descriptor,
                 "--active-keys",
-                key_directory(key_path),
+                keys,
                 "--metadata-dir",
                 metadata_directory,
                 "--metadata-trust",
