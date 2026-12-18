@@ -2,6 +2,7 @@
 #include "descriptor_xml_parts.hpp"
 
 #include <cstdint>
+#include <filesystem>
 
 #include <openssl/pem.h>
 #include <openssl/x509.h>
@@ -53,10 +54,12 @@ static std::optional<std::string> der_of_pem(const std::string &pem) {
 }
 
 // The base64 text of the DER bytes of a certificate file: PEM with one certificate, or DER.
-static std::string certificate_base64_of_file(const std::string &path, const std::string &pointer) {
+static std::string certificate_base64_of_file(const std::filesystem::path &path,
+                                              const std::string &pointer) {
+    const std::string path_text = path.string();
     std::string bytes;
     try {
-        bytes = read_file(path, MAX_CERTIFICATE_FILE_BYTES, "the certificate " + path);
+        bytes = read_file(path, MAX_CERTIFICATE_FILE_BYTES, "the certificate " + path_text);
     } catch (const StartError &error) {
         throw certificate_error(pointer, error.message);
     }
@@ -64,7 +67,7 @@ static std::string certificate_base64_of_file(const std::string &path, const std
     if (bytes.find("-----BEGIN") != std::string::npos) {
         std::optional<std::string> converted = der_of_pem(bytes);
         if (!converted.has_value()) {
-            throw certificate_error(pointer, "the file " + path +
+            throw certificate_error(pointer, "the file " + path_text +
                                                  " does not have exactly one PEM certificate");
         }
         der = converted.value();
@@ -74,7 +77,7 @@ static std::string certificate_base64_of_file(const std::string &path, const std
     try {
         certificate_from_der(der);
     } catch (const Refusal &) {
-        throw certificate_error(pointer, "the file " + path + " is not one X.509 certificate");
+        throw certificate_error(pointer, "the file " + path_text + " is not one X.509 certificate");
     }
     return encode_base64(der);
 }
@@ -92,18 +95,17 @@ static void expect_inline_certificate(const CertificateInline &source, const std
     }
 }
 
-static DescriptorCertificate
-resolve_certificate(const DescriptorCertificate &certificate,
-                    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-                    const std::string &directory, const std::string &pointer) {
+static DescriptorCertificate resolve_certificate(const DescriptorCertificate &certificate,
+                                                 const std::filesystem::path &directory,
+                                                 const std::string &pointer) {
     switch (source_of(certificate)) {
     case CertificateInline::source:
         expect_inline_certificate(std::get<CertificateInline>(certificate), pointer);
         return certificate;
     case CertificateFile::source: {
-        std::string path = std::get<CertificateFile>(certificate).path.text;
-        if (!path.starts_with("/")) {
-            path = directory + "/" + path;
+        std::filesystem::path path = std::get<CertificateFile>(certificate).path.text;
+        if (path.is_relative()) {
+            path = directory / path;
         }
         return CertificateInline{.der_base64 = {.text = certificate_base64_of_file(path, pointer)}};
     }
@@ -112,7 +114,7 @@ resolve_certificate(const DescriptorCertificate &certificate,
 
 // The keys with each certificate resolved.
 static std::vector<DescriptorKey> resolve_keys(const std::vector<DescriptorKey> &keys,
-                                               const std::string &directory) {
+                                               const std::filesystem::path &directory) {
     std::vector<DescriptorKey> resolved = keys;
     for (size_t i = 0; i < resolved.size(); i++) {
         std::string pointer = "/keys/" + std::to_string(i) + "/certificate";
@@ -139,7 +141,8 @@ static std::vector<DescriptorKey> resolve_keys(const std::vector<DescriptorKey> 
     return resolved;
 }
 
-SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor, const std::string &directory) {
+SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor,
+                                  const std::filesystem::path &directory) {
     SamlDescriptor resolved = descriptor;
     switch (role_of(resolved.form)) {
     case SpDescriptor::role: {

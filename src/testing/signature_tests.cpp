@@ -54,7 +54,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"inclusive canonicalization",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod"},
              .name = "Algorithm",
              .value = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
          }},
@@ -62,7 +62,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"inclusive transform",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
                  <ds:Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>
@@ -72,7 +72,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"xpath transform",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
                  <ds:Transform Algorithm="http://www.w3.org/TR/1999/REC-xpath-19991116">
@@ -84,7 +84,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"duplicate exclusive transform",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
                  <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
@@ -95,7 +95,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"exclusive transform only",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
              )XML",
@@ -104,7 +104,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"64 inclusive prefixes",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
                  <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
@@ -116,7 +116,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"65 inclusive prefixes",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
                  <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
@@ -128,7 +128,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"two InclusiveNamespaces elements",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
                  <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
@@ -141,7 +141,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"64 inclusive prefixes on canonicalization method",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod"},
              .fragment = R"XML(
                  <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 p61 p62 p63"/>
              )XML",
@@ -150,7 +150,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"65 inclusive prefixes on canonicalization method",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod"},
              .fragment = R"XML(
                  <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 p32 p33 p34 p35 p36 p37 p38 p39 p40 p41 p42 p43 p44 p45 p46 p47 p48 p49 p50 p51 p52 p53 p54 p55 p56 p57 p58 p59 p60 p61 p62 p63 p64"/>
              )XML",
@@ -159,7 +159,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"other element on canonicalization method",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod"},
              .fragment = R"XML(
                  <ds:Other/>
              )XML",
@@ -168,7 +168,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"other element on signature method",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod"},
              .fragment = R"XML(
                  <ds:Other/>
              )XML",
@@ -177,7 +177,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"other element on digest method",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestMethod"},
              .fragment = R"XML(
                  <ds:Other/>
              )XML",
@@ -186,7 +186,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"other element in exclusive transform",
          {{
              .action = Action::REPLACE_CHILDREN_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
              .fragment = R"XML(
                  <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
                  <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
@@ -198,7 +198,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"HMAC signature method",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod"},
              .name = "Algorithm",
              .value = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256",
          }},
@@ -206,7 +206,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"MD5 digest method",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestMethod",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestMethod"},
              .name = "Algorithm",
              .value = "http://www.w3.org/2001/04/xmldsig-more#md5",
          }},
@@ -214,7 +214,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"object with an assertion",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature",
+             .xpath = {"/samlp:Response/ds:Signature"},
              .fragment = R"XML(
                  <ds:Object>
                      <saml:Assertion ID="_evil"/>
@@ -225,7 +225,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"duplicate reference",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo"},
              .fragment = R"XML(
                  <ds:Reference URI="#_r1">
                      <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
@@ -237,7 +237,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"reference to another ID",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference"},
              .name = "URI",
              .value = "#_a1",
          }},
@@ -245,7 +245,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"file URI reference",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference"},
              .name = "URI",
              .value = "file:///etc/passwd",
          }},
@@ -253,7 +253,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"HTTP URI reference",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference"},
              .name = "URI",
              .value = "http://127.0.0.1:1/x",
          }},
@@ -261,7 +261,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"relative URI reference",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference"},
              .name = "URI",
              .value = "x",
          }},
@@ -269,7 +269,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"URN reference",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference"},
              .name = "URI",
              .value = "urn:example",
          }},
@@ -277,7 +277,7 @@ TEST_CASE("signature examination before xmlsec") {
         {"XPointer reference",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+             .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference"},
              .name = "URI",
              .value = "#xpointer(//*[count(//*)&gt;0])",
          }},
@@ -359,7 +359,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed message verification") {
     }
     const XmlMutation changed_value = {
         .action = Action::SET_TEXT,
-        .xpath = "//saml:AttributeValue",
+        .xpath = {"//saml:AttributeValue"},
         .value = "evil@example.org",
     };
     expect_verify_refused(encode_base64(mutate_test_xml(signed_response, {changed_value})),
@@ -369,13 +369,13 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed message verification") {
     const std::vector<XmlMutation> bad_reference = {
         {
             .action = Action::SET_ATTRIBUTE,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .name = "ID",
             .value = "a b",
         },
         {
             .action = Action::SET_ATTRIBUTE,
-            .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference",
+            .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference"},
             .name = "URI",
             .value = "#a b",
         },
@@ -543,7 +543,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
 
     const XmlMutation remove_issuer = {
         .action = Action::REMOVE,
-        .xpath = "/samlp:Response/saml:Issuer",
+        .xpath = {"/samlp:Response/saml:Issuer"},
     };
     const std::string no_issuer = mutate_test_xml(response_minimal, {remove_issuer});
     expect_verify_refused(encode_base64(no_issuer), CODE_ISSUER, "no_issuer");
@@ -568,7 +568,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
     CHECK_EQ(format_result.issuer, idp_entity_id);
     const XmlMutation bad_format_mutation = {
         .action = Action::SET_ATTRIBUTE,
-        .xpath = "/samlp:Response/saml:Issuer",
+        .xpath = {"/samlp:Response/saml:Issuer"},
         .name = "Format",
         .value = "urn:other",
     };
@@ -577,7 +577,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
 
     const XmlMutation evil_issuer_mutation = {
         .action = Action::INSERT_BEFORE_FRAGMENT,
-        .xpath = "/samlp:Response/saml:Issuer",
+        .xpath = {"/samlp:Response/saml:Issuer"},
         .fragment = R"XML(<saml:Issuer>https://evil.example.org</saml:Issuer>)XML",
     };
     const std::string two_issuers = mutate_test_xml(response_minimal, {evil_issuer_mutation});
@@ -585,19 +585,19 @@ TEST_CASE_FIXTURE(SignatureFixture, "issuer rules") {
 
     const XmlMutation whitespace_issuer = {
         .action = Action::REPLACE_CHILDREN_FRAGMENT,
-        .xpath = "/samlp:Response/saml:Issuer",
+        .xpath = {"/samlp:Response/saml:Issuer"},
         .fragment = "\n  " + idp_entity_id + "  \n",
     };
     expect_verify_ok(encode_base64(mutate_test_xml(response_minimal, {whitespace_issuer})));
     const XmlMutation comment_issuer = {
         .action = Action::REPLACE_CHILDREN_FRAGMENT,
-        .xpath = "/samlp:Response/saml:Issuer",
+        .xpath = {"/samlp:Response/saml:Issuer"},
         .fragment = R"XML(https://idp.<!-- x -->example.org/idp)XML",
     };
     expect_verify_ok(encode_base64(mutate_test_xml(response_minimal, {comment_issuer})));
     const XmlMutation long_issuer = {
         .action = Action::REPLACE_CHILDREN_FRAGMENT,
-        .xpath = "/samlp:Response/saml:Issuer",
+        .xpath = {"/samlp:Response/saml:Issuer"},
         .fragment = "https://idp.example.org/" + std::string(1024, 'x'),
     };
     expect_verify_refused(encode_base64(mutate_test_xml(response_minimal, {long_issuer})),
@@ -622,7 +622,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature policy") {
 
     const XmlMutation remove_assertion_signature = {
         .action = Action::REMOVE,
-        .xpath = "/samlp:Response/saml:Assertion/ds:Signature",
+        .xpath = {"/samlp:Response/saml:Assertion/ds:Signature"},
     };
     const std::string unsigned_assertion =
         mutate_test_xml(signed_assertion, {remove_assertion_signature});
@@ -721,7 +721,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
         SUBCASE(row.name) {
             const XmlMutation append = {
                 .action = Action::APPEND_FRAGMENT,
-                .xpath = "/samlp:Response",
+                .xpath = {"/samlp:Response"},
                 .fragment = row.fragment,
             };
             expect_verify_ok(encode_base64(mutate_test_xml(response_assertion, {append})));
@@ -752,7 +752,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
         SUBCASE(row.name) {
             const XmlMutation append = {
                 .action = Action::APPEND_FRAGMENT,
-                .xpath = "/samlp:Response",
+                .xpath = {"/samlp:Response"},
                 .fragment = row.fragment,
             };
             const std::string document = mutate_test_xml(response_assertion, {append});
@@ -790,7 +790,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
     SUBCASE("namespace-qualified ID attribute") {
         const XmlMutation append = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment = R"XML(<a xmlns:p="urn:x" p:ID="_r1"/>)XML",
         };
         expect_verify_ok(encode_base64(mutate_test_xml(response_assertion, {append})));
@@ -804,7 +804,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
     SUBCASE("duplicate assertion ID") {
         const XmlMutation duplicate_id_mutation = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment = R"XML(
                 <saml:Assertion ID="_a1" Version="2.0" IssueInstant="2026-01-01T00:00:00Z">
                     <saml:Issuer>https://idp.example.org/idp</saml:Issuer>
@@ -823,7 +823,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "namespace and ID rules") {
     SUBCASE("xml:id attribute") {
         const XmlMutation xml_id_mutation = {
             .action = Action::INSERT_BEFORE_FRAGMENT,
-            .xpath = "/samlp:Response/samlp:Status",
+            .xpath = {"/samlp:Response/samlp:Status"},
             .fragment = R"XML(
                 <samlp:Extensions>
                     <e xml:id="_a1"/>
@@ -849,7 +849,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
         const std::string uri = "urn:" + std::string(92, 'u');
         const XmlMutation append = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment = xml_element_fragment({.name = {"a", ""}, .namespaces = {{"p", uri}}}),
         };
         const std::string document = mutate_test_xml(response_minimal, {append});
@@ -864,7 +864,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
         const std::string uri = "urn:" + std::string(4996, 'u');
         const XmlMutation append = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment = xml_element_fragment({.name = {"a", ""}, .namespaces = {{"p", uri}}}),
         };
         Settings settings = base;
@@ -876,7 +876,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
     SUBCASE("namespace prefix length limit") {
         const XmlMutation append = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment =
                 xml_element_fragment({.name = {"a", ""}, .namespaces = {{"pppppppppp", "urn:x"}}}),
         };
@@ -895,7 +895,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature namespace limit settings") {
         }
         const XmlMutation append = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment = xml_element_fragment({.name = {"a", ""}, .namespaces = namespaces}),
         };
         const std::string document = mutate_test_xml(response_minimal, {append});
@@ -918,7 +918,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature inclusive prefix limit settings")
 
     const XmlMutation limited_transforms = {
         .action = Action::REPLACE_CHILDREN_FRAGMENT,
-        .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+        .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
         .fragment = R"XML(
             <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
             <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">
@@ -952,7 +952,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature element and attribute limit setti
         }
         const XmlMutation append = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment = content,
         };
         const std::string document = mutate_test_xml(response_minimal, {append});
@@ -972,7 +972,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature element and attribute limit setti
         }
         const XmlMutation append = {
             .action = Action::APPEND_FRAGMENT,
-            .xpath = "/samlp:Response",
+            .xpath = {"/samlp:Response"},
             .fragment = content,
         };
         const std::string document = mutate_test_xml(response_minimal, {append});

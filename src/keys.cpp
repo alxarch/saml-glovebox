@@ -4,6 +4,7 @@
 #include <array>
 #include <cerrno>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -45,25 +46,25 @@ static Pkey public_key_of(const Certificate &certificate) {
     return Pkey(X509_get_pubkey(parsed.get()));
 }
 
-// Reads the open key file `file` into `text`, and returns the number of its bytes. `path`
+// Reads the open key file `file` into `text`, and returns the number of its bytes. `path_text`
 // names the file in messages. `text` has one byte more than a key file can have. Throws as
 // load_private_key does.
-static size_t read_key_file(const FileDescriptor &file, const std::string &path,
+static size_t read_key_file(const FileDescriptor &file, const std::string &path_text,
                             SecretBuffer &text) {
     // The status of the open file, and not of the path: the path can name a different file
     // after the open.
     struct stat status = {};
     if (fstat(file.value, &status) != 0) {
-        throw KeyFileError{"the key file cannot be read: " + path};
+        throw KeyFileError{"the key file cannot be read: " + path_text};
     }
     if (!S_ISREG(status.st_mode)) {
-        throw StartError{"the key file is not a regular file: " + path};
+        throw StartError{"the key file is not a regular file: " + path_text};
     }
     if ((status.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
         log_event(
             "warning", "key_permissions",
             {
-                {.name = "path", .text = path},
+                {.name = "path", .text = path_text},
                 {.name = "message", .text = "the group or other users have access to the key file"},
             });
     }
@@ -75,7 +76,7 @@ static size_t read_key_file(const FileDescriptor &file, const std::string &path,
             continue;
         }
         if (count < 0) {
-            throw KeyFileError{"the key file cannot be read: " + path};
+            throw KeyFileError{"the key file cannot be read: " + path_text};
         }
         if (count == 0) {
             break;
@@ -83,49 +84,49 @@ static size_t read_key_file(const FileDescriptor &file, const std::string &path,
         size = size + static_cast<size_t>(count);
     }
     if (size == text.bytes.size()) {
-        throw StartError{"the key file is too large: " + path};
+        throw StartError{"the key file is too large: " + path_text};
     }
     return size;
 }
 
 // Reads and parses the open key file `file`. Throws as load_private_key does.
-static PrivateKey read_private_key(const FileDescriptor &file, const std::string &path) {
+static PrivateKey read_private_key(const FileDescriptor &file, const std::string &path_text) {
     SecretBuffer text(MAX_KEY_BYTES + 1);
-    size_t size = read_key_file(file, path, text);
+    size_t size = read_key_file(file, path_text, text);
 
     // The BIO reads from `text` and makes no copy of it.
     Bio input(BIO_new_mem_buf(text.bytes.data(), static_cast<int32_t>(size)));
     if (input == nullptr) {
-        throw StartError{"OpenSSL cannot read the key file: " + path};
+        throw StartError{"OpenSSL cannot read the key file: " + path_text};
     }
     Pkey parsed(PEM_read_bio_PrivateKey(input.get(), nullptr, no_password, nullptr));
     if (parsed == nullptr) {
-        throw StartError{"the key file is not a PEM private key with no password: " + path};
+        throw StartError{"the key file is not a PEM private key with no password: " + path_text};
     }
     int32_t type = EVP_PKEY_get_base_id(parsed.get());
     int32_t bits = EVP_PKEY_get_bits(parsed.get());
     if (type == EVP_PKEY_RSA) {
         if (bits < MIN_RSA_BITS) {
-            throw StartError{"the RSA key is too small: " + path};
+            throw StartError{"the RSA key is too small: " + path_text};
         }
     } else if (type == EVP_PKEY_EC) {
         if (bits < MIN_EC_BITS) {
-            throw StartError{"the EC key is too small: " + path};
+            throw StartError{"the EC key is too small: " + path_text};
         }
     } else {
-        throw StartError{"the key is not an RSA key or an EC key: " + path};
+        throw StartError{"the key is not an RSA key or an EC key: " + path_text};
     }
-    return {.path = path, .pkey = std::move(parsed), .bits = bits};
+    return {.path = std::filesystem::path(path_text), .pkey = std::move(parsed), .bits = bits};
 }
 
-PrivateKey load_private_key(const std::string &path) {
+PrivateKey load_private_key(const std::filesystem::path &path) {
     // O_NONBLOCK: the open of a pipe with a name does not wait for a writer. A symbolic link
     // is followed: each file of a Kubernetes secret is one.
     FileDescriptor file(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
     if (file.value < 0) {
-        throw KeyFileError{"the key file cannot be read: " + path};
+        throw KeyFileError{"the key file cannot be read: " + path.string()};
     }
-    return read_private_key(file, path);
+    return read_private_key(file, path.string());
 }
 
 std::string public_key_sha256(const Pkey &key) {
@@ -194,14 +195,14 @@ static std::vector<std::string> key_directory_names(const FileDescriptor &direct
     return names;
 }
 
-std::vector<PrivateKey> load_key_directory(const std::string &path) {
+std::vector<PrivateKey> load_key_directory(const std::filesystem::path &path) {
     FileDescriptor directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (directory.value < 0) {
-        throw StartError{"the key directory cannot be opened: " + path};
+        throw StartError{"the key directory cannot be opened: " + path.string()};
     }
     std::vector<PrivateKey> keys;
-    for (const std::string &name : key_directory_names(directory, path)) {
-        std::string file_path = path + "/" + name;
+    for (const std::string &name : key_directory_names(directory, path.string())) {
+        std::string file_path = (path / name).string();
         std::optional<std::string> hash = key_file_name_hash(name);
         if (!hash.has_value()) {
             throw StartError{"the name of the file is not spki-sha256-<64 lowercase hexadecimal "
@@ -234,9 +235,9 @@ static bool is_same_key(const PrivateKey &first, const PrivateKey &second) {
     return EVP_PKEY_eq(first.pkey.get(), second.pkey.get()) == 1;
 }
 
-std::vector<PrivateKey> load_private_keys(const std::vector<std::string> &paths) {
+std::vector<PrivateKey> load_private_keys(const std::vector<std::filesystem::path> &paths) {
     std::vector<PrivateKey> keys;
-    for (const std::string &path : paths) {
+    for (const std::filesystem::path &path : paths) {
         PrivateKey key;
         try {
             key = load_private_key(path);
@@ -245,7 +246,7 @@ std::vector<PrivateKey> load_private_keys(const std::vector<std::string> &paths)
         }
         for (const PrivateKey &other : keys) {
             if (is_same_key(key, other)) {
-                throw StartError{"one key is given two times: " + path};
+                throw StartError{"one key is given two times: " + path.string()};
             }
         }
         keys.push_back(std::move(key));
@@ -358,14 +359,14 @@ KeyPlan plan_keys(RoleDescriptor &entity, const PrivateKeySet &private_keys) {
         if (!found) {
             throw StartError{"descriptor-PAIR-01: no certificate of the descriptor has the public "
                              "key of the key: " +
-                             key.path};
+                             key.path.string()};
         }
     }
 
     for (const PrivateKey &key : private_keys.retired_keys) {
         for (const PrivateKey &other : private_keys.keys) {
             if (is_same_key(key, other)) {
-                throw StartError{"a retired key is also an active key: " + key.path};
+                throw StartError{"a retired key is also an active key: " + key.path.string()};
             }
         }
         for (const Certificate &certificate : entity.certificates) {
@@ -373,7 +374,7 @@ KeyPlan plan_keys(RoleDescriptor &entity, const PrivateKeySet &private_keys) {
                 throw StartError{
                     "descriptor-PAIR-04: a certificate of the descriptor has the retired "
                     "key: " +
-                    key.path};
+                    key.path.string()};
             }
         }
     }
@@ -430,13 +431,13 @@ std::optional<Certificate> certificate_from_pem(const std::string &pem) {
     return certificate;
 }
 
-std::vector<Certificate> load_certificate_files(const std::vector<std::string> &paths) {
+std::vector<Certificate> load_certificate_files(const std::vector<std::filesystem::path> &paths) {
     std::vector<Certificate> certificates;
-    for (const std::string &path : paths) {
+    for (const std::filesystem::path &path : paths) {
         std::string pem = read_file(path, MAX_KEY_BYTES, "the certificate file");
         std::optional<Certificate> certificate = certificate_from_pem(pem);
         if (!certificate.has_value()) {
-            throw StartError{"the certificate file is not a PEM certificate: " + path};
+            throw StartError{"the certificate file is not a PEM certificate: " + path.string()};
         }
         certificates.push_back(certificate.value());
     }

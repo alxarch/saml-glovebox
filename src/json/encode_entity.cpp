@@ -14,9 +14,9 @@
 #include <vector>
 
 #include "../entity_facts.hpp"
-#include "../publication.hpp"
 #include "../refusal.hpp"
 #include "descriptor_parts.hpp"
+#include "publication.hpp"
 
 namespace json {
 

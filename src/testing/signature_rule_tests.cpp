@@ -82,7 +82,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification result") {
     SUBCASE("other signer") {
         expect_verify_refused(encode_base64(signed_response_other_signer), CODE_SIGNATURE,
                               "not_verified");
-        CHECK(xml_has_element(signed_response_other_signer_cert, "//ds:X509Certificate"));
+        CHECK(xml_has_element(signed_response_other_signer_cert, XPath{"//ds:X509Certificate"}));
         expect_verify_refused(encode_base64(signed_response_other_signer_cert), CODE_SIGNATURE,
                               "not_verified");
     }
@@ -171,7 +171,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
     start_signature_fixture();
     const XmlMutation logout_mutation = {
         .action = Action::SET_LOCAL_NAME,
-        .xpath = "/samlp:Response",
+        .xpath = {"/samlp:Response"},
         .name = "LogoutResponse",
     };
     const std::string logout = mutate_test_xml(response_minimal, {logout_mutation});
@@ -189,28 +189,28 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
     }
     const XmlMutation version_1_1 = {
         .action = Action::SET_ATTRIBUTE,
-        .xpath = "/samlp:Response",
+        .xpath = {"/samlp:Response"},
         .name = "Version",
         .value = "1.1",
     };
     const XmlMutation missing_version = {
         .action = Action::REMOVE_ATTRIBUTE,
-        .xpath = "/samlp:Response",
+        .xpath = {"/samlp:Response"},
         .name = "Version",
     };
     const XmlMutation deep_mutation = {
         .action = Action::APPEND_FRAGMENT,
-        .xpath = "/samlp:Response",
+        .xpath = {"/samlp:Response"},
         .fragment = deep,
     };
     const XmlMutation undeclared_element = {
         .action = Action::APPEND_FRAGMENT,
-        .xpath = "/samlp:Response",
+        .xpath = {"/samlp:Response"},
         .fragment = R"XML(<undeclared:a/>)XML",
     };
     const XmlMutation undeclared_attribute = {
         .action = Action::APPEND_FRAGMENT,
-        .xpath = "/samlp:Response",
+        .xpath = {"/samlp:Response"},
         .fragment = R"XML(<a undeclared:b="c"/>)XML",
     };
     const std::vector<RefusalCase> cases = {
@@ -275,7 +275,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "InclusiveNamespaces belongs only to canonic
     CHECK(verify_post_message(encode_base64(signed_inclusive), response_expectation()).root_signed);
     const XmlMutation misplaced_inclusive = {
         .action = Action::REPLACE_CHILDREN_FRAGMENT,
-        .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms",
+        .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:Reference/ds:Transforms"},
         .fragment = R"XML(
             <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature">
                 <ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="xs"/>
@@ -407,7 +407,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature algorithms and references") {
         SUBCASE(row.name) {
             const XmlMutation mutation = {
                 .action = Action::SET_ATTRIBUTE,
-                .xpath = "/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod",
+                .xpath = {"/samlp:Response/ds:Signature/ds:SignedInfo/ds:SignatureMethod"},
                 .name = "Algorithm",
                 .value = row.uri,
             };
@@ -434,7 +434,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "assertion reference with an empty URI") {
     start_signature_fixture();
     const XmlMutation empty_uri = {
         .action = Action::SET_ATTRIBUTE,
-        .xpath = "/samlp:Response/saml:Assertion/ds:Signature/ds:SignedInfo/ds:Reference",
+        .xpath = {"/samlp:Response/saml:Assertion/ds:Signature/ds:SignedInfo/ds:Reference"},
         .name = "URI",
         .value = "",
     };
@@ -463,13 +463,13 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed element ID limits") {
             const std::string long_id(static_cast<size_t>(row.length), 'i');
             const XmlMutation set_id = {
                 .action = Action::SET_ATTRIBUTE,
-                .xpath = "//Signed",
+                .xpath = {"//Signed"},
                 .name = "ID",
                 .value = long_id,
             };
             const XmlMutation set_uri = {
                 .action = Action::SET_ATTRIBUTE,
-                .xpath = "//Signed/ds:Signature/ds:SignedInfo/ds:Reference",
+                .xpath = {"//Signed/ds:Signature/ds:SignedInfo/ds:Reference"},
                 .name = "URI",
                 .value = "#" + long_id,
             };
@@ -496,7 +496,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "many signed elements are removed") {
     }
     const XmlMutation insert_extensions = {
         .action = Action::INSERT_BEFORE_FRAGMENT,
-        .xpath = "/samlp:Response/samlp:Status",
+        .xpath = {"/samlp:Response/samlp:Status"},
         .fragment = signed_extensions(elements),
     };
     const std::string document = mutate_test_xml(signed_assertion, {insert_extensions});
@@ -586,7 +586,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signature placement refusals") {
     start_signature_fixture();
     const XmlMutation duplicate_signature = {
         .action = Action::DUPLICATE,
-        .xpath = "/samlp:Response/ds:Signature",
+        .xpath = {"/samlp:Response/ds:Signature"},
     };
     struct PlacementRefusalCase {
         const char *name;
@@ -622,20 +622,20 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed element cases") {
         {"signed element without an ID",
          {{
              .action = Action::REMOVE_ATTRIBUTE,
-             .xpath = "//Signed",
+             .xpath = {"//Signed"},
              .name = "ID",
          }},
          SignatureReason::NO_ID},
         {"two signatures on one element",
          {{
              .action = Action::DUPLICATE,
-             .xpath = "//Signed/ds:Signature",
+             .xpath = {"//Signed/ds:Signature"},
          }},
          SignatureReason::TWO_SIGNATURES},
         {"inclusive canonicalization",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "//Signed/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod",
+             .xpath = {"//Signed/ds:Signature/ds:SignedInfo/ds:CanonicalizationMethod"},
              .name = "Algorithm",
              .value = INCLUSIVE,
          }},
@@ -643,7 +643,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed element cases") {
         {"signature for another ID",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "//Signed/ds:Signature/ds:SignedInfo/ds:Reference",
+             .xpath = {"//Signed/ds:Signature/ds:SignedInfo/ds:Reference"},
              .name = "URI",
              .value = "#_other",
          }},

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -54,20 +55,21 @@ static MetadataIoError io_error(const std::string &message) {
 // The bytes of the regular file `path`, and at most `max_bytes` + 1 bytes: the caller
 // refuses a larger file. Throws StartError if the file is not a regular file, and
 // MetadataIoError if it cannot be read. `what` names the file in the error.
-static std::string read_input_file(const std::string &path, size_t max_bytes,
+static std::string read_input_file(const std::filesystem::path &path, size_t max_bytes,
                                    const std::string &what) {
+    const std::string path_text = path.string();
     int32_t handle = open(path.c_str(), O_RDONLY);
     if (handle < 0) {
-        throw io_error(what + " cannot be read: " + path);
+        throw io_error(what + " cannot be read: " + path_text);
     }
     struct stat status;
     if (fstat(handle, &status) != 0) {
         close(handle);
-        throw io_error(what + " cannot be read: " + path);
+        throw io_error(what + " cannot be read: " + path_text);
     }
     if (!S_ISREG(status.st_mode)) {
         close(handle);
-        throw StartError{what + " is not a regular file: " + path};
+        throw StartError{what + " is not a regular file: " + path_text};
     }
     std::string bytes;
     std::vector<char> buffer(65536);
@@ -78,7 +80,7 @@ static std::string read_input_file(const std::string &path, size_t max_bytes,
         }
         if (count < 0) {
             close(handle);
-            throw io_error(what + " cannot be read: " + path);
+            throw io_error(what + " cannot be read: " + path_text);
         }
         if (count == 0) {
             break;
@@ -86,7 +88,7 @@ static std::string read_input_file(const std::string &path, size_t max_bytes,
         bytes.append(buffer.data(), static_cast<size_t>(count));
     }
     if (close(handle) != 0) {
-        throw io_error(what + " cannot be read: " + path);
+        throw io_error(what + " cannot be read: " + path_text);
     }
     if (bytes.size() > max_bytes + 1) {
         bytes.resize(max_bytes + 1);
@@ -127,7 +129,7 @@ static std::vector<Certificate> descriptor_certificates(const SamlDescriptor &re
 // `valid_until`. Metadata must not publish a key whose certificate is not valid.
 // Throws StartError.
 static void expect_valid_certificates(const std::vector<Certificate> &certificates,
-                                      int64_t valid_until, int64_t now) {
+                                      const ModeSignMetadata &sign) {
     for (const Certificate &certificate : certificates) {
         std::optional<int64_t> start = parse_utc_time(certificate.not_before);
         std::optional<int64_t> end = parse_utc_time(certificate.not_after);
@@ -135,11 +137,11 @@ static void expect_valid_certificates(const std::vector<Certificate> &certificat
             throw StartError{"descriptor-CERT-03: the certificate with the SHA-256 " +
                              certificate.sha256 + " has no validity time"};
         }
-        if (now < start.value() || now > end.value()) {
+        if (sign.now < start.value() || sign.now > end.value()) {
             throw StartError{"descriptor-CERT-03: the certificate with the SHA-256 " +
                              certificate.sha256 + " is not valid at this time"};
         }
-        if (end.value() < valid_until) {
+        if (end.value() < sign.valid_until) {
             throw StartError{"descriptor-CERT-03: the certificate with the SHA-256 " +
                              certificate.sha256 + " ends before --valid-until"};
         }
@@ -226,12 +228,13 @@ struct SignedMetadata {
 // operation, and KeyFileError if the key file cannot be read.
 static SignedMetadata sign_metadata(const ModeSignMetadata &sign) {
     int64_t valid_until = sign.valid_until;
+    const std::filesystem::path descriptor_path = sign.descriptor;
 
     // The descriptor, with the code that the start uses. One byte more than the decoder
     // accepts: the decoder refuses a larger file with descriptor-JSON-01.
-    std::string text = read_input_file(sign.descriptor, MAX_METADATA_BYTES, "the descriptor");
-    SamlDescriptor descriptor = checked_descriptor(sign.descriptor, text);
-    SamlDescriptor resolved = resolved_descriptor(sign.descriptor, descriptor);
+    std::string text = read_input_file(descriptor_path, MAX_METADATA_BYTES, "the descriptor");
+    SamlDescriptor descriptor = checked_descriptor(descriptor_path, text);
+    SamlDescriptor resolved = resolved_descriptor(descriptor_path, descriptor);
     Role expected_role = sign.mode == Mode::SP ? Role::SP : Role::IDP;
     if (role_of(resolved.form) != expected_role) {
         throw StartError{"the " + std::string(mode_text(sign.mode)) +
@@ -239,15 +242,15 @@ static SignedMetadata sign_metadata(const ModeSignMetadata &sign) {
                          std::string(role_text(expected_role))};
     }
     std::vector<Certificate> certificates = descriptor_certificates(resolved);
-    expect_valid_certificates(certificates, valid_until, sign.now);
+    expect_valid_certificates(certificates, sign);
 
-    PrivateKey key = load_private_key(sign.key);
+    PrivateKey key = load_private_key(std::filesystem::path(sign.key));
     Certificate signing = paired_signing_certificate(certificates, key);
     SignatureMethod method = metadata_signature_method(key, resolved);
     std::vector<DescriptorProblem> problems =
         descriptor_signing_method_problems(resolved, method, key.bits);
     if (!problems.empty()) {
-        throw StartError{descriptor_problems_text(sign.descriptor, problems)};
+        throw StartError{descriptor_problems_text(descriptor_path, problems)};
     }
 
     // The writer applies the default limits to the namespaces of the extension elements, as

@@ -2,6 +2,7 @@
 // and the metadata directory. SPECIFICATION.md, section 13.
 #pragma once
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>
@@ -35,7 +36,7 @@ struct ProcessState {
     // The role of each key after pairing it with the descriptor. Nothing before the start.
     std::optional<KeyPlan> key_plan;
     // The absolute path of the metadata directory.
-    std::string metadata_dir;
+    std::filesystem::path metadata_dir;
     // The open metadata directory, for the reads of the metadata files with openat2.
     FileDescriptor metadata_directory;
     // The certificates that sign the metadata of peers, from the setting
@@ -59,8 +60,14 @@ void start_process(const Settings &settings, Mode mode = Mode::LEGACY);
 // Starts the keyless metadata mode with its settings and metadata directory.
 void start_metadata_process(const Settings &settings);
 
+// The publisher key and certificate files of the publish mode.
+struct PublisherPaths {
+    std::filesystem::path key;
+    std::filesystem::path certificate;
+};
+
 // Starts the publisher mode with the publisher key and its certificate.
-void start_publish_process(const std::string &key_path, const std::string &certificate_path);
+void start_publish_process(const PublisherPaths &paths);
 
 // The publisher key and certificate of the publish mode.
 const PrivateKey &publisher_key();

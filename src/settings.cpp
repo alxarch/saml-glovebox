@@ -1,6 +1,7 @@
 #include "settings.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 
 #include "embedded.hpp"
@@ -388,8 +389,9 @@ static bool is_settings_option(const std::string &name) {
 
 // Reads the options of the command line into `given`. Returns the path of the settings
 // file, or "" if the command line has no --settings.
-static std::string read_options(const std::vector<std::string> &options, GivenValues &given) {
-    std::string settings_file;
+static std::filesystem::path read_options(const std::vector<std::string> &options,
+                                          GivenValues &given) {
+    std::filesystem::path settings_file;
     for (size_t i = 0; i < options.size(); i = i + 2) {
         const std::string &name = options[i];
         if (!is_settings_option(name)) {
@@ -428,21 +430,23 @@ static std::string read_options(const std::vector<std::string> &options, GivenVa
 }
 
 // A path of the settings file. A relative path is relative to the directory of the file.
-static std::string file_path(const std::string &value, const std::string &directory) {
-    if (!value.empty() && value[0] == '/') {
-        return value;
+static std::filesystem::path file_path(const std::string &value,
+                                       const std::filesystem::path &directory) {
+    std::filesystem::path path = value;
+    if (path.is_absolute()) {
+        return path;
     }
-    return directory + "/" + value;
+    return directory / path;
 }
 
 // Reads the settings file into `given` and the profile setting into `profile`. Each value
 // of the file has the checks of the value of an option, and a relative path is relative
 // to the directory of the file.
-static void read_settings_file(const std::string &path, GivenValues &given,
+static void read_settings_file(const std::filesystem::path &path, GivenValues &given,
                                profiles::Selection &profile, bool &has_profile) {
     std::string bytes = read_file(path, MAX_SETTINGS_BYTES, "the settings file");
-    json::SettingsFile file = json::read_settings_file(bytes, path);
-    std::string directory = directory_of(path);
+    json::SettingsFile file = json::read_settings_file(bytes, path.string());
+    std::filesystem::path directory = directory_of(path);
     for (const std::pair<std::string, std::vector<std::string>> &setting : file.values) {
         for (const SettingDefinition &definition : setting_definitions()) {
             if (definition.path != setting.first) {
@@ -454,7 +458,7 @@ static void read_settings_file(const std::string &path, GivenValues &given,
                 check_value(definition, text, source);
                 if (definition.type == SettingType::PATH ||
                     definition.type == SettingType::PATH_LIST) {
-                    text = file_path(text, directory);
+                    text = file_path(text, directory).string();
                 }
             }
             given[definition.path] = values;
@@ -515,7 +519,7 @@ static Settings read_settings_impl(const std::vector<std::string> &options, bool
     GivenValues from_file;
     profiles::Selection from_profile;
     bool has_profile = false;
-    std::string settings_file = read_options(options, from_options);
+    std::filesystem::path settings_file = read_options(options, from_options);
     if (!settings_file.empty()) {
         read_settings_file(settings_file, from_file, from_profile, has_profile);
     }

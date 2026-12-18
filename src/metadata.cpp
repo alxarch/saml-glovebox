@@ -1,6 +1,7 @@
 #include "metadata.hpp"
 
 #include <cstdint>
+#include <filesystem>
 
 #include "files.hpp"
 #include "limits.hpp"
@@ -16,8 +17,8 @@ static std::string metadata_file_name(const std::string &entity_id) {
     return sha1_hex(entity_id) + ".xml";
 }
 
-std::string metadata_path(const std::string &directory, const std::string &entity_id) {
-    return directory + "/" + metadata_file_name(entity_id);
+std::string metadata_path(const std::filesystem::path &directory, const std::string &entity_id) {
+    return (directory / metadata_file_name(entity_id)).string();
 }
 
 // The coverage of the value prefixes of the metadata document: unrestricted in source mode,
@@ -75,7 +76,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
     PeerDocument result;
     PeerMetadata &metadata = result.metadata;
     const std::string name = metadata_file_name(entity_id);
-    metadata.path = policy.directory + "/" + name;
+    metadata.path = metadata_path(policy.directory, entity_id);
 
     MetadataFile file = read_metadata_file(policy.directory_fd.value, name, MAX_METADATA_BYTES);
     switch (file.status) {

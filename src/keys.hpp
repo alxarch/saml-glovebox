@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,7 +17,7 @@
 // key.
 struct PrivateKey {
     // The path of the key file. It is only for messages at start: it is never in a result.
-    std::string path;
+    std::filesystem::path path;
     // The key. xmlsec and OpenSSL use this one object (xmlsec_key).
     Pkey pkey;
     // The size of the key in bits. The eIDAS key transports have a minimum size.
@@ -53,7 +54,7 @@ struct KeyFileError {
 // if it is not a regular file with one PEM private key with no password, or if the key is not
 // RSA of MIN_RSA_BITS or EC of MIN_EC_BITS at least. Writes the warning `key_permissions` to
 // the log if the group or other users have a permission for the file.
-PrivateKey load_private_key(const std::string &path);
+PrivateKey load_private_key(const std::filesystem::path &path);
 
 // The SHA-256 of the DER SubjectPublicKeyInfo of the public key of `key`, as 64 lowercase
 // hexadecimal digits: the hash in the name of a key file of a key directory. "" if OpenSSL
@@ -70,11 +71,11 @@ std::optional<std::string> key_file_name_hash(std::string_view name);
 // key_file_name_hash, a regular file or a symbolic link that resolves inside the directory,
 // with the rules of load_private_key, and the hash of its name must be public_key_sha256 of
 // its key. Throws StartError for each failure. The keys are in the order of their names.
-std::vector<PrivateKey> load_key_directory(const std::string &path);
+std::vector<PrivateKey> load_key_directory(const std::filesystem::path &path);
 
 // Reads the private key files with load_private_key. Throws StartError for each failure, and
 // if one key is in the list two times.
-std::vector<PrivateKey> load_private_keys(const std::vector<std::string> &paths);
+std::vector<PrivateKey> load_private_keys(const std::vector<std::filesystem::path> &paths);
 
 // True if `key` is the private key of the public key of `certificate`.
 bool key_matches_certificate(const PrivateKey &key, const Certificate &certificate);
@@ -109,7 +110,7 @@ std::optional<Certificate> certificate_from_pem(const std::string &pem);
 
 // Reads certificate files (PEM): the certificates that sign the metadata of peers. Each one
 // is a signing certificate. Throws StartError if a file is not one PEM certificate.
-std::vector<Certificate> load_certificate_files(const std::vector<std::string> &paths);
+std::vector<Certificate> load_certificate_files(const std::vector<std::filesystem::path> &paths);
 
 // Pairs the active and retired keys with the certificates of the local entity, and sets
 // has_key of each certificate that has a key. Returns the first signing certificate that

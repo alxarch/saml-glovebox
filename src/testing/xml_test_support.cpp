@@ -66,15 +66,15 @@ void register_namespaces(xmlXPathContext *context) {
     }
 }
 
-std::vector<xmlNode *> evaluate(xmlDoc *document, const std::string &xpath) {
+std::vector<xmlNode *> evaluate(xmlDoc *document, const XPath &xpath) {
     XPathContext context(xmlXPathNewContext(document));
     if (context == nullptr) {
         throw std::runtime_error("cannot make an XPath context");
     }
     register_namespaces(context.get());
-    XPathObject object(xmlXPathEvalExpression(BAD_CAST xpath.c_str(), context.get()));
+    XPathObject object(xmlXPathEvalExpression(BAD_CAST xpath.expression.c_str(), context.get()));
     if (object == nullptr) {
-        throw std::runtime_error("the XPath is not valid: " + xpath);
+        throw std::runtime_error("the XPath is not valid: " + xpath.expression);
     }
     if (object->nodesetval == nullptr) {
         return {};
@@ -83,7 +83,8 @@ std::vector<xmlNode *> evaluate(xmlDoc *document, const std::string &xpath) {
     for (int32_t index = 0; index < object->nodesetval->nodeNr; index++) {
         xmlNode *node = object->nodesetval->nodeTab[static_cast<size_t>(index)];
         if (node == nullptr || node->type != XML_ELEMENT_NODE) {
-            throw std::runtime_error("the XPath selects a node that is not an element: " + xpath);
+            throw std::runtime_error("the XPath selects a node that is not an element: " +
+                                     xpath.expression);
         }
         nodes.push_back(node);
     }
@@ -93,7 +94,7 @@ std::vector<xmlNode *> evaluate(xmlDoc *document, const std::string &xpath) {
 xmlNode *only_node(xmlDoc *document, const XmlMutation &mutation) {
     const std::vector<xmlNode *> nodes = evaluate(document, mutation.xpath);
     if (nodes.size() != 1) {
-        throw std::runtime_error("the XPath \"" + mutation.xpath + "\" matched " +
+        throw std::runtime_error("the XPath \"" + mutation.xpath.expression + "\" matched " +
                                  std::to_string(nodes.size()) + " elements, expected 1");
     }
     return nodes.front();
@@ -400,8 +401,7 @@ std::string mutate_test_xml(std::string_view xml, const std::vector<XmlMutation>
     return serialize_test_xml(document.get());
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-bool xml_has_element(std::string_view xml, std::string_view xpath) {
+bool xml_has_element(std::string_view xml, const XPath &xpath) {
     xml::Doc document = parse_test_xml(xml);
-    return !evaluate(document.get(), std::string(xpath)).empty();
+    return !evaluate(document.get(), xpath).empty();
 }

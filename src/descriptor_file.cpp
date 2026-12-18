@@ -1,6 +1,7 @@
 #include "descriptor_file.hpp"
 
-#include <string>
+#include <filesystem>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -10,7 +11,7 @@
 #include "refusal.hpp"
 #include "json/descriptor.hpp"
 
-std::string descriptor_problems_text(const std::string &path,
+std::string descriptor_problems_text(const std::filesystem::path &path,
                                      const std::vector<DescriptorProblem> &problems) {
     std::string text;
     for (const DescriptorProblem &problem : problems) {
@@ -25,11 +26,10 @@ std::string descriptor_problems_text(const std::string &path,
         }
         text += problem.message;
     }
-    return text + " (the descriptor " + path + ")";
+    return text + " (the descriptor " + path.string() + ")";
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): distinct roles.
-SamlDescriptor checked_descriptor(const std::string &path, const std::string &text) {
+SamlDescriptor checked_descriptor(const std::filesystem::path &path, std::string_view text) {
     Descriptor decoded;
     try {
         decoded = json::decode_descriptor(text);
@@ -52,7 +52,8 @@ SamlDescriptor checked_descriptor(const std::string &path, const std::string &te
     return descriptor;
 }
 
-SamlDescriptor resolved_descriptor(const std::string &path, const SamlDescriptor &descriptor) {
+SamlDescriptor resolved_descriptor(const std::filesystem::path &path,
+                                   const SamlDescriptor &descriptor) {
     SamlDescriptor resolved;
     try {
         resolved = resolve_descriptor(descriptor, directory_of(path));

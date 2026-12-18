@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <ctime>
 #include <dirent.h>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
@@ -59,18 +60,18 @@ static void expect_metadata_refused(const std::string &encoded, const std::strin
 }
 
 // Sets the modification time of the metadata file.
-static void set_metadata_age(const std::string &path, time_t time) {
+static void set_metadata_age(const std::filesystem::path &path, time_t time) {
     utimbuf times{.actime = time, .modtime = time};
     if (utime(path.c_str(), &times) != 0) {
-        throw std::runtime_error("cannot set the time of " + path);
+        throw std::runtime_error("cannot set the time of " + path.string());
     }
 }
 
 // Returns the sorted names of the files in a directory.
-static std::vector<std::string> directory_entries(const std::string &path) {
+static std::vector<std::string> directory_entries(const std::filesystem::path &path) {
     DIR *directory = opendir(path.c_str());
     if (directory == nullptr) {
-        throw std::runtime_error("cannot list " + path);
+        throw std::runtime_error("cannot list " + path.string());
     }
     std::vector<std::string> entries;
     while (dirent *entry = readdir(directory)) {
@@ -151,8 +152,8 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed metadata") {
     SUBCASE("signed trust refuses metadata with another certificate") {
         const XmlMutation other_certificate = {
             .action = Action::SET_TEXT,
-            .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor/ds:KeyInfo/ds:X509Data/"
-                     "ds:X509Certificate",
+            .xpath = {"//md:IDPSSODescriptor/md:KeyDescriptor/ds:KeyInfo/ds:X509Data/"
+                      "ds:X509Certificate"},
             .value = other_certificate_base64,
         };
         write_file(metadata_file, mutate_test_xml(signed_metadata, {other_certificate}));
@@ -220,7 +221,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         const std::string issuer = "../../../etc/passwd";
         const XmlMutation hostile_issuer = {
             .action = Action::REPLACE_CHILDREN_FRAGMENT,
-            .xpath = "/samlp:Response/saml:Issuer",
+            .xpath = {"/samlp:Response/saml:Issuer"},
             .fragment = issuer,
         };
         expect_metadata_refused(encode_base64(mutate_test_xml(response_minimal, {hostile_issuer})),
@@ -282,7 +283,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         SUBCASE(row.name) {
             const XmlMutation mutation = {
                 .action = Action::SET_ATTRIBUTE,
-                .xpath = "/md:EntityDescriptor",
+                .xpath = {"/md:EntityDescriptor"},
                 .name = "validUntil",
                 .value = row.value,
             };
@@ -311,7 +312,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         SUBCASE(row.name) {
             const XmlMutation mutation = {
                 .action = Action::SET_ATTRIBUTE,
-                .xpath = "/md:EntityDescriptor",
+                .xpath = {"/md:EntityDescriptor"},
                 .name = "validUntil",
                 .value = row.value,
             };
@@ -329,7 +330,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         expect_metadata_refused(encode_base64(signed_response), "invalid", idp_entity_id);
         const XmlMutation mutation = {
             .action = Action::SET_ATTRIBUTE,
-            .xpath = "/md:EntityDescriptor",
+            .xpath = {"/md:EntityDescriptor"},
             .name = "validUntil",
             .value = "2099-01-01T00:00:00Z",
         };
@@ -365,7 +366,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         {"metadata entityID mismatch",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/md:EntityDescriptor",
+             .xpath = {"/md:EntityDescriptor"},
              .name = "entityID",
              .value = "https://evil.example.org/idp",
          }},
@@ -373,19 +374,19 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         {"missing IDP role",
          {{
              .action = Action::REMOVE,
-             .xpath = "//md:IDPSSODescriptor",
+             .xpath = {"//md:IDPSSODescriptor"},
          }},
          "no_role"},
         {"two IDP roles",
          {{
              .action = Action::DUPLICATE,
-             .xpath = "//md:IDPSSODescriptor",
+             .xpath = {"//md:IDPSSODescriptor"},
          }},
          "invalid"},
         {"encryption-only key descriptor",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "//md:IDPSSODescriptor/md:KeyDescriptor",
+             .xpath = {"//md:IDPSSODescriptor/md:KeyDescriptor"},
              .name = "use",
              .value = "encryption",
          }},
@@ -412,7 +413,7 @@ TEST_CASE_FIXTURE(SignatureFixture, "metadata file rules") {
         expect_verify_ok(encode_base64(signed_response));
         const XmlMutation unknown_issuer = {
             .action = Action::REPLACE_CHILDREN_FRAGMENT,
-            .xpath = "/samlp:Response/saml:Issuer",
+            .xpath = {"/samlp:Response/saml:Issuer"},
             .fragment = "https://unknown.example.org/idp",
         };
         try {

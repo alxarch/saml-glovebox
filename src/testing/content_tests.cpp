@@ -56,7 +56,7 @@ TEST_CASE("authn request content") {
         {"BaseID subject with an unsigned request",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:AuthnRequest",
+             .xpath = {"/samlp:AuthnRequest"},
              .fragment = R"XML(
                  <saml:Subject>
                      <saml:BaseID
@@ -71,7 +71,7 @@ TEST_CASE("authn request content") {
         {"BaseID subject with a signed request",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:AuthnRequest",
+             .xpath = {"/samlp:AuthnRequest"},
              .fragment = R"XML(
                  <saml:Subject>
                      <saml:BaseID
@@ -86,14 +86,14 @@ TEST_CASE("authn request content") {
         {"empty subject",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:AuthnRequest",
+             .xpath = {"/samlp:AuthnRequest"},
              .fragment = R"XML(<saml:Subject/>)XML",
          }},
          {.root_signed = false, .code = CODE_MALFORMED, .detail = "subject"}},
         {"subject with an unknown attribute",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:AuthnRequest",
+             .xpath = {"/samlp:AuthnRequest"},
              .fragment = R"XML(
                  <saml:Subject extra="x">
                      <saml:NameID>alice</saml:NameID>
@@ -104,7 +104,7 @@ TEST_CASE("authn request content") {
         {"request with an unknown attribute",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:AuthnRequest",
+             .xpath = {"/samlp:AuthnRequest"},
              .name = "extra",
              .value = "x",
          }},
@@ -112,7 +112,7 @@ TEST_CASE("authn request content") {
         {"unsupported conditions",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:AuthnRequest",
+             .xpath = {"/samlp:AuthnRequest"},
              .fragment = R"XML(<saml:Conditions/>)XML",
          }},
          {.root_signed = false, .code = CODE_UNSUPPORTED, .detail = "conditions"}},
@@ -155,7 +155,7 @@ TEST_CASE("response content") {
         {"BaseID subject",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:Subject>
                      <saml:BaseID
@@ -170,7 +170,7 @@ TEST_CASE("response content") {
         {"BaseID subject with a NameID",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:Subject>
                      <saml:BaseID
@@ -186,7 +186,7 @@ TEST_CASE("response content") {
         {"unsupported AuthzDecisionStatement",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:AuthzDecisionStatement Resource="r" Decision="Permit">
                      <saml:Action Namespace="n">a</saml:Action>
@@ -197,14 +197,14 @@ TEST_CASE("response content") {
         {"unknown assertion child",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(<x:Unknown xmlns:x="urn:example"/>)XML",
          }},
          {.code = CODE_MALFORMED, .detail = "assertion"}},
         {"unknown subject child",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:Subject>
                      <saml:NameID>x</saml:NameID>
@@ -216,7 +216,7 @@ TEST_CASE("response content") {
         {"unknown assertion attribute",
          {{
              .action = Action::SET_ATTRIBUTE,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .name = "extra",
              .value = "x",
          }},
@@ -224,7 +224,7 @@ TEST_CASE("response content") {
         {"unknown attribute",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:AttributeStatement>
                      <saml:Attribute Name="a" extra="x">
@@ -237,7 +237,7 @@ TEST_CASE("response content") {
         {"unknown attribute statement child",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:AttributeStatement>
                      <x:Unknown xmlns:x="urn:example"/>
@@ -248,7 +248,7 @@ TEST_CASE("response content") {
         {"unknown authentication statement child",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z">
                      <x:Unknown xmlns:x="urn:example"/>
@@ -262,7 +262,7 @@ TEST_CASE("response content") {
         {"unsupported authentication context declaration",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z">
                      <saml:AuthnContext>
@@ -275,7 +275,7 @@ TEST_CASE("response content") {
         {"authentication context with a class and a declaration reference",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:AuthnStatement AuthnInstant="2026-01-01T00:00:00Z">
                      <saml:AuthnContext>
@@ -289,7 +289,7 @@ TEST_CASE("response content") {
         {"unknown attribute value attribute",
          {{
              .action = Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:Response/saml:Assertion",
+             .xpath = {"/samlp:Response/saml:Assertion"},
              .fragment = R"XML(
                  <saml:AttributeStatement>
                      <saml:Attribute Name="a">
@@ -354,7 +354,7 @@ TEST_CASE("advice content") {
         SUBCASE(test_case.name) {
             const XmlMutation mutation = {
                 .action = Action::APPEND_FRAGMENT,
-                .xpath = "/samlp:Response/saml:Assertion",
+                .xpath = {"/samlp:Response/saml:Assertion"},
                 .fragment = test_case.fragment,
             };
             const std::string xml = mutate_test_xml(content_response_assertion, {mutation});
@@ -369,7 +369,7 @@ TEST_CASE("LogoutRequest BaseID is refused") {
     };
     const XmlMutation mutation = {
         .action = XmlMutation::Action::APPEND_FRAGMENT,
-        .xpath = "/samlp:LogoutRequest",
+        .xpath = {"/samlp:LogoutRequest"},
         .fragment = R"XML(
             <saml:BaseID
                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -407,12 +407,12 @@ TEST_CASE("the SessionIndex rule follows the explicit local role") {
         content_logout_request,
         {{
              .action = XmlMutation::Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:LogoutRequest",
+             .xpath = {"/samlp:LogoutRequest"},
              .fragment = R"XML(<saml:Issuer>https://idp.example.org/idp</saml:Issuer>)XML",
          },
          {
              .action = XmlMutation::Action::APPEND_FRAGMENT,
-             .xpath = "/samlp:LogoutRequest",
+             .xpath = {"/samlp:LogoutRequest"},
              .fragment = R"XML(<saml:NameID>alice</saml:NameID>)XML",
          }});
 

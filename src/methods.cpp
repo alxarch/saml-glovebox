@@ -120,7 +120,7 @@ ProcessInfo process_info() {
     info.retired_keys = state.private_keys.retired_keys.size();
     info.endpoints = state.entity.endpoints;
 
-    info.metadata_dir = state.metadata_dir;
+    info.metadata_dir = state.metadata_dir.string();
     info.metadata_max_age_seconds = state.settings.metadata_max_age_seconds;
     info.metadata_trust = std::string(metadata_trust_text(state.settings.metadata_trust));
     info.metadata_trust_certificates = state.metadata_trust.size();
