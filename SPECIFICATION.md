@@ -2533,7 +2533,11 @@ source.
 
 No mode opens a socket. No input can make the executable use the network. This is a
 property of the code and of the build: libxml2 has no HTTP code, and OpenSSL has no socket
-code. The process does not enforce it with a sandbox (section 16).
+code. The build checks it (`tools/check-symbols.sh`): the executable has no function of the
+C library that opens a socket, resolves a name or starts a process. The link removes each
+function with no user, so such a function in the executable has a user. The check does
+not cover the Fil-C runtime, which has an entry for each system call. The process does not
+enforce the property with a sandbox (section 16).
 
 ### 14.3 What an attacker can still do
 

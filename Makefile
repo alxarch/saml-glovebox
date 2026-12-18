@@ -122,6 +122,7 @@ unit-tests: build/saml-glovebox-unit-test
 # the Python SDK tests. The Dockerfile test stages run the integration tests in sealed
 # images without Fil-C files, and CI runs the PostgreSQL tests.
 test: all
+	$(MAKE) check-symbols
 	$(MAKE) unit-tests
 	$(MAKE) test-integration
 	$(MAKE) test-sdk
@@ -272,6 +273,10 @@ analyze:
 
 # The dependency boundaries of src/: the XML layer, the process state, the JSON edge and
 # the low profile policy. It needs Python 3 and reads no compiled code.
+# The executable has no code for sockets, name resolution or a second process.
+check-symbols: build/saml-glovebox.unstripped
+	sh tools/check-symbols.sh $< "$(CXX)"
+
 check-dependencies:
 	$(PYTHON) tools/check-dependencies.py
 
@@ -330,6 +335,6 @@ compile-commands:
 clean:
 	rm -rf build
 
-.PHONY: all analyze check-dependencies check-notices clean compile-commands editor-flags lint lint-changed \
+.PHONY: all analyze check-dependencies check-notices check-symbols clean compile-commands editor-flags lint lint-changed \
   lint-fast lint-full format check unit-tests test test-integration test-sdk build profile \
   binary-version sdk-version

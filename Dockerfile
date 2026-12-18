@@ -336,12 +336,14 @@ ARG VERSION=0.0.0
 COPY Makefile openrpc.json descriptor.schema.json settings.schema.json feed-methods.schema.json publish-methods.schema.json /project/
 COPY src /project/src
 COPY sql /project/sql
+COPY tools/check-symbols.sh /project/tools/check-symbols.sh
 RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
     export CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERTYPE=clang CCACHE_MAXSIZE=500M \
     && ccache --zero-stats \
     && make -C /project -j"$(nproc)" VERSION="${VERSION}" COMPILER_LAUNCHER=ccache \
     && ccache --show-stats \
-    && file /project/build/saml-glovebox | grep --quiet 'static-pie linked'
+    && file /project/build/saml-glovebox | grep --quiet 'static-pie linked' \
+    && make -C /project check-symbols
 
 # The C++ tests call the functions of the executable directly, not through JSON-RPC.
 FROM build AS unit-test-build
