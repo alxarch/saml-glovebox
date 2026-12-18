@@ -76,7 +76,8 @@ method builds.
 `require` of `response.verify` accepts the strict-profile members:
 
 - `force_authn_since`: the earliest accepted `AuthnInstant`. Take the value from
-  `issue_instant` of the result of `authn_request.create`.
+  `issue_instant` of the result of `authn_request.create`. The process checks it under
+  each profile; outside a strict profile the error has no rule ID.
 - `authn_context`: `class_refs` and the optional `comparison` (`exact` by default
   or `minimum`). Under `eidas`, the member is necessary and the class must be an
   eIDAS LoA URI. Under `saml2int`, `minimum` is refused.

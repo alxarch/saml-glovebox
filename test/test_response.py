@@ -1496,6 +1496,50 @@ class AuthnContextRequirementTest(ResponseTestCase):
         self.assertNotIn("rule", response["error"]["data"])
 
 
+class ForceAuthnSinceRequirementTest(ResponseTestCase):
+    """`require.force_authn_since` outside a strict profile: checked, no rule ID."""
+
+    def response_with(self, authn_instant):
+        statement = (
+            f'<saml:AuthnStatement AuthnInstant="{authn_instant}" SessionIndex="_s1">'
+            f"<saml:AuthnContext><saml:AuthnContextClassRef>{saml.PASSWORD}"
+            "</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>"
+        )
+        document = login_response(
+            login_assertion(signature=signature_template("_a1"), statements=statement)
+        )
+        return sign(document, self.idp, "_a1")
+
+    def require(self, force_authn_since):
+        return {
+            "mode": "solicited",
+            "request_id": "_request1",
+            "issuer": IDP,
+            "recipient": ACS,
+            "force_authn_since": force_authn_since,
+        }
+
+    def test_absent_is_no_check(self):
+        self.assertIn("result", self.verify(self.response_with(utc(-120))))
+
+    def test_authn_instant_at_or_after_the_time(self):
+        instant = utc(-120)
+        for since in (utc(-180), instant):
+            with self.subTest(since=since):
+                result = self.verify(
+                    self.response_with(instant), require=self.require(since)
+                )
+                self.assertIn("result", result)
+
+    def test_authn_instant_before_the_time_is_refused(self):
+        response = self.verify(
+            self.response_with(utc(-120)), require=self.require(utc(-60))
+        )
+        check_error(self, response, -32005, "authn_statement", 1)
+        self.assertEqual(response["error"]["data"]["check"], "authn_statement")
+        self.assertNotIn("rule", response["error"]["data"])
+
+
 class InputRulesTest(ResponseTestCase):
     """The message type, version and XML rules that response.verify applies."""
 

@@ -461,8 +461,11 @@ the descriptor is safe only when it has exactly one ACS, and this version does n
 The two modes also have the optional members of the strict profiles:
 
 - `force_authn_since`: a time in UTC. Every `AuthnInstant` of the response must be at or
-  after it (`saml2int-SDP-IDP07`). The caller takes the value from the `issue_instant`
-  member of the **JSON result of its `authn_request.create`** call. The caller does not
+  after it. The process checks it under each profile: the rule is `saml2int-SDP-IDP07` or
+  `eidas-IDP-07` with the check `profile` under a strict profile, and the check
+  `authn_statement` with no rule ID outside one. The caller takes the value from the
+  `issue_instant` member of the **JSON result of its `authn_request.create`** call. The
+  caller does not
   read the SAML XML: the process reads each `AuthnInstant` from the response and compares
   it. If the caller did not ask for `force_authn`, or has no such value, it omits the
   member, and the process does no freshness check.
