@@ -1,16 +1,23 @@
 name: release
 
-# A push to main that changes the Dockerfile's library versions runs the default target
-# (tests and executable) on both architectures and the PostgreSQL tests. If all pass,
-# this workflow creates the tag and the GitHub release. A failed check leaves no tag.
+# A push to main that changes the Dockerfile's library versions, or a manual run with a
+# version input, runs the full checks and builds on both architectures. If all pass, this
+# workflow creates the tag and the GitHub release. A failed check leaves no tag.
 on:
   push:
     branches: [main]
     paths:
       - Dockerfile
-  # By hand: run this workflow on main. It releases when the Dockerfile's library versions
-  # differ from the last release.
+  # By hand: run this workflow on main. With `version`, release that explicit
+  # MAJOR.MINOR.PATCH version. Without `version`, release the version in
+  # python/pyproject.toml. A push to main that changes the Dockerfile still releases
+  # the next patch when the library versions differ from the last release.
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release as MAJOR.MINOR.PATCH; leave empty to use python/pyproject.toml"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -27,7 +34,7 @@ concurrency:
 # docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
 jobs:
   # The next patch version, if the Dockerfile has other versions of the libraries than the
-  # last release. Before the first release, this does nothing.
+  # last release, or the explicit version of a manual run.
   tag:
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, apple-container]
@@ -41,9 +48,23 @@ jobs:
           fetch-depth: 0
       - name: Next version
         id: next
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          tag="$(tools/next-tag.sh)"
+          requested="$REQUESTED_VERSION"
+          check=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -z "$requested" ]; then
+            requested="$(python3 tools/set-version.py --current)"
+            check=1
+          elif [ -n "$requested" ]; then
+            check=1
+          fi
+          tag="$(tools/next-tag.sh "$requested")"
           if [ -n "$tag" ]; then
+            if [ -n "$check" ]; then
+              python3 tools/set-version.py --check "${tag#v}"
+            fi
             echo "tag=$tag" >>"$GITHUB_OUTPUT"
             echo "version=${tag#v}" >>"$GITHUB_OUTPUT"
           fi
@@ -100,8 +121,76 @@ jobs:
           DOCKER_PLATFORM: linux/arm64
         run: tools/test-postgres.sh
 
+  # The tests of the Python SDK, with the executable of the job `build`.
+  python:
+    needs: [tag, build]
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: saml-glovebox-amd64
+          path: bin
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Format
+        working-directory: python
+        run: |
+          uv run --locked black --check .
+          uv run --locked isort --check .
+      - name: Test
+        working-directory: python
+        env:
+          SAML_GLOVEBOX: ${{ github.workspace }}/bin/saml_glovebox_${{ needs.tag.outputs.version }}_linux_amd64
+        run: |
+          chmod +x "$SAML_GLOVEBOX"
+          uv run --locked pytest -q -rs
+
+  # The references, descriptions and examples of the JSON documents.
+  schema:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, apple-container]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema==4.25.1
+          "$RUNNER_TEMP/venv/bin/python" docs/check-schema.py
+
+  # The dependency boundaries of src/.
+  dependencies:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, apple-container]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        run: python3 tools/check-dependencies.py
+
+  # Static checks of the sources: format, analyzer, clang-tidy and cppcheck.
+  lint:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: [self-hosted, Linux, X64, docker]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          target: lint
+          provenance: false
+          build-args: |
+            LINT_CACHE=
+
   release:
-    needs: [tag, build, postgres]
+    needs: [tag, build, postgres, python, schema, dependencies, lint]
     if: needs.tag.outputs.tag != ''
     runs-on: [self-hosted, apple-container]
     permissions:
@@ -118,7 +207,7 @@ jobs:
       - name: Include license notices
         run: |
           cp LICENSE NOTICE THIRD_PARTY_NOTICES dist/
-          cp licenses/*.txt dist/
+          tar -czf dist/licenses.tar.gz licenses
       - name: Tag
         env:
           TAG: ${{ needs.tag.outputs.tag }}

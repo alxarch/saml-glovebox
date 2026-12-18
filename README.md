@@ -46,6 +46,19 @@ saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --meta
 echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-keys keys/active --metadata-trust source
 ```
 
+## Releases
+
+Each GitHub release contains:
+
+- `saml_glovebox_<version>_linux_amd64` and `saml_glovebox_<version>_linux_arm64`:
+  statically linked executables for Linux;
+- `SHA256SUMS`: SHA-256 hashes of the executables;
+- `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and `licenses.tar.gz`: the project and
+  third-party license notices.
+
+Verify the downloaded executables with `sha256sum --check SHA256SUMS`. The executable
+reports its version with `saml-glovebox version`.
+
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
 of the request of the caller. It gives the verified content as JSON, or an error. If the
 error is `metadata`, `error.data.path` is the file where the caller writes the metadata of
@@ -84,6 +97,7 @@ with neither the process refuses to start. `process.describe` gives the effectiv
 
 | File | Content |
 | --- | --- |
+| [CHANGELOG.md](CHANGELOG.md) | Release changes and breaking-change notes |
 | [docs/getting-started.md](docs/getting-started.md) | Descriptor, keys, metadata trust, first process and first verified response |
 | [docs/integration-guide.md](docs/integration-guide.md) | Login and logout flow, metadata reconciliation, errors and replay protection |
 | [docs/operator-guide.md](docs/operator-guide.md) | Process pools, timeouts, stderr, memory limits, file permissions, logs and upgrades |

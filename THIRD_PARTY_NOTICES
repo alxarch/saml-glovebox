@@ -3,7 +3,8 @@ Third-party components in saml-glovebox release binaries
 
 The saml-glovebox executable statically links the following third-party
 components. Their versions match the pins in Dockerfile. Full license texts
-and notices are in the files under licenses/.
+and notices are in the files under licenses/. Published release assets include
+them in licenses.tar.gz.
 
 OpenSSL 4.1.1
   License: Apache License 2.0
