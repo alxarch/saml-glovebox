@@ -364,8 +364,9 @@ struct SignatureCoverage {
 
 // One verified signature of a message.
 struct VerifiedSignature {
-    // The local name of the signed element, for example "Response" or "Assertion", or
-    // "query" for the signature of a query string.
+    // The name of the signed element in Clark notation (xml::clark_name), or "query" for the
+    // signature of a query string. A text and not an xml::Name, which is a view of a document
+    // that the result outlives.
     std::string element;
     // "" for the signature of a query string, and for a whole-document signature of a root
     // with no ID.
@@ -380,6 +381,7 @@ struct VerifiedSignature {
 
 // One signed element that the process removed from a message.
 struct RemovedElement {
+    // The name in Clark notation (xml::clark_name): the element is not in memory any more.
     std::string name;
     // "" if the element has no ID.
     std::string id;

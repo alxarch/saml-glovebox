@@ -204,7 +204,7 @@ std::string temporary_directory() {
 }
 
 Expectation response_expectation() {
-    return Expectation{.root_names = {"Response"}};
+    return Expectation{.root_names = {xml::SAMLP.Response}};
 }
 
 void expect_verify_refused(const std::string &encoded, const Expectation &expectation, int32_t code,
@@ -340,7 +340,7 @@ void expect_verify_ok(const std::string &encoded) {
 }
 
 Expectation policy_expectation(SignaturePolicy policy) {
-    return Expectation{.root_names = {"Response"}, .policy = policy};
+    return Expectation{.root_names = {xml::SAMLP.Response}, .policy = policy};
 }
 
 std::string padded_message(size_t size) {

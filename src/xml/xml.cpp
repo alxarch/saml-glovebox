@@ -484,8 +484,11 @@ Name Node::name() const {
     return result;
 }
 
-std::string Node::local_name() const {
-    return std::string(name().local_name);
+std::string clark_name(const Name &name) {
+    if (name.namespace_uri.empty()) {
+        return std::string(name.local_name);
+    }
+    return "{" + std::string(name.namespace_uri) + "}" + std::string(name.local_name);
 }
 
 Node Node::parent() const {
@@ -537,8 +540,8 @@ std::optional<Node> Node::find_child(const Name &wanted) const {
 Node Node::expect_one_child(const Name &wanted, ErrorDetail reason) const {
     std::optional<Node> child = find_child(wanted);
     if (count(wanted) != 1 || !child.has_value()) {
-        throw malformed_error(reason, "the element " + local_name() + " does not have one " +
-                                          std::string(wanted.local_name));
+        throw malformed_error(reason, "the element " + clark_name(name()) + " does not have one " +
+                                          clark_name(wanted));
     }
     return child.value();
 }
@@ -552,8 +555,8 @@ std::optional<Node> Node::find_one_child(const Name &wanted) const {
 
 std::optional<Node> Node::expect_at_most_one_child(const Name &wanted, ErrorDetail reason) const {
     if (count(wanted) > 1) {
-        throw malformed_error(reason, "the element " + local_name() + " has more than one " +
-                                          std::string(wanted.local_name));
+        throw malformed_error(reason, "the element " + clark_name(name()) + " has more than one " +
+                                          clark_name(wanted));
     }
     return find_child(wanted);
 }
@@ -573,7 +576,7 @@ std::string Node::expect_text() const {
     if (count() > 0) {
         throw malformed_error(ErrorDetail::TEXT,
                               "an element that can have only text has an element in it: " +
-                                  local_name());
+                                  clark_name(name()));
     }
     return all_text();
 }

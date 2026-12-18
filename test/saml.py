@@ -132,6 +132,8 @@ def sign(document, key, node_id, certificate=False):
         "urn:oasis:names:tc:SAML:2.0:assertion:EncryptedAttribute",
         "urn:oasis:names:tc:SAML:2.0:metadata:EntityDescriptor",
         "Signed",
+        # An element with a SAML local name that is not a SAML element.
+        "urn:example:other:Assertion",
     ]:
         command += ["--id-attr:ID", name]
     command += ["--node-id", node_id, "--output", target, source]
@@ -753,6 +755,13 @@ def oaep_sha256_unwrap(document, key):
 
 SP = "https://sp.example.org/sp"
 ACS = "https://sp.example.org/acs"
+# The element names of a result, in Clark notation.
+ASSERTION_NAME = "{urn:oasis:names:tc:SAML:2.0:assertion}Assertion"
+ENCRYPTED_ASSERTION_NAME = "{urn:oasis:names:tc:SAML:2.0:assertion}EncryptedAssertion"
+AUTHN_REQUEST_NAME = "{urn:oasis:names:tc:SAML:2.0:protocol}AuthnRequest"
+LOGOUT_REQUEST_NAME = "{urn:oasis:names:tc:SAML:2.0:protocol}LogoutRequest"
+RESPONSE_NAME = "{urn:oasis:names:tc:SAML:2.0:protocol}Response"
+
 BEARER = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
 SUCCESS = "urn:oasis:names:tc:SAML:2.0:status:Success"
 PERSISTENT = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"

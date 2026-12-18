@@ -70,10 +70,7 @@ describe_extension_parts(xml::Node element, const std::vector<ExtensionName> &na
     };
     ExtensionAttributes attributes;
     for (const xml::AttributeItem &attribute : parts.attributes) {
-        std::string member(attribute.name.local_name);
-        if (!attribute.name.namespace_uri.empty()) {
-            member = "{" + std::string(attribute.name.namespace_uri) + "}" + member;
-        }
+        const std::string member = xml::clark_name(attribute.name);
         bool correct = is_xml_text_within(member, 2400) && is_extension_attribute_name(member) &&
                        is_xml_text_within(attribute.value, 4096) &&
                        is_extension_value(attribute.value);

@@ -445,6 +445,11 @@ name together, as an enum in Python: `SAML.Issuer`, `SAMLP.Status`, `DSIG.Signat
 code matches an element by its name and never by its local name only. A name that
 is written in its place, `{"Format"}`, is only for an attribute with no namespace.
 
+A variable, a parameter or a member for an element name is an `xml::Name`, never a
+`std::string` with a local name or with a prefix. `clark_name(name)` makes the text for an
+error, a log or a result: `{urn:oasis:names:tc:SAML:2.0:assertion}Issuer`. A name from a
+document is a view of it, so a result that outlives the document has that text.
+
 An attribute value is a `std::string_view`: a view of the text that the document has, with
 no copy of the characters. Go does the same with a `string`, but C++ has no garbage
 collector: the view is only valid while the document is, and while the element is in it.

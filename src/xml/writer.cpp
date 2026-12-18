@@ -4,6 +4,7 @@
 
 #include "../limits.hpp"
 #include "../refusal.hpp"
+#include "xml.hpp"
 
 namespace xml {
 
@@ -21,7 +22,8 @@ void check_xml_text(const NamedText &value) {
 // Adds text to an element. The text becomes a text node: `<` and `&` in it are written
 // with an escape when the document is serialized.
 static void add_text(xmlNode *element, const std::string &text) {
-    check_xml_text({.text = text, .what = reinterpret_cast<const char *>(element->name)});
+    const std::string name = clark_name(Node(element).name());
+    check_xml_text({.text = text, .what = name});
     xmlNode *node =
         xmlNewDocTextLen(element->doc, BAD_CAST text.data(), static_cast<int32_t>(text.size()));
     if (node == nullptr || xmlAddChild(element, node) == nullptr) {
@@ -115,7 +117,9 @@ static void add_caller_attributes(xmlNode *element, const std::vector<ElementAtt
             throw invalid_params(ErrorDetail::ELEMENT,
                                  "the namespace of an attribute is not permitted");
         }
-        check_xml_text({.text = attribute.value, .what = attribute.name});
+        const std::string name =
+            clark_name({.local_name = attribute.name, .namespace_uri = attribute_uri});
+        check_xml_text({.text = attribute.value, .what = name});
         xmlNs *attribute_namespace = nullptr;
         if (!attribute_uri.empty()) {
             attribute_namespace = namespace_for(element, attribute_uri);
@@ -227,7 +231,8 @@ static void build_element(xmlDoc *document, xmlNode *parent, const Element &valu
         if (!attribute.value.has_value()) {
             continue;
         }
-        check_xml_text({.text = attribute.value.value(), .what = attribute.name.local_name});
+        const std::string name = clark_name(attribute.name);
+        check_xml_text({.text = attribute.value.value(), .what = name});
         xmlNs *attribute_namespace = nullptr;
         if (!attribute.name.namespace_uri.empty()) {
             attribute_namespace = namespace_in_scope(element, attribute.name.namespace_uri);

@@ -17,6 +17,10 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 - Settings and descriptor files are mode-specific. A setting from another mode is refused.
 - `process.info` is replaced by `process.describe`. The JSON-RPC interface adds metadata,
   feed verification and descriptor signing methods; see `openrpc.json`.
+- The element names in `signatures[].element` and `removed[].name` of a result are in Clark
+  notation, `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`, and not the local name
+  `Assertion`. The value `query`, for the signature of a redirect query string, does not
+  change.
 
 ### Features
 

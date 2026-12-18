@@ -588,7 +588,9 @@ libraries.
 #### 6.3.1 Namespaces
 
 - The process finds an element or an attribute by its namespace URI and its local name. It
-  does not use a prefix or a local name alone. A SAML element with a default namespace and
+  does not use a prefix or a local name alone. The text of a name in a result or in an error
+  is in Clark notation: `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`. A name with no
+  namespace is its local name. A SAML element with a default namespace and
   one with a prefix are the same element.
 - The parser resolves the prefixes. The process refuses a document for which the parser
   reports a namespace error, also in decrypted data: the process examines the parser error
@@ -684,7 +686,7 @@ transform, such as the enveloped-signature transform, is refused (section 6.3.1)
 | --- | --- |
 | The root | The message is refused with `signature` |
 | An `Assertion` that is not in another assertion | The message is refused with `signature` |
-| Other elements with a signature (for example in an extension or in advice) | The element is removed. `removed` gets a record with the name, the ID and the reason: `not_verified`, `wrong_reference`, `no_id`, `two_signatures`, `not_permitted` |
+| Other elements with a signature (for example in an extension or in advice) | The element is removed. `removed` gets a record with the name (in Clark notation, section 6.3.1), the ID and the reason: `not_verified`, `wrong_reference`, `no_id`, `two_signatures`, `not_permitted` |
 
 A bad signature on an assertion is tampering or a wrong certificate. In the two cases
 the caller must not continue with the other content.

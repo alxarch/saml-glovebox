@@ -230,6 +230,7 @@ class Endpoint(Closed):
 
 
 class VerifiedSignature(Closed):
+    # The name in Clark notation, `{namespace}local`, or "query" for a redirect query string.
     element: str
     id: Optional[str] = None
     algorithm: str
@@ -238,6 +239,7 @@ class VerifiedSignature(Closed):
 
 
 class RemovedElement(Closed):
+    # The name in Clark notation, `{namespace}local`.
     name: str
     id: Optional[str] = None
     reason: RemovedReason

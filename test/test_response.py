@@ -137,7 +137,8 @@ class ContentTest(ResponseTestCase):
         self.assertEqual(result["not_decrypted"], 0)
         self.assertEqual(result["metadata"]["path"], saml.metadata_file_path())
         self.assertEqual(
-            [item["element"] for item in result["signatures"]], ["Assertion"]
+            [item["element"] for item in result["signatures"]],
+            [saml.ASSERTION_NAME],
         )
         self.assertEqual(len(result["assertions"]), 1)
         assertion = result["assertions"][0]
@@ -753,7 +754,7 @@ class ContentTest(ResponseTestCase):
         self.assertEqual([item["id"] for item in result["assertions"]], ["_a1"])
         self.assertEqual(
             result["removed"],
-            [{"name": "Assertion", "id": "_a2", "reason": "not_signed"}],
+            [{"name": saml.ASSERTION_NAME, "id": "_a2", "reason": "not_signed"}],
         )
         self.assertNotIn("unsigned", result)
         import json

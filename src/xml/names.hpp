@@ -12,6 +12,7 @@
 // the process to make them, and each other constant can use them.
 #pragma once
 
+#include <string>
 #include <string_view>
 
 namespace xml {
@@ -32,6 +33,12 @@ struct Name {
     // by field. `!=` is the opposite of `==`.
     bool operator==(const Name &other) const = default;
 };
+
+// The text of a name in Clark notation, for a message or a result:
+// "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer". A name with no namespace is its local
+// name. It is the only text form of a name: a prefix has a meaning only in its document, and
+// a local name alone can be that of an element in a different namespace.
+std::string clark_name(const Name &name);
 
 // The XML namespaces.
 inline constexpr char NS_SAML[] = "urn:oasis:names:tc:SAML:2.0:assertion";
@@ -114,8 +121,11 @@ inline constexpr SamlpNames SAMLP = {};
 
 // The elements of SAML metadata (md:) that the code reads or writes.
 struct MdNames {
+    Name AffiliationDescriptor = {"AffiliationDescriptor", NS_METADATA};
     Name AssertionConsumerService = {"AssertionConsumerService", NS_METADATA};
+    Name AttributeAuthorityDescriptor = {"AttributeAuthorityDescriptor", NS_METADATA};
     Name AttributeConsumingService = {"AttributeConsumingService", NS_METADATA};
+    Name AuthnAuthorityDescriptor = {"AuthnAuthorityDescriptor", NS_METADATA};
     Name Company = {"Company", NS_METADATA};
     Name ContactPerson = {"ContactPerson", NS_METADATA};
     Name EmailAddress = {"EmailAddress", NS_METADATA};
@@ -131,7 +141,9 @@ struct MdNames {
     Name OrganizationDisplayName = {"OrganizationDisplayName", NS_METADATA};
     Name OrganizationName = {"OrganizationName", NS_METADATA};
     Name OrganizationURL = {"OrganizationURL", NS_METADATA};
+    Name PDPDescriptor = {"PDPDescriptor", NS_METADATA};
     Name RequestedAttribute = {"RequestedAttribute", NS_METADATA};
+    Name RoleDescriptor = {"RoleDescriptor", NS_METADATA};
     Name SPSSODescriptor = {"SPSSODescriptor", NS_METADATA};
     Name ServiceDescription = {"ServiceDescription", NS_METADATA};
     Name ServiceName = {"ServiceName", NS_METADATA};

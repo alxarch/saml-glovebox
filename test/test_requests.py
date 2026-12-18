@@ -279,7 +279,8 @@ class AuthnRequestPostTest(RequestTestCase):
         )
         result = self.result(self.post(document), "authn_request.decode")
         self.assertEqual(
-            [item["element"] for item in result["signatures"]], ["AuthnRequest"]
+            [item["element"] for item in result["signatures"]],
+            [saml.AUTHN_REQUEST_NAME],
         )
         # A signed request has the signed shape.
         self.assertEqual(result["signed_request"]["issuer"], SP)
@@ -472,6 +473,27 @@ class AuthnRequestPostTest(RequestTestCase):
         self.assertEqual([item["element"] for item in result["signatures"]], ["Signed"])
         self.assertNotIn("signed_request", result)
         self.assertIn("unsigned_request", result)
+
+    def test_signed_element_of_a_different_namespace_has_its_namespace(self):
+        # The local name is that of saml:Assertion. The name in the result tells that the
+        # element is a different one.
+        for declaration, prefix, name in [
+            (' xmlns:e="urn:example:other"', "e:", "{urn:example:other}Assertion"),
+            # The prefix of a document has no meaning in the result.
+            (' xmlns:saml="urn:example:other"', "saml:", "{urn:example:other}Assertion"),
+            ("", "", "Assertion"),
+        ]:
+            with self.subTest(declaration=declaration):
+                extensions = (
+                    f'<samlp:Extensions><{prefix}Assertion{declaration} ID="_h1">'
+                    + signature_template("_h1")
+                    + f"</{prefix}Assertion></samlp:Extensions>"
+                )
+                document = sign(authn_request(content=extensions), self.sp, "_h1")
+                result = self.result(self.post(document), "authn_request.decode")
+                self.assertEqual(
+                    [item["element"] for item in result["signatures"]], [name]
+                )
 
     def test_default_assertion_consumer_service(self):
         # SAML Metadata 2.2.3: the first endpoint with isDefault="true"; else the first one
@@ -944,7 +966,8 @@ class LogoutTest(unittest.TestCase):
             1,
         )
         self.assertEqual(
-            [item["element"] for item in result["signatures"]], ["LogoutRequest"]
+            [item["element"] for item in result["signatures"]],
+            [saml.LOGOUT_REQUEST_NAME],
         )
 
     def test_old_logout_messages_are_refused(self):

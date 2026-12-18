@@ -61,7 +61,7 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
         throw xml_error("01", "an extension element has no namespace");
     }
     if (is_reserved_namespace(name.namespace_uri)) {
-        throw xml_error("10", "the element " + display_name(name) +
+        throw xml_error("10", "the element " + xml::clark_name(name) +
                                   " is in a namespace that the descriptor reserves");
     }
     if (text_characters(name.namespace_uri) > MAX_EXTENSION_NAMESPACE_CHARACTERS ||
@@ -79,19 +79,16 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
     }
     ExtensionAttributes attributes;
     for (const xml::AttributeItem &attribute : marked.parts.attributes) {
-        std::string member = std::string(attribute.name.local_name);
+        std::string member = xml::clark_name(attribute.name);
         if (attribute.name.namespace_uri == xml::NS_XML) {
             if (attribute.name.local_name != "lang") {
-                throw xml_error("08", "an extension element has xml:" +
-                                          std::string(attribute.name.local_name));
+                throw xml_error("08", "an extension element has the attribute " + member);
             }
-            member = name_text(attribute.name);
         } else if (!attribute.name.namespace_uri.empty()) {
             if (is_reserved_namespace(attribute.name.namespace_uri)) {
                 throw xml_error("10", "an extension element has an attribute of a namespace "
                                       "that the descriptor reserves");
             }
-            member = name_text(attribute.name);
         }
         expect_extension_value(element, attribute.value);
         attributes[member] = {.text = attribute.value};
@@ -285,11 +282,12 @@ static UiInfo read_ui_info(xml::Node element) {
         } else if (name == xml::MDUI.PrivacyStatementURL) {
             privacy_statement_urls.push_back(localized_url(child));
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "mdui:UIInfo has the element " + display_name(name) +
+            throw xml_error("10", "the element " + marked.where + " has the element " +
+                                      xml::clark_name(name) +
                                       ", which the descriptor has no type for");
         } else {
-            throw xml_error("01", "mdui:UIInfo has the element " + display_name(name) +
-                                      ", which the descriptor cannot hold");
+            throw xml_error("01", "the element " + marked.where + " has the element " +
+                                      xml::clark_name(name) + ", which the descriptor cannot hold");
         }
     }
     UiInfo info;
@@ -323,7 +321,7 @@ static DiscoHints read_disco_hints(xml::Node element) {
     GeolocationHints geolocation_hints;
     for (xml::Node child : marked.parts.elements) {
         xml::Name name = child.name();
-        std::string where = display_name(name);
+        std::string where = xml::clark_name(name);
         if (name == xml::MDUI.IPHint) {
             ip_hints.items.push_back({.text = exact_element_text(child)});
         } else if (name == xml::MDUI.DomainHint) {
@@ -331,10 +329,10 @@ static DiscoHints read_disco_hints(xml::Node element) {
         } else if (name == xml::MDUI.GeolocationHint) {
             geolocation_hints.items.push_back({.text = collapsed_element_text(child)});
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "mdui:DiscoHints has the element " + where +
+            throw xml_error("10", "the element " + marked.where + " has the element " + where +
                                       ", which the descriptor has no type for");
         } else {
-            throw xml_error("01", "mdui:DiscoHints has the element " + where +
+            throw xml_error("01", "the element " + marked.where + " has the element " + where +
                                       ", which the descriptor cannot hold");
         }
     }
@@ -364,7 +362,7 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
     size_t count = 0;
     for (xml::Node child : marked.parts.elements) {
         xml::Name name = child.name();
-        std::string where = display_name(name);
+        std::string where = xml::clark_name(name);
         if (name == xml::MDUI.UIInfo && !result.ui_info.has_value()) {
             result.ui_info = read_ui_info(child);
         } else if (name == xml::MDUI.DiscoHints && role == Role::IDP &&
@@ -401,7 +399,8 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
         } else if (name == xml::EIDAS.NodeCountry && !result.node_country.has_value()) {
             result.node_country = exact_element_text(child);
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "md:Extensions of the role has the element " + where +
+            throw xml_error("10", "the element " + marked.where + " of the role has the element " +
+                                      where +
                                       ", which the descriptor has no type for at that place");
         } else {
             result.elements.push_back(read_extension_element_1(child, count));

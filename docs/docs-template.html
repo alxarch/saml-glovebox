@@ -216,7 +216,7 @@ details.nest > .fields { margin-top: 6px }
   ea.appendChild(et);
   ea.appendChild(el("h4", null, "error.data")); ea.appendChild(body(schemas.ErrorData));
   ea.appendChild(el("p", "extitle", "A response with a signature that does not verify"));
-  ea.appendChild(wire("from stdout", "out", { jsonrpc: "2.0", id: 1, error: { code: -32003, message: "the signature of the element Assertion is not valid", data: { reason: "signature", detail: "not_verified", entity: "https://idp.example.edu/idp" } } }));
+  ea.appendChild(wire("from stdout", "out", { jsonrpc: "2.0", id: 1, error: { code: -32003, message: "the signature of the element {urn:oasis:names:tc:SAML:2.0:assertion}Assertion is not valid", data: { reason: "signature", detail: "not_verified", entity: "https://idp.example.edu/idp" } } }));
   main.appendChild(ea);
 
   nav.appendChild(el("h2", null, "Types")); main.appendChild(el("h2", "section", "Types"));

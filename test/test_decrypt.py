@@ -97,7 +97,8 @@ class DecryptTest(DecryptTestCase):
         self.assertEqual((item["id"], item["covered_by"], item["encrypted"]), ("_a1", "own_signature", True))
         self.assertEqual(item["subject"]["name_id"]["value"], "u7x2k")
         self.assertEqual(
-            [signature["element"] for signature in result["signatures"]], ["Assertion"]
+            [signature["element"] for signature in result["signatures"]],
+            [saml.ASSERTION_NAME],
         )
 
     def test_algorithms(self):
@@ -215,7 +216,8 @@ class DecryptTest(DecryptTestCase):
         document = sign(encrypt(document, self.main, "_a1"), self.idp, "_r1")
         result = self.result(document)
         self.assertEqual(
-            [signature["element"] for signature in result["signatures"]], ["Response"]
+            [signature["element"] for signature in result["signatures"]],
+            [saml.RESPONSE_NAME],
         )
         self.assertEqual(
             [(item["id"], item["covered_by"]) for item in result["assertions"]],
@@ -467,7 +469,8 @@ class EncryptedShapeTest(DecryptTestCase):
         result = self.result(document)
         self.assertEqual(result["not_decrypted"], 0)
         self.assertEqual(
-            [signature["element"] for signature in result["signatures"]], ["Response"]
+            [signature["element"] for signature in result["signatures"]],
+            [saml.RESPONSE_NAME],
         )
 
     def test_signature_in_an_encrypted_element_of_an_assertion(self):
@@ -522,7 +525,7 @@ class EncryptedShapeTest(DecryptTestCase):
         self.assertEqual(result["assertions"], [])
         self.assertEqual(
             [item["element"] for item in result["signatures"]],
-            ["Response", "EncryptedAssertion"],
+            [saml.RESPONSE_NAME, saml.ENCRYPTED_ASSERTION_NAME],
         )
 
     def fake_data(self):

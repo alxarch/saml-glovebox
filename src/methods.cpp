@@ -216,7 +216,7 @@ VerifiedResponse response_verify(const ResponseVerifyParams &params) {
             "the receiving assertion consumer service is not an endpoint of the local entity");
     }
     Expectation expectation = {
-        .root_names = {"Response"},
+        .root_names = {xml::SAMLP.Response},
         .expected_issuer = required_issuer(params.requirement),
         .policy = policy,
     };
@@ -236,7 +236,7 @@ Expectation Expectation::for_authn_request(bool want_authn_requests_signed) {
         policy = SignaturePolicy::RESPONSE;
     }
     Expectation expectation = {
-        .root_names = {"AuthnRequest"},
+        .root_names = {xml::SAMLP.AuthnRequest},
         // A request needs a signature if the descriptor of the local entity wants signed
         // requests, or if the metadata of the requester says that it signs its requests.
         .policy = policy,
@@ -289,7 +289,7 @@ DecodedAuthnRequest authn_request_decode(const AuthnRequestDecodeParams &params)
     return authn_request_content(message, endpoint);
 }
 
-Expectation Expectation::for_logout(const std::string &root_name, const std::string &issuer) {
+Expectation Expectation::for_logout(const xml::Name &root_name, const std::string &issuer) {
     Expectation expectation = {
         .root_names = {root_name},
         .expected_issuer = issuer,
@@ -299,7 +299,7 @@ Expectation Expectation::for_logout(const std::string &root_name, const std::str
 }
 
 VerifiedLogoutRequest logout_request_verify(const LogoutRequestVerifyParams &params) {
-    Expectation expectation = Expectation::for_logout("LogoutRequest", params.issuer);
+    Expectation expectation = Expectation::for_logout(xml::SAMLP.LogoutRequest, params.issuer);
     int64_t now = now_seconds();
     VerificationPolicy verification = make_verification_policy(now);
     VerifiedMessage message =
@@ -309,7 +309,7 @@ VerifiedLogoutRequest logout_request_verify(const LogoutRequestVerifyParams &par
 }
 
 VerifiedLogoutResponse logout_response_verify(const LogoutResponseVerifyParams &params) {
-    Expectation expectation = Expectation::for_logout("LogoutResponse", params.issuer);
+    Expectation expectation = Expectation::for_logout(xml::SAMLP.LogoutResponse, params.issuer);
     int64_t now = now_seconds();
     VerificationPolicy verification = make_verification_policy(now);
     VerifiedMessage message =

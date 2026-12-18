@@ -472,7 +472,7 @@
               ],
               "signatures": [
                 {
-                  "element": "Assertion",
+                  "element": "{urn:oasis:names:tc:SAML:2.0:assertion}Assertion",
                   "id": "_a1",
                   "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
                   "digest": "http://www.w3.org/2001/04/xmlenc#sha256",
@@ -867,7 +867,7 @@
               },
               "signatures": [
                 {
-                  "element": "LogoutResponse",
+                  "element": "{urn:oasis:names:tc:SAML:2.0:protocol}LogoutResponse",
                   "id": "_l2",
                   "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
                   "digest": "http://www.w3.org/2001/04/xmlenc#sha256",
@@ -2740,7 +2740,7 @@
         "properties": {
           "element": {
             "type": "string",
-            "description": "The local name of the signed element, for example `Response` or `Assertion`. `query` for the signature of a redirect query string."
+            "description": "The name of the signed element in Clark notation, for example `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`. An element with no namespace has its local name only. `query` for the signature of a redirect query string, which has no `digest`."
           },
           "id": {
             "$ref": "#/components/schemas/MessageId"
@@ -2772,7 +2772,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "The local name."
+            "description": "The name of the element in Clark notation, for example `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`. An element with no namespace has its local name only."
           },
           "id": {
             "type": "string",

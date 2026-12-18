@@ -304,7 +304,7 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
 // ResponseLocation of the endpoint: a logout request goes to the Location.
 static void check_destination(const VerifiedMessage &message, EndpointKind kind,
                               const CheckPolicy &policy) {
-    const bool is_logout_response = message.root_name == "LogoutResponse";
+    const bool is_logout_response = message.root_name == xml::SAMLP.LogoutResponse;
     std::optional<std::string_view> destination =
         xml::root_of(message.document.get()).attr("Destination").transform(trim);
     if (!destination.has_value()) {
@@ -413,7 +413,7 @@ void check_logout(const VerifiedMessage &message, const Requirement &requirement
     check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE, policy);
 
     bool solicited = requirement_is_solicited(requirement);
-    if (message.root_name == "LogoutResponse") {
+    if (message.root_name == xml::SAMLP.LogoutResponse) {
         // A logout response is the answer to a request of the caller.
         if (!solicited) {
             throw condition_error(ConditionCheck::IN_RESPONSE_TO,

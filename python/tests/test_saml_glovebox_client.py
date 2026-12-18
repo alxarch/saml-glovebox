@@ -126,7 +126,13 @@ VERIFIED_RESPONSE = {
         "function_version": 1,
     },
     "signatures": [],
-    "removed": [{"name": "Assertion", "id": "_a3", "reason": "not_signed"}],
+    "removed": [
+        {
+            "name": "{urn:oasis:names:tc:SAML:2.0:assertion}Assertion",
+            "id": "_a3",
+            "reason": "not_signed",
+        }
+    ],
     "metadata": METADATA,
     "not_decrypted": 0,
 }

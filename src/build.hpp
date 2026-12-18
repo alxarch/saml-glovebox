@@ -114,14 +114,14 @@ void check_own_message(const std::string &xml, RootSignature root_signature,
 // One element to encrypt for a certificate of a peer.
 struct EncryptElement {
     xmlNode *element;
-    const char *wrapper_name;
+    xml::Name wrapper;
     const Certificate &certificate;
     DataEncryption data_algorithm;
     KeyTransportAlgorithm key_transport;
 };
 
 // Encrypts the element for the certificate of a peer: the element is put in a new SAML
-// element with the name `wrapper_name` (for example "EncryptedAssertion") and is replaced
+// element with the name `wrapper` (for example SAML.EncryptedAssertion) and is replaced
 // there by xenc:EncryptedData, with a new random key that is encrypted for the public key
 // of the certificate with `key_transport`. `data_algorithm` is the algorithm that encrypts
 // the element.

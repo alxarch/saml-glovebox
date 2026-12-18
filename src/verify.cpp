@@ -76,7 +76,7 @@ static std::string issuer_of(xml::Node element) {
 // Adds the record of an element to `removed`.
 static void add_removed(Walk &walk, xml::Node element, SignatureReason reason) {
     RemovedElement record = {
-        .name = element.local_name(),
+        .name = xml::clark_name(element.name()),
         .id = element.attr("ID").transform(copy_text).value_or(""),
         .reason = reason,
     };
@@ -123,7 +123,7 @@ static void count_signature(Walk &walk) {
 static ElementFate verify_own_signature(Walk &walk, xml::Node element, xml::Node signature,
                                         bool top_assertion) {
     bool is_root = element.raw == walk.root;
-    std::string name = element.local_name();
+    std::string name = xml::clark_name(element.name());
     count_signature(walk);
 
     SignatureResult result;
@@ -276,7 +276,8 @@ static void verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     if (is_root && !is_signed && !walk.message.root_signed &&
         root_signature_required(walk.expectation.policy)) {
         throw signature_error(error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
-                              "the element " + element.local_name() + " has no signature");
+                              "the element " + xml::clark_name(element.name()) +
+                                  " has no signature");
     }
     if (top_assertion && !is_signed && assertion_signature_required(walk)) {
         remove_element(walk, element, SignatureReason::NOT_SIGNED);
@@ -315,16 +316,23 @@ static bool has_signature(xml::Node element) {
     return false;
 }
 
-// Throws a Refusal if the root is not a SAML 2.0 message of a type that `expectation` names.
-static void check_message_type(xml::Node root, const Expectation &expectation) {
-    if (root.name().namespace_uri != xml::NS_SAMLP ||
-        !has_text(expectation.root_names, root.local_name())) {
+// The name of the root: the one of `expectation` that it has. Throws a Refusal if it has
+// none of them, or if the message is not SAML 2.0.
+static xml::Name message_type(xml::Node root, const Expectation &expectation) {
+    std::optional<xml::Name> type;
+    for (const xml::Name &name : expectation.root_names) {
+        if (root.name() == name) {
+            type = name;
+        }
+    }
+    if (!type.has_value()) {
         throw unsupported_error(ErrorDetail::MESSAGE_TYPE,
                                 "the message is not of a type that the method accepts");
     }
     if (root.attr("Version").value_or("") != "2.0") {
         throw unsupported_error(ErrorDetail::VERSION, "the message is not SAML 2.0");
     }
+    return type.value();
 }
 
 // The issuer of the message: that of the root, or that of its first assertion that is not
@@ -394,8 +402,7 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     xml::Node root = xml::root_of(message.document.get());
 
     // 2. The type of the message.
-    message.root_name = root.local_name();
-    check_message_type(root, expectation);
+    message.root_name = message_type(root, expectation);
 
     // 3. The issuer: that of the root, or that of the first assertion that is not
     // encrypted. The certificates of the issuer are necessary before the walk, and the
