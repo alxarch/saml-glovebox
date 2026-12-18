@@ -29,7 +29,8 @@ caller.
   released sources, with one change of xmlsec that is not in a release yet
   ([patches/](patches/README.md)).
 - **No networking code.** No mode opens a socket. libxml2 is built with no HTTP code and
-  OpenSSL with no socket code. The `sp` and `idp` modes read peer metadata from a
+  OpenSSL with no socket code. Each build checks that the executable has no function of
+  the C library for sockets, name resolution or a second process. The `sp` and `idp` modes read peer metadata from a
   directory that the application fills. The `feed` and `publish` modes write only fixed
   content-addressed paths in a store folder that they open at start. The process creates
   the default metadata directory if it is missing.
