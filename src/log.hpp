@@ -21,6 +21,12 @@ void log_request(const std::string &id, const std::string &method, int32_t code,
 // The process stops for a cause that is not a request.
 void log_stop(const std::string &cause);
 
+// The process stops in a request for an exception that no code catches: a "stop" line with
+// the level "error" and the cause "exception". `id` and `method` are those of the request,
+// or "" if the exception came before they were read. `message` is the text of the
+// exception, 256 bytes at most.
+void log_exception(const std::string &id, const std::string &method, std::string_view message);
+
 // The process stops because it wrote the response of its last request: the setting
 // process.max_requests. `requests` is the number of requests that it did.
 void log_max_requests(int64_t requests);

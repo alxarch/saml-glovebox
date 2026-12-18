@@ -37,6 +37,13 @@ struct StopLog {
     std::string cause;
 };
 
+// The process stops in a request for an exception that no code catches.
+struct ExceptionLog {
+    std::string id;
+    std::string method;
+    std::string message;
+};
+
 struct MaxRequestsLog {
     int64_t requests = 0;
 };
@@ -62,6 +69,8 @@ struct EventField {
 std::string start_log_line(const LogHead &head, const StartLog &event);
 std::string request_log_line(const LogHead &head, const RequestLog &event);
 std::string stop_log_line(const LogHead &head, const StopLog &event);
+// A "stop" line with the cause "exception".
+std::string exception_log_line(const LogHead &head, const ExceptionLog &event);
 std::string max_requests_log_line(const LogHead &head, const MaxRequestsLog &event);
 std::string metadata_sign_log_line(const LogHead &head, const MetadataSignLog &event);
 

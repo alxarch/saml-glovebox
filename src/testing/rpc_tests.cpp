@@ -2,6 +2,7 @@
 // stops the process with EXIT_UNEXPECTED. The exit is checked in a child process.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <sys/wait.h>
@@ -12,16 +13,34 @@
 #include "../refusal.hpp"
 #include "../rpc/rpc.hpp"
 
-// Runs the request loop in a child process and returns its exit status.
-static int run_child() {
+// Runs the request loop in a child process and returns its exit status. Sets `log` to the
+// text that the child wrote to stderr.
+static int run_child(std::string &log) {
+    int ends[2] = {-1, -1};
+    if (pipe(ends) != 0) {
+        throw std::runtime_error("cannot make a pipe for the request-loop test");
+    }
     const pid_t child = fork();
     if (child < 0) {
         throw std::runtime_error("cannot fork for the request-loop test");
     }
     if (child == 0) {
+        dup2(ends[1], STDERR_FILENO);
+        close(ends[0]);
+        close(ends[1]);
         (void)rpc::handle_line(R"({"jsonrpc":"2.0","id":1,"method":"unit.throw"})", Mode::SP);
         _exit(0);
     }
+    close(ends[1]);
+    char buffer[4096];
+    for (;;) {
+        const ssize_t count = read(ends[0], buffer, sizeof(buffer));
+        if (count <= 0) {
+            break;
+        }
+        log.append(buffer, static_cast<size_t>(count));
+    }
+    close(ends[0]);
     int status = 0;
     if (waitpid(child, &status, 0) != child) {
         throw std::runtime_error("cannot wait for the request-loop test");
@@ -34,7 +53,16 @@ static int run_child() {
 
 TEST_CASE("rpc request loop") {
     SUBCASE("an unexpected exception stops with the unexpected status") {
-        CHECK_EQ(run_child(), EXIT_UNEXPECTED);
+        std::string log;
+        CHECK_EQ(run_child(log), EXIT_UNEXPECTED);
+        // One log line says why: the request and the text of the exception.
+        CHECK_EQ(std::count(log.begin(), log.end(), '\n'), 1);
+        CHECK(log.find(R"("level":"error")") != std::string::npos);
+        CHECK(log.find(R"("event":"stop")") != std::string::npos);
+        CHECK(log.find(R"("cause":"exception")") != std::string::npos);
+        CHECK(log.find(R"("id":"1")") != std::string::npos);
+        CHECK(log.find(R"("method":"unit.throw")") != std::string::npos);
+        CHECK(log.find(R"("message":"a test exception")") != std::string::npos);
     }
     SUBCASE("a response at the limit is returned") {
         const rpc::Handled handled = rpc::handle_line(

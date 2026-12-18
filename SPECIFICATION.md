@@ -312,7 +312,7 @@ their time values in the request and keep no hidden clock.
   process then has no exit status: a shell shows 133 (128 + 5), and a caller that starts
   the process itself gets the signal (`WTERMSIG` of `waitpid`; return code -5 in Python).
   The process cannot catch a safety error. Status 133 is an exception that no code
-  catches. Status 1 is an I/O failure: stdout is closed, or stdin could not be read. The
+  catches: the log has a `stop` line with the cause `exception` before it (section 12.3). Status 1 is an I/O failure: stdout is closed, or stdin could not be read. The
   caller reports an error for the request in progress and starts a new process. The caller
   does not send the same message again automatically.
 - Stuck: the caller has a timer for each request, from `limits.request_ms` in
@@ -1702,7 +1702,7 @@ line is strict UTF-8 JSON.
 | `start` | `info` | The process reads requests | `version`, `request_ms`, `metadata_trust`, `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error | One response is written | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
-| `stop` | `info` | The end of stdin, a stdin read error, or stdout is closed | `cause`: `end of stdin`, `stdin error` or `stdout is closed` |
+| `stop` | `info`, or `error` for an exception | The end of stdin, a stdin read error, or stdout is closed. Also an exception that no code catches in a request, before the process stops with status 133 (section 4.4) | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id` and `method` of the request (`""` if they were not read) and `message`, the text of the exception with 256 bytes at most |
 | `max_requests` | `info` | The process wrote the response of its last request (section 4.5) and stops with status 0 | `requests` |
 | `metadata_sign` | `info` | `sp|idp sign-metadata` wrote signed XML to stdout | `sha256`, `conforms_to`, `valid_until`; no output path and no key material |
 
@@ -2512,7 +2512,9 @@ No mode opens a socket. No input can make the executable use the network.
 
 - Stop one process with a message that causes a memory error in a library (SIGTRAP) or
   that makes the caller kill it at the time limit. The cost for the service is one new
-  process. The log has the event. Many such messages are a denial of service that the
+  process. For an exception that no code catches, the log has a `stop` line with the
+  request. A safety error has no log line of the process: Fil-C writes its own text to
+  stderr. Many such messages are a denial of service that the
   ingress must limit by rate.
 - Make the caller ask its metadata source for invented issuers. The caller must limit
   this (section 9.3).
