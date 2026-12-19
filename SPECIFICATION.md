@@ -2716,7 +2716,12 @@ claim, so a stale claim cannot survive re-signing.
 It signs the root with the publisher key and the method of the table of section 13.4.3
 (the key type, and the computed claims), checks the signed metadata before it writes, and
 writes `signatures/<descriptor_sha256>/<sign_inputs_key>/` in the store with `signed.xml`
-and `result.json`. `result.json` has the signed hash, `validUntil`, certificate hash and
+and `result.json`. The check has the rules that each metadata document must pass, with
+signed trust. It does not have the rules of a peer profile, because the profile is a
+setting of the process that reads the file (section 13.3): a process with a stricter
+profile can refuse a file that this method signed. For example, a `KeyDescriptor` with no
+`X509Certificate` is signed, and `saml2int` refuses it (`saml2int-SDP-MD05`). The claim
+`sg:ConformsTo` states the profiles whose rules the signed descriptor passes. `result.json` has the signed hash, `validUntil`, certificate hash and
 end, the removed publication, the facts and the logos. The facts have the same
 `conforms_to` list in each role object (`idp` and `sp`). The result is the small summary
 with the names and hashes. No request parameter and no process flag changes the claim; the
