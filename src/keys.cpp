@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <xmlsec/keysmngr.h>
 #include <xmlsec/openssl/evp.h>
 
 #include "files.hpp"
@@ -276,6 +277,29 @@ bool key_matches_certificate(const PrivateKey &key, const Certificate &certifica
         return false;
     }
     return EVP_PKEY_eq(key.pkey.get(), public_key.get()) == 1;
+}
+
+KeysManager make_keys_manager() {
+    KeysManager manager(xmlSecKeysMngrCreate());
+    if (manager == nullptr) {
+        return nullptr;
+    }
+    xmlSecKeyStore *store = xmlSecKeyStoreCreate(xmlSecSimpleKeysStoreId);
+    if (store == nullptr) {
+        return nullptr;
+    }
+    if (xmlSecKeysMngrAdoptKeysStore(manager.get(), store) < 0) {
+        xmlSecKeyStoreDestroy(store);
+        return nullptr;
+    }
+    // The manager owns the store after this line. It finds a key in its store only.
+    manager->getKey = xmlSecKeysMngrGetKey;
+    return manager;
+}
+
+bool adopt_key(xmlSecKeysMngr *manager, xmlSecKey *key) {
+    xmlSecKeyStore *store = xmlSecKeysMngrGetKeysStore(manager);
+    return store != nullptr && xmlSecSimpleKeysStoreAdoptKey(store, key) >= 0;
 }
 
 XmlSecKey xmlsec_key(const Pkey &key) {

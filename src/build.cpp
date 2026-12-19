@@ -473,8 +473,8 @@ static Pkey generate_ephemeral_key(EVP_PKEY *recipient) {
 // The keys manager of one ECDH-ES encryption: the public key of the service provider and
 // the ephemeral private key of the message, each with the name that the KeyInfo gives.
 static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey &ephemeral) {
-    KeysManager manager(xmlSecKeysMngrCreate());
-    if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
+    KeysManager manager = make_keys_manager();
+    if (manager == nullptr) {
         throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot make a keys manager");
     }
     XmlSecKey recipient(
@@ -482,14 +482,14 @@ static KeysManager ecdh_keys_manager(const Certificate &certificate, const Pkey 
                                      static_cast<xmlSecSize>(certificate.der.size()),
                                      xmlSecKeyDataFormatCertDer, nullptr, nullptr, nullptr));
     if (recipient == nullptr || xmlSecKeySetName(recipient.get(), BAD_CAST "_recipient") < 0 ||
-        xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), recipient.get()) < 0) {
+        !adopt_key(manager.get(), recipient.get())) {
         throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot use the encryption certificate");
     }
     (void)recipient.release();
 
     XmlSecKey originator = xmlsec_key(ephemeral);
     if (originator == nullptr || xmlSecKeySetName(originator.get(), BAD_CAST "_originator") < 0 ||
-        xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), originator.get()) < 0) {
+        !adopt_key(manager.get(), originator.get())) {
         throw internal_error(ErrorDetail::ENCRYPT, "xmlsec cannot use the ephemeral key");
     }
     // The manager owns the key after this line.

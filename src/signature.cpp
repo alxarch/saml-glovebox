@@ -13,6 +13,7 @@
 
 #include "algorithms.hpp"
 #include "base64.hpp"
+#include "keys.hpp"
 #include "limits.hpp"
 #include "redirect.hpp"
 #include "refusal.hpp"
@@ -20,12 +21,12 @@
 #include "xml/xml.hpp"
 
 KeysManager key_manager_of(const Certificate &certificate) {
-    KeysManager manager(xmlSecKeysMngrCreate());
-    if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
+    KeysManager manager = make_keys_manager();
+    if (manager == nullptr) {
         throw internal_error(ErrorDetail::KEYS_MANAGER, "xmlsec cannot make a keys manager");
     }
     // The key of the certificate, from its DER bytes. The manager owns the key after
-    // xmlSecCryptoAppDefaultKeysMngrAdoptKey.
+    // adopt_key.
     XmlSecKey key(
         xmlSecCryptoAppKeyLoadMemory(reinterpret_cast<const xmlSecByte *>(certificate.der.data()),
                                      static_cast<xmlSecSize>(certificate.der.size()),
@@ -34,7 +35,7 @@ KeysManager key_manager_of(const Certificate &certificate) {
         throw internal_error(ErrorDetail::CERTIFICATE,
                              "xmlsec cannot read a certificate of the metadata");
     }
-    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), key.get()) < 0) {
+    if (!adopt_key(manager.get(), key.get())) {
         throw internal_error(ErrorDetail::CERTIFICATE,
                              "xmlsec cannot use a certificate of the metadata");
     }
