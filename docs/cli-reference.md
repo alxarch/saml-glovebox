@@ -208,7 +208,7 @@ computed profiles, as for `sign-metadata`.
 ## Utility commands
 
 ```sh
-saml-glovebox schema openrpc|settings|descriptor|feed-methods|publish-methods
+saml-glovebox schema openrpc|settings|descriptor|entity|feed-methods|publish-methods
 saml-glovebox sql migrations [--format sql|json]
 saml-glovebox sql schema-version
 saml-glovebox version
@@ -221,6 +221,7 @@ saml-glovebox COMMAND --help
 | `schema openrpc` | The OpenRPC document of the interface, the bytes of `openrpc.json` |
 | `schema settings` | The JSON Schema of the settings file |
 | `schema descriptor` | The JSON Schema of the descriptor file |
+| `schema entity` | The JSON Schema of the facts of an entity in the store: `descriptors/<descriptor_sha256>.json` of `feed.verify` and `facts` in `result.json` of `descriptor.sign` |
 | `schema feed-methods` | The closed parameter objects of `feed.verify` |
 | `schema publish-methods` | The closed parameter objects of `descriptor.sign` |
 | `sql migrations` | The SQL that the gate installs. `--format sql` (default) writes the migration bytes; `--format json` writes an array with version, name, SHA-256 and SQL |

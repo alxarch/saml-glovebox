@@ -206,7 +206,7 @@ class ModeTest(unittest.TestCase):
     def test_mode_schemas_are_embedded(self):
         status, error, output = start("schema", "metadata-methods")
         self.assertEqual((status, output), (2, ""))
-        for name in ["feed-methods", "publish-methods"]:
+        for name in ["entity", "feed-methods", "publish-methods"]:
             result = subprocess.run(
                 [EXECUTABLE, "schema", name],
                 capture_output=True,
@@ -218,7 +218,9 @@ class ModeTest(unittest.TestCase):
             with open(schema_path(name + ".schema.json")) as file:
                 self.assertEqual(result.stdout, file.read())
             value = json.loads(result.stdout)
-            if name == "feed-methods":
+            if name == "entity":
+                params = value
+            elif name == "feed-methods":
                 params = value["definitions"]["FeedVerifyParams"]
             else:
                 params = value["definitions"]["DescriptorSignParams"]

@@ -1,6 +1,7 @@
-// The facts of a published entity: entities/<sha1>.json of a manifest (SPECIFICATION.md,
-// section 13.5.9). They have the structs of descriptor_model.hpp, so they are not in
-// types.hpp: only the files that make or write them include this header.
+// The facts of a published entity: descriptors/<descriptor_sha256>.json of feed.verify and the
+// facts of result.json of descriptor.sign (SPECIFICATION.md, sections 13.5.1 and 13.5.2). They
+// have the structs of descriptor_model.hpp, so they are not in types.hpp: only the files that
+// make or write them include this header.
 #pragma once
 
 #include <string>

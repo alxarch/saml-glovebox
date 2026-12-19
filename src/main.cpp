@@ -130,6 +130,8 @@ static std::string schema_text(SchemaName name) {
         return settings_schema_text();
     case SchemaName::DESCRIPTOR:
         return std::string(descriptor_schema_bytes());
+    case SchemaName::ENTITY:
+        return std::string(entity_schema_bytes());
     case SchemaName::FEED_METHODS:
         return std::string(feed_methods_schema_bytes());
     case SchemaName::PUBLISH_METHODS:

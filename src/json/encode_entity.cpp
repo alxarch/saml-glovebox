@@ -1,4 +1,4 @@
-// entities/<sha1>.json of a manifest (entity_file.hpp). The file has the structs of
+// The facts of a published entity (entity_file.hpp). The file has the structs of
 // descriptor_model.hpp, so this function is in a file of its own: the other files of
 // `descriptor.sign` and `feed.verify` do not compile again when a struct of the descriptor changes.
 //
