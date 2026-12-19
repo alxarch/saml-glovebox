@@ -624,6 +624,8 @@ std::string_view error_detail_text(ErrorDetail value) {
         return "attribute_statement";
     case ErrorDetail::ATTRIBUTE_VALUE:
         return "attribute_value";
+    case ErrorDetail::AUDIENCES:
+        return "audiences";
     case ErrorDetail::AUTHN_CONTEXT:
         return "authn_context";
     case ErrorDetail::AUTHN_REQUEST:

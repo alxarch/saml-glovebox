@@ -2901,7 +2901,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "recipient": {
-                    "description": "`Recipient`. Default: the destination of the response.",
+                    "description": "`Recipient`. It must be the location of an HTTP-POST assertion consumer service in the metadata of `sp`. Default: the destination of the response.",
                     "allOf": [
                       {
                         "type": "string",
@@ -2948,7 +2948,7 @@
               },
               "audiences": {
                 "type": "array",
-                "description": "Default: one restriction with the entity ID of `sp`.",
+                "description": "Each restriction must have the entity ID of `sp`. Default: one restriction with the entity ID of `sp`.",
                 "items": {
                   "type": "array",
                   "description": "One `AudienceRestriction`.",

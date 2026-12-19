@@ -157,7 +157,7 @@ is part of the message the SP receives.
 | 4.1.4.2: the set of assertions MUST contain at least one `<AuthnStatement>` | `response.create` refuses a success response whose assertions have no `AuthnStatement` (`invalid_params`, detail `authn_statement`); one statement in the set is sufficient | `src/create.cpp::response_create`; `src/json/decode_response.cpp::decode_response_create_params` | `test_create.ResponseCreateTest.test_success_response_needs_an_authn_statement` | OK |
 | 4.1.4.2: at least one assertion with an `<AuthnStatement>` must have a bearer `<SubjectConfirmation>` | Every generated assertion gets a `<Subject>` with the name ID and one bearer confirmation; the recipient defaults to the ACS destination | `src/create.cpp::subject_element`, `assertion_element` | `test_create.ResponseCreateTest.test_signed_and_encrypted_response`, `test_create.ResponseCreateTest.test_lifetimes_and_conditions` | OK, strict (all assertions) |
 | 4.1.4.2: bearer `<SubjectConfirmationData>` has `Recipient` = SP ACS URL and `NotOnOrAfter`; no `NotBefore`; `InResponseTo` matches the request | `Recipient` defaults to the response destination (validated ACS); `NotOnOrAfter` from the confirmation lifetime; `NotBefore` never written; `InResponseTo` from the parameter (omitted when empty) | `src/create.cpp::subject_element`, `response_create` | `test_create.ResponseCreateTest.test_signed_and_encrypted_response`, `test_create.ResponseCreateTest.test_lifetimes_and_conditions`, `test_create.ResponseCreateTest.test_response_with_no_request` | OK |
-| 4.1.4.2: assertions with a bearer confirmation MUST contain an `<AudienceRestriction>` including the SP entity ID | The default audience is `[[sp]]`. A caller that supplies `audiences` can replace it with a list that does not contain the SP; this is kept as a `web_sso` caller capability and is a profile-boundary rule for `saml2int`/`eidas` | `src/json/decode_response.cpp::decode_response_create_params`; `src/create.cpp::conditions_element` | `test_create.ResponseCreateTest.test_lifetimes_and_conditions` (valid case) | RELAX (profile boundary) |
+| 4.1.4.2: assertions with a bearer confirmation MUST contain an `<AudienceRestriction>` including the SP entity ID | The default audience is `[[sp]]`. Each list of `audiences` that a caller supplies must contain the SP; a different list is refused | `src/json/decode_response.cpp::decode_response_create_params`; `src/create.cpp::check_assertion_address` | `test_create.ResponseCreateTest.test_assertion_is_for_the_service_provider` | OK |
 | 4.1.4.2: if the IdP supports SLO, authentication statements must carry `SessionIndex` | A random `SessionIndex` is generated when the caller does not supply one | `src/create.cpp::authn_statement_element` | `test_create.ResponseCreateTest.test_signed_and_encrypted_response` | OK |
 | 4.1.5: an unsolicited response MUST NOT contain `InResponseTo` (or a bearer-data `InResponseTo`) | When `in_response_to` is empty, both attributes are omitted; when present, both are written | `src/create.cpp::response_create`, `subject_element` | `test_create.ResponseCreateTest.test_response_with_no_request` | OK |
 | 4.1.3.5 / 4.1.4.5: with HTTP-POST, the enclosed assertion(s) MUST be signed | `response.signing=both` signs each assertion and the response; `assertions` signs each assertion and signs a response with no assertion at the root. `response.signing=response` is refused at start, so the process never emits an unsigned enclosed assertion | `src/create.cpp::response_create`; `src/build.cpp::check_own_message`; `src/settings.cpp` | `test_create.ResponseCreateTest.test_what_is_signed`, `test_start.SettingsTest.test_response_only_signing_is_not_permitted` | OK |
@@ -167,9 +167,7 @@ is part of the message the SP receives.
 | 4.1.4.1/4.1.4.2: Artifact binding, SOAP | Not implemented; only HTTP-POST | `src/create.cpp::response_create`; `src/create.cpp::encode_message` | `test_create.ResponseCreateTest.test_signed_and_encrypted_response` | N/A |
 
 **Notes.** `response.create` is stricter than the base profile on destination and on
-self-verification. It keeps one caller capability that can produce a nonconforming base
-message: a supplied audience that omits the SP. That is a profile-boundary rule for
-`saml2int`/`eidas`, not a base-profile rule, and the default audience is the SP.
+self-verification.
 `response.signing=response` is refused at start, and a success response needs an
 `AuthnStatement`.
 
@@ -377,15 +375,6 @@ option, can accept or emit a message that does not satisfy the base profile.
    requirement for signed messages. These are documented options, not default behaviour.
    Evidence and tests: section 11 above.
 
-### Profile-boundary rules kept permissive in `web_sso`
-
-These are accepted intentionally in the base profile and are enforced when the peer's
-profile is `saml2int` or `eidas`:
-
-- **4.1.4.2 audience:** a caller that supplies `audiences` may omit the SP in the base
-  profile. The strict profiles require the SP entity ID. The default audience is `[[sp]]`,
-  so a caller that does not override it is conformant.
-
 ### Actor-behaviour rules that are not enforced by the process
 
 These are not XML conformance defects in the sense above, but a deployment that relies on
@@ -413,7 +402,7 @@ above is listed again only if its absence of a test is independent of the gap.
 | `authn_request.decode` | 4.1.4.1: `<Issuer>` Format is omitted or the entity format | `src/testing/signature_tests.cpp` (`issuer rules`) covers `response.verify` only; no AuthnRequest variant. The code path is shared (`issuer_of`), so a unit-level test would close it. |
 | `authn_request.decode` | 4.1.4.1: `AllowCreate` policy | Delegated to the IdP; no observable process behaviour. |
 | `authn_request.decode` | 4.1.3.4: `ForceAuthn` forces fresh authentication; `IsPassive` constrains interaction | Delegated to the caller; only the boolean parsing is tested. |
-| `response.create` | 4.1.4.2: bearer assertion has an `AudienceRestriction` containing the SP | A `web_sso` capability allows a caller-supplied list without the SP. `test_create.ResponseCreateTest.test_lifetimes_and_conditions` uses a list that contains the SP. |
+| `response.create` | 4.1.4.2: bearer assertion has an `AudienceRestriction` containing the SP | Each restriction contains the SP: `test_create.ResponseCreateTest.test_assertion_is_for_the_service_provider`. |
 | `response.verify` | 4.1.4.2: `SessionIndex` required when SLO is supported | Not enforced; the test builder always writes `_s1`. |
 | `response.verify` | 4.1.4.5: replay detection | Delegated; the key vector, the expiry and the contract are tested, and the DDL/function are tested on PostgreSQL 16-18 including concurrent separate processes. The gate's login transaction and the refusal path through it remain gate integration tests. |
 | `response.verify` | 4.1.4.3: `Address` attribute is optional and MAY be checked | Not checked by design (no client address in the process). The profile makes it optional; no test is needed for conformance. |
@@ -432,7 +421,7 @@ above is listed again only if its absence of a test is independent of the gap.
 | `metadata.describe` | Returns the 4.1.6 / 4.4.5 metadata facts and applies the metadata validity rules. No message rules. |
 | `authn_request.create` | Conformant for 4.1.3.3 / 4.1.4.1, stricter on destination; `AllowCreate` policy delegated. |
 | `authn_request.decode` | Conformant and stricter; `AllowCreate` / `ForceAuthn` are delegated. |
-| `response.create` | Conformant by default. A supplied audience that omits the SP is a `web_sso` capability and a profile-boundary rule for `saml2int`/`eidas`. `response.signing=response` is refused at start; a success response needs an `AuthnStatement`. |
+| `response.create` | Conformant. Each audience list contains the SP, and each recipient is an ACS of the SP. `response.signing=response` is refused at start; a success response needs an `AuthnStatement`. |
 | `response.verify` | Conformant and stricter, except the POST assertion-signature rule under the default `either` policy and no replay detection. Replay is a gate obligation: the process reports the keys and the contract. Named relaxations weaken audience/authn-statement/Destination. `Recipient` is the exact receiving ACS. |
 | `logout_request.create` | Conformant and always signed; a local SP must supply a `SessionIndex`, a local IdP may omit it. |
 | `logout_request.verify` | Conformant; a local IdP requires a `SessionIndex` from an SP, a local SP accepts an IdP session-authority request without one. NameID-to-session match is the caller's. |
