@@ -23,6 +23,7 @@ namespace rpc {
         log_exception(handled.id, handled.method, message);
     } catch (...) {
         // The log line is not a reason to stay.
+        _exit(EXIT_UNEXPECTED);
     }
     _exit(EXIT_UNEXPECTED);
 }
