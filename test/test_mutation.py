@@ -5,6 +5,7 @@ the process must give one response of the correct shape, and must continue. A pr
 stops (a Fil-C safety error stops it with SIGTRAP) fails the test.
 """
 
+import copy
 import json
 import os
 import random
@@ -67,6 +68,11 @@ NAMES = [
 ]
 
 
+def random_value(random_source):
+    """Returns a new copy: the second change of a request can change the value itself."""
+    return copy.deepcopy(random_source.choice(VALUES))
+
+
 def mutate_json(random_source, line):
     """Returns the request of `line` with one or two changed, added or removed members.
 
@@ -82,11 +88,11 @@ def mutate_json(random_source, line):
             target = request["params"]
         choice = random_source.randint(0, 2)
         if choice == 0:
-            target[random_source.choice(NAMES)] = random_source.choice(VALUES)
+            target[random_source.choice(NAMES)] = random_value(random_source)
         elif choice == 1 and target:
             del target[random_source.choice(sorted(target))]
         elif target:
-            target[random_source.choice(sorted(target))] = random_source.choice(VALUES)
+            target[random_source.choice(sorted(target))] = random_value(random_source)
     return json.dumps(request).encode()
 
 
