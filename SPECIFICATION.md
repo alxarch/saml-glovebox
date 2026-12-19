@@ -205,7 +205,8 @@ union.
    empty, `.` or `..` component; the process opens it with `openat2` and
    `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`, so a symbolic link that leaves the folder is
    refused. A request never gives an absolute path. The store refuses a folder that the
-   group or other users can write.
+   group or other users can write, and one whose owner is not the user of the process or
+   root.
 3. **Each mode has one secret, at most one source of trust anchors, and its own slice of
    the settings.** `sp` and `idp` have the keys of the local entity and the peer metadata
    trust; `peers` has no secret and the peer metadata trust; `feed` has no secret and the
@@ -2688,6 +2689,12 @@ A stored descriptor has the validity of the feed: its root `validUntil` is the e
 its own and those of each `md:EntitiesDescriptor` around it, so `descriptor.sign` needs
 no time of the feed. `descriptor_sha256` is the hash of these bytes. The process writes the
 bundle in a stage directory of the store and renames it to its content address.
+
+`feed.verify` and `descriptor.sign` sync each file and each directory that has a new name
+before they give a result, so a bundle of a result stays after a stop of the system, if the
+file system can sync a directory. A write that fails leaves no partial file. A stop of the
+process can leave a stage directory `.verify-*` or a temporary file `.*.tmp`, which no
+method reads.
 
 The logo source text is also stored one time at `logos/<logo_path>.source` in the store.
 The result is the small summary with `body_sha256`, `verify_key`, `out` (the name of the

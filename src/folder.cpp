@@ -88,6 +88,10 @@ FileDescriptor open_start_store(const std::string &path) {
     if (fstat(store.value, &status) != 0) {
         throw StartError{"the store cannot be examined: " + path};
     }
+    // The owner can change each file and the mode. Root can do this in each folder.
+    if (status.st_uid != geteuid() && status.st_uid != 0) {
+        throw StartError{"a different user owns the store: " + path};
+    }
     if ((status.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
         throw StartError{"other users can write to the store: " + path};
     }
@@ -248,6 +252,13 @@ static int32_t open_component(int32_t directory, const std::string &name, int32_
     return opened;
 }
 
+void sync_store_directory(int32_t directory, const std::string &name) {
+    // EINVAL: the file system has no sync of a directory.
+    if (fsync(directory) != 0 && errno != EINVAL) {
+        throw_io("cannot sync the directory of", name);
+    }
+}
+
 FileDescriptor make_store_directory(int32_t folder, const std::string &name) {
     std::vector<std::string> parts;
     if (!split_components(name, parts)) {
@@ -262,6 +273,9 @@ FileDescriptor make_store_directory(int32_t folder, const std::string &name) {
         if (mkdirat(current.value, part.c_str(), 0755) != 0 && errno != EEXIST) {
             throw_io("cannot make the directory", name);
         }
+        // Also for a directory that exists: a process that stopped can have made it with no
+        // sync.
+        sync_store_directory(current.value, name);
         int32_t opened = open_component(current.value, part, O_RDONLY | O_DIRECTORY, 0);
         if (opened < 0) {
             throw_io("cannot open the directory", name);
@@ -303,6 +317,29 @@ std::optional<std::string> read_store_file(int32_t folder, const std::string &na
     }
 }
 
+// Writes all of `bytes` to an open file and syncs it. Returns false with errno on an error.
+static bool write_and_sync(int32_t descriptor, std::string_view bytes) {
+    size_t written = 0;
+    while (written < bytes.size()) {
+        ssize_t count = write(descriptor, bytes.data() + written, bytes.size() - written);
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0) {
+            return false;
+        }
+        written = written + static_cast<size_t>(count);
+    }
+    return fsync(descriptor) == 0;
+}
+
+// Removes the file `name` after an error, and keeps the errno of that error.
+static void remove_failed_file(int32_t directory, const std::string &name) {
+    int32_t error = errno;
+    unlinkat(directory, name.c_str(), 0);
+    errno = error;
+}
+
 void write_new_store_file(int32_t directory, const StoreFile &file) {
     int32_t opened = open_component(directory, file.name, O_WRONLY | O_CREAT | O_EXCL,
                                     static_cast<uint32_t>(0644));
@@ -310,20 +347,9 @@ void write_new_store_file(int32_t directory, const StoreFile &file) {
         throw_io("cannot make the file", file.name);
     }
     FileDescriptor descriptor(opened);
-    size_t written = 0;
-    while (written < file.bytes.size()) {
-        ssize_t count =
-            write(descriptor.value, file.bytes.data() + written, file.bytes.size() - written);
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count <= 0) {
-            throw_io("cannot write the file", file.name);
-        }
-        written = written + static_cast<size_t>(count);
-    }
-    if (fsync(descriptor.value) != 0) {
-        throw_io("cannot sync the file", file.name);
+    if (!write_and_sync(descriptor.value, file.bytes)) {
+        remove_failed_file(directory, file.name);
+        throw_io("cannot write the file", file.name);
     }
 }
 
@@ -332,9 +358,10 @@ void write_store_file_atomically(int32_t directory, const StoreFile &file) {
     unlinkat(directory, temporary.c_str(), 0);
     write_new_store_file(directory, {.name = temporary, .bytes = file.bytes});
     if (renameat(directory, temporary.c_str(), directory, file.name.c_str()) != 0) {
-        unlinkat(directory, temporary.c_str(), 0);
+        remove_failed_file(directory, temporary);
         throw_io("cannot rename the file", temporary);
     }
+    sync_store_directory(directory, file.name);
 }
 
 std::string make_store_temporary_directory(int32_t directory, const std::string &prefix) {
@@ -408,4 +435,6 @@ void rename_store_entry(const StoreEntry &from, const StoreEntry &to) {
     if (renameat(from.directory, from.name.c_str(), to.directory, to.name.c_str()) != 0) {
         throw_io("cannot rename", from.name);
     }
+    sync_store_directory(to.directory, to.name);
+    sync_store_directory(from.directory, from.name);
 }

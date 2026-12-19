@@ -60,8 +60,8 @@ the process, keyed by the exact URL:
 
 The settings file names no folder: each folder is an option. `--feed-input-dir` is the
 folder of the downloaded bodies, which the process reads. `--store-dir` is the
-content-addressed store, which the process writes; it must not be writable by the group
-or other users. `--feed-certificates-dir` is the folder of the pinned certificate
+content-addressed store, which the process writes; its owner must be the user of the
+process or root, and it must not be writable by the group or other users. `--feed-certificates-dir` is the folder of the pinned certificate
 files. Start a keyless `feed` process:
 
 ```sh

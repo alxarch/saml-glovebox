@@ -5,6 +5,9 @@
 // method table of the descriptor signers.
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <csignal>
+#include <cstring>
 #include <doctest/doctest.h>
 #include <filesystem>
 #include <unistd.h>
@@ -14,6 +17,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <vector>
 
@@ -400,6 +404,55 @@ TEST_CASE("the folders of the process") {
         REQUIRE(chmod(root.c_str(), 0777) == 0);
         CHECK_THROWS_AS((void)open_start_store(root), StartError);
         CHECK_THROWS_AS((void)open_start_store(root + "/missing"), StartError);
+    }
+    SUBCASE("a store of a different user is a start error") {
+        // Root owns /usr, and only root can write it.
+        CHECK(open_start_store("/usr").value >= 0);
+        // Only root can give a folder to a different user.
+        if (geteuid() == 0) {
+            std::string root = temporary_directory();
+            REQUIRE(chown(root.c_str(), 65534, 65534) == 0);
+            CHECK_THROWS_AS((void)open_start_store(root), StartError);
+        }
+    }
+    SUBCASE("a write that fails leaves no file in the store") {
+        std::string root = temporary_directory();
+        FileDescriptor store = open_start_store(root);
+        // The limit of the file size stops the write after the first 4 bytes.
+        struct rlimit before = {};
+        REQUIRE(getrlimit(RLIMIT_FSIZE, &before) == 0);
+        struct rlimit small = before;
+        small.rlim_cur = 4;
+        auto *handler = std::signal(SIGXFSZ, SIG_IGN);
+        REQUIRE(setrlimit(RLIMIT_FSIZE, &small) == 0);
+        std::string new_error;
+        std::string atomic_error;
+        try {
+            write_new_store_file(store.value, {.name = "new", .bytes = "more than 4"});
+        } catch (const Refusal &refusal) {
+            new_error = refusal.message;
+        }
+        try {
+            write_store_file_atomically(store.value, {.name = "atomic", .bytes = "more than 4"});
+        } catch (const Refusal &refusal) {
+            atomic_error = refusal.message;
+        }
+        REQUIRE(setrlimit(RLIMIT_FSIZE, &before) == 0);
+        std::signal(SIGXFSZ, handler);
+        // The message has the cause of the write, not of the removal.
+        CHECK(new_error.contains(std::strerror(EFBIG)));
+        CHECK(atomic_error.contains(std::strerror(EFBIG)));
+        CHECK(std::filesystem::is_empty(root));
+    }
+    SUBCASE("a file that exists stays when a new file has its name") {
+        std::string root = temporary_directory();
+        FileDescriptor store = open_start_store(root);
+        write_new_store_file(store.value, {.name = "file", .bytes = "first"});
+        CHECK_THROWS_AS(write_new_store_file(store.value, {.name = "file", .bytes = "second"}),
+                        Refusal);
+        CHECK_EQ(read_store_file(store.value, "file", 100).value_or(""), "first");
+        write_store_file_atomically(store.value, {.name = "file", .bytes = "third"});
+        CHECK_EQ(read_store_file(store.value, "file", 100).value_or(""), "third");
     }
 }
 
