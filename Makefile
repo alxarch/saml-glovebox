@@ -195,9 +195,12 @@ FILC_TRIPLE ?= $(shell cat /etc/filc-triple 2>/dev/null)
 TIDY_TARGET ?= $(if $(FILC_TRIPLE),--target=$(FILC_TRIPLE))
 # The compiler options of clang-tidy.
 TIDY_FLAGS = $(TIDY_TARGET) -nostdinc -nostdinc++ $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)
+# cppcheck defines no macro of the compiler, and src/sandbox.cpp stops with #error if it does
+# not know the architecture. x86_64 on each machine: the result is the same on all of them,
+# and it is the architecture with more code in src/sandbox.cpp.
 CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
   --enable=warning,performance,portability --inline-suppr --suppress=missingIncludeSystem \
-  --error-exitcode=1 --quiet -DSAML_GLOVEBOX_VERSION='"0.0.0"'
+  --error-exitcode=1 --quiet -D__x86_64__ -DSAML_GLOVEBOX_VERSION='"0.0.0"'
 
 # The analyzer and clang-tidy take minutes, and the other two take seconds: these run first.
 # LINT_CACHE is a directory with a record of each file that passed the analyzer and clang-tidy

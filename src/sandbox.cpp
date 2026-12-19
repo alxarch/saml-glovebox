@@ -72,33 +72,45 @@ static void permit(std::vector<sock_filter> &filter, int64_t number) {
     filter.push_back(answer(FILTER_ALLOW));
 }
 
-// Permits a system call only if no bit of `mask` is in its argument `index`.
-static void permit_without_bits(std::vector<sock_filter> &filter, int64_t number, uint32_t index,
-                                uint32_t mask) {
-    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 0, 4, static_cast<uint32_t>(number)));
-    filter.push_back(load(argument_offset(index)));
-    filter.push_back(instruction(BPF_JMP | BPF_JSET | BPF_K, 0, 1, mask));
+// A rule for one argument of a system call. The function that takes the rule tells how it
+// compares the argument with `value`.
+struct ArgumentRule {
+    // The number of the system call.
+    int64_t number = 0;
+    // The position of the argument. The first argument is 0.
+    uint32_t index = 0;
+    uint32_t value = 0;
+};
+
+// Permits a system call only if no bit of `rule.value` is in its argument
+// `rule.index`.
+static void permit_without_bits(std::vector<sock_filter> &filter, const ArgumentRule &rule) {
+    filter.push_back(
+        instruction(BPF_JMP | BPF_JEQ | BPF_K, 0, 4, static_cast<uint32_t>(rule.number)));
+    filter.push_back(load(argument_offset(rule.index)));
+    filter.push_back(instruction(BPF_JMP | BPF_JSET | BPF_K, 0, 1, rule.value));
     filter.push_back(answer(FILTER_STOP));
     filter.push_back(answer(FILTER_ALLOW));
 }
 
-// Permits a system call only if each bit of `mask` is in its argument `index`.
-static void permit_with_bits(std::vector<sock_filter> &filter, int64_t number, uint32_t index,
-                             uint32_t mask) {
-    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 0, 5, static_cast<uint32_t>(number)));
-    filter.push_back(load(argument_offset(index)));
-    filter.push_back(instruction(BPF_ALU | BPF_AND | BPF_K, 0, 0, mask));
-    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 1, 0, mask));
+// Permits a system call only if each bit of `rule.value` is in its argument
+// `rule.index`.
+static void permit_with_bits(std::vector<sock_filter> &filter, const ArgumentRule &rule) {
+    filter.push_back(
+        instruction(BPF_JMP | BPF_JEQ | BPF_K, 0, 5, static_cast<uint32_t>(rule.number)));
+    filter.push_back(load(argument_offset(rule.index)));
+    filter.push_back(instruction(BPF_ALU | BPF_AND | BPF_K, 0, 0, rule.value));
+    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 1, 0, rule.value));
     filter.push_back(answer(FILTER_STOP));
     filter.push_back(answer(FILTER_ALLOW));
 }
 
-// Permits a system call only if its argument `index` is `value`.
-static void permit_with_value(std::vector<sock_filter> &filter, int64_t number, uint32_t index,
-                              uint32_t value) {
-    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 0, 4, static_cast<uint32_t>(number)));
-    filter.push_back(load(argument_offset(index)));
-    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 1, 0, value));
+// Permits a system call only if its argument `rule.index` is `rule.value`.
+static void permit_with_value(std::vector<sock_filter> &filter, const ArgumentRule &rule) {
+    filter.push_back(
+        instruction(BPF_JMP | BPF_JEQ | BPF_K, 0, 4, static_cast<uint32_t>(rule.number)));
+    filter.push_back(load(argument_offset(rule.index)));
+    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 1, 0, rule.value));
     filter.push_back(answer(FILTER_STOP));
     filter.push_back(answer(FILTER_ALLOW));
 }
@@ -456,18 +468,18 @@ static void install_filter(Mode mode, FilterStage stage) {
         }
         // The C library asks one time if stdout is a terminal, at the first line that the
         // check and self-test commands print.
-        permit_with_value(filter, SYS_ioctl, 1, TIOCGWINSZ);
+        permit_with_value(filter, {.number = SYS_ioctl, .index = 1, .value = TIOCGWINSZ});
     }
     // A new thread, and not a new process.
-    permit_with_bits(filter, SYS_clone, 0, CLONE_VM | CLONE_THREAD);
+    permit_with_bits(filter, {.number = SYS_clone, .index = 0, .value = CLONE_VM | CLONE_THREAD});
     // No memory that can run as code.
-    permit_without_bits(filter, SYS_mmap, 2, PROT_EXEC);
-    permit_without_bits(filter, SYS_mprotect, 2, PROT_EXEC);
+    permit_without_bits(filter, {.number = SYS_mmap, .index = 2, .value = PROT_EXEC});
+    permit_without_bits(filter, {.number = SYS_mprotect, .index = 2, .value = PROT_EXEC});
     // An open for reading. The process opens most files with openat2, which the filter
     // cannot examine. A mode with no store has no call that writes to such a file.
-    permit_without_bits(filter, SYS_openat, 2, OPEN_WRITE_FLAGS);
+    permit_without_bits(filter, {.number = SYS_openat, .index = 2, .value = OPEN_WRITE_FLAGS});
 #ifdef SYS_open
-    permit_without_bits(filter, SYS_open, 1, OPEN_WRITE_FLAGS);
+    permit_without_bits(filter, {.number = SYS_open, .index = 1, .value = OPEN_WRITE_FLAGS});
 #endif
 
     if (has_store(mode)) {
