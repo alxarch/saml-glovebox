@@ -65,15 +65,16 @@ static int32_t serve(Mode mode) {
     rpc::load_schema();
     // The start is done: the descriptor, the keys, the settings and the schema are read.
     // From here the process reads lines that an attacker can write.
-    if (process_state().settings.sandbox) {
+    const SandboxLevel sandbox = process_state().settings.sandbox;
+    if (sandbox == SandboxLevel::FULL) {
         const ProcessState &state = process_state();
-        // The files first: the filter refuses the system calls of Landlock. The process
-        // goes on with no file restriction on a kernel with no Landlock, and
-        // process.describe says so.
-        (void)restrict_files({
+        // The files first: the filter refuses the system calls of Landlock.
+        restrict_files({
             .read = {state.metadata_directory.value, state.feed_input_directory.value},
             .write = {state.store_directory.value},
         });
+    }
+    if (sandbox != SandboxLevel::OFF) {
         restrict_system_calls(mode);
     }
     log_start(metadata_trust_text(process_state().settings.metadata_trust),
@@ -167,21 +168,22 @@ static std::string check_text(Mode mode) {
 
 // Starts a role mode and does its action. Only the modes with a private key protect the
 // memory of the process.
-static int32_t run_mode(Mode mode, const Settings &settings, ModeAction action) {
+static int32_t run_mode(Mode mode, const StartOptions &options, ModeAction action) {
     if (mode != Mode::PEERS && mode != Mode::FEED) {
         protect_memory();
     }
-    // Before the libraries start and before a key file is read. serve() adds the
-    // restrictions of the requests.
-    if (settings.sandbox) {
+    // The restrictions of the start, from the command line alone: before the process
+    // opens the settings file, starts the libraries, or reads the descriptor or a key
+    // file. serve() adds the restrictions of the requests.
+    if (options.sandbox == SandboxLevel::FULL) {
+        restrict_start_files(options, mode);
+    }
+    if (options.sandbox != SandboxLevel::OFF) {
         restrict_system_calls_of_start(mode);
     }
+    const Settings settings = read_settings(mode, options);
     start_libraries();
-    if (settings.sandbox) {
-        start_process_with_file_restriction(settings, mode);
-    } else {
-        start_process(settings, mode);
-    }
+    start_process(settings, mode);
     switch (action) {
     case ModeAction::SERVE:
         return serve(mode);
@@ -225,7 +227,7 @@ static int32_t run(const std::vector<std::string> &arguments) {
     case CommandName::PUBLISH_CHECK:
     case CommandName::PUBLISH_SELF_TEST: {
         const ModeRun &mode = std::get<ModeRun>(command);
-        return run_mode(mode.mode, mode.settings, mode.action);
+        return run_mode(mode.mode, mode.options, mode.action);
     }
     case CommandName::SP_SIGN_METADATA:
     case CommandName::IDP_SIGN_METADATA:

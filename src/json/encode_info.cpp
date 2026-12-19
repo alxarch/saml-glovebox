@@ -174,6 +174,14 @@ static yyjson_mut_val *feed_sources_value(yyjson_mut_doc *doc,
         put_text(doc, object, "url", source.url);
         put_text(doc, object, "mode", source.mode);
         put_texts(doc, object, "certificate_sha256", source.certificate_sha256);
+        yyjson_mut_val *certificates = yyjson_mut_arr(doc);
+        for (const FeedCertificateInfo &certificate : source.certificates) {
+            yyjson_mut_val *item = yyjson_mut_obj(doc);
+            put_text(doc, item, "sha256", certificate.sha256);
+            put_text(doc, item, "not_after", certificate.not_after);
+            yyjson_mut_arr_append(certificates, item);
+        }
+        put_value(doc, object, "certificates", certificates);
         put_bool(doc, object, "require_valid_until", source.require_valid_until);
         yyjson_mut_arr_append(array, object);
     }

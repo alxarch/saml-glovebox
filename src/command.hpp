@@ -77,7 +77,9 @@ struct ModeRun {
     CommandName name = CommandName::SP_JSONRPC;
     Mode mode = Mode::SP;
     ModeAction action = ModeAction::SERVE;
-    Settings settings;
+    // The options of the command line. The settings file is not read yet: the process
+    // reads it after it has restricted itself (read_settings).
+    StartOptions options;
 };
 
 // saml-glovebox MODE sign-metadata: signs the local descriptor with the mode key and writes

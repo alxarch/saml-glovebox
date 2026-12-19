@@ -37,12 +37,16 @@ caller.
   `publish` modes write only fixed content-addressed paths in a store folder that they
   open at start. The process creates the default metadata directory if it is missing.
 - **Restricts itself.** A process of a mode puts a seccomp filter on itself before it
-  reads a key file: the kernel then stops it at a call for a socket, a new process or a
-  new program. Before the first request a second filter leaves only the system calls
-  that the requests of its mode need. Where the kernel has Landlock, the process can
-  also open only the files that its settings name while it reads its keys, and after
-  that only the files beneath the folders of its mode. This is the default
-  (`process.sandbox`), and `process.describe` reports the two. It limits what the
+  reads its settings file, its descriptor or a key file: the kernel then stops it at a
+  call for a socket, a new process or a new program. Before the first request a second
+  filter leaves only the system calls that the requests of its mode need. With
+  Landlock, the process can also open only the files that its command line
+  names, from before it reads the settings file, and after the start only the files
+  beneath the folders of its mode. A settings file names no path, so the command line
+  states each file that the process reads. This is the default (`--sandbox full`), and it
+  fails closed: on a kernel with no Landlock the process does not start, and the
+  operator gives `--sandbox syscalls` for the filters only. `process.describe` reports
+  the two. It limits what the
   compiled code can do. It is not a full boundary against a defect of the Fil-C runtime:
   the first thread of the runtime has no filter
   ([SPECIFICATION.md](SPECIFICATION.md), section 4.7).
@@ -102,9 +106,9 @@ For the `sp` and `idp` modes, the process starts with the descriptor of its enti
 private keys of the certificates in it, from a key directory (`--active-keys`, and
 `--retired-keys` for keys that only decrypt). Each key file is named
 `spki-sha256-<SHA-256 of its public key>.pem`. It refuses to start if a key and the
-descriptor do not agree. Each setting is an option, and `--settings FILE` can give the same
-settings as JSON ([settings.schema.json](settings.schema.json)); the file names its mode,
-as in `{"mode": "sp"}`. The `peers`, `feed`
+descriptor do not agree. Each setting is an option, and `--settings FILE` can give the settings
+that are not a path as JSON ([settings.schema.json](settings.schema.json)); the file names
+its mode, as in `{"mode": "sp"}`, and each path of a file or a folder is only an option. The `peers`, `feed`
 and `publish` modes take only the settings of their own column and no descriptor: a
 setting of another mode stops the start.
 

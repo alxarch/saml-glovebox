@@ -3,10 +3,12 @@
 SPECIFICATION.md, sections 4.1, 5, 13.3, 13.4.3, 13.5.1 and 13.5.2.
 """
 
+import base64
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -73,10 +75,24 @@ def certificate_path(name):
     return key(name).path.replace(".key", ".crt")
 
 
+def fingerprint(name):
+    """The SHA-256 fingerprint of the certificate of a key: 64 hexadecimal digits."""
+    return hashlib.sha256(base64.b64decode(key(name).certificate)).hexdigest()
+
+
+def pinned(name, path=None, sha256=None):
+    """One pinned certificate of a feed source: the certificate of the key `name`. The
+    file is in the folder of the keys of the tests, which is the certificate folder."""
+    return {
+        "sha256": sha256 or fingerprint(name),
+        "path": path or os.path.basename(certificate_path(name)),
+    }
+
+
 def signature_source(require_valid_until=True):
     return {
         "mode": "signature",
-        "certificates": [certificate_path("feed-signer")],
+        "certificates": [pinned("feed-signer")],
         "require_valid_until": require_valid_until,
     }
 
@@ -96,13 +112,14 @@ class Workspace:
         os.makedirs(self.cas)
         self.publisher = key("publisher")
         self.sources = {FEED: signature_source()}
+        # The folder of the pinned certificate files: the folder of the keys of the tests.
+        self.certificates = DIRECTORY
 
     def settings(self, name="feed-settings.json", **members):
         """The settings file of the feed mode with the feed sources of the workspace."""
         value = {
             "mode": "feed",
-            "feed": {"sources": self.sources, "input_dir": self.input},
-            "store": {"dir": self.cas},
+            "feed": {"sources": self.sources},
             **members,
         }
         path = os.path.join(self.root, name)
@@ -110,8 +127,21 @@ class Workspace:
             json.dump(value, file)
         return path
 
+    def feed_options(self):
+        """The options of the feed mode: the settings file names no path."""
+        return [
+            "--settings",
+            self.settings(),
+            "--feed-input-dir",
+            self.input,
+            "--store-dir",
+            self.cas,
+            "--feed-certificates-dir",
+            self.certificates,
+        ]
+
     def feed_command(self, *options):
-        return ["feed", "jsonrpc", "--settings", self.settings(), *options]
+        return ["feed", "jsonrpc", *self.feed_options(), *options]
 
     def publish_command(self, publisher=None, *options):
         publisher = publisher or self.publisher
@@ -341,7 +371,7 @@ class MetadataFolderTest(unittest.TestCase):
         workspace = Workspace()
         folder = f"saml-glovebox-{os.getuid()}"
         for arguments in [
-            ["feed", "check", "--settings", workspace.settings()],
+            ["feed", "check", *workspace.feed_options()],
             ["publish", "check", *workspace.publish_command()[2:]],
         ]:
             with self.subTest(mode=arguments[0]):
@@ -375,7 +405,15 @@ class FeedModeTest(unittest.TestCase):
         self.assertEqual(len(info["sources"]), 2)
         by_url = {source["url"]: source for source in info["sources"]}
         self.assertEqual(by_url[FEED]["mode"], "signature")
-        self.assertEqual(len(by_url[FEED]["certificate_sha256"]), 1)
+        self.assertEqual(
+            by_url[FEED]["certificate_sha256"], [fingerprint("feed-signer")]
+        )
+        # The end date of each pinned certificate is with its fingerprint: the process
+        # does not check it, and a host can alert on it.
+        (pin,) = by_url[FEED]["certificates"]
+        self.assertEqual(pin["sha256"], fingerprint("feed-signer"))
+        self.assertRegex(pin["not_after"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(by_url[OTHER]["certificates"], [])
         self.assertTrue(text.startswith("-----BEGIN CERTIFICATE-----"))
         self.assertEqual(by_url[OTHER]["mode"], "configured")
         self.assertEqual(by_url[OTHER]["certificate_sha256"], [])
@@ -418,7 +456,7 @@ class FeedModeTest(unittest.TestCase):
 
     def test_check_and_its_refusals(self):
         workspace = Workspace()
-        code, output, error = run("feed", "check", "--settings", workspace.settings())
+        code, output, error = run("feed", "check", *workspace.feed_options())
         self.assertEqual(code, 0, error)
         self.assertIn("feed sources", output)
         for options, path in [
@@ -432,7 +470,7 @@ class FeedModeTest(unittest.TestCase):
         ]:
             with self.subTest(path=path):
                 code, output, error = run(
-                    "feed", "check", "--settings", workspace.settings(), *options
+                    "feed", "check", *workspace.feed_options(), *options
                 )
                 self.assertEqual((code, output), (2, ""))
                 self.assertIn(f"the setting {path} is not for the feed mode", error)
@@ -450,29 +488,243 @@ class FeedModeTest(unittest.TestCase):
         # A store that other users can write is a start error.
         os.chmod(workspace.cas, 0o777)
         try:
-            code, output, error = run(
-                "feed", "check", "--settings", workspace.settings()
-            )
+            code, output, error = run("feed", "check", *workspace.feed_options())
         finally:
             os.chmod(workspace.cas, 0o755)
         self.assertEqual((code, output), (2, ""))
         self.assertIn("store", error)
 
-    def test_a_certificate_file_of_a_source_is_read_at_start(self):
-        workspace = Workspace()
+    def check_pins(self, workspace, *certificates):
+        """`feed check` with the pinned certificates of the source FEED."""
         workspace.sources[FEED] = {
             **signature_source(),
-            "certificates": [os.path.join(workspace.root, "missing.pem")],
+            "certificates": list(certificates),
         }
-        code, output, error = run("feed", "check", "--settings", workspace.settings())
+        return run("feed", "check", *workspace.feed_options())
+
+    def certificates_folder(self, workspace):
+        """A certificate folder of the workspace with the file signer.pem."""
+        workspace.certificates = os.path.join(workspace.root, "certificates")
+        os.makedirs(workspace.certificates)
+        shutil.copy(
+            certificate_path("feed-signer"),
+            os.path.join(workspace.certificates, "signer.pem"),
+        )
+
+    def test_a_pinned_certificate_has_a_fingerprint_and_a_file(self):
+        """The two forms of a fingerprint in each case, and a path that is relative to
+        the certificate folder or absolute and beneath it."""
+        workspace = Workspace()
+        self.certificates_folder(workspace)
+        digits = fingerprint("feed-signer")
+        pairs = ":".join(digits[i : i + 2] for i in range(0, 64, 2))
+        absolute = os.path.join(workspace.certificates, "signer.pem")
+        for sha256, path in [
+            (digits, "signer.pem"),
+            (digits.upper(), "signer.pem"),
+            (pairs, "signer.pem"),
+            (pairs.upper(), "./signer.pem"),
+            (digits, absolute),
+        ]:
+            with self.subTest(sha256=sha256, path=path):
+                code, output, error = self.check_pins(
+                    workspace, {"sha256": sha256, "path": path}
+                )
+                self.assertEqual(code, 0, error)
+
+    def test_a_fingerprint_of_another_form_refuses_the_start(self):
+        workspace = Workspace()
+        self.certificates_folder(workspace)
+        digits = fingerprint("feed-signer")
+        sha1 = hashlib.sha1(base64.b64decode(key("feed-signer").certificate))
+        for name, sha256 in [
+            ("SHA-1", sha1.hexdigest()),
+            ("SHA-1 with colons", ":".join(f"{byte:02X}" for byte in sha1.digest())),
+            ("63 digits", digits[:63]),
+            ("65 digits", digits + "0"),
+            ("not hexadecimal", "g" + digits[1:]),
+            ("a prefix", "sha256:" + digits),
+            ("spaces", " ".join(digits[i : i + 2] for i in range(0, 64, 2))),
+            ("a colon at the end", digits + ":"),
+            ("colons at some pairs", digits[:2] + ":" + digits[2:]),
+            ("empty", ""),
+        ]:
+            with self.subTest(name=name):
+                code, output, error = self.check_pins(
+                    workspace, {"sha256": sha256, "path": "signer.pem"}
+                )
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn(
+                    "64 hexadecimal digits, or 32 pairs of digits with a colon", error
+                )
+                self.assertIn("A SHA-1 fingerprint is not accepted", error)
+
+    def test_a_pinned_certificate_of_another_shape_refuses_the_start(self):
+        workspace = Workspace()
+        self.certificates_folder(workspace)
+        digits = fingerprint("feed-signer")
+        for name, certificate in [
+            ("a path alone, the form before", "signer.pem"),
+            ("no path", {"sha256": digits}),
+            ("no fingerprint", {"path": "signer.pem"}),
+            ("an empty path", {"sha256": digits, "path": ""}),
+            ("a number", {"sha256": 5, "path": "signer.pem"}),
+            ("one more member", {"sha256": digits, "path": "signer.pem", "use": "x"}),
+        ]:
+            with self.subTest(name=name):
+                code, output, error = self.check_pins(workspace, certificate)
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn("certificates", error)
+
+    def test_a_different_certificate_in_the_file_refuses_the_start(self):
+        """The fingerprint states the certificate: a file with another certificate does
+        not replace it."""
+        workspace = Workspace()
+        self.certificates_folder(workspace)
+        shutil.copy(
+            certificate_path("publisher"),
+            os.path.join(workspace.certificates, "signer.pem"),
+        )
+        code, output, error = self.check_pins(
+            workspace, pinned("feed-signer", "signer.pem")
+        )
         self.assertEqual((code, output), (2, ""))
-        # A certificate path is relative to the settings file.
-        with open(certificate_path("feed-signer"), "rb") as source:
-            with open(os.path.join(workspace.root, "signer.pem"), "wb") as target:
-                target.write(source.read())
-        workspace.sources[FEED] = {**signature_source(), "certificates": ["signer.pem"]}
-        code, output, error = run("feed", "check", "--settings", workspace.settings())
+        self.assertIn("a different SHA-256 fingerprint", error)
+        self.assertIn(fingerprint("publisher"), error)
+        self.assertIn(fingerprint("feed-signer"), error)
+
+    def test_an_absent_certificate_file_refuses_the_start(self):
+        workspace = Workspace()
+        self.certificates_folder(workspace)
+        code, output, error = self.check_pins(
+            workspace, pinned("feed-signer", "missing.pem")
+        )
+        self.assertEqual((code, output), (2, ""))
+        self.assertIn(
+            "missing.pem of the feed source " + FEED + " does not exist", error
+        )
+        with open(os.path.join(workspace.certificates, "empty.pem"), "w"):
+            pass
+        code, output, error = self.check_pins(
+            workspace, pinned("feed-signer", "empty.pem")
+        )
+        self.assertEqual((code, output), (2, ""))
+        self.assertIn("is not one PEM certificate", error)
+
+    def test_a_certificate_file_outside_the_folder_refuses_the_start(self):
+        """The file is beneath the folder of --feed-certificates-dir after the symbolic
+        links: an absolute path, a path with `..` and a link that leave the folder
+        refuse the start, also with the correct fingerprint."""
+        workspace = Workspace()
+        self.certificates_folder(workspace)
+        outside = os.path.join(workspace.root, "outside.pem")
+        shutil.copy(certificate_path("feed-signer"), outside)
+        os.symlink(outside, os.path.join(workspace.certificates, "link.pem"))
+        os.symlink("signer.pem", os.path.join(workspace.certificates, "inside.pem"))
+        for path in [outside, "../outside.pem", "link.pem", "sub/../../outside.pem"]:
+            with self.subTest(path=path):
+                code, output, error = self.check_pins(
+                    workspace, pinned("feed-signer", path)
+                )
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn(
+                    "is not beneath the folder of --feed-certificates-dir", error
+                )
+        # A link that stays in the folder is the file of its target.
+        code, output, error = self.check_pins(
+            workspace, pinned("feed-signer", "inside.pem")
+        )
         self.assertEqual(code, 0, error)
+
+    def test_the_certificate_folder_is_necessary_for_a_pinned_certificate(self):
+        workspace = Workspace()
+        options = workspace.feed_options()
+        index = options.index("--feed-certificates-dir")
+        del options[index : index + 2]
+        code, output, error = run("feed", "check", *options)
+        self.assertEqual((code, output), (2, ""))
+        self.assertIn("--feed-certificates-dir is necessary", error)
+        # A source of the mode configured pins no certificate.
+        workspace.sources = {FEED: configured_source()}
+        options = workspace.feed_options()
+        del options[index : index + 2]
+        code, output, error = run("feed", "check", *options)
+        self.assertEqual(code, 0, error)
+        # A folder that does not exist is a start error.
+        workspace.sources = {FEED: signature_source()}
+        workspace.certificates = os.path.join(workspace.root, "no-such-folder")
+        code, output, error = run("feed", "check", *workspace.feed_options())
+        self.assertEqual((code, output), (2, ""))
+
+    def test_the_validity_of_a_pinned_certificate_is_not_checked(self):
+        """The operator pins the certificate: its dates do not refuse the start, and
+        process.describe gives its end date."""
+        workspace = Workspace()
+        self.certificates_folder(workspace)
+        old = os.path.join(workspace.certificates, "old.pem")
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-nodes",
+                "-subj",
+                "/CN=old",
+                "-keyout",
+                os.path.join(workspace.root, "old.key"),
+                "-out",
+                old,
+                "-not_before",
+                "20200101000000Z",
+                "-not_after",
+                "20210101000000Z",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        with open(old) as file:
+            body = "".join(file.read().splitlines()[1:-1])
+        digits = hashlib.sha256(base64.b64decode(body)).hexdigest()
+        workspace.sources[FEED] = {
+            **signature_source(),
+            "certificates": [{"sha256": digits, "path": "old.pem"}],
+        }
+        code, responses, log = rpc(
+            workspace.feed_command(), [request("process.describe", None)]
+        )
+        self.assertEqual(code, 0, log)
+        (source,) = [s for s in responses[0]["result"]["sources"] if s["url"] == FEED]
+        self.assertEqual(
+            source["certificates"],
+            [{"sha256": digits, "not_after": "2021-01-01T00:00:00Z"}],
+        )
+
+    def test_the_settings_file_names_no_folder(self):
+        """feed.input_dir, feed.certificates_dir and store.dir are only options."""
+        workspace = Workspace()
+        for members, option in [
+            (
+                {"feed": {"sources": workspace.sources, "input_dir": workspace.input}},
+                "--feed-input-dir",
+            ),
+            (
+                {"feed": {"sources": workspace.sources, "certificates_dir": DIRECTORY}},
+                "--feed-certificates-dir",
+            ),
+            ({"store": {"dir": workspace.cas}}, "--store-dir"),
+            ({"sandbox": "off"}, "--sandbox"),
+        ]:
+            with self.subTest(option=option):
+                path = workspace.settings("with-path.json", **members)
+                options = workspace.feed_options()
+                options[options.index("--settings") + 1] = path
+                code, output, error = run("feed", "check", *options)
+                self.assertEqual((code, output), (2, ""))
+                self.assertIn("is only a command line option: " + option, error)
 
     def test_help_has_only_the_settings_of_the_mode(self):
         help_options(

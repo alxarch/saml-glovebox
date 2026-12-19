@@ -15,10 +15,13 @@ failed. The exit status is 0 only if each module passed.
     python3 -I test/run_tests.py test_protocol.py test_start.py
 """
 
+import ctypes
 import os
+import shlex
 import re
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
@@ -64,6 +67,51 @@ GROUPS = {
 }
 
 
+# The number of the system call landlock_create_ruleset, on each architecture.
+LANDLOCK_CREATE_RULESET = 444
+
+# A program in front of the executable for a kernel with no Landlock. The default
+# `--sandbox full` does not start there, so it gives `--sandbox syscalls` to each command
+# of a mode that does not name the option itself. EXECUTABLE is the path of the executable.
+WITHOUT_LANDLOCK = """#!/bin/sh
+real=EXECUTABLE
+case "$2" in
+jsonrpc | check | self-test) ;;
+*) exec "$real" "$@" ;;
+esac
+for argument in "$@"; do
+    case "$argument" in
+    --sandbox | --help) exec "$real" "$@" ;;
+    esac
+done
+mode="$1"
+command="$2"
+shift 2
+exec "$real" "$mode" "$command" --sandbox syscalls "$@"
+"""
+
+
+def landlock_is_on() -> bool:
+    """True if the kernel has Landlock: the system call gives the version of it."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    return libc.syscall(LANDLOCK_CREATE_RULESET, None, 0, 1) >= 1
+
+
+def use_executable_without_landlock(directory: str) -> None:
+    """On a kernel with no Landlock, puts WITHOUT_LANDLOCK in `directory` and names it in
+    SAML_GLOVEBOX. SAML_GLOVEBOX_REAL then names the executable."""
+    executable = os.environ.get("SAML_GLOVEBOX", "")
+    if not executable or landlock_is_on() or "SAML_GLOVEBOX_REAL" in os.environ:
+        return
+    path = os.path.join(directory, "saml-glovebox-without-landlock")
+    with open(path, "w") as file:
+        # The path is in the program: a test can start it with an empty environment.
+        file.write(WITHOUT_LANDLOCK.replace("EXECUTABLE", shlex.quote(executable)))
+    os.chmod(path, 0o755)
+    os.environ["SAML_GLOVEBOX_REAL"] = executable
+    os.environ["SAML_GLOVEBOX"] = path
+
+
 def run_module(module: str) -> tuple[str, int, str]:
     """Runs one test module. Returns its name, its exit status and its output."""
     process = subprocess.run(
@@ -107,10 +155,13 @@ def main() -> None:
     timed = [name for name in modules if name in TIMED]
 
     results = []
-    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
-        results.extend(pool.map(run_module, parallel))
-    for module in timed:
-        results.append(run_module(module))
+    with tempfile.TemporaryDirectory(prefix="saml-glovebox-tests-") as directory:
+        os.chmod(directory, 0o755)
+        use_executable_without_landlock(directory)
+        with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+            results.extend(pool.map(run_module, parallel))
+        for module in timed:
+            results.append(run_module(module))
 
     total = 0
     failed = []

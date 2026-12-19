@@ -96,31 +96,47 @@ The process cannot limit its own memory. Fil-C reserves about 1.25 GB of address
 space at start, and `RLIMIT_AS` and `RLIMIT_DATA` do not work with the Fil-C
 runtime.
 
-The process restricts its own system calls before it reads the descriptor and the key
-files, and again with a smaller list before the first request
-(`process.sandbox`, default `true`; `SPECIFICATION.md`, section 4.7). It has no
+The process restricts its own system calls before it reads the settings file, the
+descriptor and the key files, and again with a smaller list before the first request
+(`--sandbox`, default `full`; `SPECIFICATION.md`, section 4.7). It has no
 socket call, cannot start a process or a program, and in the `sp`, `idp` and `peers`
-modes writes only to stdout and stderr. Where the kernel has Landlock, the process
-can open only the files that its settings name before it reads a private key, and
-after the start only the files beneath its metadata directory, its input folder and
-its store. `process.describe` reports the two in `sandbox.system_calls` and
+modes writes only to stdout and stderr. With Landlock, the process
+can open only the files and the folders that its command line names, from before it
+reads the settings file, and after the start only the files beneath its metadata
+directory, its input folder and its store. The settings file names no path, and a
+certificate file of the descriptor is beneath the directory of the descriptor, so the
+command line states each file that the process reads. `process.describe` reports the two in `sandbox.system_calls` and
 `sandbox.files`.
 
-- Read `sandbox.files` after the start. `false` is a kernel with no Landlock: the
-  process can then read each file that its user can read. Run it as a user that can
-  read only its descriptor, keys and metadata, or give it a mount namespace or a
-  container with only those files. Stop the process if your deployment needs the
-  restriction.
+- `--sandbox` has three values: `full` (the filters and Landlock), `syscalls` (the
+  filters only) and `off`. The process fails closed: it does not start if the kernel
+  does not give a restriction of the value, and it never goes on with less.
+- The default `full` needs a kernel with Landlock (Linux 5.13; 5.19 for the `feed` and
+  `publish` modes). On a kernel with no Landlock the process does not start, and the
+  message names `--sandbox syscalls`. Give that option there. The process can then read
+  each file that its user can read: run it as a user that can read only its descriptor,
+  keys and metadata, or give it a mount namespace or a container with only those files.
+- `sandbox.files` of `process.describe` is `true` with `full` and `false` with the
+  other values. Stop the process if your deployment needs the restriction.
 - A supervisor that puts its own seccomp filter on the process must permit the
-  Landlock system calls, or the process starts with no file restriction. The default
+  Landlock system calls, or the process does not start with `full`. The default
   profile of Docker permits them.
 - The restrictions limit the compiled code. They are not a full boundary against a
   defect of the Fil-C runtime, because the first thread of the runtime has none. A
   container or a namespace of the deployment is still a good addition.
-- A process does not start if the kernel refuses the filter. Set
-  `process.sandbox=false` only where seccomp is not available, and record the reason.
+- A process does not start if the kernel refuses the filter. Give
+  `--sandbox off` only where seccomp is not available, and record the reason.
+  It is only an option: a settings file cannot turn the restrictions off.
 - A supervisor that puts its own seccomp filter on the process must permit `prctl`
   at the start.
+- The x86_64 executable cannot restrict itself under Rosetta, for example in a
+  `linux/amd64` container on a Mac with Apple silicon. Rosetta refuses the seccomp
+  filter (`prctl` gives `EINVAL`) and has no Landlock system calls (`ENOSYS`), also
+  where the kernel of the virtual machine has the two. The process then does not
+  start, and the message names seccomp. On Apple silicon, use the arm64 executable:
+  it runs with no translation and has the restrictions. Give
+  `--sandbox off` under Rosetta only for development, and never for a
+  deployment.
 
 Give each process an outside memory limit:
 
@@ -166,7 +182,8 @@ Use these offline subcommands at deployment and in health checks:
 saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-trust source
 saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-trust source
 saml-glovebox peers check --metadata-trust source
-saml-glovebox feed check --settings feed.json
+saml-glovebox feed check --settings feed.json --feed-input-dir /var/lib/mdx/downloads \
+    --store-dir /var/lib/mdx/cas --feed-certificates-dir /etc/mdx/feed-certificates
 saml-glovebox publish check --publisher-key publisher.key --publisher-certificate publisher.crt \
     --store-dir /var/lib/mdx/cas --publish-max-validity-seconds 345600
 ```

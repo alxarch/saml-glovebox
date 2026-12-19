@@ -25,6 +25,20 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
   notation, `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`, and not the local name
   `Assertion`. The value `query`, for the signature of a redirect query string, does not
   change.
+- A settings file names no path. Each path of a file or a folder is only a command line
+  option: `--descriptor`, `--active-keys`, `--retired-keys`, `--metadata-dir`,
+  `--metadata-trust-certificate`, `--feed-input-dir`, `--store-dir`, `--publisher-key` and
+  `--publisher-certificate`. `--sandbox` is only an option too. A settings file
+  with one of them is refused. The process restricts itself to the files of its command
+  line before it reads the settings file.
+- A pinned certificate of `feed.sources` is `{"sha256": FINGERPRINT, "path": FILE}` and
+  not a path alone. The file is beneath the folder of the new option
+  `--feed-certificates-dir`, and the start refuses a file with a different certificate.
+- A certificate file of a descriptor (`"source": "file"`) must be beneath the directory
+  of the descriptor.
+- The option `--sandbox full|syscalls|off` gives the restrictions that a process puts on
+  itself. The default `full` needs a kernel with Landlock, and the process does not start
+  without it: give `--sandbox syscalls` on a kernel with no Landlock.
 
 ### Features
 

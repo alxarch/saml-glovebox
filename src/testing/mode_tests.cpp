@@ -3,7 +3,11 @@
 // the column of each mode in the table of the settings, the help of each mode, the folders
 // of the process (folder.hpp), the feed sources of the settings file and the signature
 // method table of the descriptor signers.
+#include <algorithm>
+#include <cctype>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <unistd.h>
 
 #include <fcntl.h>
 #include <optional>
@@ -17,6 +21,7 @@
 #include "../build.hpp"
 #include "../command.hpp"
 #include "../embedded.hpp"
+#include "../files.hpp"
 #include "../folder.hpp"
 #include "../json/request.hpp"
 #include "../json/yy.hpp"
@@ -212,9 +217,8 @@ TEST_CASE("the column of each mode in the table of the settings") {
             }
             const std::string &path = definition.path;
             INFO("setting: " << path);
-            CHECK((path == "profile" || path == "process.max_requests" ||
-                   path == "process.sandbox" || path.starts_with("limits.") ||
-                   path.starts_with("metadata.")));
+            CHECK((path == "profile" || path == "process.max_requests" || path == "sandbox" ||
+                   path.starts_with("limits.") || path.starts_with("metadata.")));
         }
     }
 }
@@ -400,35 +404,63 @@ TEST_CASE("the folders of the process") {
 
 TEST_CASE("the feed sources of the settings file") {
     std::string root = temporary_directory();
-    write_file(root + "/federation.pem", "not read by the parser");
     std::string input = root + "/in";
     std::string store = root + "/cas";
+    const std::string digits(64, 'a');
     // The settings of the feed mode, with `sources` as the value of feed.sources.
     auto settings_file = [&](const std::string &sources) {
         std::string path = root + "/settings.json";
-        write_file(path, "{\"mode\": \"feed\", \"feed\": {\"sources\": " + sources +
-                             ", \"input_dir\": \"" + input + "\"}, \"store\": {\"dir\": \"" +
-                             store + "\"}}");
+        write_file(path, "{\"mode\": \"feed\", \"feed\": {\"sources\": " + sources + "}}");
         return path;
     };
+    // The options of the feed mode: the file names no folder.
+    auto options_with = [&](const std::string &sources) {
+        return std::vector<std::string>{"--settings",
+                                        settings_file(sources),
+                                        "--feed-input-dir",
+                                        input,
+                                        "--store-dir",
+                                        store,
+                                        "--feed-certificates-dir",
+                                        root};
+    };
     SUBCASE("a signature source and a configured source") {
-        std::string path = settings_file(
-            "{\"https://feed.example/md.xml\": {\"mode\": \"signature\", \"certificates\": "
-            "[\"federation.pem\"], \"require_valid_until\": true}, \"file:///srv/md.xml\": "
-            "{\"mode\": \"configured\", \"require_valid_until\": false}}");
-        Settings settings = read_settings(Mode::FEED, {"--settings", path});
+        Settings settings = read_settings(
+            Mode::FEED,
+            options_with(
+                "{\"https://feed.example/md.xml\": {\"mode\": \"signature\", \"certificates\": "
+                "[{\"sha256\": \"AA:" +
+                digits.substr(0, 2) +
+                ":aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:aa:"
+                "aa:aa:aa:aa\", \"path\": \"federation.pem\"}], \"require_valid_until\": true}, "
+                "\"file:///srv/md.xml\": {\"mode\": \"configured\", \"require_valid_until\": "
+                "false}}"));
         REQUIRE_EQ(settings.feed_sources.size(), 2);
         const FeedSourceSetting &signed_source =
             settings.feed_sources.at("https://feed.example/md.xml");
         CHECK(signed_source.signature);
-        // A certificate path is relative to the settings file.
+        // The fingerprint is 64 lowercase digits, and the path is as the file has it:
+        // the file of the settings is not a base for it.
         REQUIRE_EQ(signed_source.certificates.size(), 1);
-        CHECK_EQ(signed_source.certificates[0], root + "/federation.pem");
+        CHECK_EQ(signed_source.certificates[0].sha256, digits);
+        CHECK_EQ(signed_source.certificates[0].path, "federation.pem");
         const FeedSourceSetting &configured = settings.feed_sources.at("file:///srv/md.xml");
         CHECK_FALSE(configured.signature);
         CHECK_FALSE(configured.require_valid_until);
         CHECK_EQ(settings.feed_input_dir, input);
         CHECK_EQ(settings.store_dir, store);
+        CHECK_EQ(settings.feed_certificates_dir, root);
+    }
+    SUBCASE("a signature source needs the certificate folder") {
+        const std::string sources =
+            "{\"https://feed.example/md.xml\": {\"mode\": \"signature\", \"certificates\": "
+            "[{\"sha256\": \"" +
+            digits + "\", \"path\": \"federation.pem\"}], \"require_valid_until\": true}}";
+        std::optional<std::string> error =
+            settings_error(Mode::FEED, {"--settings", settings_file(sources), "--feed-input-dir",
+                                        input, "--store-dir", store});
+        CHECK(has_text(error.value_or(""), "--feed-certificates-dir is necessary"));
+        CHECK_FALSE(settings_error(Mode::FEED, options_with(sources)).has_value());
     }
     struct BadSourceCase {
         const char *name;
@@ -442,9 +474,21 @@ TEST_CASE("the feed sources of the settings file") {
         {"a signature source with no certificate",
          "{\"https://feed.example/md.xml\": {\"mode\": \"signature\", \"certificates\": [], "
          "\"require_valid_until\": true}}"},
+        {"a certificate that is a path alone",
+         "{\"https://feed.example/md.xml\": {\"mode\": \"signature\", \"certificates\": "
+         "[\"federation.pem\"], \"require_valid_until\": true}}"},
+        {"a certificate with a SHA-1 fingerprint",
+         "{\"https://feed.example/md.xml\": {\"mode\": \"signature\", \"certificates\": "
+         "[{\"sha256\": \"da39a3ee5e6b4b0d3255bfef95601890afd80709\", \"path\": \"a.pem\"}], "
+         "\"require_valid_until\": true}}"},
+        {"a certificate with no path",
+         "{\"https://feed.example/md.xml\": {\"mode\": \"signature\", \"certificates\": "
+         "[{\"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}], "
+         "\"require_valid_until\": true}}"},
         {"a configured source with certificates",
          "{\"https://feed.example/md.xml\": {\"mode\": \"configured\", \"certificates\": "
-         "[\"federation.pem\"], \"require_valid_until\": true}}"},
+         "[{\"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", "
+         "\"path\": \"a.pem\"}], \"require_valid_until\": true}}"},
         {"a source with no require_valid_until",
          "{\"https://feed.example/md.xml\": {\"mode\": \"configured\"}}"},
         {"a source with an unknown member",
@@ -453,8 +497,7 @@ TEST_CASE("the feed sources of the settings file") {
     };
     for (const BadSourceCase &row : cases) {
         SUBCASE(row.name) {
-            CHECK(
-                settings_error(Mode::FEED, {"--settings", settings_file(row.sources)}).has_value());
+            CHECK(settings_error(Mode::FEED, options_with(row.sources)).has_value());
         }
     }
     SUBCASE("feed.sources is not a command line option") {
@@ -473,4 +516,197 @@ TEST_CASE("the signature method table of the descriptor signers") {
     CHECK(descriptor_signature_method(rsa, true) == SignatureMethod::RSA_PSS_SHA256);
     CHECK(descriptor_signature_method(ec, false) == SignatureMethod::ECDSA_SHA256);
     CHECK(descriptor_signature_method(ec, true) == SignatureMethod::ECDSA_SHA256);
+}
+
+TEST_CASE("the options alone give the files of the start") {
+    SUBCASE("the options are read with no file") {
+        // The settings file does not exist: read_start_options does not open it.
+        StartOptions options = read_start_options(
+            Mode::SP, {"--settings", "/no/such/settings.json", "--descriptor", "/d/sp.json",
+                       "--active-keys", "/k/active", "--retired-keys", "/k/retired",
+                       "--metadata-dir", "/m", "--metadata-trust-certificate", "/t/a.pem",
+                       "--metadata-trust-certificate", "/t/b.pem"});
+        CHECK_EQ(options.settings_file, "/no/such/settings.json");
+        CHECK_EQ(options.descriptor, "/d/sp.json");
+        CHECK_EQ(options.active_keys, "/k/active");
+        CHECK_EQ(options.retired_keys, "/k/retired");
+        CHECK_EQ(options.metadata_dir, "/m");
+        CHECK_EQ(options.metadata_trust_certificates,
+                 std::vector<std::string>{"/t/a.pem", "/t/b.pem"});
+        CHECK(options.sandbox == SandboxLevel::FULL);
+        CHECK_THROWS_AS((void)read_settings(Mode::SP, options), StartError);
+    }
+    SUBCASE("the folders of the feed and the files of the publisher") {
+        StartOptions feed = read_start_options(
+            Mode::FEED, {"--feed-input-dir", "/in", "--store-dir", "/cas",
+                         "--feed-certificates-dir", "/certs", "--sandbox", "off"});
+        CHECK_EQ(feed.feed_input_dir, "/in");
+        CHECK_EQ(feed.store_dir, "/cas");
+        CHECK_EQ(feed.feed_certificates_dir, "/certs");
+        CHECK(feed.sandbox == SandboxLevel::OFF);
+        CHECK(read_start_options(Mode::PEERS, {"--sandbox", "syscalls"}).sandbox ==
+              SandboxLevel::SYSCALLS);
+        // The values of before, and a restriction of the files only, are not values.
+        for (const char *word : {"true", "false", "files", "landlock", ""}) {
+            CAPTURE(word);
+            CHECK_THROWS_AS((void)read_start_options(Mode::PEERS, {"--sandbox", word}), StartError);
+        }
+        StartOptions publish = read_start_options(
+            Mode::PUBLISH, {"--publisher-key", "/p/key.pem", "--publisher-certificate",
+                            "/p/cert.pem", "--store-dir", "/cas"});
+        CHECK_EQ(publish.publisher_key, "/p/key.pem");
+        CHECK_EQ(publish.publisher_certificate, "/p/cert.pem");
+        CHECK_EQ(publish.store_dir, "/cas");
+    }
+    SUBCASE("an option of a different mode is a start error before a file is read") {
+        CHECK_THROWS_AS((void)read_start_options(
+                            Mode::PEERS, {"--settings", "/no/such.json", "--store-dir", "/cas"}),
+                        StartError);
+    }
+    SUBCASE("each path and sandbox are only options") {
+        std::vector<std::string> only;
+        for (const SettingDefinition &definition : setting_definitions()) {
+            if (is_option_only(definition)) {
+                only.push_back(definition.path);
+            }
+        }
+        std::sort(only.begin(), only.end());
+        CHECK_EQ(only, std::vector<std::string>{
+                           "active_keys", "descriptor", "feed.certificates_dir", "feed.input_dir",
+                           "metadata.dir", "metadata.trust_certificate", "publisher.certificate",
+                           "publisher.key", "retired_keys", "sandbox", "store.dir"});
+    }
+    SUBCASE("a settings file with one of them refuses the start") {
+        std::string root = temporary_directory();
+        struct Row {
+            const char *name;
+            Mode mode;
+            const char *file;
+            const char *option;
+        };
+        const std::vector<Row> rows = {
+            {"descriptor", Mode::SP, "{\"mode\": \"sp\", \"descriptor\": \"sp.json\"}",
+             "--descriptor"},
+            {"active_keys", Mode::IDP, "{\"mode\": \"idp\", \"active_keys\": \"keys\"}",
+             "--active-keys"},
+            {"retired_keys", Mode::SP, "{\"mode\": \"sp\", \"retired_keys\": \"keys\"}",
+             "--retired-keys"},
+            {"metadata.dir", Mode::PEERS, "{\"mode\": \"peers\", \"metadata\": {\"dir\": \"m\"}}",
+             "--metadata-dir"},
+            {"metadata.trust_certificate", Mode::PEERS,
+             "{\"mode\": \"peers\", \"metadata\": {\"trust_certificate\": [\"a.pem\"]}}",
+             "--metadata-trust-certificate"},
+            {"feed.input_dir", Mode::FEED,
+             "{\"mode\": \"feed\", \"feed\": {\"input_dir\": \"in\"}}", "--feed-input-dir"},
+            {"feed.certificates_dir", Mode::FEED,
+             "{\"mode\": \"feed\", \"feed\": {\"certificates_dir\": \"certs\"}}",
+             "--feed-certificates-dir"},
+            {"store.dir", Mode::PUBLISH, "{\"mode\": \"publish\", \"store\": {\"dir\": \"cas\"}}",
+             "--store-dir"},
+            {"publisher.key", Mode::PUBLISH,
+             "{\"mode\": \"publish\", \"publisher\": {\"key\": \"key.pem\"}}", "--publisher-key"},
+            {"publisher.certificate", Mode::PUBLISH,
+             "{\"mode\": \"publish\", \"publisher\": {\"certificate\": \"cert.pem\"}}",
+             "--publisher-certificate"},
+            {"sandbox", Mode::PEERS, "{\"mode\": \"peers\", \"sandbox\": \"off\"}", "--sandbox"},
+        };
+        for (const Row &row : rows) {
+            CAPTURE(row.name);
+            write_file(root + "/settings.json", row.file);
+            std::optional<std::string> error =
+                settings_error(row.mode, {"--settings", root + "/settings.json"});
+            CHECK_EQ(error.value_or(""),
+                     "the field " + std::string(row.name) +
+                         " of the settings file is only a command line option: " + row.option);
+        }
+    }
+}
+
+TEST_CASE("the form of a SHA-256 fingerprint") {
+    const std::string digits = "3f9a00ffabcdef0123456789abcdef0123456789abcdef0123456789abcdef01";
+    std::string pairs;
+    std::string upper_pairs;
+    for (size_t i = 0; i < digits.size(); i += 2) {
+        if (i > 0) {
+            pairs += ":";
+            upper_pairs += ":";
+        }
+        pairs += digits.substr(i, 2);
+        for (char letter : digits.substr(i, 2)) {
+            upper_pairs += static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+        }
+    }
+    CHECK_EQ(sha256_fingerprint(digits).value_or(""), digits);
+    CHECK_EQ(sha256_fingerprint(pairs).value_or(""), digits);
+    CHECK_EQ(sha256_fingerprint(upper_pairs).value_or(""), digits);
+    struct Row {
+        const char *name;
+        std::string text;
+    };
+    const std::vector<Row> rows = {
+        {"empty", ""},
+        {"a SHA-1 fingerprint", "da39a3ee5e6b4b0d3255bfef95601890afd80709"},
+        {"a SHA-1 fingerprint with colons",
+         "DA:39:A3:EE:5E:6B:4B:0D:32:55:BF:EF:95:60:18:90:AF:D8:07:09"},
+        {"63 digits", digits.substr(1)},
+        {"65 digits", digits + "0"},
+        {"a letter that is not a digit", "g" + digits.substr(1)},
+        {"31 pairs", pairs.substr(3)},
+        {"33 pairs", pairs + ":00"},
+        {"a colon at the start", ":" + pairs.substr(1)},
+        {"a colon at the end", pairs + ":"},
+        {"one colon only", digits.substr(0, 2) + ":" + digits.substr(2)},
+        {"a space between the pairs", digits.substr(0, 2) + " " + digits.substr(2)},
+        {"a name before the digits", "sha256:" + digits},
+        {"a line end", digits + "\n"},
+    };
+    for (const Row &row : rows) {
+        CAPTURE(row.name);
+        CHECK_FALSE(sha256_fingerprint(row.text).has_value());
+    }
+}
+
+TEST_CASE("the name of a file beneath a folder") {
+    std::string root = std::filesystem::canonical(temporary_directory()).string();
+    REQUIRE(mkdir((root + "/folder").c_str(), 0700) == 0);
+    REQUIRE(mkdir((root + "/folder/sub").c_str(), 0700) == 0);
+    write_file(root + "/folder/a.pem", "a");
+    write_file(root + "/folder/sub/b.pem", "b");
+    write_file(root + "/outside.pem", "c");
+    REQUIRE(symlink("a.pem", (root + "/folder/inside-link.pem").c_str()) == 0);
+    REQUIRE(symlink("../outside.pem", (root + "/folder/outside-link.pem").c_str()) == 0);
+    REQUIRE(symlink(root.c_str(), (root + "/folder/up").c_str()) == 0);
+    REQUIRE(symlink("folder", (root + "/folder-link").c_str()) == 0);
+    const std::string folder = root + "/folder";
+    struct Row {
+        const char *name;
+        std::string path;
+        // "" if the path is not beneath the folder.
+        std::string expected;
+    };
+    const std::vector<Row> rows = {
+        {"a name", "a.pem", "a.pem"},
+        {"a name with a dot", "./a.pem", "a.pem"},
+        {"a name in a folder", "sub/b.pem", "sub/b.pem"},
+        {"an absolute path beneath the folder", folder + "/sub/b.pem", "sub/b.pem"},
+        {"a path that goes down and up", "sub/../a.pem", "a.pem"},
+        {"a file that does not exist", "absent.pem", "absent.pem"},
+        {"a link in the folder to a file of the folder", "inside-link.pem", "a.pem"},
+        {"an absolute path through a link to the folder", root + "/folder-link/a.pem", "a.pem"},
+        {"the folder", ".", ""},
+        {"the folder as an absolute path", folder, ""},
+        {"an empty path", "", ""},
+        {"a path that goes up", "../outside.pem", ""},
+        {"an absolute path outside the folder", root + "/outside.pem", ""},
+        {"a link to a file outside the folder", "outside-link.pem", ""},
+        {"a link to a folder outside the folder", "up/outside.pem", ""},
+        {"a folder whose name starts with the name of the folder", root + "/folder-2/a.pem", ""},
+    };
+    for (const Row &row : rows) {
+        CAPTURE(row.name);
+        CHECK_EQ(name_beneath(folder, row.path).value_or(""), row.expected);
+    }
+    // The folder can be a link: the files beneath its target are beneath it.
+    CHECK_EQ(name_beneath(root + "/folder-link", "a.pem").value_or(""), "a.pem");
+    CHECK_FALSE(name_beneath(root + "/no-such-folder", "a.pem").has_value());
 }

@@ -8,6 +8,8 @@ import unittest
 from harness import schema_path
 
 EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
+# The file of the executable: run_tests.py can put a program in front of it.
+EXECUTABLE_FILE = os.environ.get("SAML_GLOVEBOX_REAL", EXECUTABLE)
 VERSION = os.environ.get("SAML_GLOVEBOX_VERSION", "0.0.0")
 LIBRARIES = ["xmlsec", "libxml2", "openssl", "zlib", "yyjson"]
 
@@ -56,12 +58,12 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
     def test_the_executable_is_static(self):
-        with open(EXECUTABLE, "rb") as file:
+        with open(EXECUTABLE_FILE, "rb") as file:
             header = file.read(64)
         self.assertEqual(header[:4], b"\x7fELF")
         # A static executable has no program interpreter: ldd reports that.
         result = subprocess.run(
-            ["ldd", EXECUTABLE], capture_output=True, text=True, check=False
+            ["ldd", EXECUTABLE_FILE], capture_output=True, text=True, check=False
         )
         self.assertRegex(
             result.stdout + result.stderr, "statically linked|not a dynamic executable"

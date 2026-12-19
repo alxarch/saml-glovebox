@@ -265,12 +265,19 @@
                   "certificate_sha256": [
                     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                   ],
+                  "certificates": [
+                    {
+                      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "not_after": "2030-01-01T00:00:00Z"
+                    }
+                  ],
                   "require_valid_until": true
                 },
                 {
                   "url": "file:///var/lib/mdx/local.xml",
                   "mode": "configured",
                   "certificate_sha256": [],
+                  "certificates": [],
                   "require_valid_until": false
                 }
               ],
@@ -6340,7 +6347,7 @@
       },
       "ProcessSandbox": {
         "type": "object",
-        "description": "The restrictions that the process put on itself before the first request (the setting `process.sandbox`).",
+        "description": "The restrictions that the process put on itself before the first request (the option `--sandbox`).",
         "additionalProperties": false,
         "required": [
           "system_calls",
@@ -6353,7 +6360,7 @@
           },
           "files": {
             "type": "boolean",
-            "description": "True if the two Landlock restrictions are on the process. The first one goes on before the process reads a private key: it can open only the files that its settings name. With the second one, before the first request, it can open only files beneath its metadata directory (`sp`, `idp`, `peers`), its input folder and its store (`feed`), or its store (`publish`), and it can write only beneath the store. False on a kernel with no Landlock: the process then starts with no file restriction."
+            "description": "True if the two Landlock restrictions are on the process: the option `--sandbox full`, the default. The first one goes on before the process reads its settings file: it can open only the files that its command line names. With the second one, before the first request, it can open only files beneath its metadata directory (`sp`, `idp`, `peers`), its input folder and its store (`feed`), or its store (`publish`), and it can write only beneath the store. False with `--sandbox syscalls` and `--sandbox off`. A kernel with no Landlock refuses the start with `--sandbox full`."
           }
         }
       },
@@ -6951,6 +6958,7 @@
           "url",
           "mode",
           "certificate_sha256",
+          "certificates",
           "require_valid_until"
         ],
         "properties": {
@@ -6978,6 +6986,36 @@
               "minLength": 64,
               "maxLength": 64,
               "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "certificates": {
+            "type": "array",
+            "description": "The pinned certificates in the order of `certificate_sha256`, each with the end of its validity. Empty for a configured source.",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sha256",
+                "not_after"
+              ],
+              "properties": {
+                "sha256": {
+                  "description": "The SHA-256 of the DER bytes of the certificate, as 64 lowercase hexadecimal digits.",
+                  "type": "string",
+                  "minLength": 64,
+                  "maxLength": 64,
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "not_after": {
+                  "description": "The end of the validity of the certificate. Information only: the process does not check the dates of a pinned certificate, and a host can alert on this date.",
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Time"
+                    }
+                  ]
+                }
+              }
             }
           },
           "require_valid_until": {

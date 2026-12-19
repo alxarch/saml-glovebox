@@ -109,10 +109,21 @@ ProcessInfo process_info() {
     info.methods = method_names();
     if (state.mode == Mode::FEED) {
         for (const auto &[url, trust] : state.feed_sources) {
+            std::vector<FeedCertificateInfo> certificates;
+            for (const std::string &sha256 : trust.certificate_sha256) {
+                for (const Certificate &certificate : trust.certificates) {
+                    if (certificate.sha256 == sha256) {
+                        certificates.push_back(
+                            {.sha256 = sha256, .not_after = certificate.not_after});
+                        break;
+                    }
+                }
+            }
             info.feed_sources.push_back({
                 .url = url,
                 .mode = trust.signature ? "signature" : "configured",
                 .certificate_sha256 = trust.certificate_sha256,
+                .certificates = certificates,
                 .require_valid_until = trust.require_valid_until,
             });
         }

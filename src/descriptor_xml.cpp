@@ -104,9 +104,16 @@ static DescriptorCertificate resolve_certificate(const DescriptorCertificate &ce
         return certificate;
     case CertificateFile::source: {
         std::filesystem::path path = std::get<CertificateFile>(certificate).path.text;
-        if (path.is_relative()) {
-            path = directory / path;
+        // The process knows each file that it reads from its command line alone, so a
+        // certificate file is beneath the directory of the descriptor.
+        std::optional<std::string> name = name_beneath(directory, path.string());
+        if (!name.has_value()) {
+            throw certificate_error(pointer, "the file " + path.string() +
+                                                 " is not beneath the directory of the "
+                                                 "descriptor: " +
+                                                 directory.string());
         }
+        path = directory / name.value();
         return CertificateInline{.der_base64 = {.text = certificate_base64_of_file(path, pointer)}};
     }
     }

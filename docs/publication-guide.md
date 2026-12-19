@@ -33,29 +33,41 @@ the process, keyed by the exact URL:
     "sources": {
       "https://feed.example.org/feed.xml": {
         "mode": "signature",
-        "certificates": ["feed.crt"],
+        "certificates": [
+          {
+            "sha256": "3F:9A:1C:0E:5B:7D:2A:4F:6E:8C:0B:1D:3F:5A:7C:9E:1B:3D:5F:7A:9C:0E:2B:4D:6F:8A:1C:3E:5B:7D:9F:02",
+            "path": "federation.pem"
+          }
+        ],
         "require_valid_until": true
       },
       "file:///srv/local/feed.xml": {"mode": "configured", "require_valid_until": false}
-    },
-    "input_dir": "/var/lib/mdx/downloads"
-  },
-  "store": {"dir": "/var/lib/mdx/cas"}
+    }
+  }
 }
 ```
 
 - `{"mode": "signature", "certificates": [...], "require_valid_until": bool}`: the
   feed root must have a signature from one of one to 16 pinned certificates. Each
-  entry is a PEM file with one certificate, relative to the settings file.
+  entry has the SHA-256 fingerprint of the certificate (`openssl x509 -noout
+  -fingerprint -sha256`) and the path of its PEM file beneath the folder of
+  `--feed-certificates-dir`. The fingerprint states the certificate: the start refuses
+  a file that is absent or that has a different certificate. The process does not
+  check the validity dates of a pinned certificate; `process.describe` gives the end
+  date of each one, for an alert of the host.
 - `{"mode": "configured", "require_valid_until": bool}`: the operator vouches for
   the source. The process examines no feed signature.
 
-`feed.input_dir` is the folder of the downloaded bodies, which the process reads.
-`store.dir` is the content-addressed store, which the process writes; it must not be
-writable by the group or other users. Start a keyless `feed` process:
+The settings file names no folder: each folder is an option. `--feed-input-dir` is the
+folder of the downloaded bodies, which the process reads. `--store-dir` is the
+content-addressed store, which the process writes; it must not be writable by the group
+or other users. `--feed-certificates-dir` is the folder of the pinned certificate
+files. Start a keyless `feed` process:
 
 ```sh
-saml-glovebox feed jsonrpc --settings feed.json
+saml-glovebox feed jsonrpc --settings feed.json \
+    --feed-input-dir /var/lib/mdx/downloads --store-dir /var/lib/mdx/cas \
+    --feed-certificates-dir /etc/mdx/feed-certificates
 ```
 
 Send one request for each feed body. `url` selects the source of the settings and
@@ -167,8 +179,8 @@ saml-glovebox publish jsonrpc --publisher-key publisher.key \
 
 | Setting | Meaning |
 | --- | --- |
-| `publisher.key`, `publisher.certificate` | The publisher key and its certificate. Necessary |
-| `store.dir` | The content-addressed store of the `feed` processes. Necessary |
+| `--publisher-key`, `--publisher-certificate` | The publisher key and its certificate. Necessary |
+| `--store-dir` | The content-addressed store of the `feed` processes. Necessary |
 | `publish.max_validity_seconds` | The longest validity after `now`, 3600 to 31622400. Necessary |
 | `mdrpi.publisher` | The publisher of the `mdrpi:PublicationInfo` that the method adds. Optional |
 | `assets_base_url` | The URL, ending with `/`, of the published logos. Optional |

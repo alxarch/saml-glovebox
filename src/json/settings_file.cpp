@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../descriptor_forms.hpp"
+#include "../files.hpp"
 #include "../limits.hpp"
 #include "../refusal.hpp"
 #include "../settings.hpp"
@@ -23,6 +24,11 @@ namespace json {
 static std::vector<std::string> setting_values(const SettingDefinition &definition,
                                                yyjson_val *value) {
     std::string source = "the field " + definition.path + " of the settings file";
+    // The file names no path and cannot turn the restrictions off, with each value.
+    if (is_option_only(definition)) {
+        throw StartError{source +
+                         " is only a command line option: " + option_name(definition.path)};
+    }
     if (definition.type == SettingType::PROFILE || definition.type == SettingType::SOURCES) {
         throw StartError{source + " is read by the reader of its object"};
     }
@@ -41,20 +47,6 @@ static std::vector<std::string> setting_values(const SettingDefinition &definiti
             return {"true"};
         }
         return {"false"};
-    }
-    if (definition.type == SettingType::PATH_LIST) {
-        if (!yyjson_is_arr(value)) {
-            throw StartError{source + " must be a list of text"};
-        }
-        std::vector<std::string> values;
-        for (yyjson_val *item : items_of(value)) {
-            std::optional<std::string> text = text_of(item);
-            if (!text.has_value()) {
-                throw StartError{source + " must be a list of text"};
-            }
-            values.push_back(text.value());
-        }
-        return values;
     }
     std::optional<std::string> text = text_of(value);
     if (!text.has_value()) {
@@ -134,23 +126,64 @@ static profiles::Selection read_profile_object(yyjson_val *value, const std::str
 // The most certificates that one feed source pins.
 static const size_t MAX_SOURCE_CERTIFICATES = 16;
 
-// The pinned certificate paths of a source: a list of 1 to 16 texts that are not empty.
-static std::vector<std::string> source_certificates(yyjson_val *value, const std::string &source) {
-    if (!yyjson_is_arr(value)) {
-        throw StartError{source + ".certificates must be a list of paths"};
+// One pinned certificate of a source: {"sha256": "3F:9A:...", "path": "federation.pem"}.
+// The two members are necessary.
+static FeedCertificateSetting source_certificate(yyjson_val *value, const std::string &source) {
+    const std::string form = source + ".certificates must be a list of objects with the "
+                                      "members sha256 and path";
+    if (!yyjson_is_obj(value)) {
+        throw StartError{form};
     }
-    std::vector<std::string> paths;
-    for (yyjson_val *item : items_of(value)) {
-        std::optional<std::string> text = text_of(item);
-        if (!text.has_value() || text.value().empty()) {
-            throw StartError{source + ".certificates must be a list of paths"};
+    std::optional<std::string> sha256;
+    std::optional<std::string> path;
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
+        if (member.first == "sha256" && !sha256.has_value()) {
+            sha256 = text_of(member.second);
+            if (!sha256.has_value()) {
+                throw StartError{form};
+            }
+        } else if (member.first == "path" && !path.has_value()) {
+            path = text_of(member.second);
+            if (!path.has_value() || path.value().empty()) {
+                throw StartError{form};
+            }
+        } else {
+            throw StartError{source +
+                             ".certificates has a field that is not known or is "
+                             "given two times: " +
+                             member.first};
         }
-        paths.push_back(text.value());
     }
-    if (paths.empty() || paths.size() > MAX_SOURCE_CERTIFICATES) {
-        throw StartError{source + ".certificates must have 1 to 16 paths"};
+    if (!sha256.has_value() || !path.has_value()) {
+        throw StartError{form};
     }
-    return paths;
+    std::optional<std::string> digits = sha256_fingerprint(sha256.value());
+    if (!digits.has_value()) {
+        throw StartError{source +
+                         ".certificates has a sha256 that is not a SHA-256 "
+                         "fingerprint: 64 hexadecimal digits, or 32 pairs of digits "
+                         "with a colon between them. A SHA-1 fingerprint is not "
+                         "accepted: " +
+                         sha256.value()};
+    }
+    return {.sha256 = digits.value(), .path = path.value()};
+}
+
+// The pinned certificates of a source: a list of 1 to 16 objects.
+static std::vector<FeedCertificateSetting> source_certificates(yyjson_val *value,
+                                                               const std::string &source) {
+    if (!yyjson_is_arr(value)) {
+        throw StartError{source + ".certificates must be a list of objects with the members "
+                                  "sha256 and path"};
+    }
+    std::vector<FeedCertificateSetting> certificates;
+    for (yyjson_val *item : items_of(value)) {
+        certificates.push_back(source_certificate(item, source));
+    }
+    if (certificates.empty() || certificates.size() > MAX_SOURCE_CERTIFICATES) {
+        throw StartError{source + ".certificates must have 1 to 16 certificates"};
+    }
+    return certificates;
 }
 
 // One feed source: {"mode": "signature", "certificates": [...], "require_valid_until": true}
@@ -161,7 +194,7 @@ static FeedSourceSetting read_feed_source(yyjson_val *value, const std::string &
         throw StartError{source + " must be an object"};
     }
     std::optional<std::string> mode;
-    std::optional<std::vector<std::string>> certificates;
+    std::optional<std::vector<FeedCertificateSetting>> certificates;
     std::optional<bool> require_valid_until;
     for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
         if (member.first == "mode" && !mode.has_value()) {

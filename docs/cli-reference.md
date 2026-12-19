@@ -66,8 +66,8 @@ Options and settings:
   certificate of the descriptor has. Optional. Move a key file here after its
   encryption certificate leaves the descriptor.
 - `--settings FILE`: JSON settings file (`settings.schema.json`). Its `mode` field is
-  the mode of the command, as in `{"mode": "sp"}`. A relative path in the file is
-  relative to the directory of the file.
+  the mode of the command, as in `{"mode": "sp"}`. The file names no path of a file
+  or a folder: each path is an option.
 - `--SETTING VALUE`: one setting as an option. An option overrides the same setting
   in the file. The option name is the setting path with `-` in the place of `.` and
   `_`. For example, `limits.elements` is `--limits-elements 10000` and
@@ -86,8 +86,7 @@ The start refuses any other name, except names that start with `..` (the
 of its key, a symbolic link that resolves outside the directory, and a key that is
 in both directories. `SPECIFICATION.md`, section 10.1.1, has the rules.
 
-A list setting (`metadata.trust_certificate`) accepts more than one option. An
-option value replaces the list in the file. A repeated
+A list setting (`metadata.trust_certificate`) accepts more than one option. A repeated
 single-valued option is a start error.
 
 ### `check` and `self-test`
@@ -143,14 +142,16 @@ The keyless peer metadata mode. `jsonrpc` serves `metadata.describe` in addition
 argument. `check` validates the settings and stops. It has no descriptor, no key
 option and no `self-test`.
 
-The mode reads `metadata.*`, `profile`, `process.max_requests`, `process.sandbox` and its limits. The
+The mode reads `metadata.*`, `profile`, `process.max_requests`, `--sandbox` and its limits. The
 metadata trust decision is necessary, as for `sp` and `idp`.
 
 ## `feed`
 
 ```sh
-saml-glovebox feed jsonrpc --settings FILE [--SETTING VALUE ...]
-saml-glovebox feed check --settings FILE [--SETTING VALUE ...]
+saml-glovebox feed jsonrpc --settings FILE --feed-input-dir DIR --store-dir DIR \
+    [--feed-certificates-dir DIR] [--SETTING VALUE ...]
+saml-glovebox feed check --settings FILE --feed-input-dir DIR --store-dir DIR \
+    [--feed-certificates-dir DIR] [--SETTING VALUE ...]
 ```
 
 The keyless feed mode. `jsonrpc` serves `feed.verify` in addition to `rpc.discover`
@@ -158,11 +159,23 @@ and `process.describe`. `check` loads the sources and opens the folders, and sto
 
 | Setting | Meaning |
 | --- | --- |
-| `feed.sources` | The sources by exact URL, each with its trust: `signature` with 1 to 16 pinned PEM certificate files, or `configured`, and `require_valid_until`. Only in the settings file. Necessary |
-| `feed.input_dir` | The folder of the downloaded feed bodies, read only. Necessary |
-| `store.dir` | The content-addressed store, written. The group and other users must not write it. Necessary |
+| `feed.sources` | The sources by exact URL, each with its trust: `signature` with 1 to 16 pinned certificates, or `configured`, and `require_valid_until`. A pinned certificate is `{"sha256": FINGERPRINT, "path": FILE}`. Only in the settings file. Necessary |
+| `--feed-certificates-dir` | The folder of the pinned certificate files. Each `path` of `feed.sources` is beneath it. Necessary if a source has the mode `signature` |
+| `--feed-input-dir` | The folder of the downloaded feed bodies, read only. Necessary |
+| `--store-dir` | The content-addressed store, written. The group and other users must not write it. Necessary |
 
-The mode also reads `process.max_requests`, `process.sandbox` and its limits. The process reads no clock.
+The fingerprint is the SHA-256 of the certificate, as 64 hexadecimal digits or as 32
+pairs with colons:
+
+```sh
+openssl x509 -in federation.pem -noout -fingerprint -sha256
+```
+
+The start refuses a file that is absent, that is outside the folder, or that has a
+certificate with a different fingerprint. The process does not check the validity dates
+of a pinned certificate; `process.describe` gives the end date of each one.
+
+The mode also reads `process.max_requests`, `--sandbox` and its limits. The process reads no clock.
 
 ## `publish`
 
@@ -182,13 +195,13 @@ the publisher key.
 
 | Setting | Meaning |
 | --- | --- |
-| `publisher.key`, `publisher.certificate` | The publisher key and its certificate. Necessary |
-| `store.dir` | The content-addressed store of the feed bundles and the signature bundles. Necessary |
+| `--publisher-key`, `--publisher-certificate` | The publisher key and its certificate. Necessary |
+| `--store-dir` | The content-addressed store of the feed bundles and the signature bundles. Necessary |
 | `publish.max_validity_seconds` | The longest validity of a signed descriptor after `now`, 3600 to 31622400. Necessary |
 | `mdrpi.publisher` | The publisher of the `mdrpi:PublicationInfo`. With it, each request gives `publication_id` and `creation_instant` |
 | `assets_base_url` | The `http` or `https` URL, ending with `/`, of the published logos |
 
-The mode also reads `process.max_requests`, `process.sandbox` and its limits. The process reads no
+The mode also reads `process.max_requests`, `--sandbox` and its limits. The process reads no
 clock: a request gives `now`. The signature method comes from the key type and the
 computed profiles, as for `sign-metadata`.
 
@@ -219,30 +232,33 @@ The process never runs SQL and never connects to a database.
 
 ## Settings
 
-Each setting is a command line option and a member of the `--settings` file. The
+Each setting is a command line option, a member of the `--settings` file, or the
+two. A path of a file or a folder and `--sandbox` are only options: the process
+restricts itself to the files of its command line before it reads the settings file,
+and a file with one of them stops the start. The
 file schema is `settings.schema.json`: one branch for each mode, picked by the
 necessary `mode` field of the file, with only the settings of that mode. A file
 without `mode`, or with the mode of another command, stops the start. A setting
 that is absent uses its default.
 The process refuses an unknown setting, a wrong type and an out-of-range value. A
-relative path in a settings file is relative to the directory of that file.
+relative path of an option is relative to the working directory.
 
 Grouped setting names and their CLI forms:
 
 | Settings path | CLI option | Notes |
 | --- | --- | --- |
-| `descriptor` | `--descriptor` | Descriptor file |
-| `active_keys` | `--active-keys` | Directory of the active private keys |
-| `retired_keys` | `--retired-keys` | Directory of the retired decryption keys. Optional |
+| none | `--descriptor` | Option only. Descriptor file. A certificate file of the descriptor is beneath its directory |
+| none | `--active-keys` | Option only. Directory of the active private keys |
+| none | `--retired-keys` | Option only. Directory of the retired decryption keys. Optional |
 | `profile` | none | File only. Default profile and exact peer map |
 | `limits.*` | `--limits-...` | Request and parser limits. See `SPECIFICATION.md`, section 11 |
 | `process.max_requests` | `--process-max-requests` | Stop after N requests. 0 is no limit |
-| `process.sandbox` | `--process-sandbox` | Restrict the system calls of the process before it reads the key files and again before the first request, and its files where the kernel has Landlock. Default `true`. See `SPECIFICATION.md`, section 4.7 |
-| `metadata.dir` | `--metadata-dir` | Metadata directory |
+| none | `--sandbox` | Option only. `full` (default): the system call filters and the Landlock file restrictions, from before the process reads the settings file. `syscalls`: the filters only, for a kernel with no Landlock. `off`: no restriction. The process does not start if the kernel refuses a restriction of the value. See `SPECIFICATION.md`, section 4.7 |
+| none | `--metadata-dir` | Option only. Metadata directory |
 | `metadata.max_age_seconds` | `--metadata-max-age-seconds` | Default 3600; 0 is no limit |
 | `metadata.require_valid_until` | `--metadata-require-valid-until` | Default false |
 | `metadata.trust` | `--metadata-trust` | `signed` or `source` |
-| `metadata.trust_certificate` | `--metadata-trust-certificate` | List of PEM certificate files. Refused with `source` |
+| none | `--metadata-trust-certificate` | Option only. List of PEM certificate files. Refused with `source` |
 | `checks.*` | `--checks-...` | Clock skew, message age, unsolicited responses and compatibility checks. `allow_unsolicited`, `enforce_audience` and `enforce_authn_statement` are for `sp` only: `idp` refuses them |
 | `verification.signature_policy` | `--verification-signature-policy` | `response` or `assertions`. `sp` only: `idp` refuses it |
 | `signature.rsa_padding` | `--signature-rsa-padding` | `pkcs1` or `pss` |

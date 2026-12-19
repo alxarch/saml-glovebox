@@ -164,16 +164,19 @@ const std::vector<SettingDefinition> &setting_definitions() {
          "The requests after which the process stops with the status 0, after it writes the "
          "last response. A bound for memory that grows. 0 is no limit.",
          ROLE_MODES},
-        {"process.sandbox",
-         SettingType::BOOLEAN,
-         "true",
+        {"sandbox",
+         SettingType::CHOICE,
+         "full",
          0,
          0,
-         {},
-         "If true, the process restricts itself before it reads the first request. A seccomp "
-         "filter: no socket, no new process, and only the system calls of the mode. Landlock, "
-         "where the kernel has it: only the files beneath the folders of the mode. The process "
-         "does not start if the kernel refuses the filter. Default: true.",
+         {"full", "syscalls", "off"},
+         "The restrictions that the process puts on itself before it reads the settings file, "
+         "the descriptor and the keys, and again before the first request. full: a seccomp "
+         "filter (no socket, no new process, and only the system calls of the mode) and "
+         "Landlock (only the files that the options name, and after the start only the files "
+         "beneath the folders of the mode). syscalls: the seccomp filter only, for a kernel "
+         "with no Landlock. off: no restriction. The process does not start if the kernel "
+         "refuses a restriction of the value.",
          ROLE_MODES},
         {"metadata.dir",
          SettingType::PATH,
@@ -230,13 +233,26 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          {},
          "The feed sources of the feed mode, by exact URL: {\"https://fed.example.org/feed.xml\": "
-         "{\"mode\": \"signature\", \"certificates\": [\"feed.crt\"], "
-         "\"require_valid_until\": true}}. `signature` pins 1 to 16 PEM certificate files, and "
-         "the root of a feed must have a signature of one of them; `configured` "
+         "{\"mode\": \"signature\", \"certificates\": [{\"sha256\": \"3F:9A:...\", \"path\": "
+         "\"feed.pem\"}], \"require_valid_until\": true}}. `signature` pins 1 to 16 "
+         "certificates. Each one has its SHA-256 fingerprint (64 hexadecimal digits, or 32 pairs "
+         "with colons) and the path of its PEM file beneath the folder of "
+         "--feed-certificates-dir. The root of a feed must have a signature of one of them; "
+         "`configured` "
          "({\"mode\": \"configured\", \"require_valid_until\": false}) is the trust of the "
          "operator, and no signature is read. feed.verify names a source by its URL, and a "
          "request has no trust data. One source at least. The setting is only in the settings "
          "file; it has no command line option.",
+         FEED_MODES},
+        {"feed.certificates_dir",
+         SettingType::PATH,
+         "",
+         0,
+         0,
+         {},
+         "The folder of the pinned certificate files of feed.sources. The process reads only "
+         "the files that the sources name, and each one must be beneath the folder. Necessary "
+         "if a source has the mode signature.",
          FEED_MODES},
         {"feed.input_dir",
          SettingType::PATH,
@@ -452,13 +468,29 @@ const std::vector<SettingDefinition> &setting_definitions() {
     return definitions;
 }
 
+bool is_option_only(const SettingDefinition &definition) {
+    return definition.type == SettingType::PATH || definition.type == SettingType::PATH_LIST ||
+           definition.path == "sandbox";
+}
+
+// The value of the option --sandbox. The table of the settings has checked the word.
+static SandboxLevel sandbox_level(const std::string &word) {
+    if (word == "off") {
+        return SandboxLevel::OFF;
+    }
+    if (word == "syscalls") {
+        return SandboxLevel::SYSCALLS;
+    }
+    return SandboxLevel::FULL;
+}
+
 // The values that were given for settings: the path of a setting, and its values as text.
 // A setting that is not a list has one value.
 using GivenValues = std::map<std::string, std::vector<std::string>>;
 
 // The name of the command line option of a setting: "--process-max-requests" for
 // "process.max_requests".
-static std::string option_name(const std::string &path) {
+std::string option_name(const std::string &path) {
     std::string name = "--";
     for (char character : path) {
         if (character == '.' || character == '_') {
@@ -571,16 +603,6 @@ static std::filesystem::path read_options(const std::vector<std::string> &option
     return settings_file;
 }
 
-// A path of the settings file. A relative path is relative to the directory of the file.
-static std::filesystem::path file_path(const std::string &value,
-                                       const std::filesystem::path &directory) {
-    std::filesystem::path path = value;
-    if (path.is_absolute()) {
-        return path;
-    }
-    return directory / path;
-}
-
 // The objects of the settings file that have no command line option.
 struct FileObjects {
     std::optional<profiles::Selection> profile;
@@ -612,50 +634,30 @@ static void check_file_mode(const json::SettingsFile &file, Mode mode,
 }
 
 // Reads the settings file of `mode` into `given` and its objects into `objects`. Each value
-// of the file has the checks of the value of an option, and a relative path is relative to
-// the directory of the file.
+// of the file has the checks of the value of an option. The file names no path: a setting
+// that is only an option refuses the start.
 static void read_settings_file(const std::filesystem::path &path, Mode mode, GivenValues &given,
                                FileObjects &objects) {
     std::string bytes = read_file(path, MAX_SETTINGS_BYTES, "the settings file");
     json::SettingsFile file = json::read_settings_file(bytes, path.string());
     check_file_mode(file, mode, path);
-    std::filesystem::path directory = directory_of(path);
     for (const std::pair<std::string, std::vector<std::string>> &setting : file.values) {
         for (const SettingDefinition &definition : setting_definitions()) {
             if (definition.path != setting.first) {
                 continue;
             }
             std::string source = "the field " + definition.path + " of the settings file";
-            std::vector<std::string> values = setting.second;
-            for (std::string &text : values) {
+            for (const std::string &text : setting.second) {
                 std::optional<std::string> problem = value_problem(definition, text);
                 if (problem.has_value()) {
                     throw StartError{source + " " + problem.value()};
                 }
-                if (definition.type == SettingType::PATH ||
-                    definition.type == SettingType::PATH_LIST) {
-                    text = file_path(text, directory).string();
-                }
             }
-            given[definition.path] = values;
+            given[definition.path] = setting.second;
         }
     }
     objects.profile = file.profile;
-    if (file.feed_sources.has_value()) {
-        std::map<std::string, FeedSourceSetting> sources;
-        for (const auto &[url, source] : file.feed_sources.value()) {
-            FeedSourceSetting setting = {
-                .signature = source.signature,
-                .certificates = {},
-                .require_valid_until = source.require_valid_until,
-            };
-            for (const std::string &certificate : source.certificates) {
-                setting.certificates.push_back(file_path(certificate, directory).string());
-            }
-            sources[url] = setting;
-        }
-        objects.feed_sources = sources;
-    }
+    objects.feed_sources = file.feed_sources;
 }
 
 // Refuses a profile that this version does not enforce. A profile is never a silent no-op.
@@ -754,7 +756,7 @@ static void read_limits(const GivenSettings &given, Settings &settings) {
     settings.limits.encrypted_in_child = integer_in(given, "limits.encrypted_in_child");
     settings.limits.certificates = integer_in(given, "limits.certificates");
     settings.max_requests = integer_in(given, "process.max_requests");
-    settings.sandbox = value_in(given, "process.sandbox") == "true";
+    settings.sandbox = sandbox_level(value_in(given, "sandbox"));
 }
 
 // The metadata settings and the trust decision of the metadata of the peers. The setting and
@@ -855,6 +857,7 @@ static void read_outgoing(const GivenSettings &given, Settings &settings) {
 // The settings of the feed, store and publish modes.
 static void read_publication(const GivenSettings &given, Settings &settings) {
     settings.feed_input_dir = value_in(given, "feed.input_dir");
+    settings.feed_certificates_dir = value_in(given, "feed.certificates_dir");
     settings.store_dir = value_in(given, "store.dir");
     if (given.objects.feed_sources.has_value()) {
         settings.feed_sources = given.objects.feed_sources.value();
@@ -897,10 +900,18 @@ static void check_required(Mode mode, const Settings &settings) {
             throw StartError{"the feed mode needs one feed source at least: the field "
                              "feed.sources of the settings file"};
         }
+        bool pins = false;
+        for (const auto &[url, source] : settings.feed_sources) {
+            (void)url;
+            pins = pins || source.signature;
+        }
         if (settings.feed_input_dir.empty()) {
             missing = "--feed-input-dir";
         } else if (settings.store_dir.empty()) {
             missing = "--store-dir";
+        } else if (pins && settings.feed_certificates_dir.empty()) {
+            throw StartError{"--feed-certificates-dir is necessary: a feed source has the mode "
+                             "signature"};
         }
     } else if (mode == Mode::PUBLISH) {
         if (settings.publisher_key.empty()) {
@@ -918,21 +929,51 @@ static void check_required(Mode mode, const Settings &settings) {
     }
 }
 
-Settings read_settings(Mode mode, const std::vector<std::string> &options) {
-    GivenSettings given;
-    std::filesystem::path settings_file = read_options(options, given.options);
-    if (!settings_file.empty()) {
-        read_settings_file(settings_file, mode, given.file, given.objects);
-    }
-    std::vector<std::string> paths = given_paths(given);
-    // A setting that the column of the mode does not have is a start error, before any other
-    // check: a mode never accepts a setting that does nothing in it.
+// A StartError if a setting of `paths` is not in the column of `mode`.
+static void check_mode_settings(Mode mode, const std::vector<std::string> &paths) {
     for (const std::string &path : paths) {
         if (!mode_uses_setting(mode, path)) {
             throw StartError{"the setting " + path + " is not for the " +
                              std::string(mode_text(mode)) + " mode"};
         }
     }
+}
+
+StartOptions read_start_options(Mode mode, const std::vector<std::string> &options) {
+    GivenSettings given;
+    StartOptions start;
+    start.settings_file = read_options(options, given.options).string();
+    // A setting that the column of the mode does not have is a start error, before any
+    // other check: a mode never accepts a setting that does nothing in it.
+    check_mode_settings(mode, given_paths(given));
+    start.values = given.options;
+    start.sandbox = sandbox_level(value_in(given, "sandbox"));
+    start.descriptor = value_in(given, "descriptor");
+    start.active_keys = value_in(given, "active_keys");
+    start.retired_keys = value_in(given, "retired_keys");
+    start.metadata_dir = value_in(given, "metadata.dir");
+    start.metadata_trust_certificates =
+        list_of("metadata.trust_certificate", given.options, given.file);
+    start.feed_input_dir = value_in(given, "feed.input_dir");
+    start.feed_certificates_dir = value_in(given, "feed.certificates_dir");
+    start.store_dir = value_in(given, "store.dir");
+    start.publisher_key = value_in(given, "publisher.key");
+    start.publisher_certificate = value_in(given, "publisher.certificate");
+    return start;
+}
+
+Settings read_settings(Mode mode, const std::vector<std::string> &options) {
+    return read_settings(mode, read_start_options(mode, options));
+}
+
+Settings read_settings(Mode mode, const StartOptions &options) {
+    GivenSettings given;
+    given.options = options.values;
+    if (!options.settings_file.empty()) {
+        read_settings_file(options.settings_file, mode, given.file, given.objects);
+    }
+    std::vector<std::string> paths = given_paths(given);
+    check_mode_settings(mode, paths);
 
     Settings settings = {
         .descriptor = value_in(given, "descriptor"),
@@ -972,7 +1013,8 @@ std::string required_settings_usage(Mode mode) {
     case Mode::PEERS:
         return "--metadata-trust signed|source";
     case Mode::FEED:
-        return "--settings FILE --feed-input-dir DIR --store-dir DIR";
+        return "--settings FILE --feed-input-dir DIR --store-dir DIR "
+               "[--feed-certificates-dir DIR]";
     case Mode::PUBLISH:
         return "--publisher-key FILE --publisher-certificate FILE --store-dir DIR "
                "--publish-max-validity-seconds NUMBER";
@@ -1026,7 +1068,7 @@ std::string settings_help_text(std::optional<Mode> mode) {
     std::string text =
         "  --settings FILE\n"
         "      A JSON file with settings. Its field mode is the mode of the command, and an\n"
-        "      option overrides the file.\n";
+        "      option overrides the file. The file names no path of a file or a folder.\n";
     for (const SettingDefinition &definition : setting_definitions()) {
         if (mode.has_value() && !mode_uses_setting(mode.value(), definition.path)) {
             continue;
@@ -1050,7 +1092,11 @@ std::string settings_help_text(std::optional<Mode> mode) {
             !definition.default_value.empty()) {
             text += " Default: " + definition.default_value + ".";
         }
-        text += "\n      In the settings file: " + definition.path + "\n" + modes;
+        if (is_option_only(definition)) {
+            text += "\n      Only on the command line.\n" + modes;
+        } else {
+            text += "\n      In the settings file: " + definition.path + "\n" + modes;
+        }
     }
     return text;
 }

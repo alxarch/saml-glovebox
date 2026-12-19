@@ -262,6 +262,10 @@ static int64_t landlock_version() {
     return version < 0 ? 0 : version;
 }
 
+bool kernel_has_landlock(bool with_store) {
+    return landlock_version() >= (with_store ? 2 : 1);
+}
+
 // One rule of a restriction: an open file or folder, and what the process can do with it
 // and beneath it.
 struct LandlockRule {
@@ -280,24 +284,31 @@ static const uint64_t LANDLOCK_WRITE_FOLDER_RIGHTS =
     LANDLOCK_FS_REMOVE_FILE | LANDLOCK_FS_MAKE_DIR | LANDLOCK_FS_MAKE_REG | LANDLOCK_FS_REFER |
     LANDLOCK_FS_TRUNCATE;
 
+// The start error of a file restriction that the kernel does not give.
+static StartError no_landlock(const std::string &reason) {
+    return StartError{"the process cannot restrict its files (Landlock): " + reason +
+                      ". The option --sandbox syscalls starts it with the system call "
+                      "filter only, and --sandbox off with no restriction"};
+}
+
 // Puts one restriction with these rules on the thread. `has_write_folder` is true if a
-// rule is for a folder where the process writes. Returns false, with no restriction, if
-// the kernel has no Landlock or refuses a step.
-static bool restrict_to_rules(const std::vector<LandlockRule> &rules, bool has_write_folder) {
+// rule is for a folder where the process writes. Throws StartError if the kernel has no
+// Landlock or refuses a step: the process does not go on with no restriction.
+static void restrict_to_rules(const std::vector<LandlockRule> &rules, bool has_write_folder) {
     const int64_t version = landlock_version();
     if (version < 1) {
-        return false;
+        throw no_landlock("the kernel has no Landlock, or has it turned off");
     }
     // Version 1 refuses each rename between two directories, also beneath one folder.
     if (has_write_folder && version < 2) {
-        return false;
+        throw no_landlock("the store needs version 2 of Landlock (Linux 5.19)");
     }
     const uint64_t handled = landlock_rights_of(version);
     const LandlockRuleset attributes = {.handled_access_fs = handled};
     const int64_t made = landlock_result(syscall(SYS_landlock_create_ruleset, &attributes,
                                                  sizeof(attributes), static_cast<uint32_t>(0)));
     if (made < 0) {
-        return false;
+        throw no_landlock("the kernel refuses the set of rules");
     }
     const FileDescriptor ruleset(static_cast<int32_t>(made));
     for (const LandlockRule &item : rules) {
@@ -307,15 +318,15 @@ static bool restrict_to_rules(const std::vector<LandlockRule> &rules, bool has_w
         };
         if (landlock_result(syscall(SYS_landlock_add_rule, ruleset.value, LANDLOCK_RULE_PATH, &rule,
                                     static_cast<uint32_t>(0))) != 0) {
-            return false;
+            throw no_landlock("the kernel refuses a rule");
         }
     }
     // A process with no privilege can restrict itself only with no_new_privs.
-    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
-        return false;
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
+        landlock_result(
+            syscall(SYS_landlock_restrict_self, ruleset.value, static_cast<uint32_t>(0))) != 0) {
+        throw no_landlock("the kernel refuses the restriction");
     }
-    return landlock_result(
-               syscall(SYS_landlock_restrict_self, ruleset.value, static_cast<uint32_t>(0))) == 0;
 }
 
 // Set one time, by restrict_files_of_start.
@@ -325,7 +336,7 @@ bool files_restricted_at_start() {
     return files_are_restricted_at_start;
 }
 
-bool restrict_files_of_start(const SandboxPaths &paths) {
+void restrict_files_of_start(const SandboxPaths &paths) {
     // The open files of the rules: closed at the end of the function.
     std::vector<FileDescriptor> opened;
     std::vector<LandlockRule> rules;
@@ -354,11 +365,8 @@ bool restrict_files_of_start(const SandboxPaths &paths) {
         opened.push_back(std::move(folder));
         has_write_folder = true;
     }
-    if (!restrict_to_rules(rules, has_write_folder)) {
-        return false;
-    }
+    restrict_to_rules(rules, has_write_folder);
     files_are_restricted_at_start = true;
-    return true;
 }
 
 // Set one time, by restrict_files. A Landlock restriction cannot be removed.
@@ -368,7 +376,7 @@ bool files_restricted() {
     return files_are_restricted;
 }
 
-bool restrict_files(const SandboxFolders &folders) {
+void restrict_files(const SandboxFolders &folders) {
     std::vector<LandlockRule> rules;
     bool has_write_folder = false;
     for (int32_t folder : folders.read) {
@@ -382,11 +390,8 @@ bool restrict_files(const SandboxFolders &folders) {
             has_write_folder = true;
         }
     }
-    if (!restrict_to_rules(rules, has_write_folder)) {
-        return false;
-    }
+    restrict_to_rules(rules, has_write_folder);
     files_are_restricted = true;
-    return true;
 }
 
 // Set one time, by restrict_system_calls. A filter cannot be removed.
@@ -404,6 +409,8 @@ static const std::vector<int64_t> START_SYSTEM_CALLS = {
     SYS_getdents64,
     SYS_newfstatat,
     SYS_readlinkat,
+    // realpath of a relative path of an option.
+    SYS_getcwd,
     SYS_mkdirat,
 // The older calls of x86_64 for the same work: see STORE_SYSTEM_CALLS.
 #ifdef SYS_stat
@@ -480,8 +487,9 @@ static void install_filter(Mode mode, FilterStage stage) {
     // A process with no privilege can install a filter only with no_new_privs.
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
         prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) {
-        throw StartError{"the process cannot restrict its system calls (seccomp). The setting "
-                         "process.sandbox=false starts it with no restriction"};
+        throw StartError{"the process cannot restrict its system calls (seccomp): the kernel "
+                         "refuses the filter, or the executable runs under a translator such "
+                         "as Rosetta. The option --sandbox off starts it with no restriction"};
     }
 }
 

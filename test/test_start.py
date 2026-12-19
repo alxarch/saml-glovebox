@@ -996,6 +996,63 @@ class DescriptorFileTest(unittest.TestCase):
         self.assertEqual(status, 2, error)
         self.assertIn("descriptor-CERT-01", error)
 
+    def test_a_certificate_file_outside_the_directory_of_the_descriptor_is_refused(
+        self,
+    ):
+        """The process knows each file that it reads from its command line: a
+        certificate file is beneath the directory of the descriptor, after the symbolic
+        links. The file outside is a correct certificate, so only its place refuses it.
+        """
+        with open(self.main.path.replace(".key", ".crt")) as file:
+            text = file.read()
+        outside = write_file("beneath-outside/main.pem", text)
+        inside = write_file("beneath/certs/main.pem", text)
+        root = os.path.dirname(os.path.dirname(inside))
+        for target, name in [
+            (outside, "link-out.pem"),
+            ("certs/main.pem", "link-in.pem"),
+            (os.path.dirname(outside), "folder-out"),
+        ]:
+            if not os.path.lexists(os.path.join(root, name)):
+                os.symlink(target, os.path.join(root, name))
+
+        def start_with_path(path):
+            source = {"source": "file", "path": path}
+            value = sp_descriptor(
+                [{"use": "signing_and_encryption", "certificate": source}]
+            )
+            return start(
+                "sp",
+                "check",
+                "--descriptor",
+                descriptor_file("beneath/sp.json", value),
+                "--active-keys",
+                key_directory(self.main.path),
+                "--metadata-dir",
+                metadata_dir(),
+                "--metadata-trust",
+                "source",
+            )
+
+        for path in [
+            outside,
+            "../beneath-outside/main.pem",
+            "certs/../../beneath-outside/main.pem",
+            "link-out.pem",
+            "folder-out/main.pem",
+        ]:
+            with self.subTest(path=path):
+                status, error, output = start_with_path(path)
+                self.assertEqual((status, output), (2, ""), error)
+                self.assertIn("descriptor-CERT-01", error)
+                self.assertIn("/keys/0/certificate", error)
+                self.assertIn("is not beneath the directory of the descriptor", error)
+        # An absolute path, a path with `..` and a link that stay beneath the directory.
+        for path in [inside, "certs/../certs/main.pem", "link-in.pem"]:
+            with self.subTest(path=path):
+                status, error, output = start_with_path(path)
+                self.assertEqual(status, 0, error)
+
     def test_descriptor_with_each_member_reads_back(self):
         # descriptor-SELF-01: the start writes the XML of the descriptor and reads it back
         # with the strict reader. A difference stops the start with the status 133; a
@@ -1498,14 +1555,12 @@ class SettingsTest(unittest.TestCase):
 
     def test_file_with_all_the_settings(self):
         settings = {
-            "descriptor": "sp.json",
-            "active_keys": os.path.basename(key_directory(key("main").path)),
             "limits": {"elements": 300},
-            "metadata": {"dir": "metadata", "max_age_seconds": 60},
+            "metadata": {"max_age_seconds": 60},
         }
         path = write_file("settings.json", settings_json(settings))
-        # The paths of the file are relative to the directory of the file.
-        with Process("--settings", path, entity=False) as process:
+        # The file names no path: the options give each file and folder.
+        with Process("--settings", path) as process:
             result = process.request("process.describe")["result"]
         self.assertEqual(result["limits"]["elements"], 300)
         self.assertEqual(result["metadata_max_age_seconds"], 60)
@@ -1515,12 +1570,39 @@ class SettingsTest(unittest.TestCase):
     def test_option_overrides_the_file(self):
         path = write_file(
             "settings.json",
-            settings_json(
-                {"limits": {"elements": 300}, "active_keys": "/no/such/keys"}
-            ),
+            settings_json({"limits": {"elements": 300, "attributes": 700}}),
         )
         result = info(*self.base, "--settings", path, "--limits-elements", "400")
         self.assertEqual(result["limits"]["elements"], 400)
+        self.assertEqual(result["limits"]["attributes"], 700)
+
+    def test_the_file_names_no_path_and_does_not_turn_the_sandbox_off(self):
+        """Each path of a file or a folder and sandbox are only command line
+        options: the process knows each file that it reads before it opens the settings
+        file. A file with one refuses the start, with each value."""
+        cases = [
+            ({"descriptor": "sp.json"}, "descriptor", "--descriptor"),
+            ({"descriptor": 1}, "descriptor", "--descriptor"),
+            ({"active_keys": "keys"}, "active_keys", "--active-keys"),
+            ({"retired_keys": "keys"}, "retired_keys", "--retired-keys"),
+            ({"metadata": {"dir": "metadata"}}, "metadata.dir", "--metadata-dir"),
+            (
+                {"metadata": {"trust_certificate": ["a.pem"]}},
+                "metadata.trust_certificate",
+                "--metadata-trust-certificate",
+            ),
+            ({"sandbox": "off"}, "sandbox", "--sandbox"),
+            ({"sandbox": "full"}, "sandbox", "--sandbox"),
+            ({"sandbox": False}, "sandbox", "--sandbox"),
+        ]
+        for settings, field, option in cases:
+            with self.subTest(field=field):
+                path = write_file("settings.json", settings_json(settings))
+                self.assert_error(
+                    check(*self.base, "--settings", path),
+                    f"the field {field} of the settings file is only a command line"
+                    f" option: {option}",
+                )
 
     def test_unknown_option(self):
         self.assert_error(
@@ -1616,15 +1698,9 @@ class SettingsTest(unittest.TestCase):
             ({"limits": {"elements": -5}}, "must be a whole number"),
             ({"limits": {"elements": 10}}, "must be from 100 to 100000"),
             (
-                {"active_keys": ["keys"]},
-                "active_keys of the settings file must be text",
+                {"metadata": {"trust": ["source"]}},
+                "metadata.trust of the settings file must be text",
             ),
-            ({"retired_keys": ""}, "must not be empty"),
-            (
-                {"metadata": {"trust_certificate": "a.pem"}},
-                "metadata.trust_certificate of the settings file must be a list of text",
-            ),
-            ({"metadata": {"trust_certificate": [1]}}, "must be a list of text"),
             (
                 {"signature": {"rsa_padding": "any"}},
                 "must be one of: pkcs1, pss",
@@ -1633,8 +1709,6 @@ class SettingsTest(unittest.TestCase):
                 {"response": {"key_transport": "any"}},
                 "must be one of: rsa-oaep-mgf1p, rsa-oaep-sha256",
             ),
-            ({"descriptor": 1}, "descriptor of the settings file must be text"),
-            ({"descriptor": ""}, "must not be empty"),
         ]
         for settings, text in cases:
             path = write_file("settings.json", settings_json(settings))
@@ -1733,6 +1807,32 @@ class SettingsTest(unittest.TestCase):
             )
         }
         self.assertEqual(set(objects), {"profile", "feed.sources"})
+        # The settings that are only an option: each path, and sandbox. The
+        # schema of the file has none of them.
+        only_options = set(
+            re.findall(
+                r"^  (--\S+) .*\n      .*\n      Only on the command line\.\n"
+                r"      Modes: .*$",
+                help_text,
+                re.MULTILINE,
+            )
+        )
+        self.assertEqual(
+            only_options,
+            {
+                "--descriptor",
+                "--active-keys",
+                "--retired-keys",
+                "--metadata-dir",
+                "--metadata-trust-certificate",
+                "--feed-certificates-dir",
+                "--feed-input-dir",
+                "--store-dir",
+                "--publisher-key",
+                "--publisher-certificate",
+                "--sandbox",
+            },
+        )
 
         found = schema["definitions"]["settings"]
         self.assertEqual(set(found), set(settings) | set(objects))
@@ -1761,16 +1861,10 @@ class SettingsTest(unittest.TestCase):
                 default = "true" if field["default"] else "false"
                 description = f"{field['description']} Default: {default}."
                 self.assertEqual((field["type"], text), ("boolean", description), path)
-            elif value in ("PATH", "TEXT"):
+            elif value == "TEXT":
                 self.assertEqual(
                     (field["type"], field["minLength"], field["description"]),
                     ("string", 1, text),
-                    path,
-                )
-            elif value.startswith("PATH "):
-                self.assertEqual(
-                    (field["type"], field["items"], field["description"]),
-                    ("array", {"type": "string", "minLength": 1}, text),
                     path,
                 )
             else:

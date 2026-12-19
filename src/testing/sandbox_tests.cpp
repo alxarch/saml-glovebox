@@ -1,8 +1,11 @@
-// Tests of the system call filter of process.sandbox: SPECIFICATION.md, section 4.7.
+// Tests of the restrictions of the option --sandbox: SPECIFICATION.md, section 4.7.
 
+#include <array>
 #include <cerrno>
+#include <climits>
 #include <csignal>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <stdexcept>
@@ -20,6 +23,8 @@
 #include <unistd.h>
 
 #include "../mode.hpp"
+#include "../process.hpp"
+#include "../refusal.hpp"
 #include "../sandbox.hpp"
 
 // What a child process did after the filter.
@@ -30,19 +35,29 @@ struct ChildEnd {
     int32_t status = 0;
 };
 
+// The status of a child whose restriction the kernel refused: a StartError. An error
+// must not leave the child, or doctest catches it there and the child runs the rest of
+// the tests.
+static const int32_t REFUSED_BY_KERNEL = 7;
+
 // Runs `work` in a child process with the filter of `mode`. The child exits with the
-// status 0 after `work`, and with 3 if the filter is not on it.
+// status 0 after `work`, with 3 if the filter is not on it, and with REFUSED_BY_KERNEL if
+// the kernel refuses the filter.
 static ChildEnd after_filter(Mode mode, const std::function<void()> &work) {
     const pid_t child = fork();
     if (child < 0) {
         throw std::runtime_error("cannot fork for the sandbox test");
     }
     if (child == 0) {
-        restrict_system_calls(mode);
-        if (!system_calls_restricted()) {
-            _exit(3);
+        try {
+            restrict_system_calls(mode);
+            if (!system_calls_restricted()) {
+                _exit(3);
+            }
+            work();
+        } catch (...) {
+            _exit(REFUSED_BY_KERNEL);
         }
-        work();
         _exit(0);
     }
     int status = 0;
@@ -67,12 +82,16 @@ static ChildEnd after_start_filter(Mode mode, bool then_requests,
         throw std::runtime_error("cannot fork for the sandbox test");
     }
     if (child == 0) {
-        restrict_system_calls_of_start(mode);
-        if (then_requests) {
-            // The filter of the start permits the calls that install the second filter.
-            restrict_system_calls(mode);
+        try {
+            restrict_system_calls_of_start(mode);
+            if (then_requests) {
+                // The filter of the start permits the calls that install the second filter.
+                restrict_system_calls(mode);
+            }
+            work();
+        } catch (...) {
+            _exit(REFUSED_BY_KERNEL);
         }
-        work();
         _exit(0);
     }
     int status = 0;
@@ -202,8 +221,13 @@ static int32_t after_file_restriction(const SandboxFolders &folders,
         throw std::runtime_error("cannot fork for the sandbox test");
     }
     if (child == 0) {
-        if (!restrict_files(folders)) {
-            _exit(files_restricted() ? 5 : 4);
+        if (!kernel_has_landlock(true)) {
+            _exit(4);
+        }
+        try {
+            restrict_files(folders);
+        } catch (...) {
+            _exit(REFUSED_BY_KERNEL);
         }
         if (!files_restricted()) {
             _exit(5);
@@ -287,7 +311,7 @@ TEST_CASE("file restriction") {
         CAPTURE(item.name);
         const int32_t status = after_file_restriction(folders, item.work);
         if (status == 4) {
-            // The kernel has no Landlock: restrict_files says so and restricts nothing.
+            // The kernel has no Landlock: restrict_files is a start error there.
             has_landlock = false;
             break;
         }
@@ -322,6 +346,14 @@ TEST_CASE("system call filter of the start") {
              [] {
                  struct stat state = {};
                  (void)stat(".", &state);
+             }},
+        {.name = "the absolute path of a relative path of an option",
+         .work =
+             [] {
+                 std::array<char, PATH_MAX> resolved = {};
+                 (void)realpath(".", resolved.data());
+                 std::array<char, PATH_MAX> directory = {};
+                 (void)getcwd(directory.data(), directory.size());
              }},
         {.name = "the question if stdout is a terminal",
          .work =
@@ -388,11 +420,16 @@ static int32_t after_start_file_restriction(const SandboxPaths &paths, bool then
         throw std::runtime_error("cannot fork for the sandbox test");
     }
     if (child == 0) {
-        if (!restrict_files_of_start(paths)) {
+        if (!kernel_has_landlock(true)) {
             _exit(4);
         }
-        if (then_requests && !restrict_files(folders)) {
-            _exit(5);
+        try {
+            restrict_files_of_start(paths);
+            if (then_requests) {
+                restrict_files(folders);
+            }
+        } catch (...) {
+            _exit(REFUSED_BY_KERNEL);
         }
         _exit(work() ? 0 : 1);
     }
@@ -491,4 +528,212 @@ TEST_CASE("file restriction of the start") {
                              "sandbox-start-store", "sandbox-start-other"}) {
         std::filesystem::remove_all(name);
     }
+}
+
+// Runs `work` in a child process after restrict_start_files with `options` in `mode`. The
+// child exits with the status 0 if `work` returns true, with 1 if not, with 4 if the kernel
+// has no Landlock, and with 6 if the restriction is a start error.
+static int32_t after_options_restriction(const StartOptions &options, Mode mode,
+                                         const std::function<bool()> &work) {
+    const pid_t child = fork();
+    if (child < 0) {
+        throw std::runtime_error("cannot fork for the sandbox test");
+    }
+    if (child == 0) {
+        if (!kernel_has_landlock(true)) {
+            _exit(4);
+        }
+        try {
+            restrict_start_files(options, mode);
+        } catch (const StartError &) {
+            _exit(6);
+        } catch (...) {
+            _exit(REFUSED_BY_KERNEL);
+        }
+        if (!files_restricted_at_start()) {
+            _exit(5);
+        }
+        _exit(work() ? 0 : 1);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
+
+// True if the file at `path` opens for reading.
+static bool reads(const char *path) {
+    return opens(AT_FDCWD, path, O_RDONLY);
+}
+
+// True if the restriction refuses an open of the file at `path` with `flags`.
+static bool refused(const char *path, int32_t flags) {
+    return !opens(AT_FDCWD, path, flags) && errno == EACCES;
+}
+
+// The default metadata folder of the test, and a folder that the test tries to make.
+static std::string default_metadata_path;
+static std::string later_folder_path;
+
+TEST_CASE("file restriction of the start from the options") {
+    // The files are in a private folder: the metadata folder must not be writable by
+    // other users.
+    const std::string root = "sandbox-options";
+    REQUIRE(mkdir(root.c_str(), 0700) == 0);
+    for (const char *name : {"descriptor", "descriptor/certs", "active", "retired", "metadata",
+                             "trust", "input", "pins", "store", "publisher", "other", "tmp"}) {
+        REQUIRE(mkdir((root + "/" + name).c_str(), 0700) == 0);
+    }
+    for (const char *name :
+         {"settings.json", "beside.json", "descriptor/sp.json", "descriptor/certs/a.pem",
+          "active/key", "retired/key", "metadata/peer", "trust/a.pem", "trust/b.pem", "input/feed",
+          "pins/a.pem", "publisher/key.pem", "publisher/cert.pem", "publisher/beside.pem",
+          "other/file"}) {
+        const int made = open((root + "/" + name).c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+        REQUIRE(made >= 0);
+        close(made);
+    }
+    const auto at = [&](const char *name) { return root + "/" + name; };
+    StartOptions entity;
+    entity.settings_file = at("settings.json");
+    entity.descriptor = at("descriptor/sp.json");
+    entity.active_keys = at("active");
+    entity.retired_keys = at("retired");
+    entity.metadata_dir = at("metadata");
+    entity.metadata_trust_certificates = {at("trust/a.pem")};
+    StartOptions feed;
+    feed.settings_file = at("settings.json");
+    feed.feed_input_dir = at("input");
+    feed.feed_certificates_dir = at("pins");
+    feed.store_dir = at("store");
+    StartOptions publish;
+    publish.publisher_key = at("publisher/key.pem");
+    publish.publisher_certificate = at("publisher/cert.pem");
+    publish.store_dir = at("store");
+    // No option names the metadata folder: the default folder is made before the
+    // restriction, beneath TMPDIR.
+    StartOptions peers;
+    const std::string tmp = std::filesystem::absolute(at("tmp")).string();
+    REQUIRE(setenv("TMPDIR", tmp.c_str(), 1) == 0);
+    const std::string default_metadata =
+        tmp + "/saml-glovebox-" + std::to_string(getuid()) + "/metadata";
+
+    // The work of a child captures no text: each path is a literal beneath the folder
+    // of the test, or one of the two paths of the default metadata folder.
+    default_metadata_path = default_metadata;
+    later_folder_path = tmp + "/later";
+    struct Case {
+        std::string name;
+        const StartOptions *options;
+        Mode mode;
+        std::function<bool()> work;
+    };
+    const std::vector<Case> cases = {
+        {"sp reads the settings file", &entity, Mode::SP,
+         [] { return reads("sandbox-options/settings.json"); }},
+        {"sp does not read the file beside the settings file", &entity, Mode::SP,
+         [] { return refused("sandbox-options/beside.json", O_RDONLY); }},
+        {"sp does not write the settings file", &entity, Mode::SP,
+         [] { return refused("sandbox-options/settings.json", O_WRONLY); }},
+        {"sp reads the descriptor", &entity, Mode::SP,
+         [] { return reads("sandbox-options/descriptor/sp.json"); }},
+        {"sp reads a certificate file beneath the directory of the descriptor", &entity, Mode::SP,
+         [] { return reads("sandbox-options/descriptor/certs/a.pem"); }},
+        {"idp reads the key folders", &entity, Mode::IDP,
+         [] {
+             return reads("sandbox-options/active/key") && reads("sandbox-options/retired/key");
+         }},
+        {"sp reads the metadata folder and its named trust certificate", &entity, Mode::SP,
+         [] {
+             return reads("sandbox-options/metadata/peer") && reads("sandbox-options/trust/a.pem");
+         }},
+        {"sp does not read a trust certificate that no option names", &entity, Mode::SP,
+         [] { return refused("sandbox-options/trust/b.pem", O_RDONLY); }},
+        {"sp does not read a different folder", &entity, Mode::SP,
+         [] { return refused("sandbox-options/other/file", O_RDONLY); }},
+        {"sp does not read a file of the system", &entity, Mode::SP,
+         [] { return !opens(AT_FDCWD, "/etc/passwd", O_RDONLY) && errno == EACCES; }},
+        {"sp writes no file", &entity, Mode::SP,
+         [] { return refused("sandbox-options/metadata/new", O_WRONLY | O_CREAT); }},
+        {"feed reads the settings file, the input folder and the certificate folder", &feed,
+         Mode::FEED,
+         [] {
+             return reads("sandbox-options/settings.json") && reads("sandbox-options/input/feed") &&
+                    reads("sandbox-options/pins/a.pem");
+         }},
+        {"feed writes the store", &feed, Mode::FEED,
+         [] { return opens(AT_FDCWD, "sandbox-options/store/new", O_WRONLY | O_CREAT); }},
+        {"feed does not write the input folder", &feed, Mode::FEED,
+         [] { return refused("sandbox-options/input/new", O_WRONLY | O_CREAT); }},
+        {"feed makes no metadata folder", &feed, Mode::FEED,
+         [] {
+             struct stat state = {};
+             return stat(default_metadata_path.c_str(), &state) != 0 && errno == ENOENT;
+         }},
+        {"feed does not read the key folders of a different mode", &feed, Mode::FEED,
+         [] { return refused("sandbox-options/active/key", O_RDONLY); }},
+        {"publish reads the publisher key and certificate", &publish, Mode::PUBLISH,
+         [] {
+             return reads("sandbox-options/publisher/key.pem") &&
+                    reads("sandbox-options/publisher/cert.pem");
+         }},
+        {"publish does not read the file beside the publisher key", &publish, Mode::PUBLISH,
+         [] { return refused("sandbox-options/publisher/beside.pem", O_RDONLY); }},
+        {"publish writes the store", &publish, Mode::PUBLISH,
+         [] { return opens(AT_FDCWD, "sandbox-options/store/signed", O_WRONLY | O_CREAT); }},
+        {"peers makes the default metadata folder before the restriction, and reads it", &peers,
+         Mode::PEERS,
+         [] { return opens(AT_FDCWD, default_metadata_path.c_str(), O_RDONLY | O_DIRECTORY); }},
+        {"peers makes no folder after the restriction", &peers, Mode::PEERS,
+         [] { return mkdir(later_folder_path.c_str(), 0700) != 0 && errno == EACCES; }},
+    };
+    bool has_landlock = true;
+    for (const Case &item : cases) {
+        CAPTURE(item.name);
+        const int32_t status = after_options_restriction(*item.options, item.mode, item.work);
+        if (status == 4) {
+            has_landlock = false;
+            break;
+        }
+        CHECK_EQ(status, 0);
+    }
+    MESSAGE("Landlock of the kernel, restriction from the options: "
+            << std::string(has_landlock ? "on" : "not available"));
+    // A metadata folder that is not correct is a start error.
+    StartOptions absent;
+    absent.metadata_dir = at("no-such-folder");
+    if (has_landlock) {
+        CHECK_EQ(after_options_restriction(absent, Mode::PEERS, [] { return true; }), 6);
+    }
+
+    unsetenv("TMPDIR");
+    CHECK_FALSE(files_restricted_at_start());
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("a kernel with no Landlock refuses the file restrictions") {
+    // Fail closed: the process does not go on with no restriction. The message names the
+    // options that start it.
+    if (kernel_has_landlock(true)) {
+        MESSAGE("Landlock of the kernel: on, so the refusal has no test here");
+        return;
+    }
+    const auto message_of = [](const std::function<void()> &call) {
+        try {
+            call();
+        } catch (const StartError &error) {
+            return error.message;
+        }
+        return std::string("no error");
+    };
+    for (const std::string &message :
+         {message_of([] { restrict_files_of_start({.read = {"."}, .write = {}}); }),
+          message_of([] { restrict_files({.read = {}, .write = {}}); })}) {
+        CHECK(message.find("cannot restrict its files (Landlock)") != std::string::npos);
+        CHECK(message.find("--sandbox syscalls") != std::string::npos);
+        CHECK(message.find("--sandbox off") != std::string::npos);
+    }
+    CHECK_FALSE(files_restricted_at_start());
+    CHECK_FALSE(files_restricted());
 }
