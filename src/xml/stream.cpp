@@ -32,7 +32,7 @@ static const std::string DOCTYPE = "<!DOCTYPE";
 
 // The parser options of a feed: those of a message (section 6.3), with a dictionary and
 // short text in the node. The dictionary keeps each name one time: it removes about 40
-// percent of the allocations of a large feed (SPECIFICATION.md, section 13.5.5).
+// percent of the allocations of a large feed.
 static int32_t feed_options() {
     int32_t options = xmlSecParserGetDefaultOptions();
     options = options & ~XML_PARSE_NODICT;
@@ -368,8 +368,8 @@ static void inherit(const FeedReader &feed, xmlDoc *document, const Name &wanted
     }
 }
 
-// The descriptor `source` of the reader as a document of its own, with the changes 1 and 2
-// of section 13.5.7.
+// The descriptor `source` of the reader as a document of its own, with the namespaces
+// and the elements that it inherits from the feed: see FeedEntity.
 static FeedEntity make_entity(const FeedReader &feed, xmlNode *source) {
     FeedEntity entity;
     entity.document = Doc(xmlNewDoc(BAD_CAST "1.0"));

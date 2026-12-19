@@ -33,7 +33,7 @@
 #include "json/params.hpp"
 #include "json/publication.hpp"
 
-// The limits of one feed body that are not settings (section 13.5.5).
+// The limits of one feed body that are not settings (section 13.5.1).
 static const int64_t MAX_FEED_TAGS = 1300000;
 static const int64_t MAX_FEED_EQUALS = 1300000;
 
@@ -247,7 +247,7 @@ static void skip_descriptor(FeedStage &stage, const xml::FeedEntity &item, const
 }
 
 // Writes one descriptor of the feed to the stage: its XML with the validUntil that it
-// inherits (change 3 of section 13.5.7), its facts and its line. A descriptor that the
+// inherits (section 13.5.1), its facts and its line. A descriptor that the
 // metadata reader refuses as malformed is skipped, and the feed is not refused: one
 // entity cannot stop the other entities of the feed. A different refusal, for example a
 // limit, stops the feed.
@@ -428,7 +428,7 @@ static std::optional<MdrpiParams> mdrpi_of(const DescriptorSignParams &params,
 
 // The validUntil of the signed descriptor: the earliest of `now` and the period of the
 // settings, the end of the publisher certificate, and the validUntil of the descriptor in the
-// store (the earliest of the feed, section 13.5.7). Refuses a certificate that is not valid at
+// store (the earliest of the feed, section 13.5.1). Refuses a certificate that is not valid at
 // `now` and a validity that is not after `now`.
 static std::string effective_valid_until(const DescriptorSignParams &params,
                                          const PublishContext &context,

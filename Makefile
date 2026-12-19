@@ -162,7 +162,7 @@ build/version.o: CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'
 $(BUILD_DIRECTORIES) $(PROFILE_DIRECTORIES):
 	mkdir -p $@
 
-# The checks of the sources: SPECIFICATION.md, section 15.3. They compile nothing that
+# The checks of the sources: SPECIFICATION.md, section 15.4. They compile nothing that
 # runs. The dev container and the `lint` stage of the Dockerfile run them, with the headers
 # of the libraries.
 #   clang-format   the format of .clang-format
