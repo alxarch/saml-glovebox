@@ -8,6 +8,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <openssl/err.h>
+
 #include "../json/request.hpp"
 #include "../limits.hpp"
 #include "../refusal.hpp"
@@ -63,6 +65,12 @@ TEST_CASE("rpc request loop") {
         CHECK(log.find(R"("id":"1")") != std::string::npos);
         CHECK(log.find(R"("method":"unit.throw")") != std::string::npos);
         CHECK(log.find(R"("message":"a test exception")") != std::string::npos);
+    }
+    SUBCASE("an OpenSSL error of before is not there after a request") {
+        ERR_raise(ERR_LIB_USER, ERR_R_INTERNAL_ERROR);
+        CHECK_NE(ERR_peek_error(), 0UL);
+        (void)rpc::handle_line("{}", Mode::SP);
+        CHECK_EQ(ERR_peek_error(), 0UL);
     }
     SUBCASE("a response at the limit is returned") {
         const rpc::Handled handled = rpc::handle_line(

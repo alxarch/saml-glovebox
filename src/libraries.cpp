@@ -5,6 +5,7 @@
 #include <libxml/xmlerror.h>
 #include <libxml/xmlversion.h>
 #include <openssl/crypto.h>
+#include <openssl/err.h>
 #include <xmlsec/crypto.h>
 #include <xmlsec/errors.h>
 #include <xmlsec/parser.h>
@@ -92,6 +93,10 @@ void start_libraries() {
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     xmlSetExternalEntityLoader(refuse_resource);
 #pragma clang diagnostic pop
+}
+
+void clear_library_errors() {
+    ERR_clear_error();
 }
 
 std::vector<Library> library_versions() {

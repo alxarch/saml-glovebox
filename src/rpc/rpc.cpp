@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include "../json/request.hpp"
+#include "../libraries.hpp"
 #include "../limits.hpp"
 #include "../log.hpp"
 #include "../refusal.hpp"
@@ -30,6 +31,7 @@ namespace rpc {
 
 Handled handle_line(const std::string &line, Mode mode) {
     Handled handled;
+    clear_library_errors();
     try {
         json::Request request = json::read_request(line);
         handled.id = request.id;
