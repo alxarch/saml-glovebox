@@ -65,8 +65,9 @@ docker build --target test .
 docker build --target untested --platform linux/arm64 --output type=local,dest=dist .
 ```
 
-The image is a scratch image with only `/usr/bin/saml-glovebox`: one static executable
-(approximately 40 MB, aarch64) that needs no other file. It starts in less than 10 ms and
+The image is a scratch image with `/usr/bin/saml-glovebox`, one static executable
+(approximately 40 MB, aarch64) that needs no other file, and the license notices in
+`/usr/share/doc/saml-glovebox`. The executable starts in less than 10 ms and
 uses 26 MB of memory at start. The build uses the standalone Fil-C toolchain. It
 compiles OpenSSL, libxml2, zlib, yyjson and xmlsec (as a
 library, without the `xmlsec1` command) with Fil-C, checks the SHA-256 of each source
@@ -287,8 +288,10 @@ Each executable release is made by hand:
    `--bump major`, `--bump minor` and `--bump patch`. It updates `VERSION` and the examples
    in `openrpc.json`. It does not change the Python package or create a tag or a release.
 2. Add the `## 0.2.0` section to `CHANGELOG.md`.
-3. Merge the release preparation to `main`.
-4. Run the `release` workflow on `main`. Leave `version` empty to use the version from
+3. Check each library version against the current advisories, and update
+   [docs/assurance/dependencies.md](docs/assurance/dependencies.md), which says how.
+4. Merge the release preparation to `main`.
+5. Run the `release` workflow on `main`. Leave `version` empty to use the version from
    `VERSION`, or enter it without the `v`, for example `0.2.0`.
 
 The workflow checks that the requested version is a new `MAJOR.MINOR.PATCH` version newer
@@ -346,12 +349,14 @@ steps, and a release of `saml-glovebox` is a third step that a person starts:
 
 1. The workflow `update` runs `tools/update-library.py` for each library. The script checks
    the archive, writes the version and the SHA-256 to the `Dockerfile`, and deletes a patch
-   that the release has. The workflow opens the pull request.
-2. A person reads the release notes and checks the pull request locally, and merges. Before
-   the merge, the person compares the license of the new version with the file in `licenses/`,
-   renames that file to the new version, and updates `THIRD_PARTY_NOTICES`.
-   `make check-notices` checks the versions and the file names, not the license texts. The
-   workflow `release` makes no release if this check fails.
+   that the release has. It also writes the files of `licenses/` again from the sources of
+   the release, and the version to `THIRD_PARTY_NOTICES`. The workflow opens the pull request.
+2. A person reads the release notes and checks the pull request locally, and merges. The
+   pull request names each license whose text changed: the person reads the change and
+   corrects the `License:` line of `THIRD_PARTY_NOTICES` if it is different. It also says if
+   the script could not write the license files. `make check-notices` checks the versions
+   and the file names, not the license texts. The workflow `release` makes no release if this
+   check fails.
 3. For a release with the update, set the next version (`make binary-version
    RELEASE_BUMP=patch`), add its section to `CHANGELOG.md`, merge, and run the workflow
    `release`. The release has all of `main`, not only the update.
