@@ -52,8 +52,9 @@ static std::optional<std::string> percent_decode(std::string_view text) {
 }
 
 // Inflates raw DEFLATE data. It stops at MAX_MESSAGE_BYTES: a small message can inflate to a
-// very large one. Throws a Refusal for data that is not DEFLATE and for a result that is
-// too large.
+// very large one. It ignores data after the end of the DEFLATE data: a sender that removes only
+// the header of zlib leaves the checksum there. Throws a Refusal for data that is not DEFLATE
+// and for a result that is too large.
 static std::string inflate_message(const std::string &deflated) {
     z_stream stream = {};
     // -15: raw DEFLATE, with no zlib header, as the binding tells.
