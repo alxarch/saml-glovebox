@@ -2831,8 +2831,13 @@ the deployment adds a sandbox for it (section 16).
 ### 14.4 Not in the model
 
 - A hostile caller.
-- Side channels by time on the private key operations, more than what OpenSSL does against
-  them.
+- Side channels by time on the key operations, more than what the C code of OpenSSL does
+  against them. The build has no assembly code (`no-asm`), because Fil-C does not check
+  it. Thus AES and the GHASH of AES-GCM are the C code of OpenSSL with lookup tables, and
+  not the AES instructions of the CPU. The time of a table lookup can depend on the key
+  through the cache of the CPU. An attacker that runs code on the same machine can measure
+  that better than one on the network: do not share the machine with code that is not
+  trusted.
 - The safety of the HTML form and of the redirect that the caller makes.
 
 ## 15. Tests and checks
