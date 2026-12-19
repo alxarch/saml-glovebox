@@ -318,9 +318,24 @@ executable release.
 3. Test and package the SDK from `python/`: `uv run --locked pytest` and `uv build`.
 
 The shared compatibility boundary is the JSON-RPC `interface` reported by `process.describe`.
-The SDK declares its supported interfaces in `SUPPORTED_INTERFACES` and `get_process_info()`
-raises `InterfaceMismatch` for another interface. Change the interface when the JSON-RPC
-contract changes incompatibly. The executable release workflow tests the current SDK with
+The SDK declares its supported interfaces in `SUPPORTED_INTERFACES`, and a client raises
+`InterfaceMismatch` for another interface.
+
+**Interface `1` is frozen from the release of 0.2.0.** The result models of the SDK are
+closed, so a released SDK refuses a result with a member that it does not know. Each of these
+changes needs a new interface number:
+
+- a new, renamed or removed member of a result, also an optional one;
+- a new word of a closed list in a result, or another type or meaning of a member;
+- a new necessary parameter, a parameter that is removed, or a value that is no longer
+  accepted.
+
+These changes do not need one: a new method, a new optional parameter, a new member of
+`limits` in `process.describe`, and a new member or word in the `data` of an error. The SDK
+accepts them. `process.describe` must have the text member `interface` in each interface: the
+SDK reads it before all other members.
+
+The executable release workflow tests the current SDK with
 the new executable; a future SDK release workflow should test the interface versions it
 claims to support, using a separate SDK tag such as `sdk-v0.2.0`.
 

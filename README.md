@@ -82,7 +82,7 @@ real users.
 - **The interface number.** `process.describe` reports `interface`, currently `1`. A
   release that changes the JSON-RPC methods in an incompatible way has a new number. A
   caller reads the number at start and stops if it does not know it. The Python SDK does
-  this in `get_process_info()`.
+  this in `get_process_info()`, or before the first other call.
 - **No independent audit.** No independent party examined the design, the code or the
   build. The documents in [docs/assurance/](docs/assurance/traceability.md) are the work
   of the project itself: they show which rule has which test, and they are not an audit.

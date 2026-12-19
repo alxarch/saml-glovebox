@@ -469,9 +469,19 @@ class FakeTransport:
         return reply
 
 
+def checked(client):
+    """The client after the check of the interface, which its first call makes."""
+    client._interface_checked = True
+    return client
+
+
+def checked_sp_client(transport, timeout):
+    return checked(SpClient(transport, timeout))
+
+
 def client_with(*replies, role=SpClient, timeout=4.0):
     transport = FakeTransport(*replies)
-    return role(transport, timeout), transport
+    return checked(role(transport, timeout)), transport
 
 
 class FakeReplayGuard:
@@ -923,7 +933,7 @@ def test_the_time_limit_covers_the_transport(monkeypatch):
             now[0] += 5.0
             return validate(PROCESS_INFO) if validate is not None else PROCESS_INFO
 
-    client = SpClient(SlowTransport(), 4.0)
+    client = checked_sp_client(SlowTransport(), 4.0)
     with pytest.raises(GloveboxUnavailable):
         client.get_process_info()
 
@@ -940,7 +950,7 @@ def test_the_time_limit_covers_the_replay_guard(monkeypatch):
 
     guard = SlowGuard()
     client = ReplayProtectedClient(
-        SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        checked_sp_client(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
         guard,
     )
     with pytest.raises(ReplayUnavailable):
@@ -956,14 +966,14 @@ def test_the_client_gives_the_transport_a_validator():
             assert isinstance(result, SpProcessInfo)
             return result
 
-    client = SpClient(ValidatingTransport(), 4.0)
+    client = checked_sp_client(ValidatingTransport(), 4.0)
     assert isinstance(client.get_process_info(), SpProcessInfo)
 
 
 def test_the_replay_guard_reserves_the_entries():
     guard = FakeReplayGuard()
     client = ReplayProtectedClient(
-        SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        checked_sp_client(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
         guard,
     )
     verified = client.verify_login_response(message=POST, require=UNSOLICITED)
@@ -981,7 +991,7 @@ def test_the_replay_guard_reserves_the_entries():
 def test_the_replay_guard_is_not_called_for_no_entries():
     guard = FakeReplayGuard()
     client = ReplayProtectedClient(
-        SpClient(FakeTransport(VERIFIED_RESPONSE), 4.0), guard
+        checked_sp_client(FakeTransport(VERIFIED_RESPONSE), 4.0), guard
     )
     client.verify_login_response(message=POST, require=UNSOLICITED)
     assert guard.calls == []
@@ -997,7 +1007,7 @@ def test_the_replay_guard_is_not_called_for_no_entries():
 def test_a_replay_error_refuses_the_login(error):
     guard = FakeReplayGuard(error)
     client = ReplayProtectedClient(
-        SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        checked_sp_client(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
         guard,
     )
     with pytest.raises(type(error)) as raised:
@@ -1006,14 +1016,14 @@ def test_a_replay_error_refuses_the_login(error):
 
 
 def test_verify_response_does_not_reserve_replay_entries():
-    client = SpClient(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0)
+    client = checked_sp_client(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0)
     verified = client.verify_response(message=POST, require=UNSOLICITED)
     assert type(verified) is VerifiedResponse
 
 
 def test_the_protected_client_does_not_expose_verify_response():
     guard = FakeReplayGuard()
-    base = SpClient(FakeTransport(VERIFIED_RESPONSE), 4.0)
+    base = checked_sp_client(FakeTransport(VERIFIED_RESPONSE), 4.0)
     client = ReplayProtectedClient(base, guard)
     assert not hasattr(client, "verify_response")
 
@@ -1110,6 +1120,54 @@ def test_process_info_refuses_an_unsupported_interface():
         client.get_process_info()
     assert error.value.actual == "2"
     assert error.value.supported == SUPPORTED_INTERFACES
+
+
+# A result of a later interface, with no member of the shape of interface 1.
+LATER_PROCESS_INFO = {"interface": "2", "new": {"shape": True}}
+
+
+def test_an_unsupported_interface_is_found_before_the_shape():
+    client, _ = client_with(LATER_PROCESS_INFO)
+    with pytest.raises(InterfaceMismatch):
+        client.get_process_info()
+
+
+def test_the_first_call_examines_the_interface():
+    transport = FakeTransport(LATER_PROCESS_INFO, LATER_PROCESS_INFO)
+    client = SpClient(transport, 4.0)
+    # The message is not sent, and the next call examines the interface again.
+    for number in [1, 2]:
+        with pytest.raises(InterfaceMismatch):
+            client.verify_response(message=POST, require=UNSOLICITED)
+        assert [call[0] for call in transport.calls] == ["process.describe"] * number
+
+
+def test_the_interface_is_examined_one_time():
+    # The check reads only `interface`: the mode is for get_process_info.
+    transport = FakeTransport({"interface": "1"}, VERIFIED_RESPONSE, VERIFIED_RESPONSE)
+    client = SpClient(transport, 4.0)
+    for _ in range(2):
+        client.verify_response(message=POST, require=UNSOLICITED)
+    assert [call[0] for call in transport.calls] == [
+        "process.describe",
+        "response.verify",
+        "response.verify",
+    ]
+    transport = FakeTransport(PROCESS_INFO, VERIFIED_RESPONSE)
+    client = SpClient(transport, 4.0)
+    client.get_process_info()
+    client.verify_response(message=POST, require=UNSOLICITED)
+    assert len(transport.calls) == 2
+
+
+@pytest.mark.parametrize("result", [{}, {"interface": 1}, [], None])
+def test_a_process_with_no_interface_is_refused(result):
+    for call in [
+        lambda client: client.get_process_info(),
+        lambda client: client.verify_response(message=POST, require=UNSOLICITED),
+    ]:
+        with pytest.raises(UnexpectedResult):
+            call(SpClient(FakeTransport(result), 4.0))
 
 
 PROCESS_INFOS = {
@@ -1733,7 +1791,7 @@ def test_the_postgres_guard_reserves_a_login_through_the_client(
     entry = postgres_entry()
     reply = verified_with_replay([entry.model_dump(mode="json")])
     client = ReplayProtectedClient(
-        SpClient(FakeTransport(reply, reply), 5.0),
+        checked_sp_client(FakeTransport(reply, reply), 5.0),
         make_guard(namespace),
     )
     verified = client.verify_login_response(message=POST, require=UNSOLICITED)

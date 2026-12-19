@@ -28,3 +28,5 @@ interface 1.
 - `verify_logout_request` has no `issuer` argument. `VerifiedLogoutRequest.issuer` is the
   verified sender: end a session only if the issuer, the name ID and the session index
   match it.
+- The first call of a client reads the interface of the executable, if the host did not call
+  `get_process_info()`, and raises `InterfaceMismatch` before it sends the request.
