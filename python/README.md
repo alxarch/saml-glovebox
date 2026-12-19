@@ -22,7 +22,12 @@ The Python SDK and the executable are released independently. The SDK version is
 compatibility boundary is the JSON-RPC `interface` reported by `process.describe`: this SDK
 supports interface `1`. Call `get_process_info()` when the host starts. It raises
 `InterfaceMismatch` if the executable reports another interface, and `UnexpectedResult` if
-the result has another mode or shape.
+the result has another mode or shape. If the host does not call it, the first other call of
+a client reads `process.describe` first and raises the same `InterfaceMismatch`. Keep a
+client for all calls: each new one makes this check again.
+
+The SDK refuses a result with a member that it does not know, because that member can be a
+condition that the caller must obey. A new member thus needs a new interface number.
 See [CHANGELOG.md](CHANGELOG.md) for the SDK release notes.
 
 ## Methods
@@ -40,7 +45,7 @@ not in the Python interface. A test compares the clients with the mode tags of
 | `saml-glovebox feed jsonrpc` | `FeedClient` | `FeedProcessInfo` |
 | `saml-glovebox publish jsonrpc` | `PublishClient` | `PublishProcessInfo` |
 
-A client does not start a process to check the mode of its command. Call
+A client does not check the mode of its command by itself. Call
 `get_process_info` when the host starts: it raises `UnexpectedResult` if the process has
 another mode and `InterfaceMismatch` if the executable interface is not supported.
 

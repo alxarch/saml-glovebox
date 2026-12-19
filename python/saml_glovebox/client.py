@@ -353,6 +353,19 @@ def refusal(error: RpcError) -> GloveboxRefusal:
     return cls(error.code, reason, detail, error.message, error.data)
 
 
+def _check_interface(result: Any) -> None:
+    """Examines `interface` of a `process.describe` result, and no other member.
+
+    A process with another interface can have a result of another shape, so this comes
+    before the model.
+    """
+    interface = result.get("interface") if isinstance(result, dict) else None
+    if not isinstance(interface, str):
+        raise UnexpectedResult("process.describe", "interface: not a text")
+    if interface not in SUPPORTED_INTERFACES:
+        raise InterfaceMismatch(interface, SUPPORTED_INTERFACES)
+
+
 class RoleClient(Generic[InfoModel]):
     """The base of the clients of the five role modes: the methods that each mode has.
 
@@ -363,6 +376,10 @@ class RoleClient(Generic[InfoModel]):
     `timeout` is the best-effort wall-clock deadline of one Python call in seconds. It covers
     the wait for a slot, the process, validation and, for `ReplayProtectedClient`, the replay
     guard. `NoSlot` means the wait for a slot ended before a process started.
+
+    The first call of a client, if it is not `get_process_info`, also reads
+    `process.describe` and raises `InterfaceMismatch` for an executable that this SDK does
+    not support. The request itself is then not sent. Keep the client for all calls.
     """
 
     # The shape of `process.describe` in the mode of the client.
@@ -376,6 +393,8 @@ class RoleClient(Generic[InfoModel]):
         timeout = _positive_timeout(timeout, "time limit")
         self.transport = transport
         self.timeout = timeout
+        # True after the process reported an interface that this SDK supports.
+        self._interface_checked = False
 
     def _call(
         self,
@@ -437,7 +456,14 @@ class RoleClient(Generic[InfoModel]):
         model: type[ResultModel],
         deadline: Deadline,
     ) -> ResultModel:
+        describes = method == "process.describe"
+        if not describes and not self._interface_checked:
+            self._call("process.describe", None, deadline, _check_interface)
+            self._interface_checked = True
+
         def validate(result: Any) -> ResultModel:
+            if describes:
+                _check_interface(result)
             typed = None
             problems = ""
             try:
@@ -476,8 +502,7 @@ class RoleClient(Generic[InfoModel]):
         """
         deadline = Deadline.after(self.timeout)
         info = self._typed("process.describe", None, self._info_model, deadline)
-        if info.interface not in SUPPORTED_INTERFACES:
-            raise InterfaceMismatch(info.interface, SUPPORTED_INTERFACES)
+        self._interface_checked = True
         return info
 
 
