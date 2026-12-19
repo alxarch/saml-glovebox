@@ -1,0 +1,12 @@
+# Each action of the workflows has the SHA of its commit. Dependabot opens a pull request
+# when an action has a new version, and writes the new SHA and its version comment. The
+# libraries and the base images of the Dockerfile are not here: the workflow `update`
+# opens their pull requests, after the check of the archive.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci

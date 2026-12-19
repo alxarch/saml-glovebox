@@ -100,12 +100,34 @@ Each GitHub release contains:
 
 - `saml_glovebox_<version>_linux_amd64` and `saml_glovebox_<version>_linux_arm64`:
   statically linked executables for Linux;
-- `SHA256SUMS`: SHA-256 hashes of the executables;
+- `saml_glovebox_<version>_linux_<arch>.cdx.json`: the bill of materials of each
+  executable, as CycloneDX JSON: Fil-C and each library, with its version and the SHA-256
+  of its source archive;
+- `saml_glovebox_<version>_provenance.sigstore.json` and
+  `saml_glovebox_<version>_linux_<arch>.cdx.sigstore.json`: the signed attestations;
+- `SHA256SUMS`: SHA-256 hashes of the files above;
 - `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and `licenses.tar.gz`: the project and
   third-party license notices.
 
-Verify the downloaded executables with `sha256sum --check SHA256SUMS`. The executable
-reports its version with `saml-glovebox version`.
+Each executable has two signed attestations. The provenance says that the workflow
+`release` of this repository built the file from a commit of `main`. The second one binds
+the bill of materials to the file. Verify them with the GitHub CLI:
+
+```sh
+gh attestation verify saml_glovebox_<version>_linux_amd64 --repo alxarch/saml-glovebox
+gh attestation verify saml_glovebox_<version>_linux_amd64 --repo alxarch/saml-glovebox \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+With no access to GitHub, add `--bundle` with the `.sigstore.json` file of the release.
+`sha256sum --check SHA256SUMS` only finds a damaged download: a person who can change a
+release can change `SHA256SUMS` too.
+
+What the attestations do not show: the executables are built on machines of the
+maintainer (self-hosted runners), not on machines of GitHub. The attestation proves which
+workflow and which commit made the file. It does not prove that the machine was clean. A
+person starts each release by hand; no push makes one. The executable reports its version
+with `saml-glovebox version`.
 
 The executable and Python SDK are versioned independently. The executable version is in
 [VERSION](VERSION); the SDK version is in [python/pyproject.toml](python/pyproject.toml)

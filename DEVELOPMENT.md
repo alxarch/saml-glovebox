@@ -253,8 +253,8 @@ Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 | `test`, `assurance` | By hand | `tools/check-assurance.py` |
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
-| `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
-| `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the tag and the release |
+| `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
+| `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
 
 The jobs that run the amd64 executable (`test` for amd64, `python` and `fuzz`, and the same
 jobs of `release`) run on the runner with the label `native-x64`: a machine with an x86_64
@@ -264,16 +264,23 @@ runner, so no other job goes to it. While it is offline, these jobs wait. The jo
 tests the arm64 executable and stays on the other runner.
 
 The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release after all
-checks pass. A push to `main` that changes a library version in the `Dockerfile` releases
-the next patch version. A manual run with the `version` input releases that explicit
-`MAJOR.MINOR.PATCH` version, for example `0.2.0`. Without `version`, a manual run releases
-the executable version in `VERSION`. `saml-glovebox version` gives the version without
-the `v`.
+checks pass. Only a person starts it: no push makes a release. A run with the `version`
+input releases that explicit `MAJOR.MINOR.PATCH` version, for example `0.2.0`. Without
+`version`, a run releases the executable version in `VERSION`. `saml-glovebox version`
+gives the version without the `v`.
+
+Each action of a workflow has the SHA of its commit, with the version in a comment: a tag
+can move, a commit cannot. Dependabot opens a pull request for a new version of an action
+(`.github/dependabot.yml`). The repository setting "Require actions to be pinned to a
+full-length commit SHA" (Settings, Actions, General) makes GitHub refuse a workflow with a
+tag. The three images of the `Dockerfile` have their digest. The packages that `apt-get`
+and `pip` install in the stages have no fixed version: they are the newest ones of the
+build day. They are in the build and test stages, and the executable has only the code of
+the bill of materials.
 
 ### Versioned executable releases
 
-A minor or major executable release, or any release that does not come from a library
-update, is made by hand:
+Each executable release is made by hand:
 
 1. Run `make binary-version RELEASE_VERSION=0.2.0`, or `make binary-version
    RELEASE_BUMP=minor`. The underlying `tools/set-version.py binary` also accepts `0.2.0`,
@@ -291,9 +298,12 @@ validation jobs before it creates the tag and the GitHub release. `tools/next-ta
 and `tools/set-version.py binary --check 0.2.0` perform the checks locally without creating
 anything.
 
-A library-update release still bumps only the executable patch version automatically. If
-that release should also update the OpenRPC examples, run `make binary-version
-RELEASE_BUMP=patch` on the library-update pull request before merging.
+The job `release` then writes the bill of materials of each executable
+(`tools/make-sbom.py`), signs the provenance of the executables and one attestation for
+each bill of materials (`actions/attest`), and only then creates the tag and the release.
+An attestation needs a public repository, or GitHub Enterprise Cloud for a private one:
+elsewhere the job fails, and there is no tag. The signature uses a certificate of Sigstore
+for this run of the workflow, so the project keeps no signing key.
 
 ### Python SDK releases
 
@@ -316,8 +326,8 @@ claims to support, using a separate SDK tag such as `sdk-v0.2.0`.
 
 ### Updates of the libraries and of Fil-C
 
-A new release of OpenSSL, libxml2, xmlsec, zlib, yyjson or Fil-C becomes a release of
-`saml-glovebox` in three steps. Only the second one needs a person:
+A new release of OpenSSL, libxml2, xmlsec, zlib, yyjson or Fil-C comes to `main` in two
+steps, and a release of `saml-glovebox` is a third step that a person starts:
 
 1. The workflow `update` runs `tools/update-library.py` for each library. The script checks
    the archive, writes the version and the SHA-256 to the `Dockerfile`, and deletes a patch
@@ -327,9 +337,14 @@ A new release of OpenSSL, libxml2, xmlsec, zlib, yyjson or Fil-C becomes a relea
    renames that file to the new version, and updates `THIRD_PARTY_NOTICES`.
    `make check-notices` checks the versions and the file names, not the license texts. The
    workflow `release` makes no release if this check fails.
-3. The workflow `release` runs the default target on amd64 and arm64 and the postgres tests.
-   If they pass, it makes the tag of the next patch version and the release. The release has
-   all of `main`, not only the update.
+3. For a release with the update, set the next version (`make binary-version
+   RELEASE_BUMP=patch`), add its section to `CHANGELOG.md`, merge, and run the workflow
+   `release`. The release has all of `main`, not only the update.
+
+The same workflow runs `tools/update-library.py debian`, `python` and `dockerfile`. Each
+asks Docker Hub for the digest that the tag of the image has now, and the pull request
+changes only the digest in the `Dockerfile`. A registry signs nothing that the script
+checks. The images are for the build and the tests.
 
 | Library | Check of the archive |
 | --- | --- |
@@ -346,7 +361,6 @@ python3 tools/update-library.py openssl
 ```
 
 The workflow needs the setting "Allow GitHub Actions to create and approve pull requests"
-(Settings, Actions, General). A library update on `main` makes the next patch release
-automatically; a minor or major release uses the `version` input as described above. The
+(Settings, Actions, General). A library update on `main` makes no release. The
 script stops if a project changes its signing key: compare the new fingerprint with the one
 that the project publishes, and then write it to `LIBRARIES` in the script.

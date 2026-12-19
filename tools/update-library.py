@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Sets the version of a library in the Dockerfile to the newest release of the library.
+"""Sets the version of a library in the Dockerfile to the newest release of the library,
+or the digest of a base image to the digest that its tag has now.
 
     python3 tools/update-library.py openssl
     python3 tools/update-library.py libxml2
@@ -7,6 +8,9 @@
     python3 tools/update-library.py zlib
     python3 tools/update-library.py yyjson
     python3 tools/update-library.py filc
+    python3 tools/update-library.py debian
+    python3 tools/update-library.py python
+    python3 tools/update-library.py dockerfile
 
 The workflow `update` runs this each day and opens a pull request with the change. The
 script:
@@ -21,8 +25,12 @@ script:
 3. writes the version and the SHA-256 to the Dockerfile;
 4. deletes each patches/NAME-*.patch that the new release already has.
 
+For an image (`debian`, `python`, `dockerfile`) the script asks the registry for the digest
+of the tag and writes it to the Dockerfile. The tag does not change. The registry signs
+nothing that the script checks: the digest only fixes the image that the tag had.
+
 The last line of stdout is `VERSION` after an update, and stdout is empty if there is no
-newer release. `--summary FILE` writes the text of the pull request. The script needs `gpg`,
+newer release. For an image, `VERSION` is the first 12 characters of the new digest. `--summary FILE` writes the text of the pull request. The script needs `gpg`,
 `patch` and `tar`, and reads the token of the GitHub API from GH_TOKEN if it is set.
 """
 
@@ -158,6 +166,45 @@ LIBRARIES = {
 }
 
 
+@dataclass(frozen=True)
+class Image:
+    """A base image of the Dockerfile: REPOSITORY:TAG@sha256:DIGEST."""
+
+    title: str
+    # The repository on Docker Hub.
+    repository: str
+    # The line of the Dockerfile, with the places {reference} for REPOSITORY:TAG@DIGEST.
+    line: str
+
+
+IMAGES = {
+    "debian": Image(
+        title="The Debian image",
+        repository="library/debian",
+        line="ARG DEBIAN_IMAGE={reference}",
+    ),
+    "python": Image(
+        title="The Python image",
+        repository="library/python",
+        line="ARG PYTHON_IMAGE={reference}",
+    ),
+    "dockerfile": Image(
+        title="The Dockerfile frontend",
+        repository="docker/dockerfile",
+        line="# syntax={reference}",
+    ),
+}
+
+# What a registry can answer for a tag: an index of images, or one image.
+MANIFEST_TYPES = (
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+)
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
 def fetch(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "update-library"})
     token = os.environ.get("GH_TOKEN")
@@ -166,6 +213,67 @@ def fetch(url: str) -> bytes:
         request.add_unredirected_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=120) as response:
         return response.read()
+
+
+def tag_digest(repository: str, tag: str) -> str:
+    """The digest that the tag of a repository on Docker Hub has now."""
+    token = json.loads(
+        fetch(
+            "https://auth.docker.io/token?service=registry.docker.io"
+            f"&scope=repository:{repository}:pull"
+        )
+    )["token"]
+    request = urllib.request.Request(
+        f"https://registry-1.docker.io/v2/{repository}/manifests/{tag}",
+        method="HEAD",
+        headers={
+            "User-Agent": "update-library",
+            "Authorization": f"Bearer {token}",
+            "Accept": ", ".join(MANIFEST_TYPES),
+        },
+    )
+    with urllib.request.urlopen(request, timeout=120) as response:
+        digest = response.headers.get("Docker-Content-Digest", "")
+    if DIGEST.fullmatch(digest) is None:
+        sys.exit(f"{repository}:{tag}: the registry gave no SHA-256 digest")
+    return digest
+
+
+def update_image(name: str, summary_file: Optional[Path]) -> None:
+    """Writes the digest that the tag of an image has now to the Dockerfile."""
+    image = IMAGES[name]
+    pattern = re.escape(image.line).replace(
+        r"\{reference\}",
+        r"(?P<name>[^:@\s]+):(?P<tag>[^@\s]+)@(?P<digest>sha256:[0-9a-f]{64})",
+    )
+    dockerfile = DOCKERFILE.read_text()
+    matches = list(re.finditer(rf"^{pattern}$", dockerfile, re.MULTILINE))
+    if len(matches) != 1:
+        sys.exit(
+            f"the Dockerfile has {len(matches)} lines `{image.line}` with a digest, "
+            "and not 1"
+        )
+    match = matches[0]
+    current = match.group("digest")
+    digest = tag_digest(image.repository, match.group("tag"))
+    if digest == current:
+        print(f"{image.title} has the digest of its tag", file=sys.stderr)
+        return
+    start, end = match.span("digest")
+    DOCKERFILE.write_text(dockerfile[:start] + digest + dockerfile[end:])
+    reference = f"{match.group('name')}:{match.group('tag')}"
+    if summary_file is not None:
+        summary_file.write_text(
+            f"{image.title} `{reference}` has a new digest.\n\n"
+            f"- Before: `{current}`\n"
+            f"- Now: `{digest}`\n"
+            "- The registry publishes no signature that the script checks. The digest "
+            "only fixes the image that the tag had.\n"
+            "- The image is for the build and for the tests. It is not in the "
+            "executable.\n\n"
+            "The merge makes no release.\n"
+        )
+    print(digest.removeprefix("sha256:")[:12])
 
 
 def numbers(version: str) -> tuple:
@@ -334,20 +442,27 @@ def summary(library: Library, current: str, version: str, patches: list) -> str:
     )
     lines += [
         "",
-        "After the merge, and after its checks pass, the workflow `release` releases "
-        "`main` with the next patch version.",
+        "The merge makes no release. For a release, set the next version with "
+        "`make binary-version RELEASE_BUMP=patch`, add its section to `CHANGELOG.md`, "
+        "and run the workflow `release` by hand.",
     ]
     return "\n".join(lines) + "\n"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Updates a library in the Dockerfile to its newest release."
+        description="Updates a library or a base image in the Dockerfile."
     )
-    parser.add_argument("name", choices=LIBRARIES)
+    parser.add_argument("name", choices=[*LIBRARIES, *IMAGES])
     parser.add_argument("--version", help="this version, and not the newest one")
     parser.add_argument("--summary", type=Path, metavar="FILE")
     arguments = parser.parse_args()
+
+    if arguments.name in IMAGES:
+        if arguments.version is not None:
+            sys.exit("--version is for a library: an image gets the digest of its tag")
+        update_image(arguments.name, arguments.summary)
+        return
 
     library = LIBRARIES[arguments.name]
     dockerfile = DOCKERFILE.read_text()
