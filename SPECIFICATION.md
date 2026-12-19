@@ -2861,7 +2861,8 @@ the release build the default target, and take the executable only after the tes
 
 `docs/assurance/traceability.md` maps each rule and limit to the tests that exercise it. This is the
 answer to "which rule has no test?"; a normal-build coverage report is not, because it
-does not speak for the Fil-C artifact.
+does not speak for the Fil-C artifact. `tools/check-assurance.py` (`make check-assurance`)
+checks that each test and each symbol that `docs/assurance/` names is in the sources.
 
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
 `fuzz` CI job runs it with many more rounds on a schedule or by hand.
@@ -2894,10 +2895,11 @@ The workflows are in `.github/workflows/`.
 | `test`, `schema` | By hand | `docs/check-schema.py` |
 | `test`, `dependencies` | By hand | `tools/check-dependencies.py`: the include boundaries of `src/` |
 | `test`, `notices` | By hand | `tools/check-notices.py`: the third-party notices have the versions of the Dockerfile |
+| `test`, `assurance` | By hand | `tools/check-assurance.py`: the tests and the symbols that `docs/assurance/` names are in the sources |
 | `fuzz`, `fuzz` | Each week, or by hand | The `test` stage with 100000 request mutations and 20000 message mutations |
 | `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none) |
 | `release`, `tag` | A push to `main` that changes the `Dockerfile`, or by hand | The version to release: the next patch version if a library version is not the one of the last release, or the version of a manual run. With no version, the other jobs do not run |
-| `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
+| `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices`, `assurance` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
 | `release`, `lint` | After the job `tag` | The `lint` stage: section 15.4 |
 | `release`, `release` | After all the other jobs pass | The tag, and the GitHub release with the executable for amd64 and arm64, the notices and a SHA-256 file |
 

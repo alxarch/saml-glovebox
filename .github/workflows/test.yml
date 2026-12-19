@@ -121,3 +121,12 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check
         run: python3 tools/check-notices.py
+
+  # The tests and the symbols that docs/assurance/ names are in the sources.
+  assurance:
+    runs-on: [self-hosted, apple-container]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check
+        run: python3 tools/check-assurance.py

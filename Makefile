@@ -290,6 +290,10 @@ check-dependencies:
 check-notices:
 	$(PYTHON) tools/check-notices.py
 
+# The tests and the symbols that docs/assurance/ names are in the sources. It needs Python 3.
+check-assurance:
+	$(PYTHON) tools/check-assurance.py
+
 binary-version:
 	@if [ -n "$(RELEASE_VERSION)" ]; then \
 	  $(PYTHON) tools/set-version.py binary "$(RELEASE_VERSION)"; \
@@ -341,6 +345,6 @@ compile-commands:
 clean:
 	rm -rf build
 
-.PHONY: all analyze check-dependencies check-notices check-symbols clean compile-commands editor-flags lint lint-changed \
+.PHONY: all analyze check-assurance check-dependencies check-notices check-symbols clean compile-commands editor-flags lint lint-changed \
   lint-fast lint-full format check unit-tests test test-integration test-sdk build profile \
   binary-version sdk-version

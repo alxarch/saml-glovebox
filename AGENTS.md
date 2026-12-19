@@ -21,6 +21,7 @@ Use the dev container (`.devcontainer/devcontainer.json`) for Fil-C and dependen
 - `make check-dependencies`: verify source include boundaries.
 - `make check-symbols`: verify that the executable has no socket or process functions.
 - `make check-notices`: verify that third-party notices match the `Dockerfile` versions.
+- `make check-assurance`: verify that the tests and symbols that `docs/assurance/` names exist.
 - `make compile-commands`: regenerate clangd's `compile_commands.json`.
 
 ## Coding Style & Naming Conventions

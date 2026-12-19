@@ -9,7 +9,9 @@ CVE list) on 2026-12-02, or on 2026-12-04 for a row that was added after that da
 advisory that has the same message as an other advisory is in the same row.
 
 The name of a test is `Class.test_name` in `test/test_advisories.py`. A test in another file
-has the module first, for example `test_signatures.MetadataTest.test_valid_until`.
+has the module first, for example `test_create.ResponseCreateTest.test_signed_and_encrypted_response`. For a C++
+test, the file is first, and then the name of the test case or of the case in it.
+`tools/check-assurance.py` checks that each named test is in the sources.
 
 ## Signature wrapping
 
@@ -42,7 +44,7 @@ the signature is not for.
 | --- | --- | --- | --- |
 | [CVE-2022-39353](https://github.com/advisories/GHSA-crh6-fp67-6883), [CVE-2022-39299](https://github.com/advisories/GHSA-m974-647v-whv7) | xmldom, passport-saml (Node.js) | A document with two root elements was accepted | `ParserTest.test_two_root_elements` |
 | [CVE-2025-25291](https://github.com/advisories/GHSA-4vc4-m8qh-g8jm) | ruby-saml (Ruby) | Two parsers read a document type declaration in two ways | `ParserTest.test_document_type_declaration` |
-| [CVE-2025-25292](https://github.com/advisories/GHSA-754f-8gm6-c4r2) | ruby-saml (Ruby) | Two parsers read the namespace of an element differently, so one signature was verified and another was read. The process uses one parser | `SignatureWrappingTest.test_signature_that_is_not_in_the_element_that_it_signs`, `test_signatures.NamespaceTest.test_elements_of_saml_in_a_different_namespace_are_not_saml` |
+| [CVE-2025-25292](https://github.com/advisories/GHSA-754f-8gm6-c4r2) | ruby-saml (Ruby) | Two parsers read the namespace of an element differently, so one signature was verified and another was read. The process uses one parser | `SignatureWrappingTest.test_signature_that_is_not_in_the_element_that_it_signs`, `src/testing/signature_tests.cpp`, `prefixed wrong assertion namespace`, `default wrong assertion namespace`, `unqualified wrong assertion namespace` |
 | GHSA-wcc6-7mjx-g6j5 ([Duende IdentityServer](https://github.com/advisories/GHSA-wcc6-7mjx-g6j5)) | IdentityServer (.NET) | An incorrectly formatted message made the parser recurse until the process ran out of stack | `ParserTest.test_deeply_nested_xml` |
 | [CVE-2016-10127](https://github.com/advisories/GHSA-m269-wj6g-c459), [CVE-2017-1000061](https://nvd.nist.gov/vuln/detail/CVE-2017-1000061), [CVE-2013-6440](https://nvd.nist.gov/vuln/detail/CVE-2013-6440) | pysaml2 (Python), xmlsec (C), OpenSAML (Java) | External entities: the parser read a file or a URL | `ParserTest.test_document_type_declaration` |
 | [CVE-2024-52596](https://nvd.nist.gov/vuln/detail/CVE-2024-52596) | SimpleSAMLphp xml-common (PHP) | The document type declaration of a document was loaded | `MetadataTest.test_metadata_file_with_a_document_type_declaration` |
@@ -107,7 +109,7 @@ the signature is not for.
 
 | Advisory | Product | Cause | Test |
 | --- | --- | --- | --- |
-| [CVE-2026-102894](https://github.com/advisories/GHSA-62m9-f875-rqw6) | gpustack (Python) | The callback read the `NameID` and attributes of a response and made a session, with no signature check at all | `test_signatures.PolicyTest.test_no_signature_at_all` |
+| [CVE-2026-102894](https://github.com/advisories/GHSA-62m9-f875-rqw6) | gpustack (Python) | The callback read the `NameID` and attributes of a response and made a session, with no signature check at all | `src/testing/signature_tests.cpp`, `signature policy` |
 
 ## Missing parts and large messages
 
@@ -130,9 +132,9 @@ test, so a change that opens it fails the tests.
 | Footgun | Rule | Test |
 | --- | --- | --- |
 | XInclude (`xi:include`) reads a file or a URL | The parser is not asked for XInclude processing: the element stays data, with its `href` attribute | `IncludeTest.test_include_of_a_file_is_not_processed` |
-| A `ds:Reference` URI names a URL, a file or a second document | The URI is exactly `#` and the ID of the signed element, or empty for a whole-document signature of the root. xmlsec reads only the same document | `test_signatures.SignatureRuleTest.test_reference_to_a_url_or_a_file` |
-| A time is not a date (`2099-02-30`) and calendar arithmetic moves it to a later day | `xs:dateTime` requires a day that the month has. The process refuses the time, and does not normalize it | `test_response.CheckTest.test_time_with_a_day_that_the_month_does_not_have`, `test_response.CheckTest.test_time_on_a_leap_day`, `test_response.CheckTest.test_time_of_the_subject_confirmation_that_is_not_a_date`, `test_signatures.MetadataTest.test_valid_until` |
-| `xml:id` is an ID attribute that some libraries resolve and others do not | An `xml:id` attribute refuses the message; only `ID` (and `Id` in XML Encryption) is an ID | `test_signatures.IdTest.test_xml_id_is_refused` |
+| A `ds:Reference` URI names a URL, a file or a second document | The URI is exactly `#` and the ID of the signed element, or empty for a whole-document signature of the root. xmlsec reads only the same document | `src/testing/signature_tests.cpp`, `file URI reference`, `HTTP URI reference`, `relative URI reference`, `URN reference`, `XPointer reference` |
+| A time is not a date (`2099-02-30`) and calendar arithmetic moves it to a later day | `xs:dateTime` requires a day that the month has. The process refuses the time, and does not normalize it | `test_response.CheckTest.test_time_with_a_day_that_the_month_does_not_have`, `test_response.CheckTest.test_time_on_a_leap_day`, `test_response.CheckTest.test_time_of_the_subject_confirmation_that_is_not_a_date`, `src/testing/signature_metadata_tests.cpp`, `validUntil with February 30`, `validUntil in a non-leap year` |
+| `xml:id` is an ID attribute that some libraries resolve and others do not | An `xml:id` attribute refuses the message; only `ID` (and `Id` in XML Encryption) is an ID | `src/testing/signature_tests.cpp`, `xml:id attribute` |
 | A namespace declaration is used only in an attribute value (`xsi:type="xs:string"`) | Exclusive canonicalization does not cover such a declaration unless the effective PrefixList names it. A type with an uncovered prefix is text. A `PrefixList` under a transform that does not canonicalize is refused. The signed metadata root signature has the same rule | `test_response.ContentTest.test_type_of_a_value_with_a_prefix_that_the_signature_does_not_cover`, `test_response.ContentTest.test_prefix_list_on_the_enveloped_transform_is_refused`; `test_metadata_describe.SignedMetadataTypeTest.test_type_of_a_value_with_a_prefix_that_the_signature_does_not_cover` |
 
 ## Advisories with no test here

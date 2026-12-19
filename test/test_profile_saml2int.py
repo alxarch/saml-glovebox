@@ -235,6 +235,22 @@ class StartRulesTest(unittest.TestCase):
         self.assertEqual(status, 2, error)
         self.assertIn("saml2int-SDP-MD03", error)
 
+    @rule("saml2int-SDP-MD05")
+    def test_md05_local_key_needs_a_certificate(self):
+        # The schema of the descriptor refuses the key before the profile rule.
+        local_key = signing_and_encryption_key(self.main.certificate)
+        del local_key["certificate"]
+        status, error, _ = check(
+            "--descriptor",
+            sp_descriptor(self.main, keys=[local_key]),
+            "--active-keys",
+            key_directory(self.main.path),
+            "--settings",
+            settings(),
+        )
+        self.assertEqual(status, 2, error)
+        self.assertIn("descriptor-JSON-02: at /keys/0/certificate", error)
+
     @rule("saml2int-SDP-MD06")
     def test_md06_start(self):
         weak = key("saml2int-weak", "rsa:1024")
