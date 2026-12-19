@@ -14,7 +14,7 @@ namespace json {
 
 // ---- The values of an extension element ----
 
-static ExtensionNamespace read_extension_namespace(yyjson_val *value, const std::string &context) {
+static ExtensionNamespace read_extension_namespace(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 2048, context);
     if (!is_uri(text)) {
         throw wrong_form(context, text, "an absolute URI");
@@ -22,7 +22,7 @@ static ExtensionNamespace read_extension_namespace(yyjson_val *value, const std:
     return ExtensionNamespace{.text = text};
 }
 
-static ExtensionLocalName read_extension_local_name(yyjson_val *value, const std::string &context) {
+static ExtensionLocalName read_extension_local_name(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 256, context);
     if (!is_extension_name(text)) {
         throw wrong_form(context, text, "an XML name with no prefix");
@@ -31,7 +31,7 @@ static ExtensionLocalName read_extension_local_name(yyjson_val *value, const std
 }
 
 // The value of an attribute: 0 to 4096 characters.
-static ExtensionValue read_extension_value(yyjson_val *value, const std::string &context) {
+static ExtensionValue read_extension_value(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 0, 4096, context);
     if (!is_extension_value(text)) {
         throw wrong_form(context, text, "a value of an extension");
@@ -40,7 +40,7 @@ static ExtensionValue read_extension_value(yyjson_val *value, const std::string 
 }
 
 // The text of an element: 1 to 4096 characters.
-static ExtensionTextValue read_extension_text_value(yyjson_val *value, const std::string &context) {
+static ExtensionTextValue read_extension_text_value(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 4096, context);
     if (!is_extension_value(text)) {
         throw wrong_form(context, text, "a value of an extension");
@@ -64,33 +64,35 @@ static std::string indented(const std::string &text) {
 // The attributes of an extension element: a JSON object with a value for each name. The
 // names are examined later (descriptor_checks.cpp). This is the one place where the read
 // does not stop at the first problem: the message has the problem of each attribute, ten at
-// most.
-static ExtensionAttributes read_extension_attributes(yyjson_val *value,
-                                                     const std::string &context) {
+// most. The pointer of more than one problem is that of the object with the attributes.
+static ExtensionAttributes read_extension_attributes(yyjson_val *value, const Context &context) {
     const size_t MAX_PROBLEMS = 10;
     ExtensionAttributes attributes;
-    std::vector<std::string> problems;
+    // The message names each attribute with no text of the levels above it.
+    const Context own = {.text = "", .pointer = context.pointer};
+    std::vector<FormProblem> problems;
     for (const auto &[name, member] : expect_object(value, context)) {
         try {
-            attributes.emplace(name, read_extension_value(member, member_context("", name)));
+            attributes.emplace(name, read_extension_value(member, member_context(own, name)));
         } catch (const FormProblem &problem) {
-            problems.push_back(problem.message);
+            problems.push_back(problem);
         }
     }
     if (problems.empty()) {
         return attributes;
     }
     if (problems.size() == 1) {
-        throw FormProblem{context + problems[0]};
+        throw FormProblem{.message = context.text + problems[0].message,
+                          .pointer = problems[0].pointer};
     }
     std::string message = "Found " + std::to_string(problems.size()) + " errors:";
     for (size_t i = 0; i < problems.size() && i < MAX_PROBLEMS; i++) {
-        message += "\n" + std::to_string(i + 1) + ") " + indented(problems[i]);
+        message += "\n" + std::to_string(i + 1) + ") " + indented(problems[i].message);
     }
     if (problems.size() > MAX_PROBLEMS) {
         message += "\n...\nMore than 10 errors occurred, but I am only showing the first 10.";
     }
-    throw FormProblem{context + message};
+    throw problem_at(context, message);
 }
 
 static void put_extension_attributes(yyjson_mut_doc *doc, yyjson_mut_val *object,
@@ -110,7 +112,7 @@ static void put_extension_attributes(yyjson_mut_doc *doc, yyjson_mut_val *object
 // Reads the member `name` into `element` if it is a member that each form has: the tag
 // `content`, `namespace`, `name` or `attributes`. False for a different member.
 static bool read_common_member(ExtensionEmpty *element, const std::string &name, yyjson_val *member,
-                               const std::string &context) {
+                               const Context &context) {
     if (name == "content") {
         // The tag: the function of the level read it.
         return true;
@@ -130,7 +132,7 @@ static bool read_common_member(ExtensionEmpty *element, const std::string &name,
     return false;
 }
 
-static ExtensionEmpty read_extension_empty(yyjson_val *value, const std::string &context) {
+static ExtensionEmpty read_extension_empty(yyjson_val *value, const Context &context) {
     ExtensionEmpty element;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (!read_common_member(&element, name, member, context)) {
@@ -142,7 +144,7 @@ static ExtensionEmpty read_extension_empty(yyjson_val *value, const std::string 
     return element;
 }
 
-static ExtensionText read_extension_text(yyjson_val *value, const std::string &context) {
+static ExtensionText read_extension_text(yyjson_val *value, const Context &context) {
     ExtensionEmpty common;
     ExtensionTextValue text;
     for (const auto &[name, member] : expect_object(value, context)) {
@@ -184,7 +186,7 @@ static yyjson_mut_val *extension_text_value(yyjson_mut_doc *doc, const Extension
 
 // ---- The level 4: no child elements ----
 
-static ExtensionElement4 read_extension_4(yyjson_val *value, const std::string &context) {
+static ExtensionElement4 read_extension_4(yyjson_val *value, const Context &context) {
     std::string content = read_union_tag(value, "content", context);
     if (content == "empty") {
         ExtensionEmpty element =
@@ -208,7 +210,7 @@ static ExtensionElement4 read_extension_4(yyjson_val *value, const std::string &
     throw unknown_form(context, "content", content, "empty, text");
 }
 
-static ExtensionList4 read_extension_list_4(yyjson_val *value, const std::string &context) {
+static ExtensionList4 read_extension_list_4(yyjson_val *value, const Context &context) {
     ExtensionList4 list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -248,7 +250,7 @@ static yyjson_mut_val *extension_list_4_value(yyjson_mut_doc *doc, const Extensi
 
 // ---- The level 3 ----
 
-static ExtensionElements3 read_extension_elements_3(yyjson_val *value, const std::string &context) {
+static ExtensionElements3 read_extension_elements_3(yyjson_val *value, const Context &context) {
     ExtensionEmpty common;
     ExtensionList4 elements;
     for (const auto &[name, member] : expect_object(value, context)) {
@@ -269,7 +271,7 @@ static ExtensionElements3 read_extension_elements_3(yyjson_val *value, const std
     };
 }
 
-static ExtensionElement3 read_extension_3(yyjson_val *value, const std::string &context) {
+static ExtensionElement3 read_extension_3(yyjson_val *value, const Context &context) {
     std::string content = read_union_tag(value, "content", context);
     if (content == "empty") {
         return read_extension_empty(value, form_context(context, "content", content));
@@ -283,7 +285,7 @@ static ExtensionElement3 read_extension_3(yyjson_val *value, const std::string &
     throw unknown_form(context, "content", content, "empty, text, elements");
 }
 
-static ExtensionList3 read_extension_list_3(yyjson_val *value, const std::string &context) {
+static ExtensionList3 read_extension_list_3(yyjson_val *value, const Context &context) {
     ExtensionList3 list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -323,7 +325,7 @@ static yyjson_mut_val *extension_list_3_value(yyjson_mut_doc *doc, const Extensi
 
 // ---- The level 2 ----
 
-static ExtensionElements2 read_extension_elements_2(yyjson_val *value, const std::string &context) {
+static ExtensionElements2 read_extension_elements_2(yyjson_val *value, const Context &context) {
     ExtensionEmpty common;
     ExtensionList3 elements;
     for (const auto &[name, member] : expect_object(value, context)) {
@@ -344,7 +346,7 @@ static ExtensionElements2 read_extension_elements_2(yyjson_val *value, const std
     };
 }
 
-static ExtensionElement2 read_extension_2(yyjson_val *value, const std::string &context) {
+static ExtensionElement2 read_extension_2(yyjson_val *value, const Context &context) {
     std::string content = read_union_tag(value, "content", context);
     if (content == "empty") {
         return read_extension_empty(value, form_context(context, "content", content));
@@ -358,7 +360,7 @@ static ExtensionElement2 read_extension_2(yyjson_val *value, const std::string &
     throw unknown_form(context, "content", content, "empty, text, elements");
 }
 
-static ExtensionList2 read_extension_list_2(yyjson_val *value, const std::string &context) {
+static ExtensionList2 read_extension_list_2(yyjson_val *value, const Context &context) {
     ExtensionList2 list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -398,7 +400,7 @@ static yyjson_mut_val *extension_list_2_value(yyjson_mut_doc *doc, const Extensi
 
 // ---- The level 1: the items of role_extensions and entity_extensions ----
 
-static ExtensionElements1 read_extension_elements_1(yyjson_val *value, const std::string &context) {
+static ExtensionElements1 read_extension_elements_1(yyjson_val *value, const Context &context) {
     ExtensionEmpty common;
     ExtensionList2 elements;
     for (const auto &[name, member] : expect_object(value, context)) {
@@ -419,7 +421,7 @@ static ExtensionElements1 read_extension_elements_1(yyjson_val *value, const std
     };
 }
 
-static ExtensionElement1 read_extension_1(yyjson_val *value, const std::string &context) {
+static ExtensionElement1 read_extension_1(yyjson_val *value, const Context &context) {
     std::string content = read_union_tag(value, "content", context);
     if (content == "empty") {
         return read_extension_empty(value, form_context(context, "content", content));
@@ -433,7 +435,7 @@ static ExtensionElement1 read_extension_1(yyjson_val *value, const std::string &
     throw unknown_form(context, "content", content, "empty, text, elements");
 }
 
-ExtensionList1 read_extensions(yyjson_val *value, const std::string &context) {
+ExtensionList1 read_extensions(yyjson_val *value, const Context &context) {
     ExtensionList1 list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {

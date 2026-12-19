@@ -6,7 +6,7 @@ namespace json {
 
 SpDescriptor read_sp_descriptor(yyjson_val *root) {
     // The root object has no context: the message of a problem starts with its member.
-    const std::string context;
+    const Context context;
     SpDescriptor sp;
     for (const auto &[name, member] : expect_object(root, context)) {
         if (name == "document" || name == "version" || name == "protocol" || name == "role") {

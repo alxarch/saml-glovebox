@@ -12,7 +12,7 @@ static const char NS_XML_SCHEMA[] = "http://www.w3.org/2001/XMLSchema";
 
 // ---- Texts and URLs with a language ----
 
-static LocalizedText read_localized_text(yyjson_val *value, const std::string &context) {
+static LocalizedText read_localized_text(yyjson_val *value, const Context &context) {
     LocalizedText text;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "lang") {
@@ -28,7 +28,7 @@ static LocalizedText read_localized_text(yyjson_val *value, const std::string &c
     return text;
 }
 
-LocalizedTexts read_localized_texts(yyjson_val *value, const std::string &context) {
+LocalizedTexts read_localized_texts(yyjson_val *value, const Context &context) {
     LocalizedTexts texts;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -49,7 +49,7 @@ yyjson_mut_val *localized_texts_value(yyjson_mut_doc *doc, const LocalizedTexts 
     return list;
 }
 
-static LocalizedUrl read_localized_url(yyjson_val *value, const std::string &context) {
+static LocalizedUrl read_localized_url(yyjson_val *value, const Context &context) {
     LocalizedUrl url;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "lang") {
@@ -65,7 +65,7 @@ static LocalizedUrl read_localized_url(yyjson_val *value, const std::string &con
     return url;
 }
 
-LocalizedUrls read_localized_urls(yyjson_val *value, const std::string &context) {
+LocalizedUrls read_localized_urls(yyjson_val *value, const Context &context) {
     LocalizedUrls urls;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -88,7 +88,7 @@ yyjson_mut_val *localized_urls_value(yyjson_mut_doc *doc, const LocalizedUrls &u
 
 // ---- The organization ----
 
-Organization read_organization(yyjson_val *value, const std::string &context) {
+Organization read_organization(yyjson_val *value, const Context &context) {
     Organization organization;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "names") {
@@ -118,7 +118,7 @@ yyjson_mut_val *organization_value(yyjson_mut_doc *doc, const Organization &orga
 
 // ---- The contacts ----
 
-static ContactType read_contact_type(yyjson_val *value, const std::string &context) {
+static ContactType read_contact_type(yyjson_val *value, const Context &context) {
     std::optional<ContactType> type = contact_type_from_text(read_string(value, context));
     if (!type.has_value()) {
         throw not_a_word(context);
@@ -126,11 +126,11 @@ static ContactType read_contact_type(yyjson_val *value, const std::string &conte
     return type.value();
 }
 
-static EmailAddresses read_email_addresses(yyjson_val *value, const std::string &context) {
+static EmailAddresses read_email_addresses(yyjson_val *value, const Context &context) {
     EmailAddresses addresses;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::string text = read_string_of(items[index], 1, 1024, inner);
         if (!is_mailto(text)) {
             throw wrong_form(inner, text, "a mailto: URI");
@@ -142,7 +142,7 @@ static EmailAddresses read_email_addresses(yyjson_val *value, const std::string 
     return addresses;
 }
 
-static TelephoneNumbers read_telephone_numbers(yyjson_val *value, const std::string &context) {
+static TelephoneNumbers read_telephone_numbers(yyjson_val *value, const Context &context) {
     TelephoneNumbers numbers;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -153,7 +153,7 @@ static TelephoneNumbers read_telephone_numbers(yyjson_val *value, const std::str
     return numbers;
 }
 
-static Contact read_contact(yyjson_val *value, const std::string &context) {
+static Contact read_contact(yyjson_val *value, const Context &context) {
     Contact contact;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "type") {
@@ -177,7 +177,7 @@ static Contact read_contact(yyjson_val *value, const std::string &context) {
     return contact;
 }
 
-Contacts read_contacts(yyjson_val *value, const std::string &context) {
+Contacts read_contacts(yyjson_val *value, const Context &context) {
     Contacts contacts;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -226,7 +226,7 @@ yyjson_mut_val *contacts_value(yyjson_mut_doc *doc, const Contacts &contacts) {
 
 // ---- The registration ----
 
-static UtcTime read_utc_time(yyjson_val *value, const std::string &context) {
+static UtcTime read_utc_time(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 20, context);
     if (!is_utc_time(text)) {
         throw wrong_form(context, text, "a UTC time");
@@ -234,7 +234,7 @@ static UtcTime read_utc_time(yyjson_val *value, const std::string &context) {
     return UtcTime{.text = text};
 }
 
-Registration read_registration(yyjson_val *value, const std::string &context) {
+Registration read_registration(yyjson_val *value, const Context &context) {
     Registration registration;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "authority") {
@@ -266,9 +266,9 @@ yyjson_mut_val *registration_value(yyjson_mut_doc *doc, const Registration &regi
 // ---- The values of an attribute ----
 
 // The namespace of an xsi:type: one word, so the read has no list to compare with.
-static XsiNamespace read_xsi_namespace(yyjson_val *value, const std::string &context) {
+static XsiNamespace read_xsi_namespace(yyjson_val *value, const Context &context) {
     if (read_string(value, context) != NS_XML_SCHEMA) {
-        throw FormProblem{context + "the namespace is not http://www.w3.org/2001/XMLSchema"};
+        throw problem_at(context, "the namespace is not http://www.w3.org/2001/XMLSchema");
     }
     return XsiNamespace::XML_SCHEMA;
 }
@@ -280,7 +280,7 @@ static std::string_view xsi_namespace_text(XsiNamespace namespace_uri) {
     }
 }
 
-static XsiType read_xsi_type_name(yyjson_val *value, const std::string &context) {
+static XsiType read_xsi_type_name(yyjson_val *value, const Context &context) {
     std::optional<XsiType> type = xsi_type_from_name(read_string(value, context));
     if (!type.has_value()) {
         throw not_a_word(context);
@@ -290,7 +290,7 @@ static XsiType read_xsi_type_name(yyjson_val *value, const std::string &context)
 
 // The JSON has the member `namespace`: the model calls it `namespace_uri`, because
 // `namespace` is a keyword of C++.
-static DescriptorXsiType read_xsi_type(yyjson_val *value, const std::string &context) {
+static DescriptorXsiType read_xsi_type(yyjson_val *value, const Context &context) {
     DescriptorXsiType type;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "namespace") {
@@ -306,7 +306,7 @@ static DescriptorXsiType read_xsi_type(yyjson_val *value, const std::string &con
     return type;
 }
 
-static AttributeValueText read_attribute_value_text(yyjson_val *value, const std::string &context) {
+static AttributeValueText read_attribute_value_text(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 0, 4096, context);
     if (!is_text(text)) {
         throw wrong_form(context, text, "a text with no white space at its ends");
@@ -314,7 +314,7 @@ static AttributeValueText read_attribute_value_text(yyjson_val *value, const std
     return AttributeValueText{.text = text};
 }
 
-static TextValue read_text_value(yyjson_val *value, const std::string &context) {
+static TextValue read_text_value(yyjson_val *value, const Context &context) {
     TextValue form;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "type") {
@@ -329,7 +329,7 @@ static TextValue read_text_value(yyjson_val *value, const std::string &context) 
     return form;
 }
 
-static TypedTextValue read_typed_text_value(yyjson_val *value, const std::string &context) {
+static TypedTextValue read_typed_text_value(yyjson_val *value, const Context &context) {
     TypedTextValue form;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "type") {
@@ -347,8 +347,7 @@ static TypedTextValue read_typed_text_value(yyjson_val *value, const std::string
     return form;
 }
 
-static DescriptorAttributeValue read_attribute_value(yyjson_val *value,
-                                                     const std::string &context) {
+static DescriptorAttributeValue read_attribute_value(yyjson_val *value, const Context &context) {
     std::string type = read_union_tag(value, "type", context);
     if (type == "text") {
         return read_text_value(value, form_context(context, "type", type));
@@ -359,7 +358,7 @@ static DescriptorAttributeValue read_attribute_value(yyjson_val *value,
     throw unknown_form(context, "type", type, "text, typed_text");
 }
 
-AttributeValues read_attribute_values(yyjson_val *value, const std::string &context) {
+AttributeValues read_attribute_values(yyjson_val *value, const Context &context) {
     AttributeValues values;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -403,7 +402,7 @@ yyjson_mut_val *attribute_values_value(yyjson_mut_doc *doc, const AttributeValue
 // ---- The attributes of the entity and of an identity provider ----
 
 // An item of entity_attributes: the values are necessary.
-static DescriptorAttribute read_entity_attribute(yyjson_val *value, const std::string &context) {
+static DescriptorAttribute read_entity_attribute(yyjson_val *value, const Context &context) {
     DescriptorAttribute attribute;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "name") {
@@ -423,7 +422,7 @@ static DescriptorAttribute read_entity_attribute(yyjson_val *value, const std::s
     return attribute;
 }
 
-EntityAttributes read_entity_attributes(yyjson_val *value, const std::string &context) {
+EntityAttributes read_entity_attributes(yyjson_val *value, const Context &context) {
     EntityAttributes attributes;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -452,8 +451,7 @@ yyjson_mut_val *entity_attributes_value(yyjson_mut_doc *doc, const EntityAttribu
 }
 
 // An item of `attributes` of an identity provider: the values are optional.
-static AttributeDeclaration read_attribute_declaration(yyjson_val *value,
-                                                       const std::string &context) {
+static AttributeDeclaration read_attribute_declaration(yyjson_val *value, const Context &context) {
     AttributeDeclaration attribute;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "name") {
@@ -472,7 +470,7 @@ static AttributeDeclaration read_attribute_declaration(yyjson_val *value,
     return attribute;
 }
 
-AttributeDeclarations read_attribute_declarations(yyjson_val *value, const std::string &context) {
+AttributeDeclarations read_attribute_declarations(yyjson_val *value, const Context &context) {
     AttributeDeclarations attributes;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
