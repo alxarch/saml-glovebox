@@ -19,12 +19,15 @@ import sys
 import tempfile
 import threading
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
+
+from .transport import process_environment
 
 # The rules version of the verify key. Version 2: a bundle has skipped.jsonl.
 RULES_VERSION = 2
@@ -568,15 +571,22 @@ def log_event(event: str, **fields: Any) -> None:
 
 
 class RpcClient:
-    """One long-running saml-glovebox JSON-RPC process."""
+    """One long-running saml-glovebox JSON-RPC process.
 
-    def __init__(self, command: list[str]) -> None:
+    `env` is its whole environment. The default is that of `ProcessTransport`: only the
+    variables of `saml_glovebox.transport.PASSED_VARIABLES`.
+    """
+
+    def __init__(
+        self, command: list[str], env: Mapping[str, str] | None = None
+    ) -> None:
         self.command = command
         self.process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=None,
+            env=process_environment(env),
             text=True,
             bufsize=1,
         )
@@ -648,10 +658,15 @@ class RpcClient:
 
 
 class RpcPool:
-    """A fixed number of long-running saml-glovebox JSON-RPC processes."""
+    """A fixed number of long-running saml-glovebox JSON-RPC processes.
 
-    def __init__(self, command: list[str], size: int) -> None:
-        self.clients = [RpcClient(command) for _ in range(size)]
+    `env` is the environment of each process, as for `RpcClient`.
+    """
+
+    def __init__(
+        self, command: list[str], size: int, env: Mapping[str, str] | None = None
+    ) -> None:
+        self.clients = [RpcClient(command, env) for _ in range(size)]
         self.available: queue.Queue[RpcClient] = queue.Queue()
         for client in self.clients:
             self.available.put(client)

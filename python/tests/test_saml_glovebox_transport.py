@@ -234,6 +234,43 @@ def test_executable_that_does_not_start(tmp_path):
         transport.call("echo", None, 1)
 
 
+def environment_of_a_process(tmp_path, env):
+    transport = ProcessTransport(
+        [sys.executable, STANDIN], slots_dir=str(tmp_path / "slots"), env=env
+    )
+    return transport.call("environment", None, 5)
+
+
+def test_the_default_environment_has_no_secret_of_the_caller(tmp_path, monkeypatch):
+    monkeypatch.setenv("PGPASSWORD", "secret")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    environment = environment_of_a_process(tmp_path, None)
+    assert "secret" not in environment.values()
+    assert environment["PATH"] == os.environ["PATH"]
+    assert environment["TMPDIR"] == str(tmp_path)
+    # The interpreter of the stand-in and the system can add variables of their own.
+    inherited = {name for name in environment if name in os.environ}
+    assert inherited - {"LC_CTYPE", "__CF_USER_TEXT_ENCODING"} == {"PATH", "TMPDIR"}
+
+
+def test_a_variable_that_the_caller_does_not_have_is_not_set(tmp_path, monkeypatch):
+    monkeypatch.delenv("TMPDIR", raising=False)
+    assert "TMPDIR" not in environment_of_a_process(tmp_path, None)
+
+
+def test_the_caller_can_give_the_whole_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    environment = environment_of_a_process(tmp_path, {"ONLY": "this"})
+    assert environment["ONLY"] == "this"
+    assert "PATH" not in environment and "TMPDIR" not in environment
+
+
+def test_the_caller_can_pass_all_its_variables(tmp_path, monkeypatch):
+    monkeypatch.setenv("SAML_GLOVEBOX_TEST_VARIABLE", "value")
+    environment = environment_of_a_process(tmp_path, os.environ)
+    assert environment["SAML_GLOVEBOX_TEST_VARIABLE"] == "value"
+
+
 def test_stderr_lines_in_the_log(tmp_path, caplog):
     standin = Standin(tmp_path, logger="saml-glovebox.test.log")
     caplog.set_level(logging.DEBUG, logger="saml-glovebox.test.log")
