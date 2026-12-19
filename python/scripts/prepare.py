@@ -40,6 +40,7 @@ from saml_glovebox.publication import (
     Source,
     VerifiedBody,
     atomic_write_bytes,
+    certificate_sha256_pem,
     feed_bundle,
     feed_usable,
     load_channels,
@@ -325,9 +326,10 @@ async def fetch_all(settings: Settings, channels: ChannelConfig, now: datetime) 
 def write_feed_settings(
     settings: Settings, sources: list[Source], directory: Path
 ) -> Path:
-    """Writes the settings file of the feed mode: the sources by URL, each with its pinned
-    certificates as PEM files of `directory`, the download cache as the input folder and
-    the CAS as the store."""
+    """Writes the settings file of the feed mode: the sources by URL, each with the
+    SHA-256 fingerprint of its pinned certificates and the name of the PEM file of each
+    one in `directory`. The file names no folder: feed_command gives `directory`, the
+    download cache and the CAS as options."""
     table: dict[str, Any] = {}
     for index, source in enumerate(sources):
         entry: dict[str, Any] = {
@@ -335,28 +337,34 @@ def write_feed_settings(
             "require_valid_until": source.require_valid_until,
         }
         if source.trust == "signature":
-            paths = []
+            pinned = []
             for number, text in enumerate(source.certificates):
-                path = directory / f"source-{index}-{number}.pem"
-                path.write_text(text)
-                paths.append(str(path))
-            entry["certificates"] = paths
+                name = f"source-{index}-{number}.pem"
+                (directory / name).write_text(text)
+                pinned.append({"sha256": certificate_sha256_pem(text), "path": name})
+            entry["certificates"] = pinned
         table[source.url] = entry
     path = directory / "feed-settings.json"
-    path.write_text(
-        json.dumps(
-            {
-                "mode": "feed",
-                "feed": {"sources": table, "input_dir": str(settings.downloads)},
-                "store": {"dir": str(settings.cas)},
-            }
-        )
-    )
+    path.write_text(json.dumps({"mode": "feed", "feed": {"sources": table}}))
     return path
 
 
 def feed_command(settings: Settings, settings_file: Path) -> list[str]:
-    return [*settings.glovebox, "feed", "jsonrpc", "--settings", str(settings_file)]
+    """The command of a feed process. Each folder is an option: the certificate folder
+    is the folder of the settings file (write_feed_settings)."""
+    return [
+        *settings.glovebox,
+        "feed",
+        "jsonrpc",
+        "--settings",
+        str(settings_file),
+        "--feed-input-dir",
+        str(settings.downloads),
+        "--store-dir",
+        str(settings.cas),
+        "--feed-certificates-dir",
+        str(settings_file.parent),
+    ]
 
 
 def verify_body(

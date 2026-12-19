@@ -310,6 +310,7 @@ FEED_PROCESS_INFO = {
             "url": "https://feed.example.org/feed.xml",
             "mode": "signature",
             "certificate_sha256": ["b" * 64],
+            "certificates": [{"sha256": "b" * 64, "not_after": "2030-01-01T00:00:00Z"}],
             "require_valid_until": True,
         }
     ],

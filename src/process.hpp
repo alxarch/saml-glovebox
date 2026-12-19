@@ -71,12 +71,16 @@ struct ProcessState {
 // a descriptor of another role.
 void start_process(const Settings &settings, Mode mode);
 
-// As start_process, and puts the file restriction of the start on the process
-// (restrict_files_of_start) before a private key is read: after the descriptor in the
-// modes sp and idp, and before each file in the other modes. The process can then open
-// only the files and the folders that the settings name. A descriptor can name a
-// certificate file at each path, so the descriptor is read before the restriction.
-void start_process_with_file_restriction(const Settings &settings, Mode mode);
+// Puts the file restriction of the start on the process (restrict_files_of_start), from
+// the command line alone and before the process opens a file: the settings file, the
+// descriptor and the keys are read after it. The process can then open only the files and
+// the folders that the options name: the settings file, the directory of the descriptor
+// (a certificate file of the descriptor is beneath it), the key folders, the metadata
+// folder and its trust certificates, the folders of the feed, the publisher key and
+// certificate, and the store. It makes the default metadata folder first, if no option
+// names one. Throws StartError if the metadata folder is not correct, and if the kernel
+// has no Landlock.
+void restrict_start_files(const StartOptions &options, Mode mode);
 
 // The context of feed.verify in the started feed mode.
 FeedContext make_feed_context();

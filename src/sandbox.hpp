@@ -48,17 +48,25 @@ struct SandboxPaths {
 };
 
 // Restricts the files of the process to `paths` and the files beneath them, with
-// Landlock: the first of two restrictions. The process calls it one time, before it reads
-// a private key. restrict_files later adds the smaller restriction of the requests: a
-// restriction cannot be removed, and the two apply together.
+// Landlock: the first of two restrictions. The process calls it one time, before it opens
+// the settings file, the descriptor or a key file (restrict_start_files of process.hpp).
+// restrict_files later adds the smaller restriction of the requests: a restriction cannot be
+// removed, and the two apply together.
 //
 // A path that cannot be opened gets no rule: the start then finds the error itself, when
 // it reads the path.
 //
-// Returns false, with no restriction, as restrict_files.
-bool restrict_files_of_start(const SandboxPaths &paths);
+// Throws StartError, as restrict_files.
+void restrict_files_of_start(const SandboxPaths &paths);
 
-// True after restrict_files_of_start returned true.
+// True if the kernel has Landlock, in a version that is sufficient: version 2 if
+// `with_store` is true, for a rename between two directories of the store. False for a
+// kernel with no Landlock, with Landlock turned off, and under a translator that has no
+// such system call. The tests ask it; the process itself only calls the restrictions,
+// which throw.
+bool kernel_has_landlock(bool with_store);
+
+// True after restrict_files_of_start.
 bool files_restricted_at_start();
 
 // The open folders that the process can use after restrict_files. -1 is no folder.
@@ -77,11 +85,11 @@ struct SandboxFolders {
 // The restriction is on the thread that calls it and on each thread that this thread
 // starts later.
 //
-// Returns false, with no restriction, if the kernel has no Landlock or refuses a step.
-// A version of Landlock that cannot permit a rename between two directories (ABI 1) is
-// not sufficient for `folders.write`.
-bool restrict_files(const SandboxFolders &folders);
+// Throws StartError if the kernel has no Landlock or refuses a step: the process does
+// not go on with no restriction. A version of Landlock that cannot permit a rename
+// between two directories (ABI 1) is not sufficient for `folders.write`.
+void restrict_files(const SandboxFolders &folders);
 
-// True after restrict_files returned true. process.describe reports the file restriction
+// True after restrict_files. process.describe reports the file restriction
 // only if files_restricted_at_start is also true.
 bool files_restricted();

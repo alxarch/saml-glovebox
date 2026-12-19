@@ -2,11 +2,14 @@
 //
 // Most settings are command line options, and a JSON file (--settings FILE) can give the
 // same settings. The `profile` and `feed.sources` settings are objects that only the file
-// can give. One table, setting_definitions(), defines each setting and the role modes that
-// use it. The options, the file, the help and process.describe come from that table: a mode
-// refuses a setting that its column does not have. A settings file names its mode in the
-// field `mode`. settings.schema.json, the JSON Schema of the file, has one branch for each
-// mode with the settings of its column, and a test compares the schema and the table.
+// can give. Each path of a file or a folder and the setting sandbox are only
+// options: the settings file names no path and cannot turn the restrictions off, so the
+// process knows each file that it reads before it opens the settings file. One table,
+// setting_definitions(), defines each setting and the role modes that use it. The options, the
+// file, the help and process.describe come from that table: a mode refuses a setting that its
+// column does not have. A settings file names its mode in the field `mode`. settings.schema.json,
+// the JSON Schema of the file, has one branch for each mode with the settings of its column, and a
+// test compares the schema and the table.
 #pragma once
 
 #include <cstdint>
@@ -51,8 +54,37 @@ struct SettingDefinition {
 // The table of all settings.
 const std::vector<SettingDefinition> &setting_definitions();
 
+// The option of the setting at `path`: `--metadata-max-age-seconds` for
+// `metadata.max_age_seconds`.
+std::string option_name(const std::string &path);
+
+// True if the setting is only a command line option: a path, or sandbox. The
+// settings file refuses it.
+bool is_option_only(const SettingDefinition &definition);
+
 // True if the column of `mode` in the table has the setting at `path`.
 bool mode_uses_setting(Mode mode, const std::string &path);
+
+// The option --sandbox: the restrictions that the process puts on itself (SPECIFICATION.md,
+// section 4.7). The process does not start if the kernel refuses one of them.
+enum class SandboxLevel {
+    // The seccomp filters and the Landlock file restrictions.
+    FULL,
+    // The seccomp filters only: for a kernel with no Landlock.
+    SYSCALLS,
+    // No restriction.
+    OFF,
+};
+
+// One pinned certificate of a feed source. The settings file states the certificate by its
+// fingerprint, and names the file that has it.
+struct FeedCertificateSetting {
+    // The SHA-256 of the DER bytes of the certificate, 64 lowercase hexadecimal digits.
+    std::string sha256;
+    // The PEM file: an absolute path, or a path relative to the folder of
+    // --feed-certificates-dir. The file must be beneath that folder.
+    std::string path;
+};
 
 // The trust decision of one feed source of the setting feed.sources: the pinned
 // certificates that sign the root of a feed of the source, or the trust of the operator.
@@ -60,8 +92,8 @@ struct FeedSourceSetting {
     // True: the root of the feed must have a signature of one of `certificates`.
     // False ("configured"): the operator vouches for the source, and no signature is read.
     bool signature = true;
-    // The paths of the PEM certificate files, one certificate in each.
-    std::vector<std::string> certificates;
+    // The pinned certificates, 1 to 16.
+    std::vector<FeedCertificateSetting> certificates;
     bool require_valid_until = true;
 };
 
@@ -74,8 +106,8 @@ struct Settings {
     Limits limits;
     // The requests after which the process stops. 0 is no limit.
     int64_t max_requests = 0;
-    // process.sandbox: the process restricts its system calls before the first request.
-    bool sandbox = true;
+    // sandbox: the restrictions that the process puts on itself.
+    SandboxLevel sandbox = SandboxLevel::FULL;
     // "" for the default directory.
     std::string metadata_dir;
     // 0 is no limit.
@@ -117,6 +149,9 @@ struct Settings {
     // writes and descriptor.sign reads and writes.
     std::string feed_input_dir;
     std::string store_dir;
+    // The folder of the pinned certificate files of the feed sources. "" if no option
+    // gave it.
+    std::string feed_certificates_dir;
     // The publisher key and certificate of the publish mode.
     std::string publisher_key;
     std::string publisher_certificate;
@@ -130,11 +165,40 @@ struct Settings {
     std::vector<std::string> given_settings;
 };
 
-// Reads the settings of `mode` from the command line options (without the name of the
-// program) and from the file of --settings. An option overrides the file. Throws StartError
-// for an option or a field that is not known, a setting that the column of the mode does not
-// have, a value of a wrong type, a value out of range, and a necessary setting of the mode
-// that is missing.
+// What the command line alone gives: the options, and with them each path that the process
+// reads and the decision to restrict itself. No file is read for it.
+struct StartOptions {
+    // The path of each setting that an option gave, with its values as text.
+    std::map<std::string, std::vector<std::string>> values;
+    // The file of --settings, or "".
+    std::string settings_file;
+    // sandbox.
+    SandboxLevel sandbox = SandboxLevel::FULL;
+    // The files and the folders of the options. "" for a path that no option gave.
+    std::string descriptor;
+    std::string active_keys;
+    std::string retired_keys;
+    std::string metadata_dir;
+    std::vector<std::string> metadata_trust_certificates;
+    std::string feed_input_dir;
+    std::string feed_certificates_dir;
+    std::string store_dir;
+    std::string publisher_key;
+    std::string publisher_certificate;
+};
+
+// Reads the command line options of `mode` (without the name of the program). Reads no
+// file. Throws StartError for an option that is not known, an option of a setting that the
+// column of the mode does not have, a value of a wrong type and a value out of range.
+StartOptions read_start_options(Mode mode, const std::vector<std::string> &options);
+
+// Reads the settings of `mode` from the options and from the file of --settings. An option
+// overrides the file. Throws StartError for a field of the file that is not known or that
+// is only an option, a setting that the column of the mode does not have, a value of a
+// wrong type, a value out of range, and a necessary setting of the mode that is missing.
+Settings read_settings(Mode mode, const StartOptions &options);
+
+// read_start_options and read_settings together.
 Settings read_settings(Mode mode, const std::vector<std::string> &options);
 
 // The usage of the necessary settings of a mode, for the usage line of the help:

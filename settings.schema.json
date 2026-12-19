@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "saml-glovebox settings",
-  "description": "The file of `--settings FILE` for a command that uses settings, for example `saml-glovebox sp jsonrpc --settings FILE`. The `mode` field names the mode of the file, and each mode has its own settings: definitions/modes has one schema for each mode, and definitions/settings has each setting. Most fields are also a command line option: `process.max_requests` is `--process-max-requests`. The `mode`, `profile` and `feed.sources` fields have no command line option. An option overrides the file. A relative path is relative to the directory of the file.",
+  "description": "The file of `--settings FILE` for a command that uses settings, for example `saml-glovebox sp jsonrpc --settings FILE`. The `mode` field names the mode of the file, and each mode has its own settings: definitions/modes has one schema for each mode, and definitions/settings has each setting. Most fields are also a command line option: `process.max_requests` is `--process-max-requests`. The `mode`, `profile` and `feed.sources` fields have no command line option. An option overrides the file. The file names no path of a file or a folder, except the certificate files of `feed.sources`, which are beneath the folder of `--feed-certificates-dir`: each path and `--sandbox` are only command line options.",
   "oneOf": [
     {
       "$ref": "#/definitions/modes/sp"
@@ -32,15 +32,6 @@
           "mode": {
             "const": "sp",
             "description": "The mode of the file: `saml-glovebox sp ...` reads it. A command refuses a file of another mode."
-          },
-          "descriptor": {
-            "$ref": "#/definitions/settings/descriptor"
-          },
-          "active_keys": {
-            "$ref": "#/definitions/settings/active_keys"
-          },
-          "retired_keys": {
-            "$ref": "#/definitions/settings/retired_keys"
           },
           "profile": {
             "$ref": "#/definitions/settings/profile"
@@ -89,20 +80,14 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
-              },
-              "sandbox": {
-                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
           "metadata": {
-            "description": "The metadata folder of the peers and its trust.",
+            "description": "The metadata of the peers and its trust.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "dir": {
-                "$ref": "#/definitions/settings/metadata.dir"
-              },
               "max_age_seconds": {
                 "$ref": "#/definitions/settings/metadata.max_age_seconds"
               },
@@ -111,9 +96,6 @@
               },
               "trust": {
                 "$ref": "#/definitions/settings/metadata.trust"
-              },
-              "trust_certificate": {
-                "$ref": "#/definitions/settings/metadata.trust_certificate"
               }
             }
           },
@@ -196,15 +178,6 @@
             "const": "idp",
             "description": "The mode of the file: `saml-glovebox idp ...` reads it. A command refuses a file of another mode."
           },
-          "descriptor": {
-            "$ref": "#/definitions/settings/descriptor"
-          },
-          "active_keys": {
-            "$ref": "#/definitions/settings/active_keys"
-          },
-          "retired_keys": {
-            "$ref": "#/definitions/settings/retired_keys"
-          },
           "profile": {
             "$ref": "#/definitions/settings/profile"
           },
@@ -252,20 +225,14 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
-              },
-              "sandbox": {
-                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
           "metadata": {
-            "description": "The metadata folder of the peers and its trust.",
+            "description": "The metadata of the peers and its trust.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "dir": {
-                "$ref": "#/definitions/settings/metadata.dir"
-              },
               "max_age_seconds": {
                 "$ref": "#/definitions/settings/metadata.max_age_seconds"
               },
@@ -274,9 +241,6 @@
               },
               "trust": {
                 "$ref": "#/definitions/settings/metadata.trust"
-              },
-              "trust_certificate": {
-                "$ref": "#/definitions/settings/metadata.trust_certificate"
               }
             }
           },
@@ -397,20 +361,14 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
-              },
-              "sandbox": {
-                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
           "metadata": {
-            "description": "The metadata folder of the peers and its trust.",
+            "description": "The metadata of the peers and its trust.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "dir": {
-                "$ref": "#/definitions/settings/metadata.dir"
-              },
               "max_age_seconds": {
                 "$ref": "#/definitions/settings/metadata.max_age_seconds"
               },
@@ -419,9 +377,6 @@
               },
               "trust": {
                 "$ref": "#/definitions/settings/metadata.trust"
-              },
-              "trust_certificate": {
-                "$ref": "#/definitions/settings/metadata.trust_certificate"
               }
             }
           }
@@ -462,32 +417,16 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
-              },
-              "sandbox": {
-                "$ref": "#/definitions/settings/process.sandbox"
               }
             }
           },
           "feed": {
-            "description": "The feed input folder and the feed sources.",
+            "description": "The feed sources.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
-              "input_dir": {
-                "$ref": "#/definitions/settings/feed.input_dir"
-              },
               "sources": {
                 "$ref": "#/definitions/settings/feed.sources"
-              }
-            }
-          },
-          "store": {
-            "description": "The store of the feeds and of the signatures.",
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "dir": {
-                "$ref": "#/definitions/settings/store.dir"
               }
             }
           }
@@ -537,32 +476,6 @@
             "properties": {
               "max_requests": {
                 "$ref": "#/definitions/settings/process.max_requests"
-              },
-              "sandbox": {
-                "$ref": "#/definitions/settings/process.sandbox"
-              }
-            }
-          },
-          "store": {
-            "description": "The store of the feeds and of the signatures.",
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "dir": {
-                "$ref": "#/definitions/settings/store.dir"
-              }
-            }
-          },
-          "publisher": {
-            "description": "The key and the certificate of the publisher.",
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "key": {
-                "$ref": "#/definitions/settings/publisher.key"
-              },
-              "certificate": {
-                "$ref": "#/definitions/settings/publisher.certificate"
               }
             }
           },
@@ -593,21 +506,6 @@
       }
     },
     "settings": {
-      "descriptor": {
-        "description": "The descriptor of the local entity: a JSON file of descriptor.schema.json (saml-glovebox schema descriptor). A relative path in it is relative to its directory. Necessary.",
-        "type": "string",
-        "minLength": 1
-      },
-      "active_keys": {
-        "description": "The directory of the private keys of the certificates of the descriptor. Each file is spki-sha256-HASH.pem with one PEM private key with no password; HASH is the SHA-256 of the DER SubjectPublicKeyInfo of its public key, as 64 lowercase hexadecimal digits. One key at least. Necessary.",
-        "type": "string",
-        "minLength": 1
-      },
-      "retired_keys": {
-        "description": "The directory of the private keys that only decrypt, with the files of active_keys. No certificate of the descriptor has them, and no one is an active key.",
-        "type": "string",
-        "minLength": 1
-      },
       "profile": {
         "description": "The interoperability profile of each peer: `web_sso` (default), `saml2int` or `eidas`. The value is an object with an optional `default` profile and an exact peer map: {\"default\": {\"name\": \"saml2int\"}, \"peers\": {\"https://idp.example.org/metadata\": {\"name\": \"web_sso\"}}}. The caller never selects a profile. A profile that the process cannot enforce refuses the start. The setting is only in the settings file; it has no command line option.",
         "type": "object",
@@ -734,16 +632,6 @@
         "maximum": 1000000,
         "default": 0
       },
-      "process.sandbox": {
-        "description": "If true, the process restricts itself before it reads the first request. A seccomp filter: no socket, no new process, and only the system calls of the mode. Landlock, where the kernel has it: only the files beneath the folders of the mode. The process does not start if the kernel refuses the filter. Default: true.",
-        "type": "boolean",
-        "default": true
-      },
-      "metadata.dir": {
-        "description": "The folder with the metadata files of the peers. Default: saml-glovebox-UID/metadata in the temporary directory of the system.",
-        "type": "string",
-        "minLength": 1
-      },
       "metadata.max_age_seconds": {
         "description": "The maximum age of a metadata file of a peer, in seconds. 0 is no limit.",
         "type": "integer",
@@ -763,14 +651,6 @@
           "signed",
           "source"
         ]
-      },
-      "metadata.trust_certificate": {
-        "description": "A certificate (PEM) that signs the metadata of peers. With one or more, the default trust mode is signed and a metadata file must have a signature of one of them. With metadata.trust=source no certificate may be set.",
-        "type": "array",
-        "items": {
-          "type": "string",
-          "minLength": 1
-        }
       },
       "checks.clock_skew_seconds": {
         "description": "The difference between the clock of a peer and the clock of the process that is permitted in a time check, in seconds.",
@@ -869,11 +749,6 @@
         "type": "boolean",
         "default": false
       },
-      "feed.input_dir": {
-        "description": "The folder of the feed bodies. feed.verify reads only a file beneath it, by a relative name. Necessary.",
-        "type": "string",
-        "minLength": 1
-      },
       "feed.sources": {
         "type": "object",
         "minProperties": 1,
@@ -903,10 +778,26 @@
                   "minItems": 1,
                   "maxItems": 16,
                   "items": {
-                    "type": "string",
-                    "minLength": 1
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sha256",
+                      "path"
+                    ],
+                    "properties": {
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^([0-9A-Fa-f]{64}|[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){31})$",
+                        "description": "The SHA-256 fingerprint of the certificate, of its DER bytes: 64 hexadecimal digits, or 32 pairs of digits with a colon between them, in upper or lower case."
+                      },
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The PEM file with the certificate: an absolute path, or a path relative to the folder of --feed-certificates-dir. The file must be beneath that folder."
+                      }
+                    }
                   },
-                  "description": "The PEM certificate files, one certificate in each. A relative path is relative to the directory of the settings file."
+                  "description": "The pinned certificates. The process reads each file and refuses the start if the file is absent or has a certificate with a different fingerprint."
                 },
                 "require_valid_until": {
                   "type": "boolean",
@@ -935,22 +826,7 @@
             }
           ]
         },
-        "description": "The feed sources of the feed mode, by exact URL: {\"https://fed.example.org/feed.xml\": {\"mode\": \"signature\", \"certificates\": [\"feed.crt\"], \"require_valid_until\": true}}. `signature` pins 1 to 16 PEM certificate files, and the root of a feed must have a signature of one of them; `configured` ({\"mode\": \"configured\", \"require_valid_until\": false}) is the trust of the operator, and no signature is read. feed.verify names a source by its URL, and a request has no trust data. One source at least. The setting is only in the settings file; it has no command line option."
-      },
-      "store.dir": {
-        "description": "The folder of the content-addressed store: feed.verify writes the feed bundles and descriptor.sign reads them and writes the signature bundles. The folder must exist, and other users must not be able to write to it. Necessary.",
-        "type": "string",
-        "minLength": 1
-      },
-      "publisher.key": {
-        "description": "The private key (PEM, no password) of the publisher. Necessary.",
-        "type": "string",
-        "minLength": 1
-      },
-      "publisher.certificate": {
-        "description": "The certificate of the publisher key, in ds:KeyInfo of each signed descriptor. Necessary.",
-        "type": "string",
-        "minLength": 1
+        "description": "The feed sources of the feed mode, by exact URL: {\"https://fed.example.org/feed.xml\": {\"mode\": \"signature\", \"certificates\": [{\"sha256\": \"3F:9A:...\", \"path\": \"feed.pem\"}], \"require_valid_until\": true}}. `signature` pins 1 to 16 certificates. Each one has its SHA-256 fingerprint (64 hexadecimal digits, or 32 pairs with colons) and the path of its PEM file beneath the folder of --feed-certificates-dir. The root of a feed must have a signature of one of them; `configured` ({\"mode\": \"configured\", \"require_valid_until\": false}) is the trust of the operator, and no signature is read. feed.verify names a source by its URL, and a request has no trust data. One source at least. The setting is only in the settings file; it has no command line option."
       },
       "publish.max_validity_seconds": {
         "description": "The longest validity of a signed descriptor, in seconds: its validUntil is at most the `now` of the request and this period, and not after the end of the publisher certificate or the validUntil of the descriptor in the store. Necessary.",

@@ -64,3 +64,48 @@ std::filesystem::path directory_of(const std::filesystem::path &path) {
     }
     return directory;
 }
+
+std::optional<std::string> sha256_fingerprint(std::string_view text) {
+    std::string digits;
+    const bool pairs = text.size() == 32 * 3 - 1;
+    if (!pairs && text.size() != 64) {
+        return std::nullopt;
+    }
+    for (size_t i = 0; i < text.size(); i++) {
+        const char character = text[i];
+        if (pairs && i % 3 == 2) {
+            if (character != ':') {
+                return std::nullopt;
+            }
+            continue;
+        }
+        if ((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')) {
+            digits += character;
+        } else if (character >= 'A' && character <= 'F') {
+            digits += static_cast<char>(character - 'A' + 'a');
+        } else {
+            return std::nullopt;
+        }
+    }
+    return digits;
+}
+
+std::optional<std::string> name_beneath(const std::filesystem::path &folder,
+                                        std::string_view path_text) {
+    const std::filesystem::path path = path_text;
+    std::error_code error;
+    const std::filesystem::path base = std::filesystem::canonical(folder, error);
+    if (error) {
+        return std::nullopt;
+    }
+    const std::filesystem::path full = path.is_absolute() ? path : base / path;
+    const std::filesystem::path resolved = std::filesystem::weakly_canonical(full, error);
+    if (error) {
+        return std::nullopt;
+    }
+    const std::filesystem::path name = resolved.lexically_relative(base);
+    if (name.empty() || name == "." || *name.begin() == "..") {
+        return std::nullopt;
+    }
+    return name.string();
+}

@@ -61,7 +61,8 @@ Example service provider descriptor (`sp.json`):
 }
 ```
 
-A relative certificate path is relative to the directory of the descriptor file.
+A certificate file is beneath the directory of the descriptor file, and a relative
+path is relative to that directory.
 Create certificates and keys with your usual PKI, or with OpenSSL for a test:
 
 ```sh

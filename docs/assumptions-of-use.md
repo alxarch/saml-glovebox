@@ -57,13 +57,15 @@ the message string as XML and must not parse it.
 - Fail-stop on an exception that is not a `Refusal`.
 - No networking code in the executable. This is a property of the build, which each
   build checks. It is true for each command and each setting.
-- A system call filter on a process of a mode before it reads the descriptor and the key
-  files, and a smaller one before the first request (`process.sandbox`, default `true`).
+- A system call filter on a process of a mode before it reads the settings file, the
+  descriptor and the key files, and a smaller one before the first request
+  (`--sandbox`, default `full`; a settings file cannot turn it off).
   The kernel enforces it. It is not on the first thread, which the Fil-C runtime keeps,
   so it is not a boundary against a defect of the runtime.
-- A Landlock restriction of the files of the process, only where the kernel has
-  Landlock. The caller reads `sandbox.files` of `process.describe`. With `false`, the
-  deployment restricts the files that the user of the process can read.
+- A Landlock restriction of the files of the process, with the default `--sandbox full`.
+  A kernel with no Landlock refuses the start. With `--sandbox syscalls` the process has
+  the filter only: `sandbox.files` of `process.describe` is `false`, and the deployment
+  restricts the files that the user of the process can read.
 - No file writes in `sp` and `idp` JSON-RPC modes, except creating the default metadata
   directory. The `peers` mode writes no file. The `feed` and `publish` JSON-RPC modes
   write only their fixed content-addressed paths in the store folder that they open at

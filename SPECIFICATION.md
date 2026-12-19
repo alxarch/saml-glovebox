@@ -392,12 +392,13 @@ The process does not read `/proc`.
 
 A process of a mode puts four restrictions on itself, in this sequence:
 
-1. A seccomp filter of the start. It goes on after the process has read its settings, and
-   before it starts the libraries and reads the descriptor and the key files. The code
-   that reads key material runs with this filter.
-2. A Landlock restriction of the files of the start, where the kernel has Landlock. It
-   goes on before the process reads a private key. The process can then open only the
-   files and the folders that its settings name.
+1. A Landlock restriction of the files of the start. It
+   goes on before the process opens a file: the settings file, the descriptor and the key
+   files are read after it. Its rules come from the command line alone. The process can
+   then open only the files and the folders that the options name.
+2. A seccomp filter of the start, directly after the file restriction. It goes on before
+   the process reads the settings file, starts the libraries, and reads the descriptor
+   and the key files. The code that reads key material runs with this filter.
 3. A Landlock restriction of the files of the requests. It goes on after the start and
    before the process reads the first request. The start is over at that point: the
    process has read the descriptor and the keys, and it has opened its folders.
@@ -406,19 +407,44 @@ A process of a mode puts four restrictions on itself, in this sequence:
 
 The restrictions stay to the end of the process, and no code can remove them. The two
 filters apply together, and the two file restrictions apply together: the second one can
-only remove access. The setting `process.sandbox` is `true` by default.
+only remove access.
+
+The option `--sandbox` gives the restrictions. It has three values:
+
+| Value | Restrictions |
+| --- | --- |
+| `full` (the default) | The two seccomp filters and the two Landlock restrictions |
+| `syscalls` | The two seccomp filters only. The process makes no Landlock call |
+| `off` | No restriction |
+
+- The option fails closed. A process does not start if the kernel does not give a
+  restriction of the value: the start fails with status 2, and the message names the
+  values that start the process. It never goes on with less than the value says.
+- `full` needs Landlock. A kernel with no Landlock, or with Landlock turned off, refuses
+  the start. The operator of such a kernel gives `--sandbox syscalls`, and restricts the
+  files of the process with the deployment (section 16).
+- An executable under a translator (the x86_64 executable under Rosetta) can install no
+  seccomp filter and has no Landlock. Only `--sandbox off` starts there. Use it for
+  development only.
+- The option is only on the command line: the process restricts itself before it reads
+  the settings file, so the file cannot turn the restrictions off. A settings file with
+  `sandbox` refuses the start.
+
+The process knows each file that it reads from its command line alone. The settings file
+names no path, and a certificate file of the descriptor is beneath the directory of the
+descriptor (section 13.3). Thus a settings file or a descriptor cannot make the process
+read a file that the operator did not name on the command line.
 
 With the file restriction of the start (Landlock):
 
-- The modes `sp` and `idp` can read the active key directory, the retired key directory,
-  the metadata directory and the files of `metadata.trust_certificate`. The restriction
-  goes on after the descriptor is read and before the keys are read. A descriptor can name
-  a certificate file at each path, so the process reads the descriptor and these files
-  first. They have no private key.
+- Each mode can read the file of `--settings`, and no other file of its directory.
+- The modes `sp` and `idp` can read the directory of the descriptor, the active key
+  directory, the retired key directory, the metadata directory and the files of
+  `--metadata-trust-certificate`.
 - The mode `peers` can read the metadata directory and the files of
-  `metadata.trust_certificate`.
-- The mode `feed` can read its input folder and the certificate files of its sources,
-  and can read and write its store.
+  `--metadata-trust-certificate`.
+- The mode `feed` can read its input folder and the folder of
+  `--feed-certificates-dir`, and can read and write its store.
 - The mode `publish` can read the publisher key and the publisher certificate, and can
   read and write its store.
 - The default metadata directory is made before the restriction.
@@ -437,9 +463,9 @@ With the file restriction of the requests (Landlock):
   descriptor and the keys: the process has them in memory and cannot read the files again.
 - The kernel decides it: the process asks the kernel for the version of Landlock with
   the system call itself, and does not read the version of the kernel. A kernel with no
-  Landlock, or with Landlock turned off, gives no restriction, and the process starts
-  with the filter only. The mode `feed` and the mode `publish` need version 2 of Landlock
-  (Linux 5.19), which can permit a rename between two directories of the store.
+  Landlock, or with Landlock turned off, refuses the start with `--sandbox full`. The mode
+  `feed` and the mode `publish` need version 2 of Landlock (Linux 5.19), which can permit
+  a rename between two directories of the store; version 1 refuses their start.
 - The restriction is on the thread that runs the requests and on each thread that it
   starts.
 
@@ -472,10 +498,10 @@ With the filter of the requests (seccomp):
 The limits of the filter:
 
 - It does not restrict the files that the process can read. A filter cannot read the path
-  of an open. On a kernel with no Landlock, a restriction by path is for the deployment:
+  of an open. With `--sandbox syscalls`, a restriction by path is for the deployment:
   a mount namespace or the access rights of the user of the process (section 16).
 - The process opens most files with `openat2`. Its flags are in memory, where a filter
-  cannot read them, so the filter permits each `openat2`. On a kernel with no Landlock,
+  cannot read them, so the filter permits each `openat2`. With `--sandbox syscalls`,
   in the modes `sp`, `idp` and `peers`, such an open can make an empty file where the
   user of the process can write. It cannot write data to it.
 - The Fil-C runtime keeps the first thread of the process, and the code of the project
@@ -489,12 +515,11 @@ The limits of the filter:
   process can also reach the first thread, which has no filter and no file restriction.
   A sandbox of the deployment is the boundary for that case (section 16).
 
-A process does not start if the kernel refuses the filter: the start fails with status 1
-and names the setting. `process.sandbox=false` starts the process with no filter and no
-file restriction. Use it only where seccomp is not available. `process.describe` reports
-the state in `sandbox.system_calls` and `sandbox.files`. `sandbox.files` is `true` only
-if the two file restrictions are on the process. A caller that needs the file
-restriction reads `sandbox.files` and stops a process that reports `false`.
+`process.describe` reports the state in `sandbox.system_calls` and `sandbox.files`.
+`sandbox.files` is `true` only if the two file restrictions are on the process. The two
+values follow from the option: `true` and `true` for `full`, `true` and `false` for
+`syscalls`, `false` and `false` for `off`. A caller that needs the file restriction
+reads `sandbox.files` and stops a process that reports `false`.
 
 The commands `check` and `self-test` of a mode have the restrictions of the start, and
 not the restrictions of the requests. The commands that start no mode (`sign-metadata`,
@@ -1907,7 +1932,10 @@ reads no member that it does not check: the descriptor has no content that is ig
 - A text has no white space at its start or its end, and no character that XML 1.0 cannot
   have (`descriptor-TEXT-02` for U+FFFE and U+FFFF). The XML has exactly the text of the
   JSON.
-- A relative path is relative to the directory of the descriptor file.
+- A certificate file (`"source": "file"`) is beneath the directory of the descriptor
+  file. A relative path is relative to that directory. An absolute path, a path with `..`
+  and a symbolic link are accepted only if the file that they give is beneath that
+  directory; a different path refuses the start (`descriptor-CERT-01`).
 - The parser of the process states each rule of the schema in code. The process does not
   load the schema. A test compares the two for each example and for changed documents.
 
@@ -2156,10 +2184,29 @@ The private keys stay in the key directories of the settings (`active_keys`,
 
 ### 13.3 Settings
 
-Each setting is a command line option. Each setting has a default. A JSON file can give
-the same settings: `--settings FILE`. A command line option overrides the value of the
-file. A settings file is for one mode: its `mode` field is the mode of the command
-(`{"mode": "sp", ...}`), and it has no command line option.
+Each setting is a command line option, except `profile` and `feed.sources`. Each setting
+has a default. A JSON file can give the settings that are not a path: `--settings FILE`.
+A command line option overrides the value of the file. A settings file is for one mode:
+its `mode` field is the mode of the command (`{"mode": "sp", ...}`), and it has no
+command line option.
+
+Each path of a file or a folder is only a command line option, and so is `sandbox`:
+
+| Option | Modes |
+| --- | --- |
+| `--descriptor FILE`, `--active-keys DIR`, `--retired-keys DIR` | `sp`, `idp` |
+| `--metadata-dir DIR`, `--metadata-trust-certificate FILE` | `sp`, `idp`, `peers` |
+| `--feed-input-dir DIR`, `--feed-certificates-dir DIR` | `feed` |
+| `--store-dir DIR` | `feed`, `publish` |
+| `--publisher-key FILE`, `--publisher-certificate FILE` | `publish` |
+| `--sandbox full\|syscalls\|off` | all five |
+
+A settings file with one of these settings refuses the start: "the field descriptor of
+the settings file is only a command line option: --descriptor". Thus the command line
+alone states each file that the process reads, and the process restricts itself to them
+before it opens the settings file (section 4.7). The settings file has one kind of path:
+the `path` of a pinned certificate of `feed.sources`, which is beneath the folder of
+`--feed-certificates-dir`.
 
 The name of an option is the path of the setting in the file, with `-` in the place of `.`
 and `_`:
@@ -2169,19 +2216,14 @@ and `_`:
 | `{"limits": {"elements": 10000}}` | `--limits-elements 10000` |
 | `{"checks": {"clock_skew_seconds": 60}}` | `--checks-clock-skew-seconds 60` |
 | `{"checks": {"allow_unsolicited": true}}` | `--checks-allow-unsolicited true` |
-| `{"metadata": {"dir": "/var/lib/saml-glovebox/metadata"}}` | `--metadata-dir /var/lib/saml-glovebox/metadata` |
 | `{"metadata": {"trust": "source"}}` | `--metadata-trust source` |
 | `{"process": {"max_requests": 10000}}` | `--process-max-requests 10000` |
-| `{"process": {"sandbox": false}}` | `--process-sandbox false` |
-| `{"active_keys": "/etc/saml-glovebox/keys"}` | `--active-keys /etc/saml-glovebox/keys` |
-| `{"metadata": {"trust_certificate": ["a.pem", "b.pem"]}}` | `--metadata-trust-certificate a.pem --metadata-trust-certificate b.pem` |
 
-- A setting that is a list is an option that can be given more than one time. If the
-  command line has it, its values replace the list of the file.
-- The descriptor and the key directories are settings too: `descriptor`, `active_keys`
-  and `retired_keys` in the file are the same as `--descriptor`, `--active-keys` and
-  `--retired-keys`. Each one is one path, not a list. Thus one file can have the full
-  configuration, and a process can start with no file.
+- A setting that is a list (`metadata.trust_certificate`) is an option that can be given
+  more than one time.
+- The descriptor and the key directories are settings too: `--descriptor`,
+  `--active-keys` and `--retired-keys`. Each one is one path, not a list. A process can
+  start with no file.
 - Each setting has a column: the role modes that use it (section 4.1.1). A mode reads only
   the settings of its column, and refuses the others at start with "the setting X is not
   for the Y mode", from an option and from the file. The parser, the help of each mode,
@@ -2202,21 +2244,39 @@ and `_`:
   | `response.*` | `idp` |
   | `metadata.*`, `profile`, `limits.certificates` | `sp`, `idp`, `peers` |
   | `limits.elements`, `limits.attributes`, `limits.namespaces` | `sp`, `idp`, `peers`, `publish` |
-  | `limits.namespace_uri_bytes`, `limits.namespace_prefix_bytes`, `limits.inclusive_prefixes`, `process.max_requests`, `process.sandbox` | all five |
-  | `feed.sources`, `feed.input_dir` | `feed` |
+  | `limits.namespace_uri_bytes`, `limits.namespace_prefix_bytes`, `limits.inclusive_prefixes`, `process.max_requests`, `sandbox` | all five |
+  | `feed.sources`, `feed.input_dir`, `feed.certificates_dir` | `feed` |
   | `store.dir` | `feed`, `publish` |
   | `publisher.key`, `publisher.certificate`, `publish.max_validity_seconds`, `mdrpi.publisher`, `assets_base_url` | `publish` |
 
 - The setting `feed.sources` is an object in the file and has no command line option. It
   maps each exact source URL (`http`, `https` or `file`) to its trust decision:
   `{"https://fed.example.org/feed.xml": {"mode": "signature", "certificates":
-  ["feed.crt"], "require_valid_until": true}}` pins 1 to 16 PEM certificate files (one
-  certificate in each, relative to the file), and `{"mode": "configured",
-  "require_valid_until": false}` is the trust of the operator. `require_valid_until` is
-  necessary. The start loads each certificate; a source with a certificate that cannot be
-  loaded refuses the start.
-- `feed.input_dir` and `store.dir` are folders (section 4.1.1). The process opens them at
-  start, and refuses a store that the group or other users can write.
+  [{"sha256": "3F:9A:...", "path": "federation.pem"}], "require_valid_until": true}}`
+  pins 1 to 16 certificates, and `{"mode": "configured", "require_valid_until": false}`
+  is the trust of the operator. `require_valid_until` is necessary.
+- A pinned certificate has two members, and the two are necessary. The file states the
+  certificate, and the folder only has it:
+  - `sha256` is the SHA-256 fingerprint of the certificate, of its DER bytes. It has one
+    of two forms, in upper or lower case: 64 hexadecimal digits, or 32 pairs of digits
+    with a colon between them (the output of `openssl x509 -noout -fingerprint -sha256`).
+    A different form, also a SHA-1 fingerprint, refuses the start, and the message names
+    the two forms.
+  - `path` is the PEM file with the certificate, one certificate in it. It is absolute,
+    or relative to the folder of `--feed-certificates-dir`. After the symbolic links, the
+    file must be beneath that folder; a different file refuses the start. The process
+    opens the file beneath the folder (`openat2` with `RESOLVE_BENEATH`).
+  - The certificate of the file must have the fingerprint. An absent file, a file that is
+    not one PEM certificate and a file with a different certificate refuse the start.
+    Thus a different file in the folder cannot change the trust.
+  - The process reads only the files that the sources name. It does not list the folder.
+  - The process does not check the validity dates of a pinned certificate: the operator
+    pins it. `process.describe` gives the end date of each one (`sources[].certificates[]`
+    with `sha256` and `not_after`), and a host can alert on it.
+  - `--feed-certificates-dir` is necessary if a source has the mode `signature`.
+- `--feed-input-dir`, `--feed-certificates-dir` and `--store-dir` are folders (section
+  4.1.1). The process opens them at start, and refuses a store that the group or other
+  users can write.
 - `publish.max_validity_seconds` (3600 to 31622400, no default) is the longest validity of
   a signed descriptor after the `now` of a request. `mdrpi.publisher` (at most 1024 bytes)
   is the publisher of the `mdrpi:PublicationInfo` that `descriptor.sign` adds. With it, a
@@ -2234,7 +2294,7 @@ and `_`:
   repeated setting cannot silently replace an earlier value.
 - One table in the code defines each setting: its name, type, default and range. The
   options, the file and the help come from that table, so they cannot be different.
-- A relative path in the file is relative to the directory of the file.
+- A relative path of an option is relative to the working directory of the process.
 - The setting `profile` is an object in the file and has no command line option. It gives
   the interoperability profile of each peer: `web_sso` (the default), `saml2int` or
   `eidas`. The shape is a tagged union, not flags:
@@ -2250,20 +2310,25 @@ A full file:
 ```json
 {
   "mode": "sp",
-  "descriptor": "sp.json",
-  "active_keys": "/etc/saml-glovebox/keys/active",
-  "retired_keys": "/etc/saml-glovebox/keys/retired",
   "limits": {"elements": 10000},
   "checks": {"clock_skew_seconds": 60, "allow_unsolicited": false},
   "profile": {"default": {"name": "web_sso"}},
   "signature": {"rsa_padding": "pss"},
   "response": {"key_transport": "rsa-oaep-sha256"},
   "metadata": {
-    "dir": "/var/lib/saml-glovebox/metadata",
     "max_age_seconds": 3600,
     "trust": "source"
   }
 }
+```
+
+The command gives the paths:
+
+```sh
+saml-glovebox sp jsonrpc --settings sp-settings.json --descriptor sp.json \
+    --active-keys /etc/saml-glovebox/keys/active \
+    --retired-keys /etc/saml-glovebox/keys/retired \
+    --metadata-dir /var/lib/saml-glovebox/metadata
 ```
 
 For the `idp` mode, the settings also have `response` (`signing`, `encryption`, the
@@ -2336,8 +2401,9 @@ with the code of the rule.
 1. **The descriptor**, with the code of the start: the strict JSON and the form of the
    schema (`descriptor-JSON-01`, `-02`, `-VERSION-01`, `-PROTOCOL-01`, `-ID-01`,
    `-TEXT-01`, `-TEXT-02`), the rules with a code (13.1.1), and the rules of each profile
-   of `conforms_to` (13.1.3). A relative certificate path is relative to the directory of
-   the descriptor (`descriptor-CERT-01`, `descriptor-CERT-02`).
+   of `conforms_to` (13.1.3). A certificate file is beneath the directory of the
+   descriptor, and a relative path is relative to it (`descriptor-CERT-01`,
+   `descriptor-CERT-02`).
 2. **The validity of the certificates.** Each certificate of the descriptor is valid at
    `--now` (or the system clock), and it does not end before `--valid-until`
    (`descriptor-CERT-03`).
@@ -2454,7 +2520,9 @@ Both modes are batch modes (section 4.1.1): they read no clock. The trust of eac
 source, the folders and the publisher policy are settings, fixed at start:
 
 ```sh
-saml-glovebox feed jsonrpc --settings feed.json
+saml-glovebox feed jsonrpc --settings feed.json \
+    --feed-input-dir /var/lib/mdx/downloads --store-dir /var/lib/mdx/cas \
+    --feed-certificates-dir /etc/mdx/feed-certificates
 saml-glovebox publish jsonrpc --publisher-key publisher.key \
     --publisher-certificate publisher.crt --store-dir /var/lib/mdx/cas \
     --publish-max-validity-seconds 345600 --mdrpi-publisher https://mdq.example.org/
@@ -2466,12 +2534,17 @@ saml-glovebox publish jsonrpc --publisher-key publisher.key \
   "feed": {
     "sources": {
       "https://fed.example.org/feed.xml": {
-        "mode": "signature", "certificates": ["feed.crt"], "require_valid_until": true
+        "mode": "signature",
+        "certificates": [
+          {
+            "sha256": "3f9a1c0e5b7d2a4f6e8c0b1d3f5a7c9e1b3d5f7a9c0e2b4d6f8a1c3e5b7d9f02",
+            "path": "federation.pem"
+          }
+        ],
+        "require_valid_until": true
       }
-    },
-    "input_dir": "/var/lib/mdx/downloads"
-  },
-  "store": {"dir": "/var/lib/mdx/cas"}
+    }
+  }
 }
 ```
 
@@ -2671,8 +2744,8 @@ and each kernel:
 
 The second is the restriction that a process of a mode puts on itself (section 4.7). The
 kernel enforces it while the process runs: a call for a socket, a new process or a new
-program stops the process, also a call through a pointer. Its limits: the setting
-`process.sandbox=false` turns it off, the first thread of the Fil-C runtime does not
+program stops the process, also a call through a pointer. Its limits: the option
+`--sandbox off` turns it off, the first thread of the Fil-C runtime does not
 have it, and a command that starts no mode does not have it.
 
 So for the compiled code, which has all the code that parses a message, no input can

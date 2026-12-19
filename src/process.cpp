@@ -18,6 +18,7 @@
 #include "limits.hpp"
 #include "metadata.hpp"
 #include "metadata_dir.hpp"
+#include "metadata_file.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
 #include "sandbox.hpp"
@@ -145,29 +146,51 @@ static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
     }
 }
 
+// True if the mode reads the metadata of peers from a folder.
+static bool has_peer_metadata(Mode mode) {
+    // The compiler stops if a mode has no `case` here.
+    switch (mode) {
+    case Mode::SP:
+    case Mode::IDP:
+    case Mode::PEERS:
+        return true;
+    case Mode::FEED:
+    case Mode::PUBLISH:
+        return false;
+    }
+    return false;
+}
+
+void restrict_start_files(const StartOptions &options, Mode mode) {
+    std::vector<std::string> read = options.metadata_trust_certificates;
+    for (const std::string &path :
+         {options.settings_file, options.active_keys, options.retired_keys, options.feed_input_dir,
+          options.feed_certificates_dir, options.publisher_key, options.publisher_certificate}) {
+        if (!path.empty()) {
+            read.push_back(path);
+        }
+    }
+    if (!options.descriptor.empty()) {
+        // The descriptor and the certificate files that it names: they are beneath its
+        // directory (descriptor-CERT-01).
+        read.push_back(directory_of(std::filesystem::path(options.descriptor)).string());
+    }
+    if (has_peer_metadata(mode)) {
+        // Makes the default folder if no option names one: the restriction permits no new
+        // folder outside the store.
+        read.push_back(prepare_metadata_dir(std::filesystem::path(options.metadata_dir)).string());
+    }
+    std::vector<std::string> write;
+    if (!options.store_dir.empty()) {
+        write.push_back(options.store_dir);
+    }
+    restrict_files_of_start({.read = std::move(read), .write = std::move(write)});
+}
+
 // The path of the metadata folder of the peers. Makes the default folder if the settings
-// name none. This is before the file restriction of the start, which permits no new
-// folder outside the store.
+// name none.
 static void prepare_peer_metadata() {
     state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
-}
-
-// The file restriction of the start, if the caller asked for it. `read` and `write` are
-// the files and the folders that the rest of the start of the mode uses. The process goes
-// on with no restriction on a kernel with no Landlock.
-static void restrict_start_files(bool restrict, std::vector<std::string> read,
-                                 std::vector<std::string> write) {
-    if (!restrict) {
-        return;
-    }
-    (void)restrict_files_of_start({.read = std::move(read), .write = std::move(write)});
-}
-
-// The metadata folder and the files of its trust certificates.
-static std::vector<std::string> peer_metadata_paths() {
-    std::vector<std::string> paths = state.settings.metadata_trust_certificates;
-    paths.push_back(state.metadata_dir.string());
-    return paths;
 }
 
 // The metadata folder of the peers and its trust certificates: the start of sp, idp and
@@ -223,16 +246,9 @@ static void read_local_descriptor() {
 }
 
 // The start of a mode with a local entity: sp and idp.
-static void start_entity(Mode mode, bool restrict) {
+static void start_entity(Mode mode) {
     read_local_descriptor();
     prepare_peer_metadata();
-    // From here the start reads the private keys.
-    std::vector<std::string> read = peer_metadata_paths();
-    read.push_back(state.settings.active_keys);
-    if (!state.settings.retired_keys.empty()) {
-        read.push_back(state.settings.retired_keys);
-    }
-    restrict_start_files(restrict, read, {});
     if (mode == Mode::SP && state.entity.role != Role::SP) {
         throw StartError{"the sp mode needs a descriptor with the role sp"};
     }
@@ -282,17 +298,54 @@ static void start_entity(Mode mode, bool restrict) {
     start_peer_metadata();
 }
 
+// The pinned certificates of one feed source. Each file is beneath the folder of
+// --feed-certificates-dir, and its certificate has the fingerprint of the settings file: an
+// absent file, a file outside the folder and a different certificate refuse the start. The
+// process reads no other file of the folder.
+static std::vector<Certificate> pinned_certificates(const std::string &url,
+                                                    const FeedSourceSetting &source,
+                                                    const std::string &folder_path,
+                                                    int32_t folder) {
+    std::vector<Certificate> certificates;
+    for (const FeedCertificateSetting &pinned : source.certificates) {
+        const std::string what =
+            "the certificate file " + pinned.path + " of the feed source " + url;
+        std::optional<std::string> name = name_beneath(folder_path, pinned.path);
+        if (!name.has_value()) {
+            throw StartError{
+                what + " is not beneath the folder of --feed-certificates-dir: " + folder_path};
+        }
+        // The open is beneath the folder too: a change between the check and the open
+        // cannot give a file outside the folder.
+        MetadataFile file = read_metadata_file(folder, name.value(), MAX_KEY_BYTES);
+        if (file.status == MetadataFileStatus::MISSING) {
+            throw StartError{what + " does not exist"};
+        }
+        if (file.status != MetadataFileStatus::OK) {
+            throw StartError{what + " cannot be read"};
+        }
+        std::optional<Certificate> certificate = certificate_from_pem(file.bytes);
+        if (!certificate.has_value()) {
+            throw StartError{what + " is not one PEM certificate"};
+        }
+        if (certificate.value().sha256 != pinned.sha256) {
+            throw StartError{what + " has a certificate with a different SHA-256 fingerprint: " +
+                             certificate.value().sha256 + ", and the settings file has " +
+                             pinned.sha256};
+        }
+        certificates.push_back(certificate.value());
+    }
+    return certificates;
+}
+
 // The start of the feed mode: the certificates of each feed source, the input folder and the
 // store.
-static void start_feed(bool restrict) {
-    std::vector<std::string> read = {state.settings.feed_input_dir};
-    for (const auto &[url, source] : state.settings.feed_sources) {
-        (void)url;
-        for (const std::string &certificate : source.certificates) {
-            read.push_back(certificate);
-        }
+static void start_feed() {
+    FileDescriptor certificates_folder;
+    if (!state.settings.feed_certificates_dir.empty()) {
+        certificates_folder = open_start_folder(state.settings.feed_certificates_dir,
+                                                "the folder of --feed-certificates-dir");
     }
-    restrict_start_files(restrict, read, {state.settings.store_dir});
     state.feed_sources.clear();
     for (const auto &[url, source] : state.settings.feed_sources) {
         PublicationTrust trust = {
@@ -302,11 +355,8 @@ static void start_feed(bool restrict) {
             .require_valid_until = source.require_valid_until,
         };
         if (source.signature) {
-            trust.certificates = load_certificate_files(paths_of(source.certificates));
-            if (trust.certificates.size() != source.certificates.size()) {
-                throw StartError{"each certificate file of the feed source " + url +
-                                 " must have one certificate"};
-            }
+            trust.certificates = pinned_certificates(
+                url, source, state.settings.feed_certificates_dir, certificates_folder.value);
             for (const Certificate &certificate : trust.certificates) {
                 trust.certificate_sha256.push_back(certificate.sha256);
             }
@@ -321,10 +371,7 @@ static void start_feed(bool restrict) {
 }
 
 // The start of the publish mode: the publisher key and certificate, and the store.
-static void start_publish(bool restrict) {
-    restrict_start_files(restrict,
-                         {state.settings.publisher_key, state.settings.publisher_certificate},
-                         {state.settings.store_dir});
+static void start_publish() {
     std::vector<PrivateKey> keys = load_private_keys({state.settings.publisher_key});
     std::vector<Certificate> certificates =
         load_certificate_files({state.settings.publisher_certificate});
@@ -338,34 +385,25 @@ static void start_publish(bool restrict) {
     state.store_directory = open_start_store(state.store_dir);
 }
 
-static void start(const Settings &settings, Mode mode, bool restrict) {
+void start_process(const Settings &settings, Mode mode) {
     state.mode = mode;
     state.settings = settings;
     switch (mode) {
     case Mode::PEERS:
         prepare_peer_metadata();
-        restrict_start_files(restrict, peer_metadata_paths(), {});
         start_peer_metadata();
         return;
     case Mode::FEED:
-        start_feed(restrict);
+        start_feed();
         return;
     case Mode::PUBLISH:
-        start_publish(restrict);
+        start_publish();
         return;
     case Mode::SP:
     case Mode::IDP:
-        start_entity(mode, restrict);
+        start_entity(mode);
         return;
     }
-}
-
-void start_process(const Settings &settings, Mode mode) {
-    start(settings, mode, false);
-}
-
-void start_process_with_file_restriction(const Settings &settings, Mode mode) {
-    start(settings, mode, true);
 }
 
 FeedContext make_feed_context() {

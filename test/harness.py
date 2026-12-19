@@ -9,6 +9,9 @@ import subprocess
 import tempfile
 
 EXECUTABLE = os.environ.get("SAML_GLOVEBOX", "/usr/bin/saml-glovebox")
+# The file of the executable. run_tests.py puts a program in front of it on a kernel with
+# no Landlock, which gives `--sandbox syscalls` to each command of a mode.
+EXECUTABLE_FILE = os.environ.get("SAML_GLOVEBOX_REAL", EXECUTABLE)
 
 TEST_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 REPOSITORY_DIRECTORY = os.path.dirname(TEST_DIRECTORY)

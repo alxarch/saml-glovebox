@@ -464,21 +464,29 @@ class KeyDirectoryTest(unittest.TestCase):
             "the option is given two times: --active-keys",
         )
 
-    def test_the_settings_file_gives_the_directories(self):
-        # A relative path in the settings file is relative to the directory of the file.
+    def test_the_settings_file_names_no_directory(self):
+        """A path is only a command line option: a settings file with one refuses the
+        start, and names the option."""
         root = new_directory("settings-")
-        shutil.copytree(key_directory(key("main").path), os.path.join(root, "active"))
+        active = os.path.join(root, "active")
+        shutil.copytree(key_directory(key("main").path), active)
         os.mkdir(os.path.join(root, "retired"))
-        settings = os.path.join(root, "settings.json")
-        with open(settings, "w") as file:
-            json.dump(
-                {"mode": "sp", "active_keys": "active", "retired_keys": "retired"}, file
-            )
-        arguments = jsonrpc("check", "unused", "--settings", settings)
-        index = arguments.index("--active-keys")
-        del arguments[index : index + 2]
-        status, output = run(arguments)
-        self.assertEqual(status, 0, output)
+        for field, option in [
+            ("active_keys", "--active-keys"),
+            ("retired_keys", "--retired-keys"),
+            ("descriptor", "--descriptor"),
+        ]:
+            with self.subTest(field=field):
+                settings = os.path.join(root, "settings.json")
+                with open(settings, "w") as file:
+                    json.dump({"mode": "sp", field: active}, file)
+                status, output = run(jsonrpc("check", active, "--settings", settings))
+                self.assertEqual(status, 2, output)
+                self.assertIn(
+                    f"the field {field} of the settings file is only a command line"
+                    f" option: {option}",
+                    output,
+                )
 
 
 class SigningKeyTest(unittest.TestCase):

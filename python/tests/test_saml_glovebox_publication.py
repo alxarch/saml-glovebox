@@ -170,9 +170,8 @@ def test_prepare_writes_the_sources_map_of_the_feed_mode(tmp_path):
     )
     path = prepare.write_feed_settings(settings, [signed, configured], tmp_path)
     value = json.loads(path.read_text())
-    assert value["mode"] == "feed"
-    assert value["feed"]["input_dir"] == str(tmp_path / "downloads")
-    assert value["store"] == {"dir": str(tmp_path / "cas")}
+    # The file names no folder: the command gives each one as an option.
+    assert set(value) == {"mode", "feed"} and set(value["feed"]) == {"sources"}
     sources = value["feed"]["sources"]
     assert sources["file:///srv/local.xml"] == {
         "mode": "configured",
@@ -181,13 +180,23 @@ def test_prepare_writes_the_sources_map_of_the_feed_mode(tmp_path):
     entry = sources["https://feed.example.org/feed.xml"]
     assert entry["mode"] == "signature" and entry["require_valid_until"] is True
     (certificate,) = entry["certificates"]
-    assert Path(certificate).read_text() == signed.certificates[0]
+    assert set(certificate) == {"sha256", "path"}
+    assert certificate["sha256"] == pub.certificate_sha256_pem(signed.certificates[0])
+    # The path is a name beneath the certificate folder of the command.
+    assert "/" not in certificate["path"]
+    assert (tmp_path / certificate["path"]).read_text() == signed.certificates[0]
     assert prepare.feed_command(settings, path) == [
         "saml-glovebox",
         "feed",
         "jsonrpc",
         "--settings",
         str(path),
+        "--feed-input-dir",
+        str(tmp_path / "downloads"),
+        "--store-dir",
+        str(tmp_path / "cas"),
+        "--feed-certificates-dir",
+        str(tmp_path),
     ]
 
 

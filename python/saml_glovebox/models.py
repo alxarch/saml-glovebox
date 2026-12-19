@@ -639,15 +639,15 @@ class ProcessReplay(Closed):
 
 class ProcessSandbox(Closed):
     """The restrictions that the process put on itself before the first request: the
-    setting `process.sandbox`."""
+    option `--sandbox`."""
 
     system_calls: bool
     """True if a seccomp filter is on the process: no socket, no new process, and only the
     system calls of the mode."""
     files: bool
-    """True if the two Landlock restrictions are on the process: of the start, before a
-    private key is read, and of the requests, where it can open only the files beneath the
-    folders of its mode. False on a kernel with no Landlock."""
+    """True if the two Landlock restrictions are on the process: of the start, before the
+    settings file is read, and of the requests, where it can open only the files beneath
+    the folders of its mode. False with `--sandbox syscalls` and `--sandbox off`."""
 
 
 class EntityProcessInfo(Closed):
@@ -701,12 +701,21 @@ class PeersProcessInfo(Closed):
     methods: list[str]
 
 
+class FeedCertificateInfo(Closed):
+    """One pinned certificate of a feed source. The process does not check its dates:
+    a host can alert on `not_after`."""
+
+    sha256: str
+    not_after: str
+
+
 class FeedSourceInfo(Closed):
     """One feed source of the setting `feed.sources`."""
 
     url: str
     mode: Literal["signature", "configured"]
     certificate_sha256: list[str]
+    certificates: list[FeedCertificateInfo]
     require_valid_until: bool
 
 

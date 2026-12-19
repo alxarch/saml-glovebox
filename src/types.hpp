@@ -711,12 +711,22 @@ struct ProfileInfo {
     std::vector<ProfileRulesInfo> rules;
 };
 
+// One pinned certificate of a feed source in process.describe.
+struct FeedCertificateInfo {
+    // The SHA-256 of the DER bytes, 64 hexadecimal digits.
+    std::string sha256;
+    // The end of its validity in UTC. The process does not check it: a host can alert on it.
+    std::string not_after;
+};
+
 // One feed source of the feed mode in process.describe: its URL and its trust decision.
 struct FeedSourceInfo {
     std::string url;
     // "signature" or "configured".
     std::string mode;
     std::vector<std::string> certificate_sha256;
+    // The same certificates in the order of certificate_sha256, each with its end date.
+    std::vector<FeedCertificateInfo> certificates;
     bool require_valid_until = true;
 };
 
@@ -729,9 +739,9 @@ struct ProcessInfo {
     // "sp", "idp", "peers", "feed" or "publish".
     std::string mode;
     std::vector<LibraryInfo> libraries;
-    // True if the system call filter of process.sandbox is on the process.
+    // True if the system call filter of --sandbox is on the process.
     bool sandbox_system_calls = false;
-    // True if the Landlock file restriction of process.sandbox is on the process.
+    // True if the Landlock file restriction of --sandbox is on the process.
     bool sandbox_files = false;
     // The limit settings that the column of the mode has (settings.cpp), with their values.
     std::vector<std::pair<std::string, int64_t>> setting_limits;

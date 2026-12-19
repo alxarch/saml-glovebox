@@ -486,7 +486,7 @@ Command parse_command(const std::vector<std::string> &arguments) {
             .name = definition.name,
             .mode = definition.settings_mode.value(),
             .action = definition.action,
-            .settings = read_settings(definition.settings_mode.value(), rest),
+            .options = read_start_options(definition.settings_mode.value(), rest),
         };
     }
     switch (definition.name) {
