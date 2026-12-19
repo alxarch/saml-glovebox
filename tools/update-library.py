@@ -23,7 +23,9 @@ script:
    signature, only the SHA-256 that GNOME publishes beside the archive. yyjson and Fil-C
    publish nothing to check: the SHA-256 only fixes the archive that the script got;
 3. writes the version and the SHA-256 to the Dockerfile;
-4. deletes each patches/NAME-*.patch that the new release already has.
+4. deletes each patches/NAME-*.patch that the new release already has;
+5. writes the license files of licenses/ again from the new release, and the version to
+   THIRD_PARTY_NOTICES. The summary names each license whose text changed: a person reads it.
 
 For an image (`debian`, `python`, `dockerfile`) the script asks the registry for the digest
 of the tag and writes it to the Dockerfile. The tag does not change. The registry signs
@@ -41,6 +43,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 from dataclasses import dataclass
@@ -50,6 +53,8 @@ from typing import Optional
 PROJECT = Path(__file__).resolve().parent.parent
 DOCKERFILE = PROJECT / "Dockerfile"
 PATCHES = PROJECT / "patches"
+NOTICES = PROJECT / "THIRD_PARTY_NOTICES"
+LICENSES = PROJECT / "licenses"
 GNOME = "https://download.gnome.org/sources/libxml2"
 
 
@@ -72,6 +77,9 @@ class Library:
     # The build argument of each SHA-256, and the URL of its archive.
     archives: dict
     notes: str
+    # Each file of licenses/, and the files of the sources that it has the text of. For a C
+    # file, the text is the comment with its copyright notice.
+    licenses: dict
     # The repository on GitHub, and the tag of a stable release. None: releases of GNOME.
     repository: Optional[str] = None
     tag: str = ""
@@ -81,6 +89,9 @@ class Library:
     sums: Optional[str] = None
     # How many numbers of the version are its series.
     series_parts: int = 2
+    # The URL of a file of the sources, for a release archive that has no license files.
+    # None: the archive has them.
+    source_file: Optional[str] = None
 
 
 OPENSSL = "https://github.com/openssl/openssl/releases"
@@ -98,6 +109,7 @@ LIBRARIES = {
             + "/download/openssl-{version}/openssl-{version}.tar.gz"
         },
         notes=OPENSSL + "/tag/openssl-{version}",
+        licenses={"openssl-{version}.txt": ["LICENSE.txt"]},
         repository="openssl/openssl",
         tag="openssl-{version}",
         signature=OPENSSL + "/download/openssl-{version}/openssl-{version}.tar.gz.asc",
@@ -111,6 +123,9 @@ LIBRARIES = {
         argument="LIBXML2",
         archives={"LIBXML2_SHA256": GNOME + "/{series}/libxml2-{version}.tar.xz"},
         notes=GNOME + "/{series}/libxml2-{version}.news",
+        licenses={
+            "libxml2-{version}.txt": ["Copyright", "dict.c", "list.c", "timsort.h"]
+        },
         sums=GNOME + "/{series}/libxml2-{version}.sha256sum",
     ),
     "xmlsec1": Library(
@@ -120,6 +135,7 @@ LIBRARIES = {
             "XMLSEC1_SHA256": XMLSEC + "/download/{version}/xmlsec1-{version}.tar.gz"
         },
         notes=XMLSEC + "/tag/{version}",
+        licenses={"xmlsec-{version}.txt": ["Copyright"]},
         repository="lsh123/xmlsec",
         tag="{version}",
         signature=XMLSEC + "/download/{version}/xmlsec1-{version}.sig",
@@ -133,6 +149,7 @@ LIBRARIES = {
         argument="ZLIB",
         archives={"ZLIB_SHA256": ZLIB + "/download/v{version}/zlib-{version}.tar.xz"},
         notes=ZLIB + "/tag/v{version}",
+        licenses={"zlib-{version}.txt": ["LICENSE"]},
         repository="madler/zlib",
         tag="v{version}",
         signature=ZLIB + "/download/v{version}/zlib-{version}.tar.xz.asc",
@@ -146,6 +163,7 @@ LIBRARIES = {
         argument="YYJSON",
         archives={"YYJSON_SHA256": YYJSON + "/archive/refs/tags/{version}.tar.gz"},
         notes=YYJSON + "/releases/tag/{version}",
+        licenses={"yyjson-{version}.txt": ["LICENSE"]},
         repository="ibireme/yyjson",
         tag="{version}",
     ),
@@ -159,9 +177,15 @@ LIBRARIES = {
             + "/download/v{version}/filc-{version}-linux-aarch64.tar.xz",
         },
         notes=FILC + "/tag/v{version}",
+        licenses={
+            "fil-c-{version}-llvm.txt": ["llvm/LICENSE.TXT"],
+            "fil-c-{version}-libpas.txt": ["libpas/LICENSE.txt"],
+            "fil-c-{version}-musl.txt": ["projects/usermusl/COPYRIGHT"],
+        },
         repository="pizlonator/fil-c",
         tag="v{version}",
         series_parts=1,
+        source_file="https://raw.githubusercontent.com/pizlonator/fil-c/v{version}/{path}",
     ),
 }
 
@@ -412,7 +436,89 @@ def update_patches(name: str, archive: Path, directory: Path) -> list:
     return lines
 
 
-def summary(library: Library, current: str, version: str, patches: list) -> str:
+def read_source(library: Library, version: str, archive: Path, path: str) -> str:
+    """One file of the sources of a release."""
+    if library.source_file is not None:
+        return fetch(library.source_file.format(version=version, path=path)).decode()
+    with tarfile.open(archive) as sources:
+        for member in sources:
+            # The first directory of the archive has the name of the release.
+            if member.isfile() and member.name.partition("/")[2] == path:
+                return sources.extractfile(member).read().decode()
+    raise FileNotFoundError(path)
+
+
+def license_text(library: Library, version: str, archive: Path, paths: list) -> str:
+    """The text of one file of licenses/."""
+    texts = []
+    for path in paths:
+        text = read_source(library, version, archive, path)
+        if path.endswith((".c", ".h")):
+            comments = re.findall(r"/\*.*?\*/", text, re.DOTALL)
+            notices = [comment for comment in comments if "Copyright (" in comment]
+            if not notices:
+                raise ValueError(f"{path} has no copyright notice")
+            text = f"{path}:\n{notices[0]}\n"
+        texts.append(text)
+    return "\n".join(texts)
+
+
+def set_notice_version(
+    library: Library, notices: str, current: str, version: str
+) -> str:
+    """THIRD_PARTY_NOTICES with the new version in the section of the library."""
+    section = re.search(
+        rf"^{re.escape(f'{library.title} {current}')}\n(?:.+\n)*", notices, re.MULTILINE
+    )
+    if section is None:
+        raise ValueError(f"no heading `{library.title} {current}`")
+    lines = section[0].splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        # Only these lines have the version: `Apache License 2.0` is not one of them.
+        if index == 0 or re.match(r"\s+(Source|Notice):", line):
+            line = re.sub(rf"(?<![\d.]){re.escape(current)}(?!\.?\d)", version, line)
+            old, new = series(library, current), series(library, version)
+            lines[index] = line.replace(f"/{old}/", f"/{new}/")
+    return notices[: section.start()] + "".join(lines) + notices[section.end() :]
+
+
+def update_licenses(
+    library: Library, current: str, version: str, archive: Path
+) -> list:
+    """Writes licenses/ and THIRD_PARTY_NOTICES for the new version. Returns the lines of text
+    for the summary. An error here changes neither of them and does not stop the update: a
+    security fix must not wait for a license file that moved, and `make check-notices` stops
+    the release until a person has corrected the files."""
+    try:
+        texts = {
+            name: license_text(library, version, archive, paths)
+            for name, paths in library.licenses.items()
+        }
+        notices = set_notice_version(library, NOTICES.read_text(), current, version)
+    except (OSError, ValueError) as error:
+        return [
+            f"**The license files are not updated: {error}.** Update "
+            "`THIRD_PARTY_NOTICES` and `licenses/` before the merge."
+        ]
+    lines = []
+    for name, text in texts.items():
+        old = LICENSES / name.format(version=current)
+        new = LICENSES / name.format(version=version)
+        before = old.read_text() if old.exists() else None
+        old.unlink(missing_ok=True)
+        new.write_text(text)
+        if text == before:
+            lines.append(f"`licenses/{new.name}` has the same text as before.")
+        else:
+            lines.append(
+                f"**The text of `licenses/{new.name}` changed.** Read the change, and "
+                "correct the `License:` line of `THIRD_PARTY_NOTICES` if it is different."
+            )
+    NOTICES.write_text(notices)
+    return lines
+
+
+def summary(library: Library, current: str, version: str, changes: list) -> str:
     notes = fill(library, library.notes, version)
     if library.signer is not None:
         origin = f"The archive has a good signature of `{library.signer.fingerprint}`."
@@ -434,11 +540,10 @@ def summary(library: Library, current: str, version: str, patches: list) -> str:
             f"- **This is a new series, {new}**: read its incompatible changes. There is "
             f"no newer release of {old}."
         )
-    lines += [f"- {line}" for line in patches]
+    lines += [f"- {line}" for line in changes]
     lines.append(
-        "- **Update `THIRD_PARTY_NOTICES` and `licenses/` before the merge**: compare the "
-        "license with the one of the new version. The release fails if `make check-notices` "
-        "fails."
+        "- A library can add a source file with its own copyright notice: the script reads "
+        "only the files that `LIBRARIES` names."
     )
     lines += [
         "",
@@ -483,10 +588,11 @@ def main() -> None:
         dockerfile = set_argument(dockerfile, f"{library.argument}_VERSION", version)
         for argument, archive in archives.items():
             dockerfile = set_argument(dockerfile, argument, sha256(archive))
-        patches = update_patches(arguments.name, archive, directory)
+        changes = update_patches(arguments.name, archive, directory)
+        changes += update_licenses(library, current, version, archive)
     DOCKERFILE.write_text(dockerfile)
     if arguments.summary is not None:
-        arguments.summary.write_text(summary(library, current, version, patches))
+        arguments.summary.write_text(summary(library, current, version, changes))
     print(version)
 
 

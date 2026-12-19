@@ -6,8 +6,8 @@
 #   not empty, and the file name has the version of that heading.
 # - Each file of licenses/ has a `Notice:` line.
 #
-# The script does not compare the license texts with the texts of the libraries: a person
-# does that when a version changes. The `notices` job of the release and test workflows and
+# The script does not compare the license texts with the texts of the libraries:
+# tools/update-library.py writes them when a version changes, and a person reads a change. The `notices` job of the release and test workflows and
 # `make check-notices` run it. It exits nonzero and prints each problem.
 
 import re
