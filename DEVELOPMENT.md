@@ -268,8 +268,8 @@ becomes public:
 - Private vulnerability reporting (Settings, Advanced Security): the link of
   [SECURITY.md](SECURITY.md) needs it.
 - A ruleset for `main` (Settings, Rules): it refuses a deletion and a force push, and needs a
-  pull request for a change. It must not need a status check, because no workflow runs for a
-  pull request.
+  pull request for a change. It must not need a status check: the pull requests of the
+  workflow `update` get none, so GitHub would refuse their merge.
 - "Automatically delete head branches" (Settings, General): on.
 - The topics (About): `saml`, `saml2`, `sso`, `security`, `sandbox`, `memory-safety`,
   `fil-c`, `json-rpc` and `cpp`.
@@ -287,6 +287,7 @@ with the repository, and it stays.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
+| `pull-request` | Each pull request | The four check scripts of the workflow `test`, the format of the Python SDK, and its tests that do not start the executable |
 | `test`, `test` | By hand | The default target, on amd64 and on arm64 |
 | `test`, `postgres` | By hand | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | By hand | `docs/check-schema.py` |

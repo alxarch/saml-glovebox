@@ -1,0 +1,59 @@
+name: pull-request
+
+# The checks that need no build of the executable. A person starts the workflow `test`,
+# which builds the executable and runs its tests, before a merge.
+#
+# The trigger is `pull_request`: the code of a fork runs with a read-only token and no
+# secret. Do not change it to `pull_request_target`, which gives that code both.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Each check runs after a failure of another one, so one run shows all the failures.
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Schema
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema==4.25.1
+          "$RUNNER_TEMP/venv/bin/python" docs/check-schema.py
+      - name: Dependencies
+        if: ${{ !cancelled() }}
+        run: python3 tools/check-dependencies.py
+      - name: Notices
+        if: ${{ !cancelled() }}
+        run: python3 tools/check-notices.py
+      - name: Assurance
+        if: ${{ !cancelled() }}
+        run: python3 tools/check-assurance.py
+
+  # The format of the Python SDK, and its tests that do not start the executable.
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Format
+        working-directory: python
+        run: |
+          uv run --locked black --check .
+          uv run --locked isort --check .
+      - name: Test
+        if: ${{ !cancelled() }}
+        working-directory: python
+        run: uv run --locked pytest -q -rs
