@@ -50,12 +50,14 @@ local metadata is a separate offline command, not a profile rule; it is implemen
 
 ## Reduced profiles
 
-This deployment is an eIDAS **Connector/SP only**. Two deliberate reductions apply:
+The `sp` mode is for an eIDAS Connector or service provider. The `idp` mode has the eIDAS
+rules for the tests of a service provider: it is not a complete eIDAS Proxy-Service. Two
+deliberate reductions apply:
 
 - **KA-Nonce / ECDH-ES.** eIDAS Cryptographic Requirements v1.4.1 section 3.2.2.2 says the
   receiver MUST support the optional `KA-Nonce`. `saml-glovebox` refuses a `KA-Nonce` instead of
   deriving a key the sender did not derive. A peer that sends ECDH-ES with a nonce is
-  therefore refused. The supported eIDAS key transport is **RSA-OAEP with RSA 3072**.
+  therefore refused. **RSA-OAEP with RSA 3072**, and ECDH-ES with no nonce, are supported.
   The Swedish and Greek SAML nodes use RSA key transport; this reduction does not affect
   them.
 - **P-256 is inbound only.** A peer certificate on P-256 is accepted for incoming

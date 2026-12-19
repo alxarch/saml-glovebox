@@ -419,6 +419,11 @@ class FeedModeTest(unittest.TestCase):
         self.assertIsInstance(info["sandbox"]["files"], bool)
         for member in ["entity", "metadata_dir", "metadata_trust", "policy", "profile"]:
             self.assertNotIn(member, info)
+        # The mode reads no peer metadata, so the log has no trust to report.
+        starts = [line for line in log if line.get("event") == "start"]
+        self.assertEqual(len(starts), 1, log)
+        self.assertNotIn("metadata_trust", starts[0])
+        self.assertNotIn("metadata_trust_certificates", starts[0])
         self.assertEqual(info["input_dir"], os.path.realpath(workspace.input))
         self.assertEqual(info["store_dir"], os.path.realpath(workspace.cas))
         with open(certificate_path("feed-signer"), "rb") as file:

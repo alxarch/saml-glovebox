@@ -9,15 +9,16 @@ Exit status:
 | Status | Meaning |
 | --- | --- |
 | 0 | Success, or end of stdin for `jsonrpc` |
-| 1 | File or I/O failure, for example closed stdout or a stdin read error |
-| 2 | Refused input: command, option, descriptor, key, certificate, setting or time |
+| 1 | I/O failure: a closed stdout or a stdin read error. For `sign-metadata` also a descriptor or a key file that it cannot read |
+| 2 | Refused input: command, option, descriptor, key, certificate, setting or time. For a role mode also a file that it cannot read, and a self-test that fails |
 | 133 | An exception that no code catches |
 
 A Fil-C safety stop is not an exit status: the signal SIGTRAP (signal 5) stops the
 process. A shell shows 133 for it (128 + 5). A program that starts the process itself gets
 the signal: `WTERMSIG` of `waitpid`, or the return code -5 of Python's `subprocess`.
 
-A command that refuses input writes one line to stderr and no result.
+A command that refuses input writes the cause to stderr, then a line that names
+`saml-glovebox help`, and no result.
 
 ## Role modes
 

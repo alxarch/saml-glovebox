@@ -76,7 +76,7 @@ Log events:
 
 | Event | Level | Fields |
 | --- | --- | --- |
-| `start` | `info` | `version`, `metadata_trust`, `metadata_trust_certificates` |
+| `start` | `info` | `version`. In the modes `sp`, `idp` and `peers` also `metadata_trust` and `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error response | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
 | `certificate_without_key` | `info` | `certificate` (its SHA-256), `message`; emitted before `start` for each signing certificate of the descriptor with no key |

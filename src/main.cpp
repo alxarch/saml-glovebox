@@ -8,8 +8,10 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "command.hpp"
@@ -77,8 +79,12 @@ static int32_t serve(Mode mode) {
     if (sandbox != SandboxLevel::OFF) {
         restrict_system_calls(mode);
     }
-    log_start(metadata_trust_text(process_state().settings.metadata_trust),
-              process_state().metadata_trust.size());
+    // The modes `feed` and `publish` read no peer metadata, so they have no trust to report.
+    std::optional<std::string_view> trust;
+    if (mode != Mode::FEED && mode != Mode::PUBLISH) {
+        trust = metadata_trust_text(process_state().settings.metadata_trust);
+    }
+    log_start(trust, process_state().metadata_trust.size());
 
     rpc::LineReader reader;
     std::string line;

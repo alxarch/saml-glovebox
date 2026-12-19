@@ -9,8 +9,9 @@
 #include <vector>
 
 // The process started and reads requests. `metadata_trust` is "signed" or "source", and
-// `metadata_trust_certificates` is the number of trust certificates that it loaded.
-void log_start(std::string_view metadata_trust, size_t metadata_trust_certificates);
+// `metadata_trust_certificates` is the number of trust certificates that it loaded. A mode
+// that reads no peer metadata has no `metadata_trust`, and the line has neither.
+void log_start(std::optional<std::string_view> metadata_trust, size_t metadata_trust_certificates);
 
 // One request is complete. `id` is the ID of the request as JSON text, or "" if the
 // request had no ID that could be read. `code` is 0 for a result, or the error code.

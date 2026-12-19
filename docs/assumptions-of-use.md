@@ -26,7 +26,7 @@ against the message. It does not defend against a hostile caller.
 | Keep the memory of the process off the disk, and give no process `CAP_SYS_PTRACE` near it | The process blocks core dumps and reads by its own user, but it does not lock its memory: a key can be in the swap. A process with the capability can read the key | No swap, or an encrypted swap; a container with all capabilities dropped |
 | Choose `metadata.trust`: `signed` with a trust certificate, or `source` | The process refuses an implicit trust decision at start. A false source, or a file written by another process, becomes an identity provider in `source` mode | Source TLS verification or an internal service for `source`; trust certificate profile for `signed`; `process.describe.metadata_trust` must be the intended mode |
 | Give the caller its own request timeout | The process has no time limit of its own; a blocked write or a slow library can keep it alive with no end | Caller timer (500 ms is the recommended value), then `SIGKILL` to the process group and restart |
-| Do not resend the same message automatically after a dead process | The process may have produced a response that the caller did not read; a create retry makes a new message, a verify retry is idempotent | Client behavior test; a create retry must use a new message ID |
+| Do not resend the same message automatically after a dead process | The process may have produced a response that the caller did not read; a create retry makes a new message. A verify has no effect in the process, but the message that stopped one process can stop the next one | Client behavior test; a create retry must use a new message ID |
 
 ## Process lifecycle
 
