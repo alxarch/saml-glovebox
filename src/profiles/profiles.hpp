@@ -17,7 +17,7 @@
 
 namespace profiles {
 
-// The profiles that the settings can name. Only WEB_SSO is implemented in this version.
+// The profiles that the settings can name.
 enum class Profile : uint8_t {
     WEB_SSO,  // SAML V2.0 Web Browser SSO and logout, the base profile.
     SAML2INT, // Kantara saml2int 2.0.
