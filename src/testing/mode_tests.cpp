@@ -403,6 +403,57 @@ TEST_CASE("the folders of the process") {
     }
 }
 
+TEST_CASE("a setting of the settings file by its path with a dot") {
+    // The file can name a setting by its path in one field, as the options and the errors
+    // do. It is the same setting as the field in its group.
+    const std::string path = temporary_directory() + "/settings.json";
+    auto options_with = [&](const std::string &fields) {
+        write_file(path, "{\"mode\": \"peers\", " + fields + "}");
+        return std::vector<std::string>{"--metadata-trust", "source", "--settings", path};
+    };
+    SUBCASE("the two forms give one value") {
+        for (const char *fields :
+             {R"JSON("limits": {"elements": 250})JSON", R"JSON("limits.elements": 250)JSON"}) {
+            INFO("fields: " << std::string(fields));
+            CHECK_EQ(read_settings(Mode::PEERS, options_with(fields)).limits.elements, 250);
+        }
+    }
+    SUBCASE("a group and a path with different settings") {
+        const Settings settings = read_settings(
+            Mode::PEERS,
+            options_with(R"JSON("limits": {"elements": 250}, "limits.attributes": 260)JSON"));
+        CHECK_EQ(settings.limits.elements, 250);
+        CHECK_EQ(settings.limits.attributes, 260);
+    }
+    struct RefusedCase {
+        const char *name;
+        const char *fields;
+        const char *message;
+    };
+    const std::vector<RefusedCase> cases = {
+        {"the group and then the path",
+         R"JSON("limits": {"elements": 250}, "limits.elements": 260)JSON",
+         "the settings file has the field limits.elements two times"},
+        {"the path and then the group",
+         R"JSON("limits.elements": 260, "limits": {"elements": 250})JSON",
+         "the settings file has the field limits.elements two times"},
+        {"the path in its group", R"JSON("limits": {"limits.elements": 250})JSON",
+         "the settings file has a field that is not known: limits.limits.elements"},
+        {"a path that is not known", R"JSON("limits.other": 250)JSON",
+         "the settings file has a field that is not known: limits.other"},
+        {"a value of a different type", R"JSON("limits.elements": "250")JSON",
+         "the field limits.elements of the settings file must be a whole number"},
+        {"a setting that is only an option", R"JSON("store.dir": "/s")JSON",
+         "the field store.dir of the settings file is only a command line option: --store-dir"},
+    };
+    for (const RefusedCase &row : cases) {
+        SUBCASE(row.name) {
+            CHECK_EQ(settings_error(Mode::PEERS, options_with(row.fields)).value_or(""),
+                     row.message);
+        }
+    }
+}
+
 TEST_CASE("the feed sources of the settings file") {
     std::string root = temporary_directory();
     std::string input = root + "/in";

@@ -112,7 +112,8 @@ UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
   build/testing/descriptor_test_support.o build/testing/descriptor_json_tests.o \
   build/testing/refusal_tests.o build/testing/sandbox_tests.o \
   build/testing/descriptor_xml_tests.o \
-  build/testing/decrypt_tests.o build/testing/key_tests.o \
+  build/testing/decrypt_support.o build/testing/decrypt_tests.o build/testing/key_tests.o \
+  build/testing/redirect_tests.o build/testing/feed_tests.o \
   build/testing/xml_test_support.o build/testing/worst_tests.o
 build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
 	$(CXX) $(TEST_LDFLAGS) -o $@ $^ $(TEST_LIBS)

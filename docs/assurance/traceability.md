@@ -21,6 +21,7 @@ that each named test is in the sources.
 | `--sandbox` (`full`, `syscalls`, `off`), fail closed: the two system call filters and the two Landlock file restrictions (of the start and of the requests), their rules for each kind of mode, the report in `process.describe` | `src/testing/sandbox_tests.cpp`; `test_sandbox.py` |
 | The file restriction of the start comes from the command line alone, before the settings file is read: the rules of each mode, the default metadata directory | `src/testing/sandbox_tests.cpp`, `file restriction of the start from the options`; `src/testing/mode_tests.cpp`, `the options alone give the files of the start` |
 | A path and `--sandbox` are only options: a settings file with one refuses the start | `src/testing/mode_tests.cpp`, `the options alone give the files of the start`; `test_start.py`, `SettingsTest.test_the_file_names_no_path_and_does_not_turn_the_sandbox_off`; `test_sandbox.py`, `test_the_settings_file_does_not_turn_the_restrictions_off` |
+| A setting of the settings file by its path with a dot, such as `limits.elements`: the same setting as the field in its group, and refused if the file gives both | `src/testing/mode_tests.cpp`, `a setting of the settings file by its path with a dot` |
 | A kernel with no Landlock refuses the start with `--sandbox full`, and the message names `--sandbox syscalls` | `src/testing/sandbox_tests.cpp`, `a kernel with no Landlock refuses the file restrictions`; `test_sandbox.py`, `test_full_has_the_filters_and_the_file_restrictions` |
 | A pinned certificate of `feed.sources`: the two forms of the fingerprint, the file beneath `--feed-certificates-dir`, the fingerprint of the file, no check of its dates, its end date in `process.describe` | `src/testing/mode_tests.cpp`, `the form of a SHA-256 fingerprint`, `the name of a file beneath a folder`; `test_publication_methods.py`, `FeedModeTest` |
 | A certificate file of the descriptor is beneath the directory of the descriptor (`descriptor-CERT-01`) | `test_start.py`, `test_a_certificate_file_outside_the_directory_of_the_descriptor_is_refused` |
@@ -72,6 +73,7 @@ that each named test is in the sources.
 | Namespace declarations, URI and prefix lengths, `PrefixList` | `test_worst.py`; `src/testing/signature_tests.cpp`, `signature namespace limit settings`, `signature inclusive prefix limit settings` |
 | Duplicate ID values, `xml:id` refused | `src/testing/signature_tests.cpp`, `duplicate assertion ID`, `xml:id attribute`; `test_advisories.py`, `SignatureWrappingTest` |
 | Comments and processing instructions not in the result | `test_response.py`, `test_requests.py` |
+| Redirect: data after the end of the DEFLATE data is ignored, and the signature covers it; cut data is refused | `src/testing/redirect_tests.cpp`, `the DEFLATE data of a redirect`; `test_requests.py` |
 | An element with text has no child element | `test_response.py`, `test_requests.py` |
 | Duplicate singleton elements refused | `test_response.py`, `test_two_extensions_are_refused`; `test_requests.py`, `test_two_name_id_policies_are_refused` |
 
@@ -81,6 +83,7 @@ that each named test is in the sources.
 | --- | --- |
 | One `SignedInfo`, one `Reference`, the URI is `#ID` or empty for the root | `src/testing/signature_tests.cpp`, `signature examination before xmlsec`; `src/testing/signature_rule_tests.cpp`, `empty reference URI`; `test_advisories.py` |
 | Only enveloped signature and exclusive canonicalization; no XSLT/XPath; `InclusiveNamespaces` belongs only to canonicalization | `test_advisories.py`, `TransformTest`; `src/testing/signature_rule_tests.cpp`, `InclusiveNamespaces belongs only to canonicalization` |
+| A reference with no canonicalization transform is verified, and covers no value prefix | `src/testing/signature_rule_tests.cpp`, `a reference with no canonicalization transform` |
 | Only the effective exclusive canonicalization `PrefixList` covers a value prefix; a child of the enveloped transform is refused | `test_response.py`, `ContentTest.test_prefix_list_on_the_enveloped_transform_is_refused`; `test_metadata_describe.py`, `SignedMetadataTypeTest.test_inclusive_namespaces_on_the_enveloped_transform_is_refused`; `src/testing/signature_rule_tests.cpp`, `InclusiveNamespaces belongs only to canonicalization` |
 | Signature coverage: a whole-document root signature without ID, a redirect query signature, and signed depth through decryption | `src/testing/signature_rule_tests.cpp`, `whole document signature without an ID covers a prefix`; `test_requests.py`, `LogoutTest.test_signed_query_covers_decryption`; `test_decrypt.py`, `DecryptTest.test_signed_depth_through_an_encrypted_assertion` |
 | Permitted signature and digest algorithms; HMAC/MD5 refused | `src/testing/signature_tests.cpp`, `HMAC signature method`, `MD5 digest method`; `src/testing/signature_rule_tests.cpp`, `signature algorithms and references`; `test_advisories.py`, `AlgorithmTest` |
@@ -94,16 +97,18 @@ that each named test is in the sources.
 
 | Rule | Test |
 | --- | --- |
-| Encrypted element allow-list, `CipherReference`/XPointer refused | `test_decrypt.py`; `test_advisories.py`, `EncryptionTest` |
-| References to an ID in the same encrypted element only | `test_decrypt.py`; `test_worst.py` |
-| KeyInfo of EncryptedData restricted; KeyInfo of EncryptedKey not used | `test_decrypt.py`, `test_encrypted_key_key_info_is_not_used` |
-| MGF allow-list | `test_decrypt.py`, `test_mgf_that_is_not_permitted` |
-| Encrypted keys, key-operation limit, nested encrypted elements | `test_decrypt.py`; `test_worst.py` |
-| Uniform answer for each decryption failure | `test_decrypt.py`, `test_each_cause_of_a_failed_decryption_has_one_answer` |
+| Encrypted element allow-list, `CipherReference`/XPointer refused | `test_decrypt.py`; `test_advisories.py`, `EncryptionTest`; `src/testing/decrypt_tests.cpp`, `refused shapes of an encrypted element` |
+| References to an ID in the same encrypted element only | `test_decrypt.py`; `test_worst.py`; `src/testing/decrypt_tests.cpp`, `references of an encrypted element` |
+| KeyInfo of EncryptedData restricted; KeyInfo of EncryptedKey not used | `test_decrypt.py`, `test_encrypted_key_key_info_is_not_used`; `src/testing/decrypt_tests.cpp`, `permitted shapes of an encrypted element` |
+| MGF allow-list | `test_decrypt.py`, `test_mgf_that_is_not_permitted`; `src/testing/decrypt_tests.cpp`, `the xmlenc11 RSA-OAEP key transport` |
+| ECDH-ES: one ConcatKDF, the named curves, the originator and recipient key information, no nonce | `src/testing/decrypt_tests.cpp`, `the ECDH-ES key agreement`; `test_profile_eidas.py` |
+| Encryption algorithms of each profile | `src/testing/decrypt_tests.cpp`, `the encryption algorithms of each profile` |
+| Encrypted keys, key-operation limit, nested encrypted elements | `test_decrypt.py`; `test_worst.py`; `src/testing/decrypt_tests.cpp`, `the limits of the encrypted keys and the private key operations`, `the keys that the process tries` |
+| Uniform answer for each decryption failure | `test_decrypt.py`, `test_each_cause_of_a_failed_decryption_has_one_answer`; `src/testing/decrypt_tests.cpp`, `decrypted data that breaks a rule stays encrypted` |
 | Encrypted element with no `EncryptedData` is not read | `src/testing/signature_rule_tests.cpp`, `encrypted assertion without data` |
 | Encrypted element has one `EncryptedData` and encrypted keys; a direct `ds:Signature` is not part of the shape | `test_decrypt.py`, `EncryptedShapeTest.test_signed_encrypted_wrapper_is_not_decrypted`, `EncryptedShapeTest.test_plain_assertion_beside_encrypted_data_is_never_read` |
 | Unauthenticated encrypted data: an assertion with no verified signature of its own has the answer of data that is not XML | `test_decrypt.py`, `DecryptTest.test_assertion_with_a_bad_signature_in_encrypted_data`, `DecryptTest.test_unauthenticated_data_beside_a_signed_assertion_has_one_answer`; `test_worst.py`, `test_unauthenticated_data_counts_the_operations_of_each_key` |
-| CBC data with no verified signature around it is not decrypted | `test_decrypt.py`, `DecryptTest.test_cbc_data_with_no_signature_around_it_is_not_decrypted`, `DecryptTest.test_algorithms`; `test_advisories.py`, `EncryptionTest.test_padding_of_aes_cbc_that_is_not_correct` |
+| CBC data with no verified signature around it is not decrypted | `test_decrypt.py`, `DecryptTest.test_cbc_data_with_no_signature_around_it_is_not_decrypted`, `DecryptTest.test_algorithms`; `test_advisories.py`, `EncryptionTest.test_padding_of_aes_cbc_that_is_not_correct`; `src/testing/decrypt_tests.cpp`, `decryption with each permitted algorithm` |
 | `decryption.signed_only`: a query signature and an enclosing signature cover decryption | `test_decrypt.py`, `DecryptTest.test_setting_only_in_signed`; `test_requests.py`, `LogoutTest.test_signed_query_covers_decryption` |
 | Decrypted data re-checked before insertion; IDs not duplicated | `test_decrypt.py`; `test_advisories.py` |
 | An unsigned `AuthnRequest` refuses an encrypted element before decryption | `test_requests.py`, `AuthnRequestPostTest.test_unsigned_encrypted_subject_is_refused`, `test_unsigned_encrypted_element_outside_subject_is_refused` |
@@ -137,6 +142,7 @@ that each named test is in the sources.
 | --- | --- |
 | File name SHA-1, no path text, 1 MiB, no aggregate | `test_start.py`; `test_metadata_describe.py` |
 | Entity ID, age, `validUntil`, role, endpoints, certificates | `test_start.py`; `test_metadata_describe.py`; `src/testing/signature_metadata_tests.cpp`, `metadata file rules` |
+| A `Location` or `ResponseLocation` that is not an http or https URL of 2048 characters at most makes the metadata invalid | `src/testing/feed_tests.cpp`, `the endpoint locations of peer metadata`; `test_create.py`; `test_metadata_describe.py` |
 | Missing/stale/expired/invalid/signature/role/certificate/endpoint errors | `src/testing/signature_metadata_tests.cpp`, `signed metadata`, `metadata file rules`; `test_advisories.py` |
 | One open file for type, age and bytes; a Kubernetes link inside the directory is used; a link outside, an unreadable file and a read error are `invalid` | `test_metadata_describe.py`, `MetadataFileTest`, `MetadataFilePermissionTest` |
 | Signed metadata with `trust_certificate`, including a whole-document signature without ID | `src/testing/signature_metadata_tests.cpp`, `signed metadata is accepted`, `signed metadata without an ID is accepted`; `test_response.py`, `test_signed_metadata_is_trusted`, `test_signed_metadata_without_id_is_trusted` |
@@ -162,6 +168,7 @@ scripts, incremental image state, local-filesystem imgproxy, release reuse and p
 | 13.3 the settings column, `feed.sources` and the publisher policy settings | `src/testing/mode_tests.cpp`; `test_start.py`; `test_publication_methods.py` |
 | 13.4.3 the signature method table of the three descriptor signers | `src/testing/mode_tests.cpp`; `test_metadata_self.py`; `test_publication_methods.py`, `PublishModeTest` |
 | 13.5.1 `feed.verify` parameters, the source map, trust data refused, CAS bundle, logos and refusal | `test_publication_methods.py`, `FeedModeTest` |
+| 13.5 each reason to skip a descriptor of a feed | `src/testing/feed_tests.cpp`, `the reasons to skip a descriptor of a feed`; `test_publication_methods.py`, `FeedModeTest` |
 | 13.5.2 `descriptor.sign` parameters, the publisher policy members, effective `validUntil`, MDRPI, logos and sidecar | `test_publication_methods.py`, `PublishModeTest` |
 | 5 per-mode `process.describe` shapes | `test_publication_methods.py`; `test_start.py`; `python/tests/test_saml_glovebox_client.py` |
 | 13.5.2 conformance claim `sg:ConformsTo` and facts JSON `conforms_to` | `test_publication_methods.py`, `test_descriptor_sign_writes_bundle_and_result`; `test_start.py`, `StartTest.test_service_provider`; `test_metadata_describe.py`, `FieldsTest.test_service_provider` |
