@@ -1887,6 +1887,15 @@ def test_the_settings_of_the_postgres_guard_are_examined():
     assert raised.value.__context__ is None
 
 
+def test_the_postgres_guard_refuses_a_purge_limit_that_is_not_positive():
+    pytest.importorskip("psycopg")
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    for limit in [0, -1, True, 1.5]:
+        with pytest.raises(UsageError):
+            PostgresReplayGuard("gate").purge_expired(limit=limit)
+
+
 POSTGRES_PROCESS_REPLAY = ProcessReplay(mode="report", **POSTGRES_CONTRACT.model_dump())
 
 
@@ -1935,6 +1944,7 @@ def test_the_documented_privileges_are_sufficient(postgres_guard_factory):
             guard = PostgresReplayGuard(postgres_namespace(), connection=limited)
             guard.check(POSTGRES_PROCESS_REPLAY)
             guard.lock(POSTGRES_CONTRACT, [postgres_entry()], Deadline.after(5.0))
+            assert guard.purge_expired() == 0
             limited.commit()
             connection.execute(f"REVOKE INSERT ON saml_glovebox.replay FROM {role}")
             with pytest.raises(ReplayUnavailable):
@@ -1942,3 +1952,29 @@ def test_the_documented_privileges_are_sufficient(postgres_guard_factory):
     finally:
         connection.execute(f"DROP OWNED BY {role}")
         connection.execute(f"DROP ROLE {role}")
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_purge_deletes_only_old_entries_of_the_namespace(postgres_guard_factory):
+    make_guard, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    other = postgres_namespace()
+    guard = make_guard(namespace)
+    guard.lock(POSTGRES_CONTRACT, [postgres_entry()], Deadline.after(5.0))
+    for name, age, count in [
+        (namespace, "2 hours", 5),
+        # Expired, and in the time of the margin.
+        (namespace, "30 minutes", 1),
+        (other, "2 hours", 1),
+    ]:
+        for _ in range(count):
+            connection.execute(
+                "INSERT INTO saml_glovebox.replay VALUES (%s, %s, now() - %s::interval)",
+                (name, os.urandom(32), age),
+            )
+    assert guard.purge_expired(limit=3) == 3
+    assert guard.purge_expired(limit=3) == 2
+    assert guard.purge_expired(limit=3) == 0
+    assert count_replay_rows(connection, namespace) == 2
+    assert count_replay_rows(connection, other) == 1

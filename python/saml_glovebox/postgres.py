@@ -40,6 +40,12 @@ _NAMESPACE_MAX_LENGTH = 128
 _PORT_MIN = 1
 _PORT_MAX = 65535
 
+# An entry stays in the table for this time after its expiry. `lock_replay_v1` examines the
+# expiry at the start of its statement and inserts the key after that, and it can wait
+# between the two. Without the margin, a cleanup in that time could remove the entry of a
+# used assertion, and the insert would accept the assertion again.
+_PURGE_MARGIN = "1 hour"
+
 
 class PostgresReplayGuard:
     """Reserve replay entries in PostgreSQL.
@@ -198,6 +204,43 @@ class PostgresReplayGuard:
         except psycopg.Error as error:
             raise ReplayUnavailable(
                 "the PostgreSQL replay guard cannot use the database"
+            ) from error
+
+    def purge_expired(self, *, limit: int = 10_000, timeout: float = 5.0) -> int:
+        """Deletes entries of the namespace that expired more than one hour ago.
+
+        Returns the number of deleted entries, `limit` at most. Call it at regular times, not
+        in a login, and again while it returns `limit`. An entry that expired cannot protect
+        a login: `lock` refuses an entry with a time in the past.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise UsageError("the limit is not a positive integer")
+        try:
+            with self._cursor(Deadline.after(timeout)) as cursor:
+                cursor.execute(
+                    """
+                    DELETE FROM saml_glovebox.replay
+                    WHERE namespace = %(namespace)s
+                      AND expires_at < statement_timestamp() - %(margin)s::interval
+                      AND replay_key IN (
+                          SELECT replay_key
+                          FROM saml_glovebox.replay
+                          WHERE namespace = %(namespace)s
+                            AND expires_at < statement_timestamp() - %(margin)s::interval
+                          ORDER BY expires_at
+                          LIMIT %(limit)s
+                      )
+                    """,
+                    {
+                        "namespace": self._namespace,
+                        "margin": _PURGE_MARGIN,
+                        "limit": limit,
+                    },
+                )
+                return cursor.rowcount
+        except psycopg.Error as error:
+            raise ReplayUnavailable(
+                "the expired replay entries cannot be deleted"
             ) from error
 
 

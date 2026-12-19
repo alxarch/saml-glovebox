@@ -226,6 +226,18 @@ The process never runs SQL. The gate owns the PostgreSQL connection, the
 transaction that accepts the login and reserves the entries, and the fail-closed
 decision. See `docs/integration-guide.md` and `docs/assumptions-of-use.md`.
 
+Nothing deletes the expired entries by itself, and the table gets one row for each accepted
+assertion. Delete them at regular times, for example each hour with a scheduled job:
+
+```sql
+DELETE FROM saml_glovebox.replay WHERE expires_at < now() - interval '1 hour';
+```
+
+Keep the margin of one hour. The function examines the expiry of an entry before it inserts
+the key, so a cleanup with no margin could remove the entry of a used assertion between the
+two, and the assertion would be accepted again. `PostgresReplayGuard.purge_expired` of the
+Python SDK does the same for one namespace, in parts.
+
 ## Upgrades and rotation
 
 - The process reads the descriptor, keys and settings only at start. Start new
