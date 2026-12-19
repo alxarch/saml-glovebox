@@ -11,11 +11,8 @@ env:
   DOCKER_BUILD_RECORD_UPLOAD: "false"
   DOCKER_BUILD_SUMMARY: "false"
 
-# The jobs that build images use the runner's default buildx builder. Do not add
-# docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
-# The label `native-x64` is a machine with an x86_64 kernel. The jobs that run the amd64
-# executable need it: a runner that emulates amd64 cannot install a seccomp filter, so the
-# process does not start there (SPECIFICATION.md, section 4.7).
+# Each job runs on a machine of GitHub that is new for the job. The build stops on a kernel
+# with no Landlock (Dockerfile, REQUIRE_LANDLOCK).
 jobs:
   # Builds the default target — the tests and the executable — on a native machine
   # of each architecture.
@@ -25,15 +22,14 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: [native-x64]
+            runner: ubuntu-24.04
           - arch: arm64
-            runner: [self-hosted, Linux, ARM64, docker]
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The default target runs the tests and copies the executable from the test stage.
-      # The ccache is the persistent BuildKit cache of the local buildx builder.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -48,11 +44,10 @@ jobs:
           retention-days: 5
 
   # The PostgreSQL replay tests. The test image and PostgreSQL run in containers on
-  # one Docker network, as in the README, so this runs on the self-hosted runner. They test
-  # the executable of the job `test`.
+  # one Docker network, as in the README. They test the arm64 executable of the job `test`.
   postgres:
     needs: test
-    runs-on: [self-hosted, Linux, X64, docker]
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,15 +57,13 @@ jobs:
           path: bin
       - name: Test PostgreSQL 16, 17 and 18
         env:
-          # The Docker daemon runs on the arm64 host.
-          DOCKER_PLATFORM: linux/arm64
           TEST_POSTGRES_EXECUTABLE: bin/saml-glovebox
         run: tools/test-postgres.sh
 
   # The tests of the Python SDK, with the executable of the job `test`.
   python:
     needs: test
-    runs-on: [native-x64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,7 +87,7 @@ jobs:
 
   # The references, the descriptions and the examples of the JSON documents.
   schema:
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,7 +99,7 @@ jobs:
 
   # The dependency boundaries of src/ (Makefile, check-dependencies).
   dependencies:
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,7 +108,7 @@ jobs:
 
   # The third-party notices have the library versions of the Dockerfile.
   notices:
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -124,7 +117,7 @@ jobs:
 
   # The tests and the symbols that docs/assurance/ names are in the sources.
   assurance:
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

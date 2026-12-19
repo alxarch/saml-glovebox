@@ -28,18 +28,15 @@ concurrency:
   group: release
   cancel-in-progress: false
 
-# The default buildx builder of the runner is used. Do not add
-# docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
-# The label `native-x64` is a machine with an x86_64 kernel. The jobs that run the amd64
-# executable need it: a runner that emulates amd64 cannot install a seccomp filter, so the
-# process does not start there (SPECIFICATION.md, section 4.7).
+# Each job runs on a machine of GitHub that is new for the job. The build stops on a kernel
+# with no Landlock (Dockerfile, REQUIRE_LANDLOCK).
 jobs:
   # The version to release: the input of the run, or the one in VERSION. The job stops if
   # the version is not newer than the last release, or if VERSION, the examples of
   # openrpc.json and CHANGELOG.md do not have it.
   tag:
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.next.outputs.tag }}
@@ -71,9 +68,9 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: [native-x64]
+            runner: ubuntu-24.04
           - arch: arm64
-            runner: [self-hosted, Linux, ARM64, docker]
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -107,7 +104,7 @@ jobs:
   postgres:
     needs: [tag, build]
     if: needs.tag.outputs.tag != ''
-    runs-on: [self-hosted, Linux, X64, docker]
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.tag.outputs.version }}
@@ -119,8 +116,6 @@ jobs:
           path: bin
       - name: Test PostgreSQL 16, 17 and 18
         env:
-          # The Docker daemon runs on the arm64 host.
-          DOCKER_PLATFORM: linux/arm64
           TEST_POSTGRES_EXECUTABLE: bin/saml_glovebox_${{ needs.tag.outputs.version }}_linux_arm64
         run: tools/test-postgres.sh
 
@@ -128,7 +123,7 @@ jobs:
   python:
     needs: [tag, build]
     if: needs.tag.outputs.tag != ''
-    runs-on: [native-x64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -154,7 +149,7 @@ jobs:
   schema:
     needs: tag
     if: needs.tag.outputs.tag != ''
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,7 +163,7 @@ jobs:
   dependencies:
     needs: tag
     if: needs.tag.outputs.tag != ''
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,7 +174,7 @@ jobs:
   notices:
     needs: tag
     if: needs.tag.outputs.tag != ''
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -190,7 +185,7 @@ jobs:
   assurance:
     needs: tag
     if: needs.tag.outputs.tag != ''
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,7 +196,7 @@ jobs:
   lint:
     needs: tag
     if: needs.tag.outputs.tag != ''
-    runs-on: [self-hosted, Linux, X64, docker]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -221,7 +216,7 @@ jobs:
   release:
     needs: [tag, build, postgres, python, schema, dependencies, notices, assurance, lint]
     if: needs.tag.outputs.tag != ''
-    runs-on: [self-hosted, apple-container]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write

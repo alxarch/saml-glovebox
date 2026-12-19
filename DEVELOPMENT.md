@@ -160,8 +160,8 @@ docker run --rm --network saml-glovebox-pg-net \
   saml-glovebox-test-python-postgres
 ```
 
-The CI job `postgres` runs the same tests against PostgreSQL 16, 17 and 18 on the
-self-hosted runner. The test images and the PostgreSQL container share a Docker network.
+The CI job `postgres` runs the same tests against PostgreSQL 16, 17 and 18 with
+the arm64 executable. The test images and the PostgreSQL container share a Docker network.
 
 The tests sign and encrypt their messages with the `xmlsec1` command of Debian, which is a
 different build than the libraries of the executable. The Python tests call the production
@@ -298,12 +298,10 @@ with the repository, and it stays.
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
 | `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
 
-The jobs that run the amd64 executable (`test` for amd64, `python` and `fuzz`, and the same
-jobs of `release`) run on the runner with the label `native-x64`: a machine with an x86_64
-kernel. The other X64 runner emulates amd64 on an arm64 machine, and its kernel refuses a
-seccomp filter, so the process does not start there. `native-x64` is the only label of the
-runner, so no other job goes to it. While it is offline, these jobs wait. The job `postgres`
-tests the arm64 executable and stays on the other runner.
+Each job runs on a machine of GitHub (`ubuntu-24.04`, or `ubuntu-24.04-arm` for arm64) that
+is new for the job, so no build has a cache of an earlier one. The two architectures run
+without emulation. Do not add a self-hosted runner to the repository: it is public, and a
+pull request from a fork can have a workflow that runs its code on that machine.
 
 The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release after all
 checks pass. Only a person starts it: no push makes a release. A run with the `version`
