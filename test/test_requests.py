@@ -157,10 +157,7 @@ class AuthnRequestPostTest(RequestTestCase):
             self,
             self.call(
                 "logout_request.verify",
-                {
-                    "message": {"binding": "post", "encoded": encode(document)},
-                    "issuer": SP,
-                },
+                {"message": {"binding": "post", "encoded": encode(document)}},
             ),
             -32005,
             "session_index",
@@ -742,10 +739,7 @@ class AuthnRequestRedirectTest(RequestTestCase):
             self,
             self.call(
                 "logout_request.verify",
-                {
-                    "message": {"binding": "post", "encoded": encode(document)},
-                    "issuer": SP,
-                },
+                {"message": {"binding": "post", "encoded": encode(document)}},
             ),
             -32005,
             "session_index",
@@ -951,7 +945,7 @@ class LogoutTest(unittest.TestCase):
     def call(self, message, request_id=None, issuer=None):
         """logout_request.verify, or logout_response.verify with `request_id`."""
         if request_id is None:
-            params = {"message": message, "issuer": issuer or IDP}
+            params = {"message": message}
             method = "logout_request.verify"
         else:
             params = {
@@ -998,15 +992,6 @@ class LogoutTest(unittest.TestCase):
             result["name_id"], {"value": "u7x2k", "format": saml.PERSISTENT}
         )
         self.assertEqual(result["session_indexes"], ["_s1"])
-        # The issuer is necessary, and must be the issuer of the request.
-        self.result(self.post(document, issuer=IDP), "logout_request.verify")
-        check_error(
-            self,
-            self.post(document, issuer="https://other.example.org/idp"),
-            -32006,
-            "not_expected",
-            1,
-        )
         self.assertEqual(
             [item["element"] for item in result["signatures"]],
             [saml.LOGOUT_REQUEST_NAME],
@@ -1048,16 +1033,58 @@ class LogoutTest(unittest.TestCase):
         )
         check_error(self, self.post(response), -32007, "message_type", 1)
 
-    def test_logout_request_needs_the_issuer(self):
+    def test_logout_request_takes_no_issuer(self):
+        # The caller expects no issuer: the result gives the verified one, and the caller
+        # matches it to its session. A parameter that the process does not check is
+        # refused, so that no caller relies on it.
         document = sign(
             logout_request(signature=signature_template("_l1")), self.idp, "_l1"
         )
-        with Process() as process:
-            answer = process.request(
-                "logout_request.verify",
-                {"message": {"binding": "post", "encoded": encode(document)}},
-            )
-        check_error(self, answer, -32602, "missing_parameter", 1)
+        message = {"binding": "post", "encoded": encode(document)}
+        for issuer in (IDP, "https://other.example.org/idp"):
+            with self.subTest(issuer=issuer), Process() as process:
+                answer = process.request(
+                    "logout_request.verify", {"message": message, "issuer": issuer}
+                )
+                check_error(self, answer, -32602, "unknown_parameter", 1)
+
+    def test_logout_request_gives_the_issuer_of_each_trusted_peer(self):
+        other = key("other")
+        other_id = "https://other.example.org/idp"
+        saml.write_metadata([self.idp])
+        saml.write_metadata([other], entity_id=other_id)
+        for issuer, signer in ((IDP, self.idp), (other_id, other)):
+            with self.subTest(issuer=issuer):
+                document = sign(
+                    logout_request(issuer=issuer, signature=signature_template("_l1")),
+                    signer,
+                    "_l1",
+                )
+                result = self.result(self.post(document), "logout_request.verify")
+                self.assertEqual(result["issuer"], issuer)
+
+    def test_logout_request_of_a_peer_with_no_metadata(self):
+        # The issuer names a peer that the metadata folder does not have.
+        document = sign(
+            logout_request(
+                issuer="https://unknown.example.org/idp",
+                signature=signature_template("_l1"),
+            ),
+            self.idp,
+            "_l1",
+        )
+        check_error(self, self.post(document), -32004, "missing", 1)
+
+    def test_logout_request_with_the_key_of_a_different_peer(self):
+        # The request names one trusted peer and has the signature of a different one.
+        other = key("other")
+        saml.write_metadata([other], entity_id="https://other.example.org/idp")
+        document = sign(
+            logout_request(signature=signature_template("_l1")), other, "_l1"
+        )
+        answer = self.post(document)
+        self.assertIn("error", answer, answer)
+        self.assertEqual(answer["error"]["code"], -32003, answer)
 
     def test_logout_request_from_a_url(self):
         query = redirect_query(logout_request(), self.idp, relay_state="s")
@@ -1081,7 +1108,7 @@ class LogoutTest(unittest.TestCase):
         with Process("--decryption-signed-only", "true") as process:
             answer = process.request(
                 "logout_request.verify",
-                {"message": {"binding": "redirect", "query": query}, "issuer": IDP},
+                {"message": {"binding": "redirect", "query": query}},
             )
         result = self.result(answer, "logout_request.verify")
         self.assertEqual(result["name_id"]["value"], "u7x2k")
@@ -1191,7 +1218,6 @@ class LogoutTest(unittest.TestCase):
                 "logout_request.verify",
                 {
                     "message": {"binding": "post", "encoded": encode(request)},
-                    "issuer": IDP,
                 },
             )
         check_error(self, answer, -32005, "destination", 1)

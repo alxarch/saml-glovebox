@@ -668,27 +668,18 @@ CALLS = [
     (
         SpClient,
         "verify_logout_request",
-        {
-            "message": RedirectMessage(binding="redirect", query="SAMLRequest=x"),
-            "issuer": "https://idp",
-        },
+        {"message": RedirectMessage(binding="redirect", query="SAMLRequest=x")},
         "logout_request.verify",
-        {
-            "message": {"binding": "redirect", "query": "SAMLRequest=x"},
-            "issuer": "https://idp",
-        },
+        {"message": {"binding": "redirect", "query": "SAMLRequest=x"}},
         VERIFIED_LOGOUT_REQUEST,
         VerifiedLogoutRequest,
     ),
     (
         SpClient,
         "verify_logout_request",
-        {
-            "message": PostMessage(binding="post", encoded="PHg="),
-            "issuer": "https://idp",
-        },
+        {"message": PostMessage(binding="post", encoded="PHg=")},
         "logout_request.verify",
-        {"message": {"binding": "post", "encoded": "PHg="}, "issuer": "https://idp"},
+        {"message": {"binding": "post", "encoded": "PHg="}},
         VERIFIED_LOGOUT_REQUEST,
         VerifiedLogoutRequest,
     ),
@@ -1027,10 +1018,10 @@ def test_no_slot_means_the_request_was_not_started():
         client.get_process_info()
 
 
-def test_verify_logout_request_requires_the_issuer():
+def test_verify_logout_request_takes_no_issuer():
     client, _ = client_with()
     with pytest.raises(TypeError):
-        client.verify_logout_request(message=POST)
+        client.verify_logout_request(message=POST, issuer="https://idp")
 
 
 def test_extra_limits_are_kept():

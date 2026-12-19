@@ -2074,7 +2074,6 @@ class LogoutCreateTest(IdpTestCase):
             "logout_request.verify",
             {
                 "message": {"binding": "redirect", "query": result["query"]},
-                "issuer": IDP,
             },
         )
         self.assertIn("result", verified, verified)
@@ -2101,7 +2100,6 @@ class LogoutCreateTest(IdpTestCase):
             "logout_request.verify",
             {
                 "message": {"binding": "post", "encoded": request["encoded"]},
-                "issuer": SP,
             },
         )
         self.assertEqual(verified["result"]["id"], request["id"])

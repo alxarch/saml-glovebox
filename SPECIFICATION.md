@@ -538,7 +538,7 @@ outside the allowlist is refused with `method_not_found` before parameter decodi
 | `process.describe` | all | | Version, the mode, the limits that the methods of the mode apply and the context of the mode: one shape for each mode, tagged by `mode` (section 4.1). For `sp` and `idp`, the local entity, the policy of the settings of the side and the `replay` mode and contract (section 6.6) |
 | `response.verify` | `sp` | `message`* (only HTTP-POST), `require`* | Verify and decrypt a `Response`. Do the SAML checks. Give the verified content as JSON |
 | `authn_request.decode` | `idp` | `message`* | Decode an `AuthnRequest` |
-| `logout_request.verify` | `sp`, `idp` | `message`*, `issuer`* | Verify the `LogoutRequest` of a peer |
+| `logout_request.verify` | `sp`, `idp` | `message`* | Verify the `LogoutRequest` of a peer. The result gives the verified issuer |
 | `logout_response.verify` | `sp`, `idp` | `message`*, `request_id`*, `issuer`* | Verify the `LogoutResponse` of a peer to a logout request of the caller |
 | `authn_request.create` | `sp` | `idp`*, `binding`, `relay_state`, `options` | Build an `AuthnRequest`, sign it if necessary, encode it |
 | `response.create` | `idp` | `sp`*, `destination`, `in_response_to`, `status`, `assertions`, `extensions` | Build a `Response` with zero or more assertions, sign, encrypt if the configuration says so, encode |
@@ -640,6 +640,16 @@ later without a change to the two modes. `response.verify` has a tagged relation
 has two modes. Each logout method has one fixed mode, so its necessary expectation fields are
 direct parameters. For a local `idp`, a logout request from an `sp` has at least one
 `session_index`; for a local `sp`, a logout request from an `idp` can omit it.
+
+`logout_request.verify` has no `issuer` parameter. The process answers one question: did a
+peer of the trusted metadata sign this request? The rule of the Single Logout profile for
+the sender is that it has a part in the session, and only the caller has the sessions. The
+caller thus answers the second question: it ends a session only if the verified `issuer`,
+each field of `name_id` and, if present, one of `session_indexes` match it. If no session
+matches, the caller has the verified ID and issuer of the request, and it can answer with a
+`LogoutResponse` that has a status of failure. A process that refused the request for its
+issuer would give the caller nothing to answer. A request that has the parameter `issuer`
+is `invalid_params`, so that no caller relies on a check that the process does not make.
 
 Not in this version (the caller cannot ask for them, and a method for an incoming message
 refuses them with

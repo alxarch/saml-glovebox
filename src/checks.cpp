@@ -415,7 +415,10 @@ void check_logout(const VerifiedMessage &message, const Requirement &requirement
     xml::Node root = xml::root_of(message.document.get());
     int64_t now = policy.now;
     int64_t skew = policy.clock_skew_seconds;
-    if (message.issuer != required_issuer(requirement)) {
+    // A logout response is from the peer that got the request of the caller. A logout
+    // request answers no request, and the caller matches its issuer to the session.
+    bool solicited = requirement_is_solicited(requirement);
+    if (solicited && message.issuer != required_issuer(requirement)) {
         throw issuer_error(ErrorDetail::NOT_EXPECTED, message.issuer,
                            "the issuer of the message is not the expected issuer");
     }
@@ -423,7 +426,6 @@ void check_logout(const VerifiedMessage &message, const Requirement &requirement
     check_message_age(root, policy);
     check_destination(message, EndpointKind::SINGLE_LOGOUT_SERVICE, policy);
 
-    bool solicited = requirement_is_solicited(requirement);
     if (message.root_name == xml::SAMLP.LogoutResponse) {
         // A logout response is the answer to a request of the caller.
         if (!solicited) {
