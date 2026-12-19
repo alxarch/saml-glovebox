@@ -742,17 +742,24 @@ static void sanitize_agreement_key_info(xml::Node key_info) {
             xml::remove_node(child.raw);
         }
     }
-    xml::Node agreement = key_info.find_child(xml::XENC.AgreementMethod).value();
+    // encrypted_permitted refuses a key info with no agreement. With none, nothing is left
+    // here that could select a key.
+    std::optional<xml::Node> agreement = key_info.find_child(xml::XENC.AgreementMethod);
+    if (!agreement.has_value()) {
+        return;
+    }
     // The originator key must come from its ds:KeyValue, not from a name that the
     // sender chose.
-    std::optional<xml::Node> originator = agreement.find_one_child(xml::XENC.OriginatorKeyInfo);
+    std::optional<xml::Node> originator =
+        agreement.value().find_one_child(xml::XENC.OriginatorKeyInfo);
     if (originator.has_value()) {
         for (xml::Node name : originator.value().children(xml::DSIG.KeyName)) {
             xml::remove_node(name.raw);
         }
     }
     // The recipient key comes only from the local keys manager.
-    std::optional<xml::Node> recipient = agreement.find_one_child(xml::XENC.RecipientKeyInfo);
+    std::optional<xml::Node> recipient =
+        agreement.value().find_one_child(xml::XENC.RecipientKeyInfo);
     if (recipient.has_value()) {
         remove_children(recipient.value());
     }
