@@ -994,6 +994,9 @@ Replay detection: the process reports, the gate reserves.
   gate fails closed; it does not fall back to no replay control. A gate that cannot use one
   transaction for both commits the entries first and accepts the login only after that: a
   failure between the two costs a login and permits no replay.
+- The gate deletes expired rows at regular times, with a margin of one hour after
+  `expires_at`. The function examines the expiry before it inserts the key, so a row must
+  stay longer than one call of the function can take.
 - The function validates the namespace, the array size, each key's exact 64-character
   lowercase form, each integer future time, exactly two fields per entry and duplicate
   keys within the array. Malformed data raises SQLSTATE `22023`; more than 256 entries

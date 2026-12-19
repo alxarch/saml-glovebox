@@ -161,12 +161,17 @@ of these:
   `PGSSLMODE` and `PGSSLROOTCERT`.
 
 Examine the database when the host starts, so that a missing migration or privilege is not
-found at the first login. For example:
+found at the first login. Delete the expired entries at regular times, for example each hour:
 
 ```python
 guard = PostgresReplayGuard("my-gate", conninfo=conninfo)
 guard.check(client.get_process_info().replay)
+
+while guard.purge_expired(limit=10_000) == 10_000:
+    pass
 ```
+
+`purge_expired` deletes the entries of its namespace that expired more than one hour ago.
 
 The `timeout` of a client is a best-effort deadline for the whole Python call. It covers
 the wait for a slot, the process, validation, and for `ReplayProtectedClient` the replay

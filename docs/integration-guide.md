@@ -199,6 +199,9 @@ commits the entries first. `PostgresReplayGuard.check` examines the schema versi
 privileges at start. A caller with another store implements the `ReplayGuard`
 interface. See `python/README.md`.
 
+Delete the expired entries at regular times: see "Replay database" in
+`docs/operator-guide.md`.
+
 ## Metadata details for presentation
 
 `metadata.describe` returns the facts of a peer metadata file that verification does
