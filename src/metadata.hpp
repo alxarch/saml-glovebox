@@ -93,6 +93,7 @@ struct MetadataToCheck {
 // that read_role_descriptor accepts (each one that the document has), a validUntil that is
 // a time in UTC, and a valid signature of the root with one of the certificates. Throws a Refusal
 // for the first rule that the document breaks. `descriptor.sign` calls it for each file that it
-// signs (SPECIFICATION.md, section 13.5.2), so that it never publishes a file that the
-// process refuses.
+// signs (SPECIFICATION.md, section 13.5.2). The rules of a peer profile are not here: they
+// come from the settings of the process that reads the file (profiles::check_peer_metadata),
+// and that process can refuse a file that passes this function.
 void check_metadata_document(const MetadataToCheck &metadata, const Limits &limits);
