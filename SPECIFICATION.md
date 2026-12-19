@@ -2944,6 +2944,7 @@ The workflows are in `.github/workflows/`.
 | `test`, `dependencies` | By hand | `tools/check-dependencies.py`: the include boundaries of `src/` |
 | `test`, `notices` | By hand | `tools/check-notices.py`: the third-party notices have the versions of the Dockerfile |
 | `test`, `assurance` | By hand | `tools/check-assurance.py`: the tests and the symbols that `docs/assurance/` names are in the sources |
+| `pull-request`, `test`, `postgres`, `python`, `documents`, `lint` | Each pull request to `main`, and each commit of `main` | The checks of the workflow `test` and the `lint` stage, on runners of GitHub and not on a self-hosted runner. `documents` has the checks `schema`, `dependencies`, `notices` and `assurance` |
 | `fuzz`, `fuzz` | Each week, or by hand | The `test` stage with 100000 request mutations and 20000 message mutations |
 | `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none), and for each new digest of a base image of the `Dockerfile` |
 | `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release |

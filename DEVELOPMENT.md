@@ -252,9 +252,17 @@ Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 | `test`, `notices` | By hand | `tools/check-notices.py` |
 | `test`, `assurance` | By hand | `tools/check-assurance.py` |
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
+| `pull-request` | Each pull request to `main`, and each commit of `main` | The checks of `test` and the `lint` stage, on machines of GitHub |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
 | `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
+
+The workflow `pull-request` is the only one that runs code of a pull request. Its jobs run
+on runners of GitHub (`ubuntu-24.04` and `ubuntu-24.04-arm`): a new virtual machine for
+each job, with no secret and a token that can only read. The other workflows run on the
+self-hosted runners, and only a person starts them. Do not add the trigger `pull_request`
+to a workflow with a self-hosted runner: a pull request could then run its code on that
+machine.
 
 The jobs that run the amd64 executable (`test` for amd64, `python` and `fuzz`, and the same
 jobs of `release`) run on the runner with the label `native-x64`: a machine with an x86_64

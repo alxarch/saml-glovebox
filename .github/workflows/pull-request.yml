@@ -1,0 +1,146 @@
+name: pull-request
+
+# The checks of a pull request, and of each commit of main, on machines of GitHub.
+#
+# A pull request can change the Dockerfile, the Makefile and each test, so its code must
+# not run on a machine of the maintainer. Each job here runs on a new virtual machine that
+# GitHub deletes after the job. No job has a secret, and the token can only read. The
+# workflows `test`, `fuzz` and `release` run on the self-hosted runners, and only a person
+# starts them, on code that is in the repository.
+#
+# The run of main fills the build cache. A pull request reads the cache of main and writes
+# only a cache of its own.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new commit of a pull request stops the run of the commit before it.
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: "false"
+  DOCKER_BUILD_SUMMARY: "false"
+
+jobs:
+  # Builds the default target, the tests and the executable, on a machine of each
+  # architecture. No job emulates: a runner that emulates cannot install the seccomp
+  # filter (SPECIFICATION.md, section 4.7).
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The cache of GitHub needs a builder with the docker-container driver.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          outputs: type=local,dest=out
+          cache-from: type=gha,scope=test-${{ matrix.arch }}
+          cache-to: type=gha,scope=test-${{ matrix.arch }},mode=max
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: saml-glovebox-${{ matrix.arch }}
+          path: out/usr/bin/saml-glovebox
+          if-no-files-found: error
+          retention-days: 5
+
+  # The PostgreSQL replay tests, with the amd64 executable of the job `test`. The test
+  # images and PostgreSQL run in containers on one Docker network of the runner.
+  postgres:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: saml-glovebox-amd64
+          path: bin
+      - name: Test PostgreSQL 16, 17 and 18
+        env:
+          DOCKER_PLATFORM: linux/amd64
+          TEST_POSTGRES_EXECUTABLE: bin/saml-glovebox
+        run: tools/test-postgres.sh
+
+  # The format and the tests of the Python SDK, with the executable of the job `test`.
+  python:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: saml-glovebox-amd64
+          path: bin
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Format
+        working-directory: python
+        run: |
+          uv run --locked black --check .
+          uv run --locked isort --check .
+      - name: Test
+        working-directory: python
+        env:
+          SAML_GLOVEBOX: ${{ github.workspace }}/bin/saml-glovebox
+        run: |
+          chmod +x "$SAML_GLOVEBOX"
+          uv run --locked pytest -q -rs
+
+  # The checks that need no executable: the JSON documents, the include boundaries of
+  # src/, the third-party notices and the names of docs/assurance/.
+  documents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Schema
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jsonschema==4.25.1
+          "$RUNNER_TEMP/venv/bin/python" docs/check-schema.py
+      - name: Dependencies
+        run: python3 tools/check-dependencies.py
+      - name: Notices
+        run: python3 tools/check-notices.py
+      - name: Assurance
+        run: python3 tools/check-assurance.py
+
+  # The `lint` stage: SPECIFICATION.md, section 15.4. It reads the library layers of the
+  # cache of the job `test`.
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          target: lint
+          provenance: false
+          build-args: |
+            LINT_CACHE=
+          cache-from: |
+            type=gha,scope=lint
+            type=gha,scope=test-amd64
+          cache-to: type=gha,scope=lint,mode=max
