@@ -11,6 +11,9 @@ the groups in GROUPS. With no arguments, all the modules run.
 The last lines are "Ran N tests" and "OK", or "FAILED" with the names of the modules that
 failed. The exit status is 0 only if each module passed.
 
+On a kernel with no Landlock, the tests use `--sandbox syscalls`. With REQUIRE_LANDLOCK=1 in
+the environment, as in the Docker build, no test runs there and the exit status is 1.
+
     python3 -I test/run_tests.py
     python3 -I test/run_tests.py test_protocol.py test_start.py
 """
@@ -153,6 +156,14 @@ def main() -> None:
     modules = requested if requested else available
     parallel = [name for name in modules if name not in TIMED]
     timed = [name for name in modules if name in TIMED]
+
+    if os.environ.get("REQUIRE_LANDLOCK") == "1" and not landlock_is_on():
+        print(
+            "The kernel has no Landlock, so the tests cannot test --sandbox full. To run "
+            "them without it, build with --build-arg REQUIRE_LANDLOCK=0.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     results = []
     with tempfile.TemporaryDirectory(prefix="saml-glovebox-tests-") as directory:
