@@ -49,24 +49,9 @@ finds it when both files are in `build/profile`.
 From the host, `devcontainer exec --workspace-folder . make test` runs a make target in the
 container. An editor with the Dev Containers extension opens the environment from
 `.devcontainer/devcontainer.json`; the configuration installs clangd 22 and the clangd
-extension for VS Code. `.devcontainer/post-create.sh` writes `compile_commands.json` and
-installs Codex CLI for the `vscode` user. `.devcontainer/codex-app-server.sh` starts
-`codex app-server --listen ws://127.0.0.1:4500` when the container starts, and VS Code
-forwards port 4500 to the host. The app server uses the container's credentials, so sign in
-once in the container's terminal, then connect from the host:
-
-```sh
-# In the container
-codex login
-
-# On the host
-codex --remote ws://127.0.0.1:4500
-```
-
-In the container, `.devcontainer/codex-app-server.sh` accepts `start`, `stop`, `restart` and
-`status`. Restart the server after signing in if it was already running. The VS Code tasks
-`build`, `test`, `check` and `format` run the make targets in the container. The `dev` stage
-of the Dockerfile is the image of the container.
+extension for VS Code. `.devcontainer/post-create.sh` writes `compile_commands.json`. The
+VS Code tasks `build`, `test`, `check` and `format` run the make targets in the container.
+The `dev` stage of the Dockerfile is the image of the container.
 
 Pass variables to make as usual; for example
 `devcontainer exec --workspace-folder . make VERSION=1.2.3 build`.
