@@ -211,6 +211,7 @@ Each limit has a test at the limit and one over it; the default rows are in
 | Debian `xmlsec1` signing/encryption | Independence: a different build must verify and decrypt what the process makes, and the reverse |
 | `test_worst.py` | Worst message of each shape, time and resident memory |
 
-The mutation run is longer in the CI job `fuzz`. The CI job `test` runs the tests on the
-amd64 artifact and on the arm64 artifact. Neither is a compiler-coverage
+The mutation run is longer in the CI job `fuzz`. The CI job `test`, which a person starts,
+and the job `build` of each release run the tests on the amd64 artifact and on the arm64
+artifact. Neither is a compiler-coverage
 claim: both run the Fil-C executable.

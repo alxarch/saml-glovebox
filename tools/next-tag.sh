@@ -7,7 +7,7 @@
 #
 # With VERSION, writes vVERSION when it is a valid MAJOR.MINOR.PATCH version newer than
 # the last release, the tag does not exist, and HEAD is not already in a release. The
-# workflow `tag` uses both forms. The clone must have all the tags.
+# job `tag` of the workflow `release` uses both forms. The clone must have all the tags.
 set -eu
 
 versions() {
