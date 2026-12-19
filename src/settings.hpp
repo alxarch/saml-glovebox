@@ -22,17 +22,21 @@
 #include "limits.hpp"
 #include "mode.hpp"
 #include "profiles/profiles.hpp"
+#include "restrictions.hpp"
 #include "words.hpp"
 
 enum class SettingType {
-    INTEGER,   // A whole number from `minimum` to `maximum`.
-    BOOLEAN,   // "true" or "false".
-    CHOICE,    // One of `choices`.
-    PATH,      // The path of a file or a directory.
-    PATH_LIST, // Paths. The option can be given more than one time.
-    TEXT,      // A text that is not empty.
-    PROFILE,   // The profile object of the settings file. It has no command line option.
-    SOURCES,   // The feed source map of the settings file. It has no command line option.
+    INTEGER,     // A whole number from `minimum` to `maximum`.
+    BOOLEAN,     // "true" or "false".
+    CHOICE,      // One of `choices`.
+    CHOICE_LIST, // One or more of `choices`. The option can be given more than one time.
+    PATH,        // The path of a file or a directory.
+    PATH_LIST,   // Paths. The option can be given more than one time.
+    TEXT,        // A text that is not empty.
+    PROFILE,     // The profile object of the settings file. It has no command line option.
+    // The restrictions object of the settings file. It has no command line option.
+    RESTRICTIONS,
+    SOURCES, // The feed source map of the settings file. It has no command line option.
 };
 
 struct SettingDefinition {
@@ -61,6 +65,10 @@ std::string option_name(const std::string &path);
 // True if the setting is only a command line option: a path, or sandbox. The
 // settings file refuses it.
 bool is_option_only(const SettingDefinition &definition);
+
+// True if the setting is an object with a reader of its own: it is only in the settings file
+// and has no command line option.
+bool is_file_object(const SettingDefinition &definition);
 
 // True if the column of `mode` in the table has the setting at `path`.
 bool mode_uses_setting(Mode mode, const std::string &path);
@@ -118,6 +126,9 @@ struct Settings {
     MetadataTrust metadata_trust = MetadataTrust::SIGNED;
     // The certificates that sign the metadata of peers. Signed mode needs one at least.
     std::vector<std::string> metadata_trust_certificates;
+    // metadata.signature_algorithms and metadata.digest_algorithms: the algorithms of the
+    // signature of a metadata file. Its other lists are absent.
+    Restrictions metadata_restrictions;
     bool decrypt_signed_only = false;
     // The period of the metadata of metadata.sign, in seconds. Nothing: the process does
     // not have the method.
@@ -140,6 +151,9 @@ struct Settings {
     // The interoperability profile of each peer, and the default profile. The caller
     // never selects a profile.
     profiles::Selection profile;
+    // The algorithms that the incoming messages of each peer can have, in addition to the
+    // rules of its profile. The caller never selects them.
+    RestrictionSelection restrictions;
     // Nothing: the descriptor decides. RESPONSE or ASSERTIONS: a stricter policy than that
     // of the descriptor.
     std::optional<SignaturePolicy> verification_signature_policy;

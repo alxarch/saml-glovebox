@@ -11,6 +11,7 @@
 #include "handles.hpp"
 #include "limits.hpp"
 #include "profiles/profiles.hpp"
+#include "restrictions.hpp"
 #include "value_prefix.hpp"
 #include "xml/doc.hpp"
 
@@ -19,6 +20,8 @@
 struct MetadataPolicy {
     const Limits &limits;
     const profiles::Selection &profiles;
+    // The algorithms that the settings permit for the signature of a metadata file.
+    const Restrictions &restrictions;
     // The metadata directory and its open descriptor.
     const std::filesystem::path &directory;
     const FileDescriptor &directory_fd;

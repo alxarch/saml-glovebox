@@ -21,7 +21,7 @@ are enforced on outgoing messages only.
 | `saml2int-SDP-MD07` | security | key size, EC ≥ 256 | `StartRulesTest.test_md07_start` |
 | `saml2int-SDP-MD08` | security | role key presence | `StartRulesTest.test_md08_start`, `ResponseRulesTest.test_md08_peer_idp_needs_signing_key` |
 | `saml2int-SDP-IDP14` | interop | local IdP `shibmd:Scope` | `StartRulesTest.test_idp14_start` |
-| `saml2int-SDP-ALG01` | security | start settings and incoming algorithm lists | `StartRulesTest.test_alg01_start`, `ResponseRulesTest.test_alg01_signature_method`, `RequestRulesTest.test_alg01_request_signature`, `ResponseRulesTest.test_selection_false_issuer_cannot_choose_a_profile` |
+| `saml2int-SDP-ALG01` | security | start settings and incoming algorithm lists | `StartRulesTest.test_alg01_start`, `ResponseRulesTest.test_alg01_signature_method`, `ResponseRulesTest.test_alg01_with_restrictions`, `RequestRulesTest.test_alg01_request_signature`, `ResponseRulesTest.test_selection_false_issuer_cannot_choose_a_profile` |
 | `saml2int-SDP-SP02` | interop | `check_authn_request_create` HTTP-Redirect | `CreateRulesTest.test_sp02_redirect_binding` |
 | `saml2int-SDP-SP04` | interop | `check_authn_request_create` NameIDPolicy | `CreateRulesTest.test_sp04_name_id_policy` |
 | `saml2int-SDP-SP05` | interop | create writes the ACS URL and no index | `CreateRulesTest.test_sp05_acs_url_is_written_without_index` |

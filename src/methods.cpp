@@ -51,6 +51,40 @@ static void add_profile_rules(std::vector<ProfileRulesInfo> &rules, profiles::Pr
     rules.push_back({name, std::move(rule_ids)});
 }
 
+// The lists of `restrictions` as the words of the settings.
+static RestrictionListsInfo restriction_lists(const Restrictions &restrictions) {
+    RestrictionListsInfo info;
+    if (restrictions.signature_algorithms.has_value()) {
+        std::vector<std::string> words;
+        for (SignatureMethod method : restrictions.signature_algorithms.value()) {
+            words.emplace_back(signature_method_word(method));
+        }
+        info.signature_algorithms = words;
+    }
+    if (restrictions.digest_algorithms.has_value()) {
+        std::vector<std::string> words;
+        for (DigestMethod method : restrictions.digest_algorithms.value()) {
+            words.emplace_back(digest_method_word(method));
+        }
+        info.digest_algorithms = words;
+    }
+    if (restrictions.encryption_algorithms.has_value()) {
+        std::vector<std::string> words;
+        for (EncryptionMethod method : restrictions.encryption_algorithms.value()) {
+            words.emplace_back(encryption_method_word(method));
+        }
+        info.encryption_algorithms = words;
+    }
+    if (restrictions.key_transport_algorithms.has_value()) {
+        std::vector<std::string> words;
+        for (KeyEncryption value : restrictions.key_transport_algorithms.value()) {
+            words.emplace_back(key_encryption_word(value));
+        }
+        info.key_transport_algorithms = words;
+    }
+    return info;
+}
+
 ProcessInfo process_info() {
     const ProcessState &state = process_state();
     ProcessInfo info = {
@@ -167,6 +201,7 @@ ProcessInfo process_info() {
     info.metadata_max_age_seconds = state.settings.metadata_max_age_seconds;
     info.metadata_trust = std::string(metadata_trust_text(state.settings.metadata_trust));
     info.metadata_trust_certificates = state.metadata_trust.size();
+    info.metadata_algorithms = restriction_lists(state.settings.metadata_restrictions);
     if (state.settings.verification_signature_policy.has_value()) {
         info.verification_signature_policy = std::string(
             signature_policy_text(state.settings.verification_signature_policy.value()));
@@ -195,6 +230,11 @@ ProcessInfo process_info() {
     for (const auto &[entity_id, profile] : state.settings.profile.peers) {
         (void)entity_id;
         add_profile_rules(info.profile.rules, profile);
+    }
+    info.restrictions.default_lists =
+        restriction_lists(state.settings.restrictions.default_restrictions);
+    for (const auto &[entity_id, entry] : state.settings.restrictions.peers) {
+        info.restrictions.peers.push_back({entity_id, restriction_lists(entry)});
     }
     return info;
 }

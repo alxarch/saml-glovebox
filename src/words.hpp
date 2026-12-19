@@ -288,7 +288,8 @@ enum class ConditionCheck {
     VERSION,
 };
 
-// The stable rule ID of a profile or of the descriptor that refused a message.
+// The stable rule ID of a profile, of the descriptor or of the restrictions of the settings
+// that refused a message.
 enum class ErrorRule {
     DESCRIPTOR_CERT_03,
     DESCRIPTOR_ISSUE_01,
@@ -327,6 +328,7 @@ enum class ErrorRule {
     EIDAS_SIG_01,
     EIDAS_SIG_02,
     EIDAS_SIG_03,
+    RESTRICTIONS_ALG_01,
     SAML2INT_REQ_AUTHN_CONTEXT,
     SAML2INT_SDP_ALG01,
     SAML2INT_SDP_G01,

@@ -711,6 +711,25 @@ struct ProfileInfo {
     std::vector<ProfileRulesInfo> rules;
 };
 
+// The lists of `restrictions` of the default or of one peer, as words. Nothing for a list that
+// the settings do not have.
+struct RestrictionListsInfo {
+    std::optional<std::vector<std::string>> signature_algorithms;
+    std::optional<std::vector<std::string>> digest_algorithms;
+    std::optional<std::vector<std::string>> encryption_algorithms;
+    std::optional<std::vector<std::string>> key_transport_algorithms;
+};
+
+struct RestrictionPeerInfo {
+    std::string entity_id;
+    RestrictionListsInfo lists;
+};
+
+struct RestrictionsInfo {
+    RestrictionListsInfo default_lists;
+    std::vector<RestrictionPeerInfo> peers;
+};
+
 // One pinned certificate of a feed source in process.describe.
 struct FeedCertificateInfo {
     // The SHA-256 of the DER bytes, 64 hexadecimal digits.
@@ -764,6 +783,8 @@ struct ProcessInfo {
     // "signed" or "source": the trust decision that the start accepted.
     std::string metadata_trust;
     size_t metadata_trust_certificates = 0;
+    // The algorithms of the signature of a metadata file: only those two lists.
+    RestrictionListsInfo metadata_algorithms;
 
     // The effective policy. The names match the settings; "descriptor" means that the
     // verification policy is the one of the peer descriptor.
@@ -784,6 +805,7 @@ struct ProcessInfo {
     ReplayReport replay;
 
     ProfileInfo profile;
+    RestrictionsInfo restrictions;
 
     // The feed mode: the feed sources of the settings, the input folder and the store.
     std::vector<FeedSourceInfo> feed_sources;

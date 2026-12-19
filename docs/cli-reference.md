@@ -253,6 +253,7 @@ Grouped setting names and their CLI forms:
 | none | `--active-keys` | Option only. Directory of the active private keys |
 | none | `--retired-keys` | Option only. Directory of the retired decryption keys. Optional |
 | `profile` | none | File only. Default profile and exact peer map |
+| `restrictions` | none | File only. `sp` and `idp`. The permitted algorithms of incoming messages: default lists and an exact peer map. See `SPECIFICATION.md`, section 10.5 |
 | `limits.*` | `--limits-...` | Request and parser limits. See `SPECIFICATION.md`, section 11 |
 | `process.max_requests` | `--process-max-requests` | Stop after N requests. 0 is no limit |
 | none | `--sandbox` | Option only. `full` (default): the system call filters and the Landlock file restrictions, from before the process reads the settings file. `syscalls`: the filters only, for a kernel with no Landlock. `off`: no restriction. The process does not start if the kernel refuses a restriction of the value. See `SPECIFICATION.md`, section 4.7 |
@@ -260,6 +261,7 @@ Grouped setting names and their CLI forms:
 | `metadata.max_age_seconds` | `--metadata-max-age-seconds` | Default 3600; 0 is no limit |
 | `metadata.require_valid_until` | `--metadata-require-valid-until` | Default false |
 | `metadata.trust` | `--metadata-trust` | `signed` or `source` |
+| `metadata.signature_algorithms`, `metadata.digest_algorithms` | `--metadata-signature-algorithms`, `--metadata-digest-algorithms` | The permitted algorithms of the metadata signature. An option can be given more than one time; the file has a list. Refused with `source` |
 | none | `--metadata-trust-certificate` | Option only. List of PEM certificate files. Refused with `source` |
 | `checks.*` | `--checks-...` | Clock skew, message age, unsolicited responses and compatibility checks. `allow_unsolicited`, `enforce_audience` and `enforce_authn_statement` are for `sp` only: `idp` refuses them |
 | `verification.signature_policy` | `--verification-signature-policy` | `response` or `assertions`. `sp` only: `idp` refuses it |

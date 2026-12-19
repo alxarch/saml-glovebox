@@ -30,6 +30,10 @@ that each named test is in the sources.
 | `openrpc.json` and the process agree on the version, the limits and the words | `test_protocol.py`, `ContractTest`; `test_response.py`, `test_bounds_of_a_name_id`, `test_bounds_of_an_attribute`, `test_bounds_of_the_status_texts`; `test_requests.py`, `test_bounds_of_the_texts_of_a_request` |
 | Descriptor, role, endpoints, settings file, `process.describe` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
 | Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py`; `test_metadata_self.py`; `src/testing/mode_tests.cpp` |
+| The setting `restrictions` (section 10.5): its form, a contradiction refuses the start, no option, its report in `process.describe` | `test_restrictions.py`, `StartTest`, `DescribeTest`; `src/testing/restriction_tests.cpp`, `the lists that permit nothing with a profile` |
+| The lists of `restrictions` for signatures, query signatures and encrypted elements; an entry of a peer replaces the default | `test_restrictions.py`, `SignatureTest`, `DecryptionTest`; `src/testing/restriction_tests.cpp`, `the restrictions of a peer` |
+| The smallest key of a peer under each profile, the warning `certificate_key_too_small`, a trust certificate with a small key | `test_restrictions.py`, `SmallKeyTest` |
+| The algorithms of the metadata signature (section 9.5) | `test_restrictions.py`, `MetadataSignatureTest` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |
 | The rules of a key file in each command, the warning `key_permissions`, no bytes of a key in the output | `test_key_files.py`, `KeyFileTest` |
 | Key directories (section 10.1.1): the file-name grammar `spki-sha256-<64 lowercase hex>.pem` | `src/testing/key_tests.cpp`, `the name of a key file`; `test_key_files.py`, `KeyDirectoryTest.test_a_file_with_a_name_that_is_not_a_key_name` |

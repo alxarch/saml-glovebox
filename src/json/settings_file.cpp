@@ -5,6 +5,7 @@
 // compares the schema and the table.
 #include "settings_file.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -20,6 +21,28 @@
 
 namespace json {
 
+// The words of a list of the file: one at least, and each one time.
+static std::vector<std::string> word_list(yyjson_val *value, const std::string &source) {
+    if (!yyjson_is_arr(value)) {
+        throw StartError{source + " must be a list of text"};
+    }
+    std::vector<std::string> words;
+    for (yyjson_val *item : items_of(value)) {
+        std::optional<std::string> word = text_of(item);
+        if (!word.has_value()) {
+            throw StartError{source + " must be a list of text"};
+        }
+        if (std::ranges::contains(words, word.value())) {
+            throw StartError{source + " names the algorithm two times: " + word.value()};
+        }
+        words.push_back(word.value());
+    }
+    if (words.empty()) {
+        throw StartError{source + " is an empty list: it permits nothing"};
+    }
+    return words;
+}
+
 // The values of one setting of the file as text.
 static std::vector<std::string> setting_values(const SettingDefinition &definition,
                                                yyjson_val *value) {
@@ -29,7 +52,7 @@ static std::vector<std::string> setting_values(const SettingDefinition &definiti
         throw StartError{source +
                          " is only a command line option: " + option_name(definition.path)};
     }
-    if (definition.type == SettingType::PROFILE || definition.type == SettingType::SOURCES) {
+    if (is_file_object(definition)) {
         throw StartError{source + " is read by the reader of its object"};
     }
     if (definition.type == SettingType::INTEGER) {
@@ -47,6 +70,9 @@ static std::vector<std::string> setting_values(const SettingDefinition &definiti
             return {"true"};
         }
         return {"false"};
+    }
+    if (definition.type == SettingType::CHOICE_LIST) {
+        return word_list(value, source);
     }
     std::optional<std::string> text = text_of(value);
     if (!text.has_value()) {
@@ -116,6 +142,106 @@ static profiles::Selection read_profile_object(yyjson_val *value, const std::str
                     profile_name_of_object(peer.second, source + ".peers." + entity_id);
             }
             has_peers = true;
+        } else {
+            throw StartError{source + " has a field that is not known: " + member.first};
+        }
+    }
+    return selection;
+}
+
+static StartError unknown_algorithm(const std::string &source, const std::string &word) {
+    return StartError{source + " has an algorithm that is not known: " + word};
+}
+
+// One object of lists: {"signature_algorithms": ["rsa-sha256"]}. Each list is optional.
+static Restrictions read_restriction_lists(yyjson_val *value, const std::string &source) {
+    if (!yyjson_is_obj(value)) {
+        throw StartError{source + " must be an object"};
+    }
+    Restrictions restrictions;
+    std::set<std::string> seen;
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
+        const std::string list = source + "." + member.first;
+        if (!seen.insert(member.first).second) {
+            throw StartError{source + " has the field " + member.first + " two times"};
+        }
+        if (member.first == "signature_algorithms") {
+            std::vector<SignatureMethod> methods;
+            for (const std::string &word : word_list(member.second, list)) {
+                std::optional<SignatureMethod> method = signature_method_from_word(word);
+                if (!method.has_value()) {
+                    throw unknown_algorithm(list, word);
+                }
+                methods.push_back(method.value());
+            }
+            restrictions.signature_algorithms = methods;
+        } else if (member.first == "digest_algorithms") {
+            std::vector<DigestMethod> methods;
+            for (const std::string &word : word_list(member.second, list)) {
+                std::optional<DigestMethod> method = digest_method_from_word(word);
+                if (!method.has_value()) {
+                    throw unknown_algorithm(list, word);
+                }
+                methods.push_back(method.value());
+            }
+            restrictions.digest_algorithms = methods;
+        } else if (member.first == "encryption_algorithms") {
+            std::vector<EncryptionMethod> methods;
+            for (const std::string &word : word_list(member.second, list)) {
+                std::optional<EncryptionMethod> method = encryption_method_from_word(word);
+                if (!method.has_value()) {
+                    throw unknown_algorithm(list, word);
+                }
+                methods.push_back(method.value());
+            }
+            restrictions.encryption_algorithms = methods;
+        } else if (member.first == "key_transport_algorithms") {
+            std::vector<KeyEncryption> methods;
+            for (const std::string &word : word_list(member.second, list)) {
+                std::optional<KeyEncryption> method = key_encryption_from_word(word);
+                if (!method.has_value()) {
+                    throw unknown_algorithm(list, word);
+                }
+                methods.push_back(method.value());
+            }
+            restrictions.key_transport_algorithms = methods;
+        } else {
+            throw StartError{source + " has a field that is not known: " + member.first};
+        }
+    }
+    return restrictions;
+}
+
+// The restrictions setting: {"default": {LISTS}, "peers": {"entity ID": {LISTS}}}. Both
+// members are optional. Exact entity IDs only, with no duplicate IDs.
+static RestrictionSelection read_restrictions_object(yyjson_val *value, const std::string &source) {
+    if (!yyjson_is_obj(value)) {
+        throw StartError{source + " must be an object"};
+    }
+    RestrictionSelection selection;
+    std::set<std::string> seen;
+    for (const std::pair<std::string, yyjson_val *> &member : members_of(value)) {
+        if (!seen.insert(member.first).second) {
+            throw StartError{source + " has the field " + member.first + " two times"};
+        }
+        if (member.first == "default") {
+            selection.default_restrictions =
+                read_restriction_lists(member.second, source + ".default");
+        } else if (member.first == "peers") {
+            if (!yyjson_is_obj(member.second)) {
+                throw StartError{source + ".peers must be an object"};
+            }
+            for (const std::pair<std::string, yyjson_val *> &peer : members_of(member.second)) {
+                const std::string &entity_id = peer.first;
+                if (entity_id.empty() || entity_id.size() > MAX_ENTITY_ID_BYTES) {
+                    throw StartError{source + ".peers has an empty or too long entity ID"};
+                }
+                if (selection.peers.count(entity_id) > 0) {
+                    throw StartError{source + ".peers names the entity two times: " + entity_id};
+                }
+                selection.peers[entity_id] =
+                    read_restriction_lists(peer.second, source + ".peers." + entity_id);
+            }
         } else {
             throw StartError{source + " has a field that is not known: " + member.first};
         }
@@ -277,7 +403,8 @@ static void refuse_path_as_name(const std::string &name) {
 // Reads one object of the settings file, in the order of the text. `prefix` is the path of
 // the object with a dot at its end, or "" for the root. The function calls itself for an
 // object in the object: the table has two levels, and a deeper object is an unknown field.
-// The profile setting is a nested object of its own and is read by read_profile_object.
+// The settings profile, restrictions and feed.sources are nested objects of their own, and
+// each one has its reader.
 // `seen` has each path that the file already gave, so that a repeated group or setting is
 // refused.
 static void read_file_object(yyjson_val *object, const std::string &prefix,
@@ -301,6 +428,11 @@ static void read_file_object(yyjson_val *object, const std::string &prefix,
         if (prefix.empty() && path == "profile") {
             file.profile =
                 read_profile_object(member.second, "the field profile of the settings file");
+            continue;
+        }
+        if (prefix.empty() && path == "restrictions") {
+            file.restrictions = read_restrictions_object(
+                member.second, "the field restrictions of the settings file");
             continue;
         }
         if (path == "feed.sources") {

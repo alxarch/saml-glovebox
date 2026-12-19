@@ -55,6 +55,7 @@ GROUPS = {
         "test_hostile_xml.py",
         "test_profile_eidas.py",
         "test_profile_saml2int.py",
+        "test_restrictions.py",
     ],
     "metadata": [
         "test_descriptor.py",

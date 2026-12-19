@@ -80,6 +80,7 @@ Log events:
 | `request` | `info`, or `warning` for an error response | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
 | `certificate_without_key` | `info` | `certificate` (its SHA-256), `message`; emitted before `start` for each signing certificate of the descriptor with no key |
+| `certificate_key_too_small` | `warning` | `entity`, `certificates`; the number of signing certificates of the peer with a key smaller than RSA 2048 bits or EC 256 bits. No signature is valid with them |
 | `certificates_ignored` | `warning` | `entity`, `certificates`; the metadata of the peer has more certificates for signing or for encryption than `limits.certificates`, and this number is ignored |
 | `weak_setting` | `warning` | `setting`, `value`, `default`; emitted after `start`, one line for each of `metadata.max_age_seconds`, `checks.clock_skew_seconds` and `checks.max_message_age_seconds` that is weaker than its default: a larger value, or 0 (no limit) for the metadata age |
 | `stop` | `info`, `warning` for a request that was cut, or `error` for an exception | `cause`: `end of stdin`, `stdin error`, `stdout is closed`, `incomplete request` or `exception`. `incomplete request`: stdin ended in a line with no line feed; the bytes are not run and the exit status is 1. With `exception` also `id`, `method` and `message`: an exception that no code catches, before exit status 133 |
@@ -171,6 +172,11 @@ It must return the process exit status and stop the process when the caller stop
   `metadata.trust_certificate` entries, or to `source` with no certificate. The
   process refuses an implicit decision at start. Check `process.describe` and the
   `start` log line: `metadata_trust` must be the intended mode.
+- **Algorithms**: the base lists keep SHA-1, AES-CBC and RSA PKCS #1 v1.5 for old peers.
+  To refuse them, set `restrictions.default` in the settings file and name each old peer
+  in `restrictions.peers`. An entry of a peer replaces the default. For signed metadata,
+  set `metadata.signature_algorithms` and `metadata.digest_algorithms`. Check the lists in
+  `process.describe`. `SPECIFICATION.md`, section 10.5, has the rules.
 - **Swap and process memory**: the process sets `PR_SET_DUMPABLE` to 0 before it
   reads a private key. This blocks core dumps and reads by other processes of the
   same user. The kernel can still swap process memory. Use no swap or encrypted

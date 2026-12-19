@@ -327,6 +327,18 @@ Pkey certificate_public_key(const Certificate &certificate) {
     return public_key_of(certificate);
 }
 
+bool public_key_is_large_enough(const EVP_PKEY *key) {
+    const int32_t type = EVP_PKEY_get_base_id(key);
+    const int32_t bits = EVP_PKEY_get_bits(key);
+    return (type == EVP_PKEY_RSA && bits >= MIN_RSA_BITS) ||
+           (type == EVP_PKEY_EC && bits >= MIN_EC_BITS);
+}
+
+bool certificate_key_is_large_enough(const Certificate &certificate) {
+    Pkey key = public_key_of(certificate);
+    return key != nullptr && public_key_is_large_enough(key.get());
+}
+
 bool certificate_has_rsa_key(const Certificate &certificate, int32_t min_bits) {
     Pkey key = public_key_of(certificate);
     return key != nullptr && EVP_PKEY_get_base_id(key.get()) == EVP_PKEY_RSA &&
@@ -490,6 +502,11 @@ std::vector<Certificate> load_certificate_files(const std::vector<std::filesyste
         std::optional<Certificate> certificate = certificate_from_pem(pem);
         if (!certificate.has_value()) {
             throw StartError{"the certificate file is not a PEM certificate: " + path.string()};
+        }
+        if (!certificate_key_is_large_enough(certificate.value())) {
+            throw StartError{"the key of the certificate is not an RSA key of 2048 bits or an EC "
+                             "key of 256 bits at least: " +
+                             path.string()};
         }
         certificates.push_back(certificate.value());
     }

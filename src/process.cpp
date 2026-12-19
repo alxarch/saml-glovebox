@@ -51,6 +51,7 @@ MetadataPolicy make_metadata_policy(int64_t now) {
     return {
         .limits = state.settings.limits,
         .profiles = state.settings.profile,
+        .restrictions = state.settings.metadata_restrictions,
         .directory = state.metadata_dir,
         .directory_fd = state.metadata_directory,
         .trust = state.settings.metadata_trust,
@@ -66,6 +67,7 @@ VerificationPolicy make_verification_policy(int64_t now) {
     return {
         .limits = state.settings.limits,
         .profiles = state.settings.profile,
+        .restrictions = state.settings.restrictions,
         .decrypt_signed_only = state.settings.decrypt_signed_only,
         .decryption = state.decryption,
         .metadata = make_metadata_policy(now),
@@ -326,6 +328,10 @@ static std::vector<Certificate> pinned_certificates(const std::string &url,
         std::optional<Certificate> certificate = certificate_from_pem(file.bytes);
         if (!certificate.has_value()) {
             throw StartError{what + " is not one PEM certificate"};
+        }
+        if (!certificate_key_is_large_enough(certificate.value())) {
+            throw StartError{what + " has a key that is not an RSA key of 2048 bits or an EC key "
+                                    "of 256 bits at least"};
         }
         if (certificate.value().sha256 != pinned.sha256) {
             throw StartError{what + " has a certificate with a different SHA-256 fingerprint: " +

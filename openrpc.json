@@ -143,6 +143,10 @@
                   "web_sso": []
                 }
               },
+              "restrictions": {
+                "default": {},
+                "peers": {}
+              },
               "policy": {
                 "verification": {
                   "signature": "descriptor"
@@ -3105,7 +3109,7 @@
           },
           "rule": {
             "type": "string",
-            "description": "The stable ID of the rule that caused the error: a rule of a profile, for example `saml2int-SDP-IDP10`, or of the descriptor, for example `descriptor-CERT-03`. Absent when no such rule is responsible."
+            "description": "The stable ID of the rule that caused the error: a rule of a profile, for example `saml2int-SDP-IDP10`, of the descriptor, for example `descriptor-CERT-03`, or of the setting `restrictions`: `restrictions-ALG-01`. Absent when no such rule is responsible."
           },
           "cause": {
             "type": "string",
@@ -6307,6 +6311,108 @@
           }
         }
       },
+      "RestrictionLists": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "The algorithms that the settings permit for the incoming messages of a peer, in addition to the rules of its profile. An absent list does not restrict.",
+        "properties": {
+          "signature_algorithms": {
+            "type": "array",
+            "description": "The signature algorithms that a message of the peer can have, also in the SigAlg of a query string.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "rsa-sha1",
+                "rsa-sha224",
+                "rsa-sha256",
+                "rsa-sha384",
+                "rsa-sha512",
+                "rsa-pss-sha256",
+                "rsa-pss-sha384",
+                "rsa-pss-sha512",
+                "ecdsa-sha1",
+                "ecdsa-sha224",
+                "ecdsa-sha256",
+                "ecdsa-sha384",
+                "ecdsa-sha512"
+              ]
+            }
+          },
+          "digest_algorithms": {
+            "type": "array",
+            "description": "The digest algorithms that an XML signature of a message of the peer can have.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sha1",
+                "sha224",
+                "sha256",
+                "sha384",
+                "sha512"
+              ]
+            }
+          },
+          "encryption_algorithms": {
+            "type": "array",
+            "description": "The data algorithms that an encrypted element of the peer can have.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "aes128-cbc",
+                "aes192-cbc",
+                "aes256-cbc",
+                "aes128-gcm",
+                "aes192-gcm",
+                "aes256-gcm",
+                "tripledes-cbc"
+              ]
+            }
+          },
+          "key_transport_algorithms": {
+            "type": "array",
+            "description": "How an encrypted element of the peer can carry its key. `ecdh-es` is the key agreement of the eIDAS profile.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "rsa-oaep-mgf1p",
+                "rsa-oaep",
+                "rsa-1_5",
+                "ecdh-es"
+              ]
+            }
+          }
+        }
+      },
+      "ProcessRestrictions": {
+        "type": "object",
+        "description": "The setting `restrictions`: the lists of the default and of each named peer. The caller never selects a restriction.",
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/RestrictionLists",
+            "description": "The lists of a peer that the peers map does not name."
+          },
+          "peers": {
+            "type": "object",
+            "description": "The lists of each named peer, by exact entity ID. They replace all of the default.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RestrictionLists"
+            }
+          }
+        },
+        "required": [
+          "default",
+          "peers"
+        ]
+      },
       "ProcessInfoSp": {
         "type": "object",
         "description": "The process.describe result of the sp mode: the local entity, the peer metadata, the policy, the replay interlock and the profiles.",
@@ -6369,6 +6475,46 @@
             "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
             "minimum": 0
           },
+          "metadata_signature_algorithms": {
+            "type": "array",
+            "description": "The setting `metadata.signature_algorithms`. Absent if the settings do not have it.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "rsa-sha1",
+                "rsa-sha224",
+                "rsa-sha256",
+                "rsa-sha384",
+                "rsa-sha512",
+                "rsa-pss-sha256",
+                "rsa-pss-sha384",
+                "rsa-pss-sha512",
+                "ecdsa-sha1",
+                "ecdsa-sha224",
+                "ecdsa-sha256",
+                "ecdsa-sha384",
+                "ecdsa-sha512"
+              ]
+            }
+          },
+          "metadata_digest_algorithms": {
+            "type": "array",
+            "description": "The setting `metadata.digest_algorithms`. Absent if the settings do not have it.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sha1",
+                "sha224",
+                "sha256",
+                "sha384",
+                "sha512"
+              ]
+            }
+          },
           "policy": {
             "$ref": "#/components/schemas/ProcessPolicySp"
           },
@@ -6420,6 +6566,9 @@
               "rules"
             ]
           },
+          "restrictions": {
+            "$ref": "#/components/schemas/ProcessRestrictions"
+          },
           "methods": {
             "type": "array",
             "description": "The methods of the current mode.",
@@ -6444,6 +6593,7 @@
           "policy",
           "replay",
           "profile",
+          "restrictions",
           "methods"
         ]
       },
@@ -6509,6 +6659,46 @@
             "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
             "minimum": 0
           },
+          "metadata_signature_algorithms": {
+            "type": "array",
+            "description": "The setting `metadata.signature_algorithms`. Absent if the settings do not have it.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "rsa-sha1",
+                "rsa-sha224",
+                "rsa-sha256",
+                "rsa-sha384",
+                "rsa-sha512",
+                "rsa-pss-sha256",
+                "rsa-pss-sha384",
+                "rsa-pss-sha512",
+                "ecdsa-sha1",
+                "ecdsa-sha224",
+                "ecdsa-sha256",
+                "ecdsa-sha384",
+                "ecdsa-sha512"
+              ]
+            }
+          },
+          "metadata_digest_algorithms": {
+            "type": "array",
+            "description": "The setting `metadata.digest_algorithms`. Absent if the settings do not have it.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sha1",
+                "sha224",
+                "sha256",
+                "sha384",
+                "sha512"
+              ]
+            }
+          },
           "policy": {
             "$ref": "#/components/schemas/ProcessPolicyIdp"
           },
@@ -6560,6 +6750,9 @@
               "rules"
             ]
           },
+          "restrictions": {
+            "$ref": "#/components/schemas/ProcessRestrictions"
+          },
           "methods": {
             "type": "array",
             "description": "The methods of the current mode.",
@@ -6584,6 +6777,7 @@
           "policy",
           "replay",
           "profile",
+          "restrictions",
           "methods"
         ]
       },
@@ -6823,6 +7017,46 @@
             "type": "integer",
             "description": "The number of metadata trust certificates that the process loaded. It is 0 in source mode and at least 1 in signed mode.",
             "minimum": 0
+          },
+          "metadata_signature_algorithms": {
+            "type": "array",
+            "description": "The setting `metadata.signature_algorithms`. Absent if the settings do not have it.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "rsa-sha1",
+                "rsa-sha224",
+                "rsa-sha256",
+                "rsa-sha384",
+                "rsa-sha512",
+                "rsa-pss-sha256",
+                "rsa-pss-sha384",
+                "rsa-pss-sha512",
+                "ecdsa-sha1",
+                "ecdsa-sha224",
+                "ecdsa-sha256",
+                "ecdsa-sha384",
+                "ecdsa-sha512"
+              ]
+            }
+          },
+          "metadata_digest_algorithms": {
+            "type": "array",
+            "description": "The setting `metadata.digest_algorithms`. Absent if the settings do not have it.",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "sha1",
+                "sha224",
+                "sha256",
+                "sha384",
+                "sha512"
+              ]
+            }
           },
           "profile": {
             "type": "object",

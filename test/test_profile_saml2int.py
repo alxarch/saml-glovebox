@@ -552,6 +552,35 @@ class ResponseRulesTest(unittest.TestCase):
         )
         self.assertEqual(error["data"]["reason"], "signature")
 
+    @rule("saml2int-SDP-ALG01")
+    def test_alg01_with_restrictions(self):
+        # The restrictions apply in addition to the profile: a word of their list never
+        # permits an algorithm that the profile refuses.
+        self.settings = settings(
+            restrictions={
+                "default": {
+                    "signature_algorithms": ["rsa-sha1", "rsa-sha256"],
+                    "digest_algorithms": ["sha1", "sha256"],
+                }
+            }
+        )
+        self.assert_ok(self.verify(self.valid()))
+        refused = self.valid(root_method=saml.RSA_SHA1, root_digest=saml.SHA1)
+        assert_error(
+            self, self.verify(refused), -32003, "saml2int-SDP-ALG01", "not_permitted"
+        )
+        # They also refuse an algorithm that the profile permits.
+        self.settings = settings(
+            restrictions={"default": {"signature_algorithms": ["ecdsa-sha256"]}}
+        )
+        assert_error(
+            self,
+            self.verify(self.valid()),
+            -32003,
+            "restrictions-ALG-01",
+            "not_permitted",
+        )
+
     @rule("saml2int-SDP-G03")
     def test_g03_dtd_is_refused(self):
         document = (

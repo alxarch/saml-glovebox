@@ -13,6 +13,7 @@
 #include "handles.hpp"
 #include "limits.hpp"
 #include "profiles/profiles.hpp"
+#include "restrictions.hpp"
 #include "types.hpp"
 #include "xml/xml.hpp"
 
@@ -37,7 +38,8 @@ struct SignatureValue {
     std::string signed_bytes;
 };
 
-// True if the signature value is valid for the public key of the certificate.
+// True if the signature value is valid for the public key of the certificate. False for a key
+// that is smaller than MIN_RSA_BITS or MIN_EC_BITS.
 bool signature_value_valid(const SignatureValue &signature, const Certificate &certificate);
 
 // The keys manager of one certificate: it has the public key of the certificate. Throws a
@@ -52,6 +54,9 @@ SigningCertificates prepare_certificates(const std::vector<Certificate> &certifi
 // A signature that the rules refuse, and the reason.
 struct InvalidSignature {
     SignatureReason reason;
+    // The rule of the settings that refused the algorithm (section 10.5). Nothing for each
+    // other cause.
+    std::optional<ErrorRule> rule;
 };
 
 // A signature that the rules and xmlsec accept. Every field is present.
@@ -86,7 +91,8 @@ enum class ElementPosition : uint8_t {
 // The position of `element`: ROOT if `element` is the root of the message.
 ElementPosition position_of(xml::Node element, xml::Node root);
 
-// One signature to verify with its element, position, certificates and profile.
+// One signature to verify with its element, position, certificates, profile and
+// restrictions.
 struct SignatureCheck {
     xml::Node element;
     xml::Node signature;
@@ -94,6 +100,7 @@ struct SignatureCheck {
     SigningCertificates &certificates;
     const Limits &limits;
     profiles::Profile profile = profiles::WEB_SSO;
+    Restrictions restrictions = {};
 };
 
 // Verifies the signature `signature`, a ds:Signature child of `element`, with each

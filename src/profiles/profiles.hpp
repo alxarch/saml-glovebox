@@ -63,6 +63,12 @@ bool permits_encryption_method(Profile profile, EncryptionMethod method);
 bool permits_key_transport(Profile profile, KeyTransportMethod method);
 bool permits_key_agreement(Profile profile);
 
+// The permitted algorithms of the signature of a metadata file of a peer with the profile. The
+// signer of the metadata can be a federation, which the profile does not bind, so the lists
+// of a message do not apply. A strict profile still refuses SHA-1 and SHA-224: the metadata
+// has the keys that each other rule of the profile trusts.
+bool permits_metadata_signature(Profile profile, SignatureMethod method, DigestMethod digest);
+
 // The rule ID of an algorithm that a profile does not permit. The caller puts it in the
 // signature error.
 std::optional<ErrorRule> algorithm_rule(Profile profile);

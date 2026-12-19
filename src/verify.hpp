@@ -12,6 +12,7 @@
 #include "metadata.hpp"
 #include "profiles/profiles.hpp"
 #include "redirect.hpp"
+#include "restrictions.hpp"
 #include "types.hpp"
 #include "words.hpp"
 #include "xml/xml.hpp"
@@ -29,6 +30,8 @@ struct VerifiedMessage {
     std::string issuer;
     // The profile of the issuer, selected from the settings by the issuer entity ID.
     profiles::Profile profile = profiles::WEB_SSO;
+    // The restrictions of the settings for the issuer, selected as the profile.
+    Restrictions restrictions;
     PeerMetadata metadata;
     std::vector<VerifiedSignature> signatures;
     std::vector<RemovedElement> removed;
@@ -82,11 +85,13 @@ struct Expectation {
     static Expectation for_logout(const xml::Name &root_name, const std::string &issuer);
 };
 
-// The policy and the data of one verification: the limits, the profiles of the peers, the
-// setting for encrypted content, the local decryption keys and the metadata of the issuer.
+// The policy and the data of one verification: the limits, the profiles and the
+// restrictions of the peers, the setting for encrypted content, the local decryption keys and the
+// metadata of the issuer.
 struct VerificationPolicy {
     const Limits &limits;
     const profiles::Selection &profiles;
+    const RestrictionSelection &restrictions;
     bool decrypt_signed_only = false;
     const DecryptionKeys &decryption;
     MetadataPolicy metadata;
