@@ -7,38 +7,23 @@
 #include "descriptor_forms.hpp"
 #include "text.hpp"
 
-static thread_local std::string current_path;
-
 // ---- Errors ----
 
-DescriptorError xml_error(const std::string &number, const std::string &message) {
-    const std::string path = current_xml_path();
-    DescriptorError error = {
-        {.code = "descriptor-XML-" + number, .pointer = "", .message = message}};
-    if (!path.empty()) {
-        error.problem.xml_path = path;
-    }
-    return error;
-}
-
-XmlPath::XmlPath(xml::Node element) : previous(current_path) {
-    std::vector<std::string> names;
+// The names of the elements from the root to `element`.
+static std::string xml_path_of(xml::Node element) {
+    std::string path;
     for (xml::Node node = element; node.exists(); node = node.parent()) {
-        names.push_back(xml::clark_name(node.name()));
+        path = "/" + xml::clark_name(node.name()) + path;
     }
-    current_path.clear();
-    for (std::vector<std::string>::reverse_iterator it = names.rbegin(); it != names.rend(); ++it) {
-        current_path += "/";
-        current_path += *it;
-    }
+    return path;
 }
 
-XmlPath::~XmlPath() {
-    current_path.swap(previous);
-}
-
-std::string current_xml_path() {
-    return current_path;
+DescriptorError xml_error(xml::Node element, const std::string &number,
+                          const std::string &message) {
+    return {{.code = "descriptor-XML-" + number,
+             .pointer = "",
+             .message = message,
+             .xml_path = xml_path_of(element)}};
 }
 
 // ---- The parts of one element ----
@@ -48,16 +33,17 @@ Marked marked_parts(xml::Node element) {
         .element = element,
         .parts = xml::element_parts(element),
         .where = xml::clark_name(element.name()),
-        .path = std::make_shared<XmlPath>(element),
     };
     marked.used.assign(marked.parts.attributes.size(), false);
     if (marked.parts.processing_instruction) {
-        throw xml_error("14", "the element " + marked.where + " has a processing instruction");
+        throw xml_error(marked.element, "14",
+                        "the element " + marked.where + " has a processing instruction");
     }
     if (marked.parts.other_node) {
-        throw xml_error("01", "the element " + marked.where +
-                                  " has a node that is not an "
-                                  "element or text");
+        throw xml_error(marked.element, "01",
+                        "the element " + marked.where +
+                            " has a node that is not an "
+                            "element or text");
     }
     return marked;
 }
@@ -75,8 +61,9 @@ std::optional<std::string> take(Marked &marked, const xml::Name &name) {
 std::string take_necessary(Marked &marked, const xml::Name &name) {
     std::optional<std::string> value = take(marked, name);
     if (!value.has_value()) {
-        throw xml_error("16", "the element " + marked.where + " has no attribute " +
-                                  xml::clark_name(name));
+        throw xml_error(marked.element, "16",
+                        "the element " + marked.where + " has no attribute " +
+                            xml::clark_name(name));
     }
     return value.value();
 }
@@ -88,11 +75,13 @@ void expect_all_taken(const Marked &marked) {
         }
         const xml::Name &name = marked.parts.attributes[i].name;
         if (name.namespace_uri == xml::NS_XML) {
-            throw xml_error("08", "the element " + marked.where + " has the attribute " +
-                                      xml::clark_name(name) + ", which it cannot have");
+            throw xml_error(marked.element, "08",
+                            "the element " + marked.where + " has the attribute " +
+                                xml::clark_name(name) + ", which it cannot have");
         }
-        throw xml_error("01", "the element " + marked.where + " has the attribute " +
-                                  xml::clark_name(name) + ", which the descriptor cannot hold");
+        throw xml_error(marked.element, "01",
+                        "the element " + marked.where + " has the attribute " +
+                            xml::clark_name(name) + ", which the descriptor cannot hold");
     }
 }
 
@@ -102,17 +91,19 @@ bool is_white_space_only(std::string_view text) {
 
 void expect_no_text(const Marked &marked) {
     if (!is_white_space_only(marked.parts.text)) {
-        throw xml_error("01", "the element " + marked.where +
-                                  " has text, which the descriptor "
-                                  "cannot hold");
+        throw xml_error(marked.element, "01",
+                        "the element " + marked.where +
+                            " has text, which the descriptor "
+                            "cannot hold");
     }
 }
 
 std::string only_text(const Marked &marked) {
     if (!marked.parts.elements.empty()) {
-        throw xml_error("01", "the element " + marked.where +
-                                  " has a child element, which the "
-                                  "descriptor cannot hold");
+        throw xml_error(marked.element, "01",
+                        "the element " + marked.where +
+                            " has a child element, which the "
+                            "descriptor cannot hold");
     }
     return marked.parts.text;
 }
@@ -124,11 +115,14 @@ std::string only_text(const Marked &marked) {
 struct PlacedText {
     std::string text;
     std::string where;
+    xml::Node element;
 };
 
 static PlacedText necessary_attribute(Marked &marked, const xml::Name &name) {
     std::string text = take_necessary(marked, name);
-    return {.text = text, .where = xml::clark_name(name) + " of " + marked.where};
+    return {.text = text,
+            .where = xml::clark_name(name) + " of " + marked.where,
+            .element = marked.element};
 }
 
 static std::optional<PlacedText> optional_attribute(Marked &marked, const xml::Name &name) {
@@ -136,19 +130,21 @@ static std::optional<PlacedText> optional_attribute(Marked &marked, const xml::N
     if (!text.has_value()) {
         return std::nullopt;
     }
-    return PlacedText{.text = text.value(), .where = xml::clark_name(name) + " of " + marked.where};
+    return PlacedText{.text = text.value(),
+                      .where = xml::clark_name(name) + " of " + marked.where,
+                      .element = marked.element};
 }
 
 static PlacedText element_text(const Marked &marked) {
-    return {.text = only_text(marked), .where = marked.where};
+    return {.text = only_text(marked), .where = marked.where, .element = marked.element};
 }
 
 static std::string exact_value(const PlacedText &value) {
     if (value.text.empty()) {
-        throw xml_error("06", "the text of " + value.where + " is empty");
+        throw xml_error(value.element, "06", "the text of " + value.where + " is empty");
     }
     if (trim(value.text).size() != value.text.size()) {
-        throw xml_error("06",
+        throw xml_error(value.element, "06",
                         "the text of " + value.where + " has white space at its start or end");
     }
     return value.text;
@@ -157,7 +153,7 @@ static std::string exact_value(const PlacedText &value) {
 static std::string collapsed_value(const PlacedText &value) {
     std::string text(trim(value.text));
     if (text.empty()) {
-        throw xml_error("06", "the value of " + value.where + " is empty");
+        throw xml_error(value.element, "06", "the value of " + value.where + " is empty");
     }
     return text;
 }
@@ -170,17 +166,18 @@ static bool boolean_value(const PlacedText &value) {
     if (text == "false" || text == "0") {
         return false;
     }
-    throw xml_error("07", "the value of " + value.where + " is not true, false, 1 or 0");
+    throw xml_error(value.element, "07",
+                    "the value of " + value.where + " is not true, false, 1 or 0");
 }
 
 static int64_t number_value(const PlacedText &value) {
     std::string text(trim(value.text));
     bool digits = !text.empty() && text.find_first_not_of("0123456789") == std::string::npos;
     if (!digits || (text.size() > 1 && text[0] == '0')) {
-        throw xml_error("07", "the value of " + value.where + " is not a number");
+        throw xml_error(value.element, "07", "the value of " + value.where + " is not a number");
     }
     if (text.size() > 9) {
-        throw xml_error("16", "the value of " + value.where + " is out of range");
+        throw xml_error(value.element, "16", "the value of " + value.where + " is out of range");
     }
     return std::stoll(text);
 }
@@ -197,8 +194,9 @@ static std::string time_value(const PlacedText &value) {
         }
     }
     if (!correct) {
-        throw xml_error("07", "the time of " + value.where +
-                                  " does not have the form 2026-12-06T10:00:00Z");
+        throw xml_error(value.element, "07",
+                        "the time of " + value.where +
+                            " does not have the form 2026-12-06T10:00:00Z");
     }
     return text;
 }
@@ -258,7 +256,7 @@ std::string collapsed_element_text(xml::Node element) {
 std::string take_lang(Marked &marked) {
     std::optional<std::string> lang = take(marked, xml::XML.lang);
     if (!lang.has_value() || lang.value().empty()) {
-        throw xml_error("08", "the element " + marked.where + " has no xml:lang");
+        throw xml_error(marked.element, "08", "the element " + marked.where + " has no xml:lang");
     }
     return lang.value();
 }
@@ -274,11 +272,12 @@ xml::Node take_child(Children &children) {
     return child;
 }
 
-void expect_all_children_taken(const Children &children, const std::string &where) {
+void expect_all_children_taken(const Children &children, const Marked &marked) {
     if (children.next < children.elements.size()) {
-        throw xml_error("01", "the element " + where + " has the child " +
-                                  xml::clark_name(children.elements[children.next].name()) +
-                                  ", which the descriptor cannot hold at its place");
+        throw xml_error(marked.element, "01",
+                        "the element " + marked.where + " has the child " +
+                            xml::clark_name(children.elements[children.next].name()) +
+                            ", which the descriptor cannot hold at its place");
     }
 }
 
@@ -307,17 +306,18 @@ LocalizedUrl localized_url(xml::Node element) {
 static DescriptorAttributeValue attribute_value(xml::Node element) {
     Marked marked = marked_parts(element);
     if (!marked.parts.elements.empty()) {
-        throw xml_error("15", "a saml:AttributeValue has a child element");
+        throw xml_error(marked.element, "15", "a saml:AttributeValue has a child element");
     }
     if (take(marked, xml::XSI.nil).has_value()) {
-        throw xml_error("15", "a saml:AttributeValue has xsi:nil");
+        throw xml_error(marked.element, "15", "a saml:AttributeValue has xsi:nil");
     }
     std::optional<std::string> type = take(marked, xml::XSI.type);
     expect_all_taken(marked);
     std::string text = marked.parts.text;
     if (trim(text).size() != text.size()) {
-        throw xml_error("06", "the text of a saml:AttributeValue has white space at its start "
-                              "or end");
+        throw xml_error(marked.element, "06",
+                        "the text of a saml:AttributeValue has white space at its start "
+                        "or end");
     }
     if (!type.has_value()) {
         return TextValue{.text = {.text = text}};
@@ -333,8 +333,9 @@ static DescriptorAttributeValue attribute_value(xml::Node element) {
     std::optional<std::string> uri = xml::prefix_namespace(element, prefix);
     std::optional<XsiType> xsi_type = xsi_type_from_name(local);
     if (uri != xml::NS_XS || !xsi_type.has_value()) {
-        throw xml_error("15", "a saml:AttributeValue has an xsi:type that the descriptor does "
-                              "not have");
+        throw xml_error(marked.element, "15",
+                        "a saml:AttributeValue has an xsi:type that the descriptor does "
+                        "not have");
     }
     return TypedTextValue{
         .xsi_type = {.namespace_uri = XsiNamespace::XML_SCHEMA, .name = xsi_type.value()},
@@ -346,9 +347,10 @@ static std::vector<DescriptorAttributeValue> attribute_values(const Marked &mark
     std::vector<DescriptorAttributeValue> values;
     for (xml::Node child : marked.parts.elements) {
         if (child.name() != xml::SAML.AttributeValue) {
-            throw xml_error("01", "the element " + marked.where + " has the child " +
-                                      xml::clark_name(child.name()) +
-                                      ", which the descriptor cannot hold");
+            throw xml_error(marked.element, "01",
+                            "the element " + marked.where + " has the child " +
+                                xml::clark_name(child.name()) +
+                                ", which the descriptor cannot hold");
         }
         values.push_back(attribute_value(child));
     }

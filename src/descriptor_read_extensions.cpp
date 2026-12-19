@@ -26,15 +26,17 @@ static void expect_no_qname(xml::Node element, const std::string &value) {
         return;
     }
     if (xml::prefix_namespace(element, prefix.value()).has_value()) {
-        throw xml_error("12", "a value of an extension element has the form of a QName with "
-                              "the prefix " +
-                                  std::string(prefix.value()));
+        throw xml_error(element, "12",
+                        "a value of an extension element has the form of a QName with "
+                        "the prefix " +
+                            std::string(prefix.value()));
     }
 }
 
 static void expect_extension_value(xml::Node element, const std::string &value) {
     if (text_characters(value) > MAX_EXTENSION_VALUE_CHARACTERS) {
-        throw xml_error("13", "a value of an extension element is more than 4096 characters");
+        throw xml_error(element, "13",
+                        "a value of an extension element is more than 4096 characters");
     }
     expect_no_qname(element, value);
 }
@@ -54,19 +56,20 @@ struct ExtensionParts {
 static ExtensionParts read_extension_parts(xml::Node element, int64_t level, size_t &count) {
     count = count + 1;
     if (level > MAX_EXTENSION_LEVELS || count > MAX_EXTENSION_ELEMENTS) {
-        throw xml_error("13", "an extension is more than 4 levels or 256 elements");
+        throw xml_error(element, "13", "an extension is more than 4 levels or 256 elements");
     }
     xml::Name name = element.name();
     if (name.namespace_uri.empty()) {
-        throw xml_error("01", "an extension element has no namespace");
+        throw xml_error(element, "01", "an extension element has no namespace");
     }
     if (is_reserved_namespace(name.namespace_uri)) {
-        throw xml_error("10", "the element " + xml::clark_name(name) +
-                                  " is in a namespace that the descriptor reserves");
+        throw xml_error(element, "10",
+                        "the element " + xml::clark_name(name) +
+                            " is in a namespace that the descriptor reserves");
     }
     if (text_characters(name.namespace_uri) > MAX_EXTENSION_NAMESPACE_CHARACTERS ||
         text_characters(name.local_name) > MAX_EXTENSION_NAME_CHARACTERS) {
-        throw xml_error("13", "the name of an extension element is too long");
+        throw xml_error(element, "13", "the name of an extension element is too long");
     }
     Marked marked = marked_parts(element);
     ExtensionParts result = {
@@ -75,19 +78,21 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
         .elements = marked.parts.elements,
     };
     if (marked.parts.attributes.size() > MAX_EXTENSION_ATTRIBUTES) {
-        throw xml_error("13", "an extension element has more than 16 attributes");
+        throw xml_error(marked.element, "13", "an extension element has more than 16 attributes");
     }
     ExtensionAttributes attributes;
     for (const xml::AttributeItem &attribute : marked.parts.attributes) {
         std::string member = xml::clark_name(attribute.name);
         if (attribute.name.namespace_uri == xml::NS_XML) {
             if (attribute.name.local_name != "lang") {
-                throw xml_error("08", "an extension element has the attribute " + member);
+                throw xml_error(marked.element, "08",
+                                "an extension element has the attribute " + member);
             }
         } else if (!attribute.name.namespace_uri.empty()) {
             if (is_reserved_namespace(attribute.name.namespace_uri)) {
-                throw xml_error("10", "an extension element has an attribute of a namespace "
-                                      "that the descriptor reserves");
+                throw xml_error(marked.element, "10",
+                                "an extension element has an attribute of a namespace "
+                                "that the descriptor reserves");
             }
         }
         expect_extension_value(element, attribute.value);
@@ -98,10 +103,12 @@ static ExtensionParts read_extension_parts(xml::Node element, int64_t level, siz
     }
     if (!marked.parts.elements.empty()) {
         if (!is_white_space_only(marked.parts.text)) {
-            throw xml_error("11", "an extension element has text and child elements together");
+            throw xml_error(marked.element, "11",
+                            "an extension element has text and child elements together");
         }
         if (marked.parts.elements.size() > MAX_EXTENSION_CHILDREN) {
-            throw xml_error("13", "an extension element has more than 32 child elements");
+            throw xml_error(marked.element, "13",
+                            "an extension element has more than 32 child elements");
         }
     } else if (!marked.parts.text.empty()) {
         expect_extension_value(element, marked.parts.text);
@@ -234,7 +241,7 @@ static Keywords read_keywords(xml::Node element) {
         keywords.words.items.push_back({.text = keyword});
     }
     if (keywords.words.items.empty()) {
-        throw xml_error("06", "an mdui:Keywords has no keyword");
+        throw xml_error(marked.element, "06", "an mdui:Keywords has no keyword");
     }
     return keywords;
 }
@@ -247,7 +254,7 @@ static Logo read_logo(xml::Node element) {
     };
     std::optional<std::string> lang = take(marked, xml::XML.lang);
     if (lang == "") {
-        throw xml_error("08", "an mdui:Logo has an empty xml:lang");
+        throw xml_error(marked.element, "08", "an mdui:Logo has an empty xml:lang");
     }
     if (lang.has_value()) {
         logo.lang = Lang{.text = lang.value()};
@@ -282,12 +289,13 @@ static UiInfo read_ui_info(xml::Node element) {
         } else if (name == xml::MDUI.PrivacyStatementURL) {
             privacy_statement_urls.push_back(localized_url(child));
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "the element " + marked.where + " has the element " +
-                                      xml::clark_name(name) +
-                                      ", which the descriptor has no type for");
+            throw xml_error(marked.element, "10",
+                            "the element " + marked.where + " has the element " +
+                                xml::clark_name(name) + ", which the descriptor has no type for");
         } else {
-            throw xml_error("01", "the element " + marked.where + " has the element " +
-                                      xml::clark_name(name) + ", which the descriptor cannot hold");
+            throw xml_error(marked.element, "01",
+                            "the element " + marked.where + " has the element " +
+                                xml::clark_name(name) + ", which the descriptor cannot hold");
         }
     }
     UiInfo info;
@@ -329,11 +337,13 @@ static DiscoHints read_disco_hints(xml::Node element) {
         } else if (name == xml::MDUI.GeolocationHint) {
             geolocation_hints.items.push_back({.text = collapsed_element_text(child)});
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "the element " + marked.where + " has the element " + where +
-                                      ", which the descriptor has no type for");
+            throw xml_error(marked.element, "10",
+                            "the element " + marked.where + " has the element " + where +
+                                ", which the descriptor has no type for");
         } else {
-            throw xml_error("01", "the element " + marked.where + " has the element " + where +
-                                      ", which the descriptor cannot hold");
+            throw xml_error(marked.element, "01",
+                            "the element " + marked.where + " has the element " + where +
+                                ", which the descriptor cannot hold");
         }
     }
     DiscoHints hints;
@@ -356,7 +366,7 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
     expect_all_taken(marked);
     expect_no_text(marked);
     if (marked.parts.elements.empty()) {
-        throw xml_error("01", "md:Extensions of the role has no child element");
+        throw xml_error(marked.element, "01", "md:Extensions of the role has no child element");
     }
     RoleExtensions result;
     size_t count = 0;
@@ -382,7 +392,8 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
             Marked response = marked_parts(child);
             std::string binding = take_collapsed(response, {"Binding"});
             if (binding != DISCOVERY_BINDING) {
-                throw xml_error("04", "an idpdisc:DiscoveryResponse has the binding " + binding);
+                throw xml_error(response.element, "04",
+                                "an idpdisc:DiscoveryResponse has the binding " + binding);
             }
             DiscoveryResponse endpoint = {
                 .index = {.number = take_number(response, {"index"})},
@@ -393,15 +404,16 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
             expect_all_taken(response);
             expect_no_text(response);
             if (!response.parts.elements.empty()) {
-                throw xml_error("01", "an idpdisc:DiscoveryResponse has a child element");
+                throw xml_error(response.element, "01",
+                                "an idpdisc:DiscoveryResponse has a child element");
             }
             result.discovery_responses.push_back(endpoint);
         } else if (name == xml::EIDAS.NodeCountry && !result.node_country.has_value()) {
             result.node_country = exact_element_text(child);
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "the element " + marked.where + " of the role has the element " +
-                                      where +
-                                      ", which the descriptor has no type for at that place");
+            throw xml_error(marked.element, "10",
+                            "the element " + marked.where + " of the role has the element " +
+                                where + ", which the descriptor has no type for at that place");
         } else {
             result.elements.push_back(read_extension_element_1(child, count));
         }

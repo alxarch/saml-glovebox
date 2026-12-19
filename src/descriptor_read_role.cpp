@@ -18,8 +18,8 @@ static std::string collapsed_text_of(const std::string &text) {
 
 // The default index of an indexed list (SAML Metadata 2.2.3): the first item with
 // isDefault true; else the first one with no isDefault; else the first one. Two items with
-// isDefault true are refused (descriptor-XML-09).
-static int64_t default_index(const std::vector<int64_t> &indexes,
+// isDefault true are refused (descriptor-XML-09), with the position of `element`.
+static int64_t default_index(xml::Node element, const std::vector<int64_t> &indexes,
                              const std::vector<std::optional<bool>> &defaults,
                              const xml::Name &item) {
     std::optional<int64_t> marked_true;
@@ -27,7 +27,7 @@ static int64_t default_index(const std::vector<int64_t> &indexes,
     for (size_t i = 0; i < indexes.size(); i++) {
         if (defaults[i] == true) {
             if (marked_true.has_value()) {
-                throw xml_error("09",
+                throw xml_error(element, "09",
                                 "two items of " + xml::clark_name(item) + " have isDefault true");
             }
             marked_true = indexes[i];
@@ -50,8 +50,9 @@ static Binding read_binding(Marked &marked) {
     std::string uri = take_collapsed(marked, {"Binding"});
     std::optional<Binding> binding = binding_from_uri(uri);
     if (!binding.has_value()) {
-        throw xml_error("04", "the element " + marked.where + " has the binding " + uri +
-                                  ", which the descriptor does not have");
+        throw xml_error(marked.element, "04",
+                        "the element " + marked.where + " has the binding " + uri +
+                            ", which the descriptor does not have");
     }
     return binding.value();
 }
@@ -64,18 +65,18 @@ static std::string read_key_info(xml::Node key_info) {
     Marked info = marked_parts(key_info);
     if (!info.parts.attributes.empty() || info.parts.elements.size() != 1 ||
         info.parts.elements[0].name() != xml::DSIG.X509Data) {
-        throw xml_error("05", "a ds:KeyInfo is not exactly one ds:X509Data");
+        throw xml_error(info.element, "05", "a ds:KeyInfo is not exactly one ds:X509Data");
     }
     expect_no_text(info);
     Marked data = marked_parts(info.parts.elements[0]);
     if (!data.parts.attributes.empty() || data.parts.elements.size() != 1 ||
         data.parts.elements[0].name() != xml::DSIG.X509Certificate) {
-        throw xml_error("05", "a ds:X509Data is not exactly one ds:X509Certificate");
+        throw xml_error(data.element, "05", "a ds:X509Data is not exactly one ds:X509Certificate");
     }
     expect_no_text(data);
     Marked certificate = marked_parts(data.parts.elements[0]);
     if (!certificate.parts.attributes.empty()) {
-        throw xml_error("05", "a ds:X509Certificate has an attribute");
+        throw xml_error(certificate.element, "05", "a ds:X509Certificate has an attribute");
     }
     std::string base64;
     for (char character : only_text(certificate)) {
@@ -85,12 +86,13 @@ static std::string read_key_info(xml::Node key_info) {
     }
     std::optional<std::string> der = decode_base64(base64);
     if (!der.has_value()) {
-        throw xml_error("05", "a ds:X509Certificate is not base64 text");
+        throw xml_error(certificate.element, "05", "a ds:X509Certificate is not base64 text");
     }
     try {
         certificate_from_der(der.value());
     } catch (const Refusal &) {
-        throw xml_error("05", "a ds:X509Certificate is not one X.509 certificate");
+        throw xml_error(certificate.element, "05",
+                        "a ds:X509Certificate is not one X.509 certificate");
     }
     return base64;
 }
@@ -133,8 +135,9 @@ static void read_encryption_method(xml::Node element, std::vector<EncryptionMeth
             }
         }
     }
-    throw xml_error("01", "an md:EncryptionMethod has an algorithm or a form that the "
-                          "descriptor does not have");
+    throw xml_error(marked.element, "01",
+                    "an md:EncryptionMethod has an algorithm or a form that the "
+                    "descriptor does not have");
 }
 
 static DescriptorKey read_key_descriptor(xml::Node element) {
@@ -144,7 +147,7 @@ static DescriptorKey read_key_descriptor(xml::Node element) {
     expect_no_text(marked);
     Children children = {.elements = marked.parts.elements};
     if (!next_is(children, xml::DSIG.KeyInfo)) {
-        throw xml_error("05", "an md:KeyDescriptor has no ds:KeyInfo");
+        throw xml_error(marked.element, "05", "an md:KeyDescriptor has no ds:KeyInfo");
     }
     CertificateInline certificate = {.der_base64 = {.text = read_key_info(take_child(children))}};
     std::vector<EncryptionMethod> content;
@@ -152,10 +155,11 @@ static DescriptorKey read_key_descriptor(xml::Node element) {
     while (next_is(children, xml::MD.EncryptionMethod)) {
         read_encryption_method(take_child(children), content, transport);
     }
-    expect_all_children_taken(children, marked.where);
+    expect_all_children_taken(children, marked);
     if (use == "signing") {
         if (!content.empty() || !transport.empty()) {
-            throw xml_error("01", "a signing md:KeyDescriptor has md:EncryptionMethod");
+            throw xml_error(marked.element, "01",
+                            "a signing md:KeyDescriptor has md:EncryptionMethod");
         }
         return SigningKey{.certificate = certificate};
     }
@@ -175,7 +179,8 @@ static DescriptorKey read_key_descriptor(xml::Node element) {
         };
     }
     if (use.has_value()) {
-        throw xml_error("01", "an md:KeyDescriptor has a use that is not signing or encryption");
+        throw xml_error(marked.element, "01",
+                        "an md:KeyDescriptor has a use that is not signing or encryption");
     }
     return SigningAndEncryptionKey{
         .certificate = certificate,
@@ -200,7 +205,7 @@ static SingleLogoutService read_single_logout_service(xml::Node element) {
     expect_all_taken(marked);
     expect_no_text(marked);
     if (!marked.parts.elements.empty()) {
-        throw xml_error("01", "an md:SingleLogoutService has a child element");
+        throw xml_error(marked.element, "01", "an md:SingleLogoutService has a child element");
     }
     return service;
 }
@@ -229,7 +234,7 @@ static AttributeConsumingService read_attribute_consuming_service(xml::Node elem
         service.requested_attributes.items.push_back(
             read_requested_attribute(take_child(children)));
     }
-    expect_all_children_taken(children, marked.where);
+    expect_all_children_taken(children, marked);
     return service;
 }
 
@@ -243,8 +248,9 @@ static AssertionConsumerServices read_assertion_consumer_services(Children &chil
     while (next_is(children, xml::MD.AssertionConsumerService)) {
         Marked endpoint = marked_parts(take_child(children));
         if (read_binding(endpoint) != Binding::POST) {
-            throw xml_error("04", "an md:AssertionConsumerService has a binding that is "
-                                  "not HTTP-POST");
+            throw xml_error(endpoint.element, "04",
+                            "an md:AssertionConsumerService has a binding that is "
+                            "not HTTP-POST");
         }
         AssertionConsumerService service = {
             .index = {.number = take_number(endpoint, {"index"})},
@@ -256,16 +262,18 @@ static AssertionConsumerServices read_assertion_consumer_services(Children &chil
         expect_all_taken(endpoint);
         expect_no_text(endpoint);
         if (!endpoint.parts.elements.empty()) {
-            throw xml_error("01", "an md:AssertionConsumerService has a child element");
+            throw xml_error(endpoint.element, "01",
+                            "an md:AssertionConsumerService has a child element");
         }
         services.endpoints.items.push_back(service);
     }
     if (indexes.empty()) {
-        expect_all_children_taken(children, marked.where);
-        throw xml_error("16", "the md:SPSSODescriptor has no md:AssertionConsumerService");
+        expect_all_children_taken(children, marked);
+        throw xml_error(marked.element, "16",
+                        "the md:SPSSODescriptor has no md:AssertionConsumerService");
     }
-    services.default_index = {
-        .number = default_index(indexes, defaults, xml::MD.AssertionConsumerService)};
+    services.default_index = {.number = default_index(marked.element, indexes, defaults,
+                                                      xml::MD.AssertionConsumerService)};
     return services;
 }
 
@@ -286,13 +294,14 @@ static SpDescriptor read_sp_role(Children &children, const Marked &marked,
         consuming.services.items.push_back(service);
     }
     if (!consuming.services.items.empty()) {
-        consuming.default_index = {.number = default_index(service_indexes, service_defaults,
+        consuming.default_index = {.number = default_index(marked.element, service_indexes,
+                                                           service_defaults,
                                                            xml::MD.AttributeConsumingService)};
         sp.attribute_consuming_services = consuming;
     }
     if (!extensions.discovery_responses.empty()) {
         sp.discovery_responses = DiscoveryResponses{
-            .default_index = {.number = default_index(extensions.discovery_indexes,
+            .default_index = {.number = default_index(marked.element, extensions.discovery_indexes,
                                                       extensions.discovery_defaults,
                                                       xml::IDPDISC.DiscoveryResponse)},
             .endpoints = {.items = extensions.discovery_responses},
@@ -301,7 +310,7 @@ static SpDescriptor read_sp_role(Children &children, const Marked &marked,
     if (extensions.node_country.has_value()) {
         sp.eidas = SpEidas{.node_country = NodeCountry{.text = extensions.node_country.value()}};
     }
-    expect_all_children_taken(children, marked.where);
+    expect_all_children_taken(children, marked);
     return sp;
 }
 
@@ -318,7 +327,8 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
         expect_all_taken(endpoint);
         expect_no_text(endpoint);
         if (!endpoint.parts.elements.empty()) {
-            throw xml_error("01", "an md:SingleSignOnService has a child element");
+            throw xml_error(endpoint.element, "01",
+                            "an md:SingleSignOnService has a child element");
         }
         idp.single_sign_on_services.items.push_back(service);
     }
@@ -329,7 +339,7 @@ static IdpDescriptor read_idp_role(Children &children, const Marked &marked,
     if (!attributes.empty()) {
         idp.attributes = AttributeDeclarations{.items = attributes};
     }
-    expect_all_children_taken(children, marked.where);
+    expect_all_children_taken(children, marked);
     idp.disco_hints = extensions.disco_hints;
     if (!extensions.scopes.empty()) {
         idp.scopes = Scopes{.items = extensions.scopes};
@@ -349,7 +359,8 @@ SamlForm read_role(xml::Node element, CommonParts &common) {
     std::vector<std::string> protocols =
         split_words(take_necessary(marked, {"protocolSupportEnumeration"}));
     if (protocols != std::vector<std::string>{SAML_PROTOCOL}) {
-        throw xml_error("03", "the role descriptor names a protocol other than SAML 2.0");
+        throw xml_error(marked.element, "03",
+                        "the role descriptor names a protocol other than SAML 2.0");
     }
     // The flags of the role.
     std::optional<bool> authn_requests_signed;
