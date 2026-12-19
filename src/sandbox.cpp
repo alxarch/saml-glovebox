@@ -168,6 +168,26 @@ static const std::vector<int64_t> STORE_SYSTEM_CALLS = {
 #ifdef SYS_renameat2
     SYS_renameat2,
 #endif
+// x86_64 has also the older calls that take a path with no folder. The C library uses
+// them there. aarch64 does not have them.
+#ifdef SYS_mkdir
+    SYS_mkdir,
+#endif
+#ifdef SYS_rename
+    SYS_rename,
+#endif
+#ifdef SYS_unlink
+    SYS_unlink,
+#endif
+#ifdef SYS_rmdir
+    SYS_rmdir,
+#endif
+#ifdef SYS_stat
+    SYS_stat,
+#endif
+#ifdef SYS_lstat
+    SYS_lstat,
+#endif
 };
 
 static bool has_store(Mode mode) {
@@ -385,6 +405,19 @@ static const std::vector<int64_t> START_SYSTEM_CALLS = {
     SYS_newfstatat,
     SYS_readlinkat,
     SYS_mkdirat,
+// The older calls of x86_64 for the same work: see STORE_SYSTEM_CALLS.
+#ifdef SYS_stat
+    SYS_stat,
+#endif
+#ifdef SYS_lstat
+    SYS_lstat,
+#endif
+#ifdef SYS_readlink
+    SYS_readlink,
+#endif
+#ifdef SYS_mkdir
+    SYS_mkdir,
+#endif
     // The restrictions of the requests: restrict_files and restrict_system_calls.
     SYS_prctl,
     SYS_landlock_create_ruleset,
