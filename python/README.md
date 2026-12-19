@@ -10,6 +10,8 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 | --- | --- |
 | `saml_glovebox.client` | `SpClient`, `IdpClient`, `PeersClient`, `FeedClient` and `PublishClient`: one client for each role mode; `ReplayProtectedClient`: login verification that reserves replay entries; one exception class for each error code |
 | `saml_glovebox.models` | The parameters and the results of the methods as pydantic models. A test compares them with `openrpc.json` |
+| `saml_glovebox.files` | The descriptor, the settings file of each mode and the entity file of the store as pydantic models. A test compares them with the JSON schemas |
+| `saml_glovebox.commands` | `CommandLine`: the commands that are not JSON-RPC, for example `check` and `sign-metadata` |
 | `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in the transaction of the caller or in its own |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
 | `saml_glovebox.publication` | The artifact contract, content-addressed paths, atomic JSON/JSONL writes, channel config and publication process pool |
@@ -76,11 +78,12 @@ The Python names are verb-first. The RPC method names do not change.
 ```python
 from saml_glovebox import (
     MetadataUnusable,
+    PostMessage,
     ProcessTransport,
     ReplayProtectedClient,
+    SolicitedRequirement,
     SpClient,
 )
-from saml_glovebox.models import PostMessage, SolicitedRequirement
 from saml_glovebox.postgres import PostgresReplayGuard
 
 client = SpClient(
@@ -130,6 +133,63 @@ for example PostgreSQL `statement_timeout`. `verify_login_response` returns a
 any, and only if the deadline has not passed. The base SDK has no persistence layer of its
 own.
 Use the wrapped `SpClient` for the other methods.
+
+`slots_dir` must belong to the user of the host process, and no other user can have write
+permission: `ProcessTransport` makes the folder with the mode `0700` if it is missing, and
+refuses a symbolic link or a folder that is not safe. A volume that each user can write is
+refused: give a folder in it.
+
+The models are strict and frozen: a value must have the JSON type of its member, and a model
+does not change. Times are text, as saml-glovebox gives them. `datetime.fromisoformat` reads one.
+
+### Asynchronous hosts
+
+The SDK has no separate `async` clients: a call is one process with blocking pipes and locks.
+Run a call in a thread. The threads can share a client and its transport:
+
+```python
+verified = await asyncio.to_thread(
+    replay_protected.verify_login_response, message=message, require=require
+)
+```
+
+If the task is cancelled, the thread continues to the end of the call, with its time limit: the
+response can then be used, and its replay entries reserved. Do not send the same message again.
+
+### Files and commands
+
+`saml_glovebox.files` makes and reads the JSON files, and `CommandLine` examines them with the
+code that uses them. The models have the members and the types of the files, and not the limits
+of the schemas or the rules of the profiles:
+
+```python
+from pathlib import Path
+
+from saml_glovebox import (
+    CommandFailed,
+    CommandLine,
+    MetadataSettings,
+    SpModeSettings,
+    json_text,
+)
+
+settings = SpModeSettings(metadata=MetadataSettings(trust="source", max_age_seconds=3600))
+Path("settings.json").write_text(json_text(settings))
+
+line = CommandLine(["saml-glovebox"])
+try:
+    # The same options as those of `sp jsonrpc`.
+    line.check("sp", ["--settings", "settings.json", *options])
+except CommandFailed as error:
+    print(error.status, error.text)
+```
+
+| Command | Method of `CommandLine` |
+| --- | --- |
+| `MODE check`, `MODE self-test` | `check`, `self_test` |
+| `sp sign-metadata`, `idp sign-metadata` | `sign_metadata` |
+| `version`, `schema NAME` | `get_versions`, `get_schema` |
+| `sql migrations`, `sql schema-version` | `get_sql_migrations`, `get_sql_schema_version` |
 
 ### Replay protection with PostgreSQL
 

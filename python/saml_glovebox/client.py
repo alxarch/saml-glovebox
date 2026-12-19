@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from time import monotonic
-from typing import Any, Generic, Optional, Protocol, TypeVar
+from typing import Any, Generic, Literal, Optional, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -36,6 +36,7 @@ from .models import (
     AuthnRequestDecodeParams,
     AuthnRequestOptions,
     Binding,
+    ConditionCheck,
     DecodedAuthnRequest,
     DescriptorSignParams,
     DescriptorSignResult,
@@ -54,6 +55,7 @@ from .models import (
     LogoutRequestVerifyParams,
     LogoutResponseCreateParams,
     LogoutResponseVerifyParams,
+    MetadataCause,
     MetadataDescribeParams,
     MetadataDescription,
     NameId,
@@ -72,6 +74,7 @@ from .models import (
     VerifiedLogoutRequest,
     VerifiedLogoutResponse,
     VerifiedResponse,
+    problems_of,
 )
 from .transport import NoReply, NoSlot, RpcError, RpcTransport
 
@@ -92,30 +95,11 @@ def _positive_timeout(value: Any, name: str) -> float:
     return float(value)
 
 
-def _problems(error: ValidationError) -> str:
-    """Returns the place and the cause of each problem of `error`, with no input value.
-
-    The text of a `ValidationError` has the values that it refuses. They can be the decrypted
-    content of a message, and a host writes the text of an exception to its log.
-    """
-    texts = []
-    for problem in error.errors(
-        include_url=False, include_context=False, include_input=False
-    ):
-        place = ".".join(str(part) for part in problem["loc"])
-        cause = problem["msg"]
-        if problem["type"] == "union_tag_invalid":
-            # This message has the tag of the input.
-            cause = "the tag is not one of the expected tags"
-        texts.append(f"{place}: {cause}" if place else cause)
-    return "; ".join(texts)
-
-
 def _params(model: type[ParamsModel], /, **values: Any) -> ParamsModel:
     try:
         return model(**values)
     except ValidationError as error:
-        problems = _problems(error)
+        problems = problems_of(error)
     # Not in the `except` block: a traceback also has the text of the exception in
     # `__cause__` or `__context__`.
     raise UsageError(f"{model.__name__}: {problems}")
@@ -226,7 +210,10 @@ class GloveboxRefusal(GloveboxError):
     """An `error` reply of saml-glovebox.
 
     `reason` and `detail` come from `error.data`. They are stable words; `message` is text
-    for a person and can change. `data` is `error.data` as saml-glovebox sent it.
+    for a person and can change. `rule` is the stable ID of the rule of a profile or of the
+    descriptor that caused the error, for example `saml2int-SDP-IDP10`. `data` is `error.data`
+    as saml-glovebox sent it. A newer saml-glovebox can have other words for `cause` and
+    `check` than `MetadataCause` and `ConditionCheck`.
     """
 
     def __init__(
@@ -244,8 +231,9 @@ class GloveboxRefusal(GloveboxError):
         self.message = message
         self.data = data
         fields = data if isinstance(data, dict) else {}
-        self.cause: Optional[str] = _text(fields.get("cause"))
-        self.check: Optional[str] = _text(fields.get("check"))
+        self.rule: Optional[str] = _text(fields.get("rule"))
+        self.cause: MetadataCause | str | None = _text(fields.get("cause"))
+        self.check: ConditionCheck | str | None = _text(fields.get("check"))
         self.entity: Optional[str] = _text(fields.get("entity"))
         self.path: Optional[str] = _text(fields.get("path"))
 
@@ -474,7 +462,7 @@ class RoleClient(Generic[InfoModel]):
             try:
                 typed = model.model_validate(result)
             except ValidationError as e:
-                problems = _problems(e)
+                problems = problems_of(e)
             if typed is None:
                 # Not in the `except` block, as in `_params`.
                 raise UnexpectedResult(method, problems)
@@ -750,7 +738,7 @@ class FeedClient(RoleClient[FeedProcessInfo]):
     def verify_feed(
         self,
         *,
-        version: int,
+        version: Literal[1] = 1,
         url: str,
         input: str,
     ) -> FeedVerifyResult:
@@ -773,7 +761,7 @@ class PublishClient(RoleClient[PublishProcessInfo]):
     def sign_descriptor(
         self,
         *,
-        version: int,
+        version: Literal[1] = 1,
         body_sha256: str,
         verify_key: str,
         descriptor_sha256: str,

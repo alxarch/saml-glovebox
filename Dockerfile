@@ -536,7 +536,8 @@ RUN python -m pip install --no-cache-dir \
 COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY python /project/python
 COPY sql /project/sql
-COPY openrpc.json /project/openrpc.json
+COPY openrpc.json descriptor.schema.json entity.schema.json settings.schema.json /project/
+COPY test/descriptor /project/test/descriptor
 ENV SAML_GLOVEBOX=/usr/bin/saml-glovebox PYTHONPATH=/project/python
 WORKDIR /project/python
 

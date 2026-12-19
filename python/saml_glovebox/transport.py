@@ -9,7 +9,8 @@ At most `slots` processes run at the same time. A slot is a file in `slots_dir` 
 holds with `flock` while its process runs. The lock belongs to the open file, so threads and
 processes (for example the workers of one pod) exclude each other, and the kernel releases
 the lock when its holder stops. All configs that give one directory should give the same
-number of slots. A call has one time limit; it waits for a slot for at most `slot_timeout`
+number of slots. `slots_dir` must belong to the user of the process, and no other user can
+have write permission: who can write there can take each slot or replace its file. A call has one time limit; it waits for a slot for at most `slot_timeout`
 seconds, and within that limit gives the rest to the process. When each slot stays taken,
 the call is not started (`NoSlot`). The slot is held until the reply is parsed and its
 validation callback has returned.
@@ -40,6 +41,7 @@ import os
 import random
 import selectors
 import signal
+import stat
 import subprocess
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -62,6 +64,9 @@ MAX_REPLY_BYTES = 16 * 1024 * 1024
 
 # The size of one read from the pipes of a process.
 READ_CHUNK_BYTES = 64 * 1024
+
+# The number of times that a call tries to open the file of one slot.
+OPEN_SLOT_TRIES = 5
 
 # The log level of each `level` word of a saml-glovebox log line.
 LOG_LEVELS = {
@@ -196,6 +201,60 @@ class NoSlot(NoReply, GloveboxError):
     """
 
 
+def _check_slots(slots: int) -> None:
+    if isinstance(slots, bool) or not isinstance(slots, int) or slots < 1:
+        raise ValueError(f"the number of slots is not a positive integer: {slots}")
+
+
+def _open_slots_dir(slots_dir: str) -> int:
+    """Opens the slot directory and examines the directory that it opened.
+
+    Raises `ValueError` for a symbolic link, a directory of a different user and a
+    directory where a different user can write. Another failure is an `OSError`.
+    """
+    try:
+        fd = os.open(
+            slots_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        )
+    except OSError as error:
+        if error.errno not in (errno.ELOOP, errno.ENOTDIR):
+            raise
+        raise ValueError(
+            f"the slot directory is a symbolic link or not a directory: {slots_dir}"
+        ) from error
+    try:
+        status = os.fstat(fd)
+        if status.st_uid != os.geteuid():
+            raise ValueError(
+                f"the slot directory belongs to a different user: {slots_dir}"
+            )
+        if status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            raise ValueError(
+                f"a different user can write in the slot directory: {slots_dir}"
+            )
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _open_slot(slots_dir: str, index: int) -> int:
+    """Opens the file of the slot `index`, and makes it if it is missing."""
+    flags = os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory = _open_slots_dir(slots_dir)
+    try:
+        for _ in range(OPEN_SLOT_TRIES - 1):
+            try:
+                return os.open(str(index), flags, 0o600, dir_fd=directory)
+            except FileNotFoundError:
+                # On macOS, if a different thread or process makes the file at the same time.
+                # The file then exists. A directory that was removed gives this error again.
+                pass
+        return os.open(str(index), flags, 0o600, dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
 @contextmanager
 def acquire_slot(
     slots_dir: str,
@@ -208,16 +267,17 @@ def acquire_slot(
 
     It tries each slot in a random order, and waits a random time up to `sleep_seconds`
     between the rounds. After `retries` rounds more it raises `NoSlot`. If `timeout` is
-    given, it bounds the whole wait in seconds instead of the number of rounds.
+    given, it bounds the whole wait in seconds instead of the number of rounds. It raises
+    `ValueError` for a directory that is not safe (`_open_slots_dir`).
     """
+    _check_slots(slots)
     if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
         raise ValueError(f"the slot time limit is not a positive number: {timeout}")
     deadline = None if timeout is None else time.monotonic() + timeout
     attempt = 0
     while True:
         for index in random.sample(range(slots), slots):
-            path = os.path.join(slots_dir, str(index))
-            fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
+            fd = _open_slot(slots_dir, index)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as error:
@@ -249,7 +309,9 @@ def acquire_slot(
 class ProcessTransport:
     """Starts one saml-glovebox process for each call, with at most `slots` at the same time.
 
-    It implements `RpcTransport`. The constructor makes `slots_dir` and starts no process.
+    It implements `RpcTransport`. The constructor makes `slots_dir` and starts no process. It
+    raises `ValueError` if `slots` is not a positive integer, and if `slots_dir` is a symbolic
+    link, belongs to a different user, or lets a different user write.
     `slot_timeout` caps the wait for a slot within the `call` time limit. A process starts
     in its own session, so a wrapper and its descendants are stopped with it.
 
@@ -271,6 +333,7 @@ class ProcessTransport:
             raise ValueError(
                 f"the slot time limit is not a positive number: {slot_timeout}"
             )
+        _check_slots(slots)
         self.command = list(command)
         self.slots_dir = slots_dir
         self.slots = slots
@@ -279,6 +342,7 @@ class ProcessTransport:
         self.slot_timeout = slot_timeout
         self._ids = itertools.count(1)
         os.makedirs(slots_dir, mode=0o700, exist_ok=True)
+        os.close(_open_slots_dir(slots_dir))
 
     def call(
         self,

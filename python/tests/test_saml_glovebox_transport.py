@@ -6,12 +6,15 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
 import saml_glovebox.transport as transport_module
+from saml_glovebox.client import SpClient
+from saml_glovebox.errors import UsageError
 from saml_glovebox.transport import (
     MAX_LOG_LINES,
     NoReply,
@@ -360,6 +363,77 @@ def test_each_slot_is_held_once(tmp_path):
     with acquire_slot(str(tmp_path), 2, retries=0):
         with acquire_slot(str(tmp_path), 2, retries=0):
             pass
+
+
+@pytest.mark.parametrize("slots", [0, -1, True, 1.5, "4"])
+def test_the_number_of_slots_must_be_a_positive_integer(tmp_path, slots):
+    with pytest.raises(ValueError):
+        ProcessTransport(["saml-glovebox"], str(tmp_path / "slots"), slots=slots)
+    with pytest.raises(ValueError):
+        with acquire_slot(str(tmp_path), slots):
+            pass
+
+
+def refuses_slots_dir(path):
+    """Checks that a new transport and the next call of an old one refuse `path`."""
+    with pytest.raises(ValueError):
+        ProcessTransport(["saml-glovebox"], str(path))
+    with pytest.raises(ValueError):
+        with acquire_slot(str(path), 1):
+            pass
+    return True
+
+
+def test_a_slot_directory_that_is_a_symbolic_link_is_refused(tmp_path):
+    (tmp_path / "real").mkdir(mode=0o700)
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    assert refuses_slots_dir(tmp_path / "link")
+    assert os.listdir(tmp_path / "real") == []
+
+
+@pytest.mark.parametrize("mode", [0o770, 0o702, 0o1777])
+def test_a_slot_directory_where_others_can_write_is_refused(tmp_path, mode):
+    (tmp_path / "slots").mkdir()
+    (tmp_path / "slots").chmod(mode)
+    assert refuses_slots_dir(tmp_path / "slots")
+
+
+def test_a_slot_directory_of_a_different_user_is_refused(tmp_path, monkeypatch):
+    user = os.geteuid()
+    monkeypatch.setattr(os, "geteuid", lambda: user + 1)
+    assert refuses_slots_dir(tmp_path)
+
+
+def test_a_slot_file_that_is_a_symbolic_link_is_not_opened(tmp_path):
+    (tmp_path / "slots").mkdir(mode=0o700)
+    (tmp_path / "slots" / "0").symlink_to(tmp_path / "target")
+    with pytest.raises(OSError):
+        with acquire_slot(str(tmp_path / "slots"), 1):
+            pass
+    assert not (tmp_path / "target").exists()
+
+
+def test_threads_can_make_the_same_slot_file(tmp_path):
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        for number in range(200):
+            slots_dir = tmp_path / str(number)
+            slots_dir.mkdir(mode=0o700)
+            barrier = threading.Barrier(8)
+
+            def open_slot():
+                barrier.wait()
+                os.close(transport_module._open_slot(str(slots_dir), 0))
+
+            for future in [pool.submit(open_slot) for _ in range(8)]:
+                future.result()
+
+
+def test_a_call_refuses_a_slot_directory_that_changed(tmp_path):
+    standin = Standin(tmp_path)
+    os.chmod(standin.slots_dir, 0o777)
+    with pytest.raises(UsageError):
+        SpClient(standin.transport).get_process_info()
+    assert standin.starts() == []
 
 
 def test_a_call_with_no_free_slot_is_not_started(tmp_path):
