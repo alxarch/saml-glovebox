@@ -6,3 +6,6 @@ __pycache__/
 build/
 dist/
 compile_commands.json
+
+# Local files and worktrees of Claude Code
+.claude/

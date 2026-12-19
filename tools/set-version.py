@@ -19,6 +19,7 @@ This script never creates a tag or a release.
 """
 
 import argparse
+import datetime
 import json
 import pathlib
 import re
@@ -107,8 +108,24 @@ def read_sdk_version():
 
 
 def changelog_has_version(path, version):
+    """True if the changelog has a section for the version, dated or not."""
     text = path.read_text()
-    return re.search(rf"(?m)^## {re.escape(version)}$", text) is not None
+    return re.search(rf"(?m)^## {re.escape(version)}(?: \(.*\))?$", text) is not None
+
+
+def changelog_has_release(path, version):
+    """True if the section of the version has its release date: `## 0.2.0 (2026-01-31)`."""
+    heading = re.search(
+        rf"(?m)^## {re.escape(version)} \((\d{{4}}-\d{{2}}-\d{{2}})\)$",
+        path.read_text(),
+    )
+    if heading is None:
+        return False
+    try:
+        datetime.date.fromisoformat(heading.group(1))
+    except ValueError:
+        return False
+    return True
 
 
 BINARY_TRANSFORMS = [(OPENRPC, replace_openrpc_versions)]
@@ -132,8 +149,10 @@ def check_files(transforms, changelog, version, extra_problems=()):
         original = path.read_text()
         if transform(original, version) != original:
             problems.append(str(path.relative_to(ROOT)))
-    if not changelog_has_version(changelog, version):
-        problems.append(f"{changelog.relative_to(ROOT)} (missing '## {version}')")
+    if not changelog_has_release(changelog, version):
+        problems.append(
+            f"{changelog.relative_to(ROOT)} (missing '## {version} (YYYY-MM-DD)')"
+        )
     if problems:
         print("version is not consistent:", file=sys.stderr)
         for problem in problems:
@@ -152,7 +171,8 @@ def set_component(component, version):
             update_file(path, transform, version)
         if not changelog_has_version(CHANGELOG, version):
             print(
-                f"note: add a '## {version}' section to CHANGELOG.md", file=sys.stderr
+                f"note: add a '## {version} (unreleased)' section to CHANGELOG.md",
+                file=sys.stderr,
             )
         return
 
@@ -160,7 +180,7 @@ def set_component(component, version):
         update_file(path, transform, version)
     if not changelog_has_version(SDK_CHANGELOG, version):
         print(
-            f"note: add a '## {version}' section to python/CHANGELOG.md",
+            f"note: add a '## {version} (unreleased)' section to python/CHANGELOG.md",
             file=sys.stderr,
         )
 

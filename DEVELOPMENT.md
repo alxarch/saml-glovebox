@@ -251,6 +251,27 @@ make compile-commands
 
 Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 
+## Logo
+
+The text of `logo.svg` and `logo-dark.svg` is outlines, so the files need no font. The
+outlines are the ones of DIN Condensed Bold, a font of macOS (copyright Heidelberger
+Druckmaschinen AG). The font is not in this repository and is not under its license: to
+change the text, use a machine that has the font, or draw all of the text again with another
+one.
+
+## Settings of the repository
+
+These settings are not in a file. GitHub does not have the first two for a private
+repository of this plan, so a person sets them immediately after the repository becomes
+public:
+
+- Private vulnerability reporting (Settings, Advanced Security): the link of
+  [SECURITY.md](SECURITY.md) needs it.
+- A ruleset for `main` (Settings, Rules): it refuses a deletion and a force push, and needs a
+  pull request for a change. It must not need a status check, because no workflow runs for a
+  pull request.
+- "Automatically delete head branches" (Settings, General): on.
+
 ## CI and releases
 
 | Workflow, job | When | What |
@@ -296,7 +317,9 @@ Each executable release is made by hand:
    RELEASE_BUMP=minor`. The underlying `tools/set-version.py binary` also accepts `0.2.0`,
    `--bump major`, `--bump minor` and `--bump patch`. It updates `VERSION` and the examples
    in `openrpc.json`. It does not change the Python package or create a tag or a release.
-2. Add the `## 0.2.0` section to `CHANGELOG.md`.
+2. Add the section of the version to `CHANGELOG.md`. Its heading is `## 0.2.0 (unreleased)`
+   until the release, and has the date of the release then: `## 0.2.0 (2026-01-31)`. The
+   check of the workflow refuses a heading without a date.
 3. Check each library version against the current advisories, and update
    [docs/assurance/dependencies.md](docs/assurance/dependencies.md), which says how.
 4. Merge the release preparation to `main`.
@@ -326,7 +349,8 @@ executable release.
 1. Run `make sdk-version RELEASE_VERSION=0.2.0`, or `make sdk-version RELEASE_BUMP=minor`.
    The underlying `tools/set-version.py sdk` updates `python/pyproject.toml` and
    `python/uv.lock`. It does not change `VERSION`, `openrpc.json` or create a tag or a release.
-2. Add the matching `## 0.2.0` section to `python/CHANGELOG.md`.
+2. Add the matching section to `python/CHANGELOG.md`, with the date of the release in its
+   heading: `## 0.2.0 (2026-01-31)`.
 3. Test and package the SDK from `python/`: `uv run --locked pytest` and `uv build`.
 
 The shared compatibility boundary is the JSON-RPC `interface` reported by `process.describe`.
