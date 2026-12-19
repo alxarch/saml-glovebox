@@ -16,7 +16,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Time limit of the caller, the process does not stop itself, an idle process has no timer | `test_time_limit.py`; `python/tests/test_saml_glovebox_transport.py`, `test_timeout_kills_the_process` |
 | Closed stdout and stdin read error give status 1; a blocked stdout write waits for the caller to stop the process | `test_protocol.py`, `IoFaultTest`; `test_time_limit.py`, `test_blocked_stdout_waits_for_the_caller` |
 | `process.max_requests` and the stop after the last response | `test_max_requests.py` |
-| `process.sandbox`: the system call filter and the Landlock file restriction, their rules for each kind of mode, the report in `process.describe` | `src/testing/sandbox_tests.cpp`; `test_sandbox.py` |
+| `process.sandbox`: the two system call filters and the two Landlock file restrictions (of the start and of the requests), their rules for each kind of mode, the report in `process.describe` | `src/testing/sandbox_tests.cpp`; `test_sandbox.py` |
 | An exception that is not a `Refusal` stops with status 133 | `test_protocol.py`, `UnexpectedExceptionTest` |
 | Descriptor, role, endpoints, settings file, `process.describe` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
 | Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py`; `test_metadata_self.py`; `src/testing/mode_tests.cpp` |

@@ -177,7 +177,11 @@ static int32_t run_mode(Mode mode, const Settings &settings, ModeAction action) 
         restrict_system_calls_of_start(mode);
     }
     start_libraries();
-    start_process(settings, mode);
+    if (settings.sandbox) {
+        start_process_with_file_restriction(settings, mode);
+    } else {
+        start_process(settings, mode);
+    }
     switch (action) {
     case ModeAction::SERVE:
         return serve(mode);

@@ -101,7 +101,8 @@ files, and again with a smaller list before the first request
 (`process.sandbox`, default `true`; `SPECIFICATION.md`, section 4.7). It has no
 socket call, cannot start a process or a program, and in the `sp`, `idp` and `peers`
 modes writes only to stdout and stderr. Where the kernel has Landlock, the process
-can also open only the files beneath its metadata directory, its input folder and
+can open only the files that its settings name before it reads a private key, and
+after the start only the files beneath its metadata directory, its input folder and
 its store. `process.describe` reports the two in `sandbox.system_calls` and
 `sandbox.files`.
 

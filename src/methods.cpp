@@ -60,7 +60,8 @@ ProcessInfo process_info() {
         .mode = std::string(mode_text(state.mode)),
     };
     info.sandbox_system_calls = system_calls_restricted();
-    info.sandbox_files = files_restricted();
+    // The two file restrictions: of the start and of the requests.
+    info.sandbox_files = files_restricted_at_start() && files_restricted();
     for (const Library &library : library_versions()) {
         LibraryInfo entry = {
             .name = library.name,

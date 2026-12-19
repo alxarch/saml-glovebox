@@ -384,21 +384,43 @@ The process does not read `/proc`.
 
 ### 4.7 Restriction of files and system calls
 
-A process of a mode puts three restrictions on itself, in this sequence:
+A process of a mode puts four restrictions on itself, in this sequence:
 
 1. A seccomp filter of the start. It goes on after the process has read its settings, and
    before it starts the libraries and reads the descriptor and the key files. The code
    that reads key material runs with this filter.
-2. A Landlock restriction of its files, where the kernel has Landlock. It goes on after
-   the start and before the process reads the first request. The start is over at that
-   point: the process has read the descriptor and the keys, and it has opened its folders.
-3. A seccomp filter of the requests, directly after the file restriction. It has a
+2. A Landlock restriction of the files of the start, where the kernel has Landlock. It
+   goes on before the process reads a private key. The process can then open only the
+   files and the folders that its settings name.
+3. A Landlock restriction of the files of the requests. It goes on after the start and
+   before the process reads the first request. The start is over at that point: the
+   process has read the descriptor and the keys, and it has opened its folders.
+4. A seccomp filter of the requests, directly after the file restriction. It has a
    smaller list of system calls.
 
 The restrictions stay to the end of the process, and no code can remove them. The two
-filters apply together. The setting `process.sandbox` is `true` by default.
+filters apply together, and the two file restrictions apply together: the second one can
+only remove access. The setting `process.sandbox` is `true` by default.
 
-With the file restriction (Landlock):
+With the file restriction of the start (Landlock):
+
+- The modes `sp` and `idp` can read the active key directory, the retired key directory,
+  the metadata directory and the files of `metadata.trust_certificate`. The restriction
+  goes on after the descriptor is read and before the keys are read. A descriptor can name
+  a certificate file at each path, so the process reads the descriptor and these files
+  first. They have no private key.
+- The mode `peers` can read the metadata directory and the files of
+  `metadata.trust_certificate`.
+- The mode `feed` can read its input folder and the certificate files of its sources,
+  and can read and write its store.
+- The mode `publish` can read the publisher key and the publisher certificate, and can
+  read and write its store.
+- The default metadata directory is made before the restriction.
+- A path that does not exist gets no rule. The start then fails at that path with the
+  error of the path, as with no restriction.
+- The commands `check` and `self-test` of a mode run with this restriction only.
+
+With the file restriction of the requests (Landlock):
 
 - The modes `sp`, `idp` and `peers` can open only files beneath the metadata directory,
   and only for reading.
@@ -460,7 +482,8 @@ The limits of the filter:
 A process does not start if the kernel refuses the filter: the start fails with status 1
 and names the setting. `process.sandbox=false` starts the process with no filter and no
 file restriction. Use it only where seccomp is not available. `process.describe` reports
-the state in `sandbox.system_calls` and `sandbox.files`. A caller that needs the file
+the state in `sandbox.system_calls` and `sandbox.files`. `sandbox.files` is `true` only
+if the two file restrictions are on the process. A caller that needs the file
 restriction reads `sandbox.files` and stops a process that reports `false`.
 
 The commands that are not a mode process (`check`, `self-test`, `help`, `schema`, `sql`,

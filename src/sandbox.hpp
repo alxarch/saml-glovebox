@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "mode.hpp"
@@ -38,6 +39,28 @@ void restrict_system_calls(Mode mode);
 // True after restrict_system_calls: the filter is on the process.
 bool system_calls_restricted();
 
+// The files and folders that the start of the process reads and writes.
+struct SandboxPaths {
+    // Files that the start reads, and folders where it reads files.
+    std::vector<std::string> read;
+    // Folders where the process also makes, writes, renames and removes files.
+    std::vector<std::string> write;
+};
+
+// Restricts the files of the process to `paths` and the files beneath them, with
+// Landlock: the first of two restrictions. The process calls it one time, before it reads
+// a private key. restrict_files later adds the smaller restriction of the requests: a
+// restriction cannot be removed, and the two apply together.
+//
+// A path that cannot be opened gets no rule: the start then finds the error itself, when
+// it reads the path.
+//
+// Returns false, with no restriction, as restrict_files.
+bool restrict_files_of_start(const SandboxPaths &paths);
+
+// True after restrict_files_of_start returned true.
+bool files_restricted_at_start();
+
 // The open folders that the process can use after restrict_files. -1 is no folder.
 struct SandboxFolders {
     // Folders where the process reads files.
@@ -48,7 +71,8 @@ struct SandboxFolders {
 
 // Restricts the files of the process to the files beneath `folders`, with Landlock. A
 // different file cannot be opened, made, renamed or removed: the call gives EACCES. The
-// process calls it one time, before restrict_system_calls.
+// process calls it one time, after restrict_files_of_start and the start, and before
+// restrict_system_calls.
 //
 // The restriction is on the thread that calls it and on each thread that this thread
 // starts later.
@@ -58,5 +82,6 @@ struct SandboxFolders {
 // not sufficient for `folders.write`.
 bool restrict_files(const SandboxFolders &folders);
 
-// True after restrict_files returned true.
+// True after restrict_files returned true. process.describe reports the file restriction
+// only if files_restricted_at_start is also true.
 bool files_restricted();

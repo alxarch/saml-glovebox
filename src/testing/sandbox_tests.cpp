@@ -375,3 +375,120 @@ TEST_CASE("system call filter of the start") {
         CHECK_EQ(end.status, 0);
     }
 }
+
+// Runs `work` in a child process after restrict_files_of_start with `paths`, and after
+// restrict_files with `folders` if `then_requests` is true. The child exits with the
+// status 0 if `work` returns true, with 1 if not, and with 4 if the kernel has no
+// Landlock.
+static int32_t after_start_file_restriction(const SandboxPaths &paths, bool then_requests,
+                                            const SandboxFolders &folders,
+                                            const std::function<bool()> &work) {
+    const pid_t child = fork();
+    if (child < 0) {
+        throw std::runtime_error("cannot fork for the sandbox test");
+    }
+    if (child == 0) {
+        if (!restrict_files_of_start(paths)) {
+            _exit(4);
+        }
+        if (then_requests && !restrict_files(folders)) {
+            _exit(5);
+        }
+        _exit(work() ? 0 : 1);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
+
+TEST_CASE("file restriction of the start") {
+    for (const char *name : {"sandbox-start-keys", "sandbox-start-metadata", "sandbox-start-files",
+                             "sandbox-start-store", "sandbox-start-other"}) {
+        REQUIRE(mkdir(name, 0700) == 0);
+    }
+    for (const char *name :
+         {"sandbox-start-keys/key", "sandbox-start-metadata/peer", "sandbox-start-files/named",
+          "sandbox-start-files/beside", "sandbox-start-other/file"}) {
+        const int made = open(name, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+        REQUIRE(made >= 0);
+        close(made);
+    }
+    const int metadata = open("sandbox-start-metadata", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const int other = open("sandbox-start-other", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    REQUIRE(metadata >= 0);
+    REQUIRE(other >= 0);
+    // The start: a key folder, the metadata folder, one named file, a path that does not
+    // exist, and the store.
+    const SandboxPaths paths = {
+        .read = {"sandbox-start-keys", "sandbox-start-metadata", "sandbox-start-files/named",
+                 "sandbox-start-absent"},
+        .write = {"sandbox-start-store"},
+    };
+    // The requests: the metadata folder, and a folder that the start did not have.
+    const SandboxFolders folders = {.read = {metadata, other}, .write = {}};
+
+    struct Case {
+        std::string name;
+        bool then_requests = false;
+        std::function<bool()> work;
+    };
+    const std::vector<Case> cases = {
+        {"reads a file of a key folder by its path", false,
+         [] { return opens(AT_FDCWD, "sandbox-start-keys/key", O_RDONLY); }},
+        {"lists a key folder", false,
+         [] { return opens(AT_FDCWD, "sandbox-start-keys", O_RDONLY | O_DIRECTORY); }},
+        {"reads a named file", false,
+         [] { return opens(AT_FDCWD, "sandbox-start-files/named", O_RDONLY); }},
+        {"does not read the file beside a named file", false,
+         [] {
+             return !opens(AT_FDCWD, "sandbox-start-files/beside", O_RDONLY) && errno == EACCES;
+         }},
+        {"does not write a named file", false,
+         [] { return !opens(AT_FDCWD, "sandbox-start-files/named", O_WRONLY) && errno == EACCES; }},
+        {"does not read a file of a different folder", false,
+         [] { return !opens(AT_FDCWD, "sandbox-start-other/file", O_RDONLY) && errno == EACCES; }},
+        {"does not read a file of the system", false,
+         [] { return !opens(AT_FDCWD, "/etc/passwd", O_RDONLY) && errno == EACCES; }},
+        {"does not make a folder outside the store", false,
+         [] { return mkdir("sandbox-start-new", 0700) != 0 && errno == EACCES; }},
+        {"makes a file in the store", false,
+         [] { return opens(AT_FDCWD, "sandbox-start-store/new", O_WRONLY | O_CREAT | O_EXCL); }},
+        {"reads the metadata folder after the restriction of the requests", true,
+         [=] { return opens(metadata, "peer", O_RDONLY); }},
+        {"does not read a key file after the restriction of the requests", true,
+         [] { return !opens(AT_FDCWD, "sandbox-start-keys/key", O_RDONLY) && errno == EACCES; }},
+        {"does not read a named file after the restriction of the requests", true,
+         [] { return !opens(AT_FDCWD, "sandbox-start-files/named", O_RDONLY) && errno == EACCES; }},
+        {"does not write the store after a restriction of the requests with no store", true,
+         [] {
+             return !opens(AT_FDCWD, "sandbox-start-store/later", O_WRONLY | O_CREAT) &&
+                    errno == EACCES;
+         }},
+        // The second restriction cannot give what the first one refused.
+        {"does not read a folder that only the restriction of the requests has", true,
+         [=] { return !opens(other, "file", O_RDONLY) && errno == EACCES; }},
+    };
+    bool has_landlock = true;
+    for (const Case &item : cases) {
+        CAPTURE(item.name);
+        const int32_t status =
+            after_start_file_restriction(paths, item.then_requests, folders, item.work);
+        if (status == 4) {
+            has_landlock = false;
+            break;
+        }
+        CHECK_EQ(status, 0);
+    }
+    MESSAGE("Landlock of the kernel, two restrictions: "
+            << std::string(has_landlock ? "on" : "not available"));
+
+    close(metadata);
+    close(other);
+    CHECK_FALSE(files_restricted());
+    for (const char *name : {"sandbox-start-keys", "sandbox-start-metadata", "sandbox-start-files",
+                             "sandbox-start-store", "sandbox-start-other"}) {
+        std::filesystem::remove_all(name);
+    }
+}

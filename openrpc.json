@@ -6353,7 +6353,7 @@
           },
           "files": {
             "type": "boolean",
-            "description": "True if a Landlock restriction is on the process: it can open only files beneath its metadata directory (`sp`, `idp`, `peers`), its input folder and its store (`feed`), or its store (`publish`), and it can write only beneath the store. False on a kernel with no Landlock: the process then starts with no file restriction."
+            "description": "True if the two Landlock restrictions are on the process. The first one goes on before the process reads a private key: it can open only the files that its settings name. With the second one, before the first request, it can open only files beneath its metadata directory (`sp`, `idp`, `peers`), its input folder and its store (`feed`), or its store (`publish`), and it can write only beneath the store. False on a kernel with no Landlock: the process then starts with no file restriction."
           }
         }
       },

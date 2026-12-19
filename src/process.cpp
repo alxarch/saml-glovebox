@@ -20,6 +20,7 @@
 #include "metadata_dir.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
+#include "sandbox.hpp"
 #include "times.hpp"
 #include "verify.hpp"
 #include "xml/xml.hpp"
@@ -144,10 +145,34 @@ static void expect_profiles_in_conforms_to(const profiles::Selection &selection,
     }
 }
 
+// The path of the metadata folder of the peers. Makes the default folder if the settings
+// name none. This is before the file restriction of the start, which permits no new
+// folder outside the store.
+static void prepare_peer_metadata() {
+    state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
+}
+
+// The file restriction of the start, if the caller asked for it. `read` and `write` are
+// the files and the folders that the rest of the start of the mode uses. The process goes
+// on with no restriction on a kernel with no Landlock.
+static void restrict_start_files(bool restrict, std::vector<std::string> read,
+                                 std::vector<std::string> write) {
+    if (!restrict) {
+        return;
+    }
+    (void)restrict_files_of_start({.read = std::move(read), .write = std::move(write)});
+}
+
+// The metadata folder and the files of its trust certificates.
+static std::vector<std::string> peer_metadata_paths() {
+    std::vector<std::string> paths = state.settings.metadata_trust_certificates;
+    paths.push_back(state.metadata_dir.string());
+    return paths;
+}
+
 // The metadata folder of the peers and its trust certificates: the start of sp, idp and
 // peers.
 static void start_peer_metadata() {
-    state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
     state.metadata_directory = open_metadata_dir(state.metadata_dir);
     state.metadata_trust =
         load_certificate_files(paths_of(state.settings.metadata_trust_certificates));
@@ -198,8 +223,16 @@ static void read_local_descriptor() {
 }
 
 // The start of a mode with a local entity: sp and idp.
-static void start_entity(Mode mode) {
+static void start_entity(Mode mode, bool restrict) {
     read_local_descriptor();
+    prepare_peer_metadata();
+    // From here the start reads the private keys.
+    std::vector<std::string> read = peer_metadata_paths();
+    read.push_back(state.settings.active_keys);
+    if (!state.settings.retired_keys.empty()) {
+        read.push_back(state.settings.retired_keys);
+    }
+    restrict_start_files(restrict, read, {});
     if (mode == Mode::SP && state.entity.role != Role::SP) {
         throw StartError{"the sp mode needs a descriptor with the role sp"};
     }
@@ -251,7 +284,15 @@ static void start_entity(Mode mode) {
 
 // The start of the feed mode: the certificates of each feed source, the input folder and the
 // store.
-static void start_feed() {
+static void start_feed(bool restrict) {
+    std::vector<std::string> read = {state.settings.feed_input_dir};
+    for (const auto &[url, source] : state.settings.feed_sources) {
+        (void)url;
+        for (const std::string &certificate : source.certificates) {
+            read.push_back(certificate);
+        }
+    }
+    restrict_start_files(restrict, read, {state.settings.store_dir});
     state.feed_sources.clear();
     for (const auto &[url, source] : state.settings.feed_sources) {
         PublicationTrust trust = {
@@ -280,7 +321,10 @@ static void start_feed() {
 }
 
 // The start of the publish mode: the publisher key and certificate, and the store.
-static void start_publish() {
+static void start_publish(bool restrict) {
+    restrict_start_files(restrict,
+                         {state.settings.publisher_key, state.settings.publisher_certificate},
+                         {state.settings.store_dir});
     std::vector<PrivateKey> keys = load_private_keys({state.settings.publisher_key});
     std::vector<Certificate> certificates =
         load_certificate_files({state.settings.publisher_certificate});
@@ -294,24 +338,34 @@ static void start_publish() {
     state.store_directory = open_start_store(state.store_dir);
 }
 
-void start_process(const Settings &settings, Mode mode) {
+static void start(const Settings &settings, Mode mode, bool restrict) {
     state.mode = mode;
     state.settings = settings;
     switch (mode) {
     case Mode::PEERS:
+        prepare_peer_metadata();
+        restrict_start_files(restrict, peer_metadata_paths(), {});
         start_peer_metadata();
         return;
     case Mode::FEED:
-        start_feed();
+        start_feed(restrict);
         return;
     case Mode::PUBLISH:
-        start_publish();
+        start_publish(restrict);
         return;
     case Mode::SP:
     case Mode::IDP:
-        start_entity(mode);
+        start_entity(mode, restrict);
         return;
     }
+}
+
+void start_process(const Settings &settings, Mode mode) {
+    start(settings, mode, false);
+}
+
+void start_process_with_file_restriction(const Settings &settings, Mode mode) {
+    start(settings, mode, true);
 }
 
 FeedContext make_feed_context() {
