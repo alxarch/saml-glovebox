@@ -24,7 +24,7 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
     expect_all_taken(marked);
     expect_no_text(marked);
     if (marked.parts.elements.empty()) {
-        throw xml_error("01", "md:Extensions of the entity has no child element");
+        throw xml_error(marked.element, "01", "md:Extensions of the entity has no child element");
     }
     size_t count = 0;
     bool registration = false;
@@ -47,8 +47,9 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             std::vector<LocalizedUrl> policies;
             for (xml::Node policy : info.parts.elements) {
                 if (policy.name() != xml::MDRPI.RegistrationPolicy) {
-                    throw xml_error("01", "the element " + info.where + " has the element " +
-                                              xml::clark_name(policy.name()));
+                    throw xml_error(info.element, "01",
+                                    "the element " + info.where + " has the element " +
+                                        xml::clark_name(policy.name()));
                 }
                 policies.push_back(localized_url(policy));
             }
@@ -60,7 +61,7 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             std::string text(trim(plain_text_element(child)));
             sp_type = sp_type_from_text(text);
             if (!sp_type.has_value()) {
-                throw xml_error("16", "eidas:SPType is not public or private");
+                throw xml_error(child, "16", "eidas:SPType is not public or private");
             }
         } else if (name == xml::MDATTR.EntityAttributes && !entity_attributes) {
             entity_attributes = true;
@@ -70,12 +71,14 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             // The model has the attributes and not the empty container: an empty
             // mdattr:EntityAttributes would be dropped by the write, which rule 1 forbids.
             if (attributes.parts.elements.empty()) {
-                throw xml_error("01", "mdattr:EntityAttributes has no child element");
+                throw xml_error(attributes.element, "01",
+                                "mdattr:EntityAttributes has no child element");
             }
             for (xml::Node item : attributes.parts.elements) {
                 if (item.name() != xml::SAML.Attribute) {
-                    throw xml_error("01", "the element " + attributes.where + " has the element " +
-                                              xml::clark_name(item.name()));
+                    throw xml_error(attributes.element, "01",
+                                    "the element " + attributes.where + " has the element " +
+                                        xml::clark_name(item.name()));
                 }
                 common.entity_attributes.push_back(read_attribute(item));
             }
@@ -85,15 +88,17 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             if (name == xml::ALG.DigestMethod) {
                 std::optional<DigestMethod> digest = digest_method_from_uri(uri);
                 if (!digest.has_value()) {
-                    throw xml_error("01", "alg:DigestMethod has an algorithm that the "
-                                          "descriptor does not have");
+                    throw xml_error(method.element, "01",
+                                    "alg:DigestMethod has an algorithm that the "
+                                    "descriptor does not have");
                 }
                 common.digest_methods.push_back(digest.value());
             } else {
                 std::optional<SignatureMethod> signature = signature_method_from_uri(uri);
                 if (!signature.has_value()) {
-                    throw xml_error("01", "alg:SigningMethod has an algorithm that the "
-                                          "descriptor does not have");
+                    throw xml_error(method.element, "01",
+                                    "alg:SigningMethod has an algorithm that the "
+                                    "descriptor does not have");
                 }
                 SigningMethodSupport entry = {.method = signature.value()};
                 std::optional<int64_t> minimum = take_optional_number(method, {"MinKeySize"});
@@ -109,12 +114,13 @@ static void read_entity_extensions(xml::Node element, CommonParts &common,
             expect_all_taken(method);
             expect_no_text(method);
             if (!method.parts.elements.empty()) {
-                throw xml_error("01", "an element of algorithm support has a child element");
+                throw xml_error(method.element, "01",
+                                "an element of algorithm support has a child element");
             }
         } else if (is_reserved_namespace(name.namespace_uri)) {
-            throw xml_error("10", "the element " + marked.where +
-                                      " of the entity has the element " + where +
-                                      ", which the descriptor has no type for at that place");
+            throw xml_error(marked.element, "10",
+                            "the element " + marked.where + " of the entity has the element " +
+                                where + ", which the descriptor has no type for at that place");
         } else {
             common.entity_extensions.push_back(read_extension_element_1(child, count));
         }
@@ -136,7 +142,7 @@ static Organization read_organization(xml::Node element) {
     while (next_is(children, xml::MD.OrganizationURL)) {
         organization.urls.items.push_back(localized_url(take_child(children)));
     }
-    expect_all_children_taken(children, marked.where);
+    expect_all_children_taken(children, marked);
     return organization;
 }
 
@@ -145,7 +151,7 @@ static Contact read_contact(xml::Node element) {
     std::string type = take_collapsed(marked, {"contactType"});
     std::optional<ContactType> contact_type = contact_type_from_text(type);
     if (!contact_type.has_value()) {
-        throw xml_error("01", "an md:ContactPerson has the contactType " + type);
+        throw xml_error(marked.element, "01", "an md:ContactPerson has the contactType " + type);
     }
     expect_all_taken(marked);
     expect_no_text(marked);
@@ -174,7 +180,7 @@ static Contact read_contact(xml::Node element) {
     if (!telephone_numbers.items.empty()) {
         contact.telephone_numbers = telephone_numbers;
     }
-    expect_all_children_taken(children, marked.where);
+    expect_all_children_taken(children, marked);
     return contact;
 }
 
@@ -291,9 +297,8 @@ static IdpDescriptor with_common_parts(IdpDescriptor idp, const CommonParts &com
 }
 
 ReadDescriptor read_descriptor(xml::Node root, const std::vector<profiles::Profile> &conforms_to) {
-    XmlPath root_path(root);
     if (root.name() != xml::MD.EntityDescriptor) {
-        throw xml_error("02", "the root is not md:EntityDescriptor");
+        throw xml_error(root, "02", "the root is not md:EntityDescriptor");
     }
     Marked marked = marked_parts(root);
     ReadDescriptor result;
@@ -321,12 +326,14 @@ ReadDescriptor read_descriptor(xml::Node root, const std::vector<profiles::Profi
         children.next = children.next + 1;
     }
     if (children.next - first_role != 1) {
-        throw xml_error("03", "the entity descriptor does not have exactly one role descriptor");
+        throw xml_error(marked.element, "03",
+                        "the entity descriptor does not have exactly one role descriptor");
     }
     xml::Node role = children.elements[first_role];
     if (role.name() != xml::MD.SPSSODescriptor && role.name() != xml::MD.IDPSSODescriptor) {
-        throw xml_error("03", "the role descriptor is not md:SPSSODescriptor or "
-                              "md:IDPSSODescriptor");
+        throw xml_error(marked.element, "03",
+                        "the role descriptor is not md:SPSSODescriptor or "
+                        "md:IDPSSODescriptor");
     }
     SamlForm form = read_role(role, common);
     if (next_is(children, xml::MD.Organization)) {
@@ -335,7 +342,7 @@ ReadDescriptor read_descriptor(xml::Node root, const std::vector<profiles::Profi
     while (next_is(children, xml::MD.ContactPerson)) {
         common.contacts.push_back(read_contact(take_child(children)));
     }
-    expect_all_children_taken(children, marked.where);
+    expect_all_children_taken(children, marked);
 
     switch (role_of(form)) {
     case SpDescriptor::role: {
@@ -352,8 +359,9 @@ ReadDescriptor read_descriptor(xml::Node root, const std::vector<profiles::Profi
     }
     case IdpDescriptor::role:
         if (sp_type.has_value()) {
-            throw xml_error("01", "the entity descriptor of an identity provider has "
-                                  "eidas:SPType");
+            throw xml_error(marked.element, "01",
+                            "the entity descriptor of an identity provider has "
+                            "eidas:SPType");
         }
         result.descriptor = SamlDescriptor{
             .form =

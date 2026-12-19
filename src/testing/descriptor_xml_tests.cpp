@@ -434,9 +434,40 @@ TEST_CASE("descriptor XML errors keep the XML path and the wrapped rule") {
         CHECK_EQ(error.problem.code, "descriptor-XML-01");
         CHECK(error.problem.xml_path.has_value());
         if (error.problem.xml_path.has_value()) {
-            CHECK(error.problem.xml_path.value().find("EntityDescriptor") != std::string::npos);
-            CHECK(error.problem.xml_path.value().find("SPSSODescriptor") != std::string::npos);
+            CHECK_EQ(error.problem.xml_path.value(),
+                     "/{urn:oasis:names:tc:SAML:2.0:metadata}EntityDescriptor"
+                     "/{urn:oasis:names:tc:SAML:2.0:metadata}SPSSODescriptor");
         }
+    }
+    CHECK(refused);
+
+    // The reader has the two children of the method at the same time. The position is that of
+    // the child with the fault, and not that of the last one.
+    const XmlMutation wrong_digest = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = {"(//md:KeyDescriptor)[1]"},
+        .fragment = R"XML(
+            <md:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#rsa-oaep">
+                <ds:DigestMethod xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Other="a"
+                    Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+                <xenc11:MGF xmlns:xenc11="http://www.w3.org/2009/xmlenc11#"
+                    Algorithm="http://www.w3.org/2009/xmlenc11#mgf1sha256"/>
+            </md:EncryptionMethod>
+        )XML",
+    };
+    const std::string digest = mutate_test_xml(descriptor_sp_all_members, {wrong_digest});
+    refused = false;
+    try {
+        (void)read_xml(digest, conforms_to);
+    } catch (const DescriptorError &error) {
+        refused = true;
+        CHECK_EQ(error.problem.code, "descriptor-XML-01");
+        CHECK_EQ(error.problem.xml_path.value_or(""),
+                 "/{urn:oasis:names:tc:SAML:2.0:metadata}EntityDescriptor"
+                 "/{urn:oasis:names:tc:SAML:2.0:metadata}SPSSODescriptor"
+                 "/{urn:oasis:names:tc:SAML:2.0:metadata}KeyDescriptor"
+                 "/{urn:oasis:names:tc:SAML:2.0:metadata}EncryptionMethod"
+                 "/{http://www.w3.org/2000/09/xmldsig#}DigestMethod");
     }
     CHECK(refused);
 

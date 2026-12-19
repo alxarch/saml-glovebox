@@ -3,7 +3,6 @@
 #pragma once
 
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,26 +21,7 @@ struct Marked {
     std::vector<bool> used;
     // The name of the element, for a message.
     std::string where;
-    // The position of the element in the document, for an error message. It stays until
-    // the last copy of this Marked is gone.
-    std::shared_ptr<class XmlPath> path;
 };
-
-// The position of the element of the strict reader that is being read, as the names of the
-// elements from the root, each with its namespace. The nested readers push and pop it.
-class XmlPath {
-  public:
-    explicit XmlPath(xml::Node element);
-    ~XmlPath();
-    XmlPath(const XmlPath &) = delete;
-    XmlPath &operator=(const XmlPath &) = delete;
-
-  private:
-    std::string previous;
-};
-
-// The path of the element that the reader is at, or "" outside the reader.
-std::string current_xml_path();
 
 // The children of an element in the order of the XML schema. `next` is the position of
 // the first child that the reader did not take.
@@ -81,8 +61,10 @@ struct CommonParts {
 
 // ---- Errors ----
 
-// The error of a code of the reader: "01" is descriptor-XML-01.
-DescriptorError xml_error(const std::string &number, const std::string &message);
+// The error of a code of the reader at `element`: "01" is descriptor-XML-01. The error has
+// the position of the element: the names of the elements from the root, each with its
+// namespace.
+DescriptorError xml_error(xml::Node element, const std::string &number, const std::string &message);
 
 // ---- The parts of one element ----
 
@@ -154,7 +136,7 @@ xml::Node take_child(Children &children);
 
 // Throws descriptor-XML-01 for a child that the reader did not take: it has no member in
 // the model, or it is not at its place in the order of the XML schema.
-void expect_all_children_taken(const Children &children, const std::string &where);
+void expect_all_children_taken(const Children &children, const Marked &marked);
 
 // An element that has text and no attribute.
 std::string plain_text_element(xml::Node element);
