@@ -9,7 +9,6 @@ import asyncio
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import time
@@ -58,6 +57,7 @@ from saml_glovebox import (
     read_entity,
     read_settings,
 )
+from saml_glovebox.publication import Source, verify_key_for
 
 SAML_GLOVEBOX = os.environ.get("SAML_GLOVEBOX", "")
 pytestmark = pytest.mark.skipif(
@@ -331,10 +331,7 @@ def test_a_feed_is_verified_and_its_descriptor_signed(entities, tmp_path):
     folders = {name: tmp_path / name for name in ["input", "store"]}
     for folder in folders.values():
         folder.mkdir(mode=0o700)
-    # A descriptor of a feed has no signature of its own here: the feed has the trust.
-    idp_metadata = re.sub(
-        "<ds:Signature[ >].*?</ds:Signature>", "", entities[1].metadata, flags=re.S
-    ).partition("?>")[2]
+    idp_metadata = entities[1].metadata.partition("?>")[2]
     assert "EntityDescriptor" in idp_metadata
     (folders["input"] / "feed.xml").write_text(
         f'<md:EntitiesDescriptor xmlns:md="{MD}" validUntil="{utc(86400)}">'
@@ -359,6 +356,9 @@ def test_a_feed_is_verified_and_its_descriptor_signed(entities, tmp_path):
     assert feed.get_process_info().sources[0].mode == "configured"
     verified = feed.verify_feed(url=FEED, input="feed.xml")
     assert (verified.descriptor_count, verified.skipped_count) == (1, 0)
+    # The host and the executable have one rules version of the key.
+    host_source = Source(FEED, "configured", [], True, 86400, 86400)
+    assert verified.verify_key == verify_key_for(host_source)
 
     publish_options = ["--publisher-key", str(entities[0].key)]
     publish_options += ["--publisher-certificate", str(entities[0].certificate)]

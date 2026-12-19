@@ -1392,6 +1392,43 @@ class PublishModeTest(unittest.TestCase):
         )
         self.assertIn("result", response)
 
+    def test_a_type_whose_prefix_the_feed_declares(self):
+        # Only the value of xsi:type uses the prefix `xs`. The attribute stays in the facts
+        # of the bundle and in those of the signed file, which verifies with signed trust.
+        attribute = (
+            '<mdattr:EntityAttributes xmlns:mdattr="urn:oasis:names:tc:SAML:metadata:'
+            'attribute"><saml:Attribute xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"'
+            ' Name="urn:x"><saml:AttributeValue xmlns:xsi="http://www.w3.org/2001/'
+            'XMLSchema-instance" xsi:type="xs:string">v</saml:AttributeValue>'
+            "</saml:Attribute></mdattr:EntityAttributes>"
+        )
+        text = feed([entity("https://idp.example.org/idp", extensions=attribute)])
+        declaration = ' xmlns:xs="http://www.w3.org/2001/XMLSchema"'
+        root = "<md:EntitiesDescriptor"
+        text = text.replace(root, root + declaration, 1)
+        workspace, verified, descriptor = self.prepared(signed(text))
+        path = self.descriptor_path(workspace, verified, descriptor)
+        with open(path) as file:
+            self.assertEqual(file.read().count(declaration), 1)
+        with open(path.removesuffix(".xml") + ".json") as file:
+            facts = json.load(file)
+        value = {
+            "type": "typed_text",
+            "xsi_type": {
+                "namespace": "http://www.w3.org/2001/XMLSchema",
+                "name": "string",
+            },
+            "text": "v",
+        }
+        expected = [{"name": "urn:x", "values": [value]}]
+        self.assertEqual(facts["entity_attributes"], expected)
+        response = self.sign(workspace, self.sign_params(verified, descriptor))
+        out = os.path.join(workspace.cas, response["result"]["out"])
+        with open(os.path.join(out, "result.json")) as file:
+            self.assertEqual(json.load(file)["facts"]["entity_attributes"], expected)
+        with open(os.path.join(out, "signed.xml")) as file:
+            self.assertEqual(file.read().count(declaration), 1)
+
     def test_the_facts_of_each_member_agree_with_the_schema(self):
         for role, value, algorithms in [
             ("sp", rich_sp(), ["rsa:3072"] * 3),

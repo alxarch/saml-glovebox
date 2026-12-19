@@ -271,8 +271,9 @@ std::string canonical_verify_key(const std::string &url, const PublicationTrust 
     yyjson_mut_doc *doc = holder.get();
     yyjson_mut_val *root = yyjson_mut_obj(doc);
     // Version 2: a bundle has skipped.jsonl, and a descriptor that the metadata reader
-    // refuses is a line of it. A bundle of version 1 is not used again.
-    put_integer(doc, root, "rules_version", 2);
+    // refuses is a line of it. Version 3: a descriptor keeps its inner declarations and the
+    // prefixes of its xsi:type values. A bundle of an earlier version is not used again.
+    put_integer(doc, root, "rules_version", 3);
     yyjson_mut_val *trust_value = yyjson_mut_obj(doc);
     put_texts(doc, trust_value, "certificate_sha256", trust.certificate_sha256);
     put_text(doc, trust_value, "mode", trust_mode(trust));

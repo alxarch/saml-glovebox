@@ -2651,7 +2651,9 @@ It writes the bundle `feeds/<body_sha256>/<verify_key>/` in the store with:
 - `descriptors.jsonl`: one line for each descriptor with `entity_id`, `sha256`,
   `valid_until`, `roles` and `logos`.
 - `descriptors/<descriptor_sha256>.xml` and `.json`: the descriptor XML and its facts. The
-  facts have the form of [entity.schema.json](entity.schema.json), which `saml-glovebox schema
+  XML declares on its root each namespace that only the feed declares and that a name or the
+  prefix of an `xsi:type` in the descriptor uses. A prefix in other text is not resolved
+  (section 6.3.1). The facts have the form of [entity.schema.json](entity.schema.json), which `saml-glovebox schema
   entity` writes, as do the facts in the `result.json` of `descriptor.sign`.
 - `logos.jsonl`: the logo path and source text of the body.
 - `skipped.jsonl`: one line for each descriptor of the feed that is not in the bundle,
@@ -2703,7 +2705,9 @@ the host not at all: the host does that with its clock.
 
 `verify_key` is the SHA-256 of the canonical rules version, URL and trust record (the
 mode, the sorted SHA-256 of the pinned certificates and `require_valid_until`). The rules
-version is 2: a bundle of version 1 has no `skipped.jsonl` and is not used again. Two
+version is 3, and a bundle of an earlier version is not used again: one of version 1 has no
+`skipped.jsonl`, and one of version 2 can miss descriptors with an inner default namespace and
+values whose `xsi:type` has a prefix that only the feed declares. Two
 sources with the same body have different bundles.
 
 #### 13.5.2 `descriptor.sign` in the `publish` mode
