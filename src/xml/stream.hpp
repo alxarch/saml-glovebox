@@ -86,7 +86,8 @@ struct GroupFrame {
 
 // One md:EntityDescriptor of a feed, as a document of its own.
 struct FeedEntity {
-    // The descriptor with two changes: the namespaces that it uses are declared on it, and
+    // The descriptor with two changes: the namespaces of the feed that its names use are
+    // declared on it, and
     // the mdrpi:RegistrationInfo and mdrpi:PublicationPath that it inherits are in its
     // md:Extensions.
     Doc document;

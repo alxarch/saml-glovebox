@@ -1372,16 +1372,32 @@ class PublishModeTest(unittest.TestCase):
         ]
         self.assertEqual(values, ["saml2int"])
 
+    def test_the_output_of_sign_metadata_can_be_in_a_feed(self):
+        # InclusiveNamespaces of its signature declares a default namespace.
+        own = Signed(rich_sp(), ["rsa:3072"] * 3)
+        result = own.sign()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        metadata = own.xml().partition("?>")[2].strip()
+        declaration = '<InclusiveNamespaces xmlns="http://www.w3.org/2001/10/xml-exc'
+        self.assertIn(declaration, metadata)
+        workspace, verified, descriptor = self.prepared(signed(feed([metadata])))
+        self.assertEqual(
+            (verified["descriptor_count"], verified["skipped_count"]), (1, 0)
+        )
+        with open(self.descriptor_path(workspace, verified, descriptor)) as file:
+            self.assertIn(declaration, file.read())
+        publisher = key("publisher-rsa-3072", "rsa:3072")
+        response = self.sign(
+            workspace, self.sign_params(verified, descriptor), publisher
+        )
+        self.assertIn("result", response)
+
     def test_the_facts_of_each_member_agree_with_the_schema(self):
         for role, value, algorithms in [
             ("sp", rich_sp(), ["rsa:3072"] * 3),
             ("idp", rich_idp(), EXAMPLE_KEYS[("eidas", "idp")][0]),
         ]:
             with self.subTest(role=role):
-                # The facts have no extension element with no type. The example uses one
-                # prefix for two namespaces in them, and a feed skips such a descriptor.
-                value.pop("entity_extensions", None)
-                value.pop("role_extensions", None)
                 body = signed(feed([rich_entity(value, algorithms)]))
                 workspace, verified, descriptor = self.prepared(body)
                 path = self.descriptor_path(workspace, verified, descriptor)

@@ -384,9 +384,12 @@ static FeedEntity make_entity(const FeedReader &feed, xmlNode *source) {
         throw internal_error(ErrorDetail::COPY, "libxml2 cannot copy a descriptor");
     }
     xmlDocSetRootElement(entity.document.get(), copy);
-    // A namespace that an element of the copy uses and the copy does not declare is
-    // declared on the root of the copy. A prefix that must change is a reason to skip.
-    if (xmlReconciliateNs(entity.document.get(), copy) < 0 || !same_prefixes(source, copy)) {
+    // xmlDocCopyNode keeps each declaration in its place, and declares on the root of the copy
+    // a namespace that a name uses and that only the feed declares. xmlReconciliateNs must
+    // not follow: it gives the names the declarations of the root only, and thus changes the
+    // prefix of a namespace that an inner element declares. The comparison guards this
+    // behaviour of libxml2: a name in a different namespace must not be signed.
+    if (!same_prefixes(source, copy)) {
         entity.prefix_changed = true;
     }
     entity.entity_id =
