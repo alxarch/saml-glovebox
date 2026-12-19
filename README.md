@@ -31,15 +31,21 @@ caller.
 - **No networking code.** No mode opens a socket. libxml2 is built with no HTTP code and
   OpenSSL with no socket code. Each build checks that the executable has no function of
   the C library for sockets, name resolution or a second process, and that no code
-  outside the Fil-C runtime reaches a runtime entry for them. The `sp` and `idp` modes read peer metadata from a
-  directory that the application fills. The `feed` and `publish` modes write only fixed
-  content-addressed paths in a store folder that they open at start. The process creates
-  the default metadata directory if it is missing.
-- **Restricts itself.** Before it reads a key file the process puts a seccomp filter on
-  itself: no socket and no new process. Before the first request a second filter leaves
-  only the system calls that the requests of its mode need. Where the
-  kernel has Landlock, the process can also open only the files that its settings name
-  while it reads its keys, and after that only the files beneath the folders of its mode. `process.describe` reports the two.
+  outside the Fil-C runtime reaches a runtime entry for them. This is a property of the
+  executable: it is true for each command and each setting. The `sp` and `idp` modes
+  read peer metadata from a directory that the application fills. The `feed` and
+  `publish` modes write only fixed content-addressed paths in a store folder that they
+  open at start. The process creates the default metadata directory if it is missing.
+- **Restricts itself.** A process of a mode puts a seccomp filter on itself before it
+  reads a key file: the kernel then stops it at a call for a socket, a new process or a
+  new program. Before the first request a second filter leaves only the system calls
+  that the requests of its mode need. Where the kernel has Landlock, the process can
+  also open only the files that its settings name while it reads its keys, and after
+  that only the files beneath the folders of its mode. This is the default
+  (`process.sandbox`), and `process.describe` reports the two. It limits what the
+  compiled code can do. It is not a full boundary against a defect of the Fil-C runtime:
+  the first thread of the runtime has no filter
+  ([SPECIFICATION.md](SPECIFICATION.md), section 4.7).
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 

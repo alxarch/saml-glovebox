@@ -476,8 +476,12 @@ The limits of the filter:
   runs on other threads. The filter is on each thread that runs code of a request and on
   each thread that starts later. It is not on the first thread. Fil-C does not give the
   system call `seccomp`, which can put a filter on each thread.
-- The filter is an addition to the memory safety of Fil-C, not a replacement. It limits
-  what a defect in the Fil-C runtime or compiler can do.
+- The filter is an addition to the memory safety of Fil-C, not a replacement. It is a
+  boundary for the compiled code: a function of a library that opens a socket or starts
+  a program by design stops the process. It is not a full boundary against a defect of
+  the Fil-C runtime or compiler. A defect that gives an attacker the memory of the
+  process can also reach the first thread, which has no filter and no file restriction.
+  A sandbox of the deployment is the boundary for that case (section 16).
 
 A process does not start if the kernel refuses the filter: the start fails with status 1
 and names the setting. `process.sandbox=false` starts the process with no filter and no
@@ -486,8 +490,10 @@ the state in `sandbox.system_calls` and `sandbox.files`. `sandbox.files` is `tru
 if the two file restrictions are on the process. A caller that needs the file
 restriction reads `sandbox.files` and stops a process that reports `false`.
 
-The commands that are not a mode process (`check`, `self-test`, `help`, `schema`, `sql`,
-`version` and the `metadata` commands) have no restriction. They read no request.
+The commands `check` and `self-test` of a mode have the restrictions of the start, and
+not the restrictions of the requests. The commands that start no mode (`sign-metadata`,
+`help`, `schema`, `sql`, `version` and the `metadata` commands) have no restriction.
+They read no request.
 
 ## 5. Methods
 
@@ -2641,18 +2647,31 @@ source.
 | The form of a metadata file | The administrator of that entity, and the source of the caller | The same XML rules. 8 certificates for a role and use | 1 MiB |
 | Certificates in metadata | The peer | Parsed by OpenSSL only. No chain is built, and no CRL, OCSP or AIA request is made | |
 
-No mode opens a socket. No input can make the executable use the network. This is a
-property of the code and of the build: libxml2 has no HTTP code, and OpenSSL has no socket
-code. The build checks it (`tools/check-symbols.sh`): the executable has no function of the
-C library that opens a socket, resolves a name or starts a process. The link removes each
-function with no user, so such a function in the executable has a user. The Fil-C runtime
-has an entry for each system call, with or without a user. So the check also reads the
-machine code: no function outside the runtime reaches an entry for a socket or a
-process, directly or through other functions. Compiled code has no other way to the
-kernel: Fil-C refuses a system call instruction in inline assembly, and its `syscall`
-function calls only the entries of its own list. Not checked: a call through a pointer
-to an entry, and the code of the runtime. The filter of section 4.7 also stops a process
-that calls for a socket.
+No mode opens a socket. Two things make this true, and they are different in kind.
+
+The first is a property of the executable. It is true for each command, each setting
+and each kernel:
+
+- libxml2 has no HTTP code, and OpenSSL has no socket code.
+- The build checks the executable (`tools/check-symbols.sh`): it has no function of the
+  C library that opens a socket, resolves a name or starts a process. The link removes
+  each function with no user, so such a function in the executable has a user.
+- The Fil-C runtime has an entry for each system call, with or without a user. So the
+  check also reads the machine code: no function outside the runtime reaches an entry
+  for a socket or a process, directly or through other functions. Compiled code has no
+  other way to the kernel: Fil-C refuses a system call instruction in inline assembly,
+  and its `syscall` function calls only the entries of its own list.
+- Not checked: a call through a pointer to an entry, and the code of the runtime.
+
+The second is the restriction that a process of a mode puts on itself (section 4.7). The
+kernel enforces it while the process runs: a call for a socket, a new process or a new
+program stops the process, also a call through a pointer. Its limits: the setting
+`process.sandbox=false` turns it off, the first thread of the Fil-C runtime does not
+have it, and a command that starts no mode does not have it.
+
+So for the compiled code, which has all the code that parses a message, no input can
+make the process use the network. A defect of the Fil-C runtime itself is outside the two:
+the deployment adds a sandbox for it (section 16).
 
 ### 14.3 What an attacker can still do
 
