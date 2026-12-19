@@ -2,8 +2,8 @@
 # saml-glovebox compiled with Fil-C, the memory-safe implementation of C
 # and C++, as one static executable that needs no other file.
 #
-# The final stage is a scratch image with only /usr/bin/saml-glovebox. To install it into
-# another image:
+# The final stage is a scratch image with /usr/bin/saml-glovebox and the license notices in
+# /usr/share/doc/saml-glovebox. To install both into another image:
 #
 #   FROM saml-glovebox AS saml-glovebox
 #   FROM python:3.13-slim-trixie
@@ -541,7 +541,10 @@ RUN python -m pytest -q -rs
 FROM test-python-base AS test-python-postgres
 CMD ["python", "-m", "pytest", "-q", "-rs", "-m", "postgres"]
 
-# The executable, with no other file, from the test stage: a build of this target runs the
-# tests before it gives the executable. The `untested` target does not run the tests.
+# The executable from the test stage, and the license notices of the project and of the
+# libraries in the executable: a build of this target runs the tests before it gives the
+# executable. The `untested` target does not run the tests.
 FROM scratch AS saml-glovebox
 COPY --from=test /usr/bin/saml-glovebox /usr/bin/saml-glovebox
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES /usr/share/doc/saml-glovebox/
+COPY licenses /usr/share/doc/saml-glovebox/licenses/
