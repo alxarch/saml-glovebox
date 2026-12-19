@@ -124,10 +124,9 @@ With no access to GitHub, add `--bundle` with the `.sigstore.json` file of the r
 `sha256sum --check SHA256SUMS` only finds a damaged download: a person who can change a
 release can change `SHA256SUMS` too.
 
-What the attestations do not show: the executables are built on machines of the
-maintainer (self-hosted runners), not on machines of GitHub. The attestation proves which
-workflow and which commit made the file. It does not prove that the machine was clean. A
-person starts each release by hand; no push makes one. The executable reports its version
+The executables are built on machines of GitHub that are new for each job. The attestation
+proves which workflow and which commit made the file. It does not prove that the source or
+the libraries have no defect. A person starts each release by hand; no push makes one. The executable reports its version
 with `saml-glovebox version`.
 
 The executable and Python SDK are versioned independently. The executable version is in
