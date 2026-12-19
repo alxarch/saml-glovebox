@@ -163,7 +163,7 @@ def log_line(logger: logging.Logger, line: bytes, pid: int) -> None:
     logger.log(level, "%s", event if isinstance(event, str) else text, extra=extra)
 
 
-def _result(line: bytes, request_id: str) -> Any:
+def reply_result(line: bytes, request_id: str) -> Any:
     """The result of a reply line, or `RpcError`. `NoReply` for a line that is not a valid
     JSON-RPC 2.0 reply to the request `request_id`."""
     try:
@@ -293,7 +293,7 @@ class ProcessTransport:
         Raises `ValueError` for a time limit that is not a positive number, and for params
         that cannot be written as JSON. `timeout` limits the whole call: the wait for a slot,
         the process, parsing the reply and validation. `slot_timeout` caps the wait within
-        it. The slot is held until `_result` has parsed the reply and `validate`, if given,
+        it. The slot is held until `reply_result` has parsed the reply and `validate`, if given,
         has returned.
         """
         if not math.isfinite(timeout) or timeout <= 0:
@@ -310,7 +310,7 @@ class ProcessTransport:
             if remaining <= 0:
                 raise NoReply("the time limit is over after the slot wait")
             reply = self._run(method, line, remaining)
-            result = _result(reply, request_id)
+            result = reply_result(reply, request_id)
             if time.monotonic() >= deadline:
                 raise NoReply("the time limit is over after the reply")
             if validate is not None:

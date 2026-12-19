@@ -383,7 +383,7 @@ def test_the_slot_wait_has_its_own_time_limit(tmp_path):
 
 def test_the_slot_is_held_while_the_reply_is_parsed(tmp_path, monkeypatch):
     standin = Standin(tmp_path, slots=1)
-    original = transport_module._result
+    original = transport_module.reply_result
 
     def checked_result(line, request_id):
         with pytest.raises(NoSlot):
@@ -391,7 +391,7 @@ def test_the_slot_is_held_while_the_reply_is_parsed(tmp_path, monkeypatch):
                 pass
         return original(line, request_id)
 
-    monkeypatch.setattr(transport_module, "_result", checked_result)
+    monkeypatch.setattr(transport_module, "reply_result", checked_result)
     assert standin.call("echo", {"n": 1}) == {"n": 1}
 
 

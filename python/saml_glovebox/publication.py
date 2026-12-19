@@ -9,25 +9,44 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import json
+import math
 import os
 import queue
 import re
+import selectors
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
-from .transport import process_environment
+from .errors import GloveboxError
+from .transport import (
+    MAX_REPLY_BYTES,
+    READ_CHUNK_BYTES,
+    NoReply,
+    RpcError,
+    process_environment,
+    reply_result,
+)
+
+# The time limit of one call to a process of a host program, in seconds, if the caller
+# gives none. `feed.verify` reads a whole federation feed, so the limit is long; it is
+# there so that a process that gives no reply does not stop the host program for ever.
+CALL_TIMEOUT_SECONDS = 300.0
 
 # The rules version of the verify key. Version 2: a bundle has skipped.jsonl.
 RULES_VERSION = 2
@@ -42,7 +61,7 @@ LOGO_PATH_RE = re.compile(r"^[0-9a-f]{64}\.png$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-class HostError(Exception):
+class HostError(GloveboxError):
     """An error of the host program."""
 
 
@@ -549,106 +568,315 @@ def channel_names(path: Path) -> list[str]:
     return names
 
 
-def public_host(hostname: str) -> None:
+def public_host(hostname: str) -> list[str]:
+    """The addresses of a host name, each one a public address.
+
+    Raises `HostError` if the name does not resolve, or if one address is not public: a
+    name with a private address must not make the host program call an internal service.
+    The caller must connect to one of the returned addresses, and not resolve the name a
+    second time: a second answer of the DNS can be a different address.
+    """
     import ipaddress
 
     try:
-        addresses = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+        found = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
     except socket.gaierror as error:
         raise HostError(f"the host cannot be resolved: {hostname}") from error
-    for family, _, _, _, sockaddr in addresses:
+    addresses: list[str] = []
+    for family, _, _, _, sockaddr in found:
         address = ipaddress.ip_address(sockaddr[0])
         if family == socket.AF_INET6:
             address = address.ipv4_mapped or address
         if not address.is_global:
             raise HostError(f"the host has a non-public address: {hostname}")
+        if str(sockaddr[0]) not in addresses:
+            addresses.append(str(sockaddr[0]))
+    if not addresses:
+        raise HostError(f"the host cannot be resolved: {hostname}")
+    return addresses
 
 
-def log_event(event: str, **fields: Any) -> None:
+@dataclass(frozen=True)
+class PinnedRequest:
+    """One HTTP request to the checked address of a host, for `httpx`.
+
+    `url` has the address in the place of the host name, so the HTTP client resolves no
+    name. `headers` has the `Host` of the name. `extensions` names the host for TLS: the
+    certificate must be the one of the name, not of the address.
+    """
+
+    url: str
+    headers: dict[str, str]
+    extensions: dict[str, str]
+
+
+def pinned_request(url: str) -> PinnedRequest:
+    """Resolves the host of an http or https URL one time and checks each address.
+
+    The host program gives `url`, `headers` and `extensions` of the result to the HTTP
+    client. It calls this for each request and for each redirect.
+    """
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HostError(f"the URL is not http or https: {url}")
+    if parsed.username is not None or parsed.password is not None:
+        raise HostError(f"the URL has a user or a password: {url}")
+    try:
+        port = parsed.port
+    except ValueError as error:
+        raise HostError(f"the URL has no valid port: {url}") from error
+    hostname = parsed.hostname
+    address = public_host(hostname)[0]
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    target = f"[{address}]" if ":" in address else address
+    if port is not None:
+        host = f"{host}:{port}"
+        target = f"{target}:{port}"
+    return PinnedRequest(
+        url=urllib.parse.urlunsplit(
+            (parsed.scheme, target, parsed.path, parsed.query, "")
+        ),
+        headers={"Host": host},
+        extensions={"sni_hostname": hostname} if parsed.scheme == "https" else {},
+    )
+
+
+def log_event(event: str, level: str = "info", **fields: Any) -> None:
     """Write one JSON log line to stderr."""
-    record = {"level": "info", "event": event, **fields}
-    print(json.dumps(record, sort_keys=True), file=__import__("sys").stderr)
+    record = {"level": level, "event": event, **fields}
+    print(json.dumps(record, sort_keys=True), file=sys.stderr)
 
 
 class RpcClient:
-    """One long-running saml-glovebox JSON-RPC process.
+    """One long-running saml-glovebox JSON-RPC process, with the limits of a call.
 
-    `env` is its whole environment. The default is that of `ProcessTransport`: only the
-    variables of `saml_glovebox.transport.PASSED_VARIABLES`.
+    The process stays for many calls: it reads its key or its feed certificates one time.
+    Each call has the checks of `ProcessTransport`: a time limit, the byte limit
+    `MAX_REPLY_BYTES` of the reply, and a reply that is JSON-RPC 2.0 with the `id` of the
+    request. A process that is late, that writes too much, that writes a reply that is
+    not for the request, or that writes more than one line, is killed with its process
+    group. The call that failed is never sent again. The next call starts a new process.
+
+    `timeout` is the time limit of a call in seconds, if the call gives none. `env` is
+    the whole environment of the process. The default is that of `ProcessTransport`: only
+    the variables of `saml_glovebox.transport.PASSED_VARIABLES`.
     """
 
     def __init__(
-        self, command: list[str], env: Mapping[str, str] | None = None
+        self,
+        command: list[str],
+        env: Mapping[str, str] | None = None,
+        timeout: float = CALL_TIMEOUT_SECONDS,
     ) -> None:
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError(f"the time limit is not a positive number: {timeout}")
         self.command = command
-        self.process = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=None,
-            env=process_environment(env),
-            text=True,
-            bufsize=1,
-        )
+        self.env = dict(env) if env is not None else None
+        self.timeout = timeout
         self.lock = threading.Lock()
-        self.next_id = 1
-
-    def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        self.ids = itertools.count(1)
+        self.starts = 0
+        self.closed = False
+        self.process: subprocess.Popen[bytes] | None = None
         with self.lock:
-            if self.process.stdin is None or self.process.stdout is None:
+            self._start()
+
+    def _start(self) -> None:
+        try:
+            self.process = subprocess.Popen(
+                self.command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=None,
+                env=process_environment(self.env),
+                start_new_session=True,
+            )
+        except OSError as error:
+            self.process = None
+            raise HostError(f"the glovebox process does not start: {error}") from error
+        self.starts += 1
+        if self.starts > 1:
+            log_event("glovebox_restarted", pid=self.process.pid, starts=self.starts)
+
+    def _stop(self) -> None:
+        """Kills the process group of the process and releases its pipes."""
+        process = self.process
+        self.process = None
+        if process is None:
+            return
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        for stream in (process.stdin, process.stdout):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+    def _between_calls(self) -> str | None:
+        """What stdout of the process has before a request: None for nothing, as a
+        correct process that waits, or the cause for which it cannot take the request.
+        """
+        process = self.process
+        if process is None or process.stdout is None:
+            return None
+        stdout = process.stdout.fileno()
+        os.set_blocking(stdout, False)
+        try:
+            data = os.read(stdout, 1)
+        except BlockingIOError:
+            return None
+        except OSError as error:
+            return f"its output cannot be read: {error}"
+        if not data:
+            # For example the setting process.max_requests of the process.
+            return "it stopped after the call before"
+        return "bytes after the reply of the call before"
+
+    def _failed(self, method: str, cause: str) -> HostError:
+        """Stops the process after a failure of a call, and gives the error to raise."""
+        process = self.process
+        pid = process.pid if process is not None else None
+        self._stop()
+        log_event(
+            "glovebox_stopped", level="error", method=method, pid=pid, cause=cause
+        )
+        return HostError(f"the glovebox process failed in {method}: {cause}")
+
+    def _exchange(self, method: str, line: bytes, timeout: float) -> bytes:
+        """Writes the request line and returns the reply line, without its line feed."""
+        process = self.process
+        if process is None or process.stdin is None or process.stdout is None:
+            raise HostError("the glovebox process is closed")
+        deadline = time.monotonic() + timeout
+        stdin = process.stdin.fileno()
+        stdout = process.stdout.fileno()
+        os.set_blocking(stdin, False)
+        os.set_blocking(stdout, False)
+        selector = selectors.DefaultSelector()
+        selector.register(stdin, selectors.EVENT_WRITE, "stdin")
+        selector.register(stdout, selectors.EVENT_READ, "stdout")
+        written = 0
+        reply = bytearray()
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise self._failed(method, f"no reply in {timeout} s")
+                for key, _ in selector.select(remaining):
+                    if key.data == "stdin":
+                        try:
+                            written += os.write(
+                                stdin, line[written : written + READ_CHUNK_BYTES]
+                            )
+                        except BlockingIOError:
+                            continue
+                        except OSError as error:
+                            raise self._failed(
+                                method, f"the request cannot be written: {error}"
+                            ) from error
+                        if written >= len(line):
+                            selector.unregister(stdin)
+                        continue
+                    try:
+                        chunk = os.read(stdout, READ_CHUNK_BYTES)
+                    except BlockingIOError:
+                        continue
+                    except OSError as error:
+                        raise self._failed(
+                            method, f"the reply cannot be read: {error}"
+                        ) from error
+                    if not chunk:
+                        status = process.wait(timeout=10)
+                        raise self._failed(method, f"it stopped with status {status}")
+                    reply.extend(chunk)
+                    if len(reply) > MAX_REPLY_BYTES:
+                        raise self._failed(method, "the reply is too large")
+                    end = reply.find(b"\n")
+                    if end < 0:
+                        continue
+                    if end + 1 != len(reply):
+                        # One request has one reply line. More bytes are a second reply
+                        # or the start of one: the next call cannot trust its own.
+                        raise self._failed(method, "bytes after the reply")
+                    if written < len(line):
+                        raise self._failed(method, "a reply before the whole request")
+                    return bytes(reply[:end])
+        except subprocess.TimeoutExpired as error:
+            raise self._failed(method, "it does not stop after the end") from error
+        finally:
+            selector.close()
+
+    def call(
+        self, method: str, params: dict[str, Any], timeout: float | None = None
+    ) -> dict[str, Any]:
+        """Sends one request and returns the `result` object of its reply.
+
+        Raises `PublishError` for an error reply: the process refused the request and
+        stays. Raises `HostError` for each other failure; the process is then stopped.
+        """
+        limit = self.timeout if timeout is None else timeout
+        if not math.isfinite(limit) or limit <= 0:
+            raise ValueError(f"the time limit is not a positive number: {limit}")
+        with self.lock:
+            if self.closed:
                 raise HostError("the glovebox process is closed")
-            request_id = self.next_id
-            self.next_id += 1
+            cause = self._between_calls()
+            if cause is not None:
+                # A correct process writes nothing between two calls. This request is
+                # not sent to it: it goes to a new process.
+                self._failed(method, cause)
+            if self.process is None:
+                self._start()
+            request_id = f"{os.getpid():x}-{next(self.ids):x}"
             request = {
                 "jsonrpc": "2.0",
                 "id": request_id,
                 "method": method,
                 "params": params,
             }
+            line = json.dumps(request, separators=(",", ":")).encode() + b"\n"
+            reply = self._exchange(method, line, limit)
             try:
-                self.process.stdin.write(
-                    json.dumps(request, separators=(",", ":")) + "\n"
-                )
-                self.process.stdin.flush()
-                line = self.process.stdout.readline()
-            except (BrokenPipeError, OSError) as error:
-                raise HostError(f"the glovebox process failed: {error}") from error
-            if not line:
-                status = self.process.wait(timeout=10)
-                raise HostError(f"the glovebox process stopped with status {status}")
-            try:
-                reply = json.loads(line)
-            except ValueError as error:
-                raise HostError("the glovebox reply is not JSON") from error
-            if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
-                raise HostError("the glovebox reply is not JSON-RPC 2.0")
-            if "error" in reply:
-                error = reply["error"]
-                if not isinstance(error, dict):
-                    raise HostError("the glovebox error is not an object")
-                raise PublishError(
-                    error.get("code"),
-                    str(error.get("message", "")),
-                    error.get("data"),
-                )
-            result = reply.get("result")
+                result = reply_result(reply, request_id)
+            except RpcError as error:
+                raise PublishError(error.code, error.message, error.data) from None
+            except NoReply as error:
+                # The process is out of step with the caller: no later reply of it can
+                # be the reply to its request.
+                raise self._failed(method, str(error)) from error
             if not isinstance(result, dict):
-                raise HostError("the glovebox result is not an object")
+                raise self._failed(method, "the result is not an object")
             return result
 
     def close(self) -> None:
-        if self.process.stdin is not None and not self.process.stdin.closed:
+        with self.lock:
+            self.closed = True
+            process = self.process
+            self.process = None
+            if process is None:
+                return
+            if process.stdin is not None and not process.stdin.closed:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
             try:
-                self.process.stdin.close()
-            except OSError:
-                pass
-        try:
-            self.process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
-        if self.process.stdout is not None and not self.process.stdout.closed:
-            self.process.stdout.close()
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                process.wait()
+            if process.stdout is not None and not process.stdout.closed:
+                process.stdout.close()
 
     def __enter__(self) -> RpcClient:
         return self
@@ -660,21 +888,34 @@ class RpcClient:
 class RpcPool:
     """A fixed number of long-running saml-glovebox JSON-RPC processes.
 
-    `env` is the environment of each process, as for `RpcClient`.
+    `env` and `timeout` are the environment of each process and the time limit of each
+    call, as for `RpcClient`.
     """
 
     def __init__(
-        self, command: list[str], size: int, env: Mapping[str, str] | None = None
+        self,
+        command: list[str],
+        size: int,
+        env: Mapping[str, str] | None = None,
+        timeout: float = CALL_TIMEOUT_SECONDS,
     ) -> None:
-        self.clients = [RpcClient(command, env) for _ in range(size)]
+        self.clients: list[RpcClient] = []
+        try:
+            for _ in range(size):
+                self.clients.append(RpcClient(command, env, timeout))
+        except BaseException:
+            self.close()
+            raise
         self.available: queue.Queue[RpcClient] = queue.Queue()
         for client in self.clients:
             self.available.put(client)
 
-    def call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    def call(
+        self, method: str, params: dict[str, Any], timeout: float | None = None
+    ) -> dict[str, Any]:
         client = self.available.get()
         try:
-            return client.call(method, params)
+            return client.call(method, params, timeout)
         finally:
             self.available.put(client)
 
@@ -717,11 +958,19 @@ def load_verified_bundle(
     verified_raw = read_json(directory / "verified.json")
     if verified_raw is None:
         raise HostError(f"cannot read verified.json: {directory}")
-    verified = VerifiedFile.model_validate(verified_raw)
-    descriptors = [
-        DescriptorLine.model_validate(item)
-        for item in read_jsonl(directory / "descriptors.jsonl")
-    ]
+    # A file of the bundle that does not have the form of its model is an error of the
+    # bundle, as a file that cannot be read: the caller goes on with the next bundle.
+    try:
+        verified = VerifiedFile.model_validate(verified_raw)
+        descriptors = [
+            DescriptorLine.model_validate(item)
+            for item in read_jsonl(directory / "descriptors.jsonl")
+        ]
+    except ValidationError as error:
+        raise HostError(
+            f"a file of the bundle has a wrong form: {directory}: "
+            f"{error.error_count()} errors"
+        ) from error
     # The skipped entities decide what the host publishes: the file must be the one that
     # verified.json names.
     try:
@@ -730,10 +979,13 @@ def load_verified_bundle(
         raise HostError(f"cannot read skipped.jsonl: {directory}") from error
     if sha256_hex(skipped_bytes) != verified.skipped_sha256:
         raise HostError(f"skipped.jsonl is not the file of verified.json: {directory}")
-    skipped = [
-        SkippedLine.model_validate(item)
-        for item in read_jsonl(directory / "skipped.jsonl")
-    ]
+    try:
+        skipped = [
+            SkippedLine.model_validate(item)
+            for item in read_jsonl(directory / "skipped.jsonl")
+        ]
+    except ValidationError as error:
+        raise HostError(f"skipped.jsonl has a wrong form: {directory}") from error
     return VerifiedBody(
         source=source,
         body_sha256=body_hash,

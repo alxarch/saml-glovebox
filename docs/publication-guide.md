@@ -263,6 +263,13 @@ three capability profiles. They share the artifact contract in
 | `publish.py` | No | Yes | immutable channel releases, `channels.json`, CAS pruning |
 | `images.py` | `httpx` for sources and imgproxy | No | `logos/` and `logos.json` |
 
+The download scripts connect to the address that they checked: a host name is resolved
+one time for each request, each address must be public, and the HTTP client gets the
+address and not the name. `prepare.py` exits with status 1 if a source was not downloaded
+or not verified, and still prepares the others. Each call to a process of a pool has a time
+limit and the reply checks of the SDK transport; a process that fails them is killed, and
+the pool starts a new one for the next call.
+
 Suggested sequence:
 
 1. Download each unique source into the host cache.

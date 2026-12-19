@@ -195,6 +195,14 @@ of the caller, for example the `PGPASSWORD` that `PostgresReplayGuard` reads. Th
 passes all the variables of the caller, with its secrets. The processes of the publication
 pool (`RpcPool`) have the same default and the same argument.
 
+The publication pool keeps its processes for many calls, and each call has the checks of
+`ProcessTransport`: a time limit (`timeout`, 300 seconds by default), the byte limit of
+the reply, and a reply that is JSON-RPC 2.0 with the `id` of the request. A process that
+is late, that writes too much, or that writes a reply that is not for the request, is
+killed with its process group and the call raises `HostError`. The call is not sent
+again. The next call starts a new process. `HostError` and `PublishError` are
+`GloveboxError`.
+
 `ProcessTransport` holds its slot until the reply has been parsed and, when the client
 supplied it, the result model has been validated. A custom `RpcTransport` must call the
 `validate` callback while it holds its own resources.
@@ -232,6 +240,18 @@ uv run python/scripts/prepare.py prepare --config publish.toml
 uv run python/scripts/publish.py publish --config publish.toml
 uv run python/scripts/images.py images --config publish.toml
 ```
+
+`prepare.py` and `images.py` resolve the host name of each URL and of each redirect one
+time, refuse a name with an address that is not public, and connect to that address: the
+HTTP client resolves no name, so a second answer of the DNS cannot send the request to an
+internal service. The name is still the `Host` of the request and the name of the TLS
+certificate.
+
+`prepare.py` exits with status 0 only if each source was downloaded and verified. If one
+source at least fails, the other sources are still prepared, the log has an error line for
+the source and the line `prepare_incomplete`, and the status is 1. A wrong config is
+status 2. A process of the pool that stops or gives no reply is the failure of its source
+only.
 
 `prepare.py` runs `fetch` and `verify`, or either subcommand. It writes the sources of
 its channels, with their pinned certificates, to the settings file of a keyless
