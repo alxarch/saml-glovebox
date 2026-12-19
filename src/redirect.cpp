@@ -4,16 +4,9 @@
 #include <cstdint>
 #include <vector>
 
-#include <openssl/bn.h>
-#include <openssl/ecdsa.h>
-#include <openssl/evp.h>
-#include <openssl/rsa.h>
-#include <openssl/x509.h>
 #include <zlib.h>
 
-#include "algorithms.hpp"
 #include "base64.hpp"
-#include "handles.hpp"
 #include "limits.hpp"
 #include "refusal.hpp"
 
@@ -206,118 +199,4 @@ RedirectMessage read_redirect_query(const std::string &query) {
         message.signed_text += "&SigAlg=" + raw_algorithm;
     }
     return message;
-}
-
-// The digest of a signature algorithm, for OpenSSL.
-static const EVP_MD *digest_of(SignatureMethod method) {
-    switch (method) {
-    case SignatureMethod::RSA_SHA1:
-    case SignatureMethod::ECDSA_SHA1:
-        return EVP_sha1();
-    case SignatureMethod::RSA_SHA224:
-    case SignatureMethod::ECDSA_SHA224:
-        return EVP_sha224();
-    case SignatureMethod::RSA_SHA256:
-    case SignatureMethod::RSA_PSS_SHA256:
-    case SignatureMethod::ECDSA_SHA256:
-        return EVP_sha256();
-    case SignatureMethod::RSA_SHA384:
-    case SignatureMethod::RSA_PSS_SHA384:
-    case SignatureMethod::ECDSA_SHA384:
-        return EVP_sha384();
-    case SignatureMethod::RSA_SHA512:
-    case SignatureMethod::RSA_PSS_SHA512:
-    case SignatureMethod::ECDSA_SHA512:
-        return EVP_sha512();
-    }
-    return nullptr;
-}
-
-// An ECDSA signature of XML Signature is the two numbers r and s, one after the other, with
-// the same length. OpenSSL reads the DER form. Returns the DER form, or "" for a signature
-// of a wrong length.
-static std::string ecdsa_der(const std::string &raw) {
-    if (raw.empty() || raw.size() % 2 != 0 || raw.size() > 256) {
-        return "";
-    }
-    size_t half = raw.size() / 2;
-    const uint8_t *bytes = reinterpret_cast<const uint8_t *>(raw.data());
-    ECDSA_SIG *signature = ECDSA_SIG_new();
-    if (signature == nullptr) {
-        return "";
-    }
-    BIGNUM *r = BN_bin2bn(bytes, static_cast<int32_t>(half), nullptr);
-    BIGNUM *s = BN_bin2bn(bytes + half, static_cast<int32_t>(half), nullptr);
-    if (r == nullptr || s == nullptr || ECDSA_SIG_set0(signature, r, s) != 1) {
-        BN_free(r);
-        BN_free(s);
-        ECDSA_SIG_free(signature);
-        return "";
-    }
-    // After ECDSA_SIG_set0 the signature owns r and s.
-    uint8_t *der = nullptr;
-    int32_t size = i2d_ECDSA_SIG(signature, &der);
-    ECDSA_SIG_free(signature);
-    if (size <= 0) {
-        return "";
-    }
-    std::string result(reinterpret_cast<char *>(der), static_cast<size_t>(size));
-    OPENSSL_free(der);
-    return result;
-}
-
-bool signature_value_valid(const SignatureValue &signature, const Certificate &certificate) {
-    bool elliptic = signature_method_is_elliptic(signature.method);
-    const EVP_MD *digest = digest_of(signature.method);
-    if (digest == nullptr) {
-        return false;
-    }
-
-    const uint8_t *position = reinterpret_cast<const uint8_t *>(certificate.der.data());
-    X509Certificate parsed(
-        d2i_X509(nullptr, &position, static_cast<int64_t>(certificate.der.size())));
-    if (parsed == nullptr) {
-        return false;
-    }
-    Pkey key(X509_get_pubkey(parsed.get()));
-    if (key == nullptr) {
-        return false;
-    }
-    // The type of the key must be the type of the algorithm. The eIDAS cryptographic
-    // profile needs a larger RSA key for RSA-PSS than the legacy algorithms need.
-    int32_t type = EVP_PKEY_get_base_id(key.get());
-    if ((elliptic && type != EVP_PKEY_EC) || (!elliptic && type != EVP_PKEY_RSA)) {
-        return false;
-    }
-    if (signature_method_is_pss(signature.method) &&
-        EVP_PKEY_get_bits(key.get()) < MIN_EIDAS_RSA_BITS) {
-        return false;
-    }
-
-    std::string value = signature.value;
-    if (elliptic) {
-        value = ecdsa_der(signature.value);
-        if (value.empty()) {
-            return false;
-        }
-    }
-
-    DigestContext context(EVP_MD_CTX_new());
-    if (context == nullptr) {
-        return false;
-    }
-    bool valid = EVP_DigestVerifyInit(context.get(), nullptr, digest, nullptr, key.get()) == 1;
-    if (valid && signature_method_is_pss(signature.method)) {
-        EVP_PKEY_CTX *padding = EVP_MD_CTX_pkey_ctx(context.get());
-        valid = padding != nullptr &&
-                EVP_PKEY_CTX_set_rsa_padding(padding, RSA_PKCS1_PSS_PADDING) == 1 &&
-                EVP_PKEY_CTX_set_rsa_pss_saltlen(padding, RSA_PSS_SALTLEN_DIGEST) == 1 &&
-                EVP_PKEY_CTX_set_rsa_mgf1_md(padding, digest) == 1;
-    }
-    valid =
-        valid && EVP_DigestVerify(context.get(), reinterpret_cast<const uint8_t *>(value.data()),
-                                  value.size(),
-                                  reinterpret_cast<const uint8_t *>(signature.signed_bytes.data()),
-                                  signature.signed_bytes.size()) == 1;
-    return valid;
 }
