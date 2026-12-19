@@ -6,7 +6,7 @@
 | --- | --- |
 | `web_sso` | The base profile. SAML V2.0 Web Browser SSO and Single Logout with no extra rules |
 | `saml2int` | The SAML2int 2.0 interoperability profile |
-| `eidas` | The eIDAS Connector/SP cryptographic and attribute profile |
+| `eidas` | The eIDAS cryptographic and attribute profile, for `sp` and `idp` |
 
 `web_sso` is the default. The profiles add rules to the base profile. A deployment
 chooses the profile of each peer. The caller never selects a profile in a request.
@@ -119,11 +119,16 @@ rule ID.
 
 ## Reduced eIDAS profile
 
-This version is an eIDAS Connector/SP only:
+The `sp` mode is for an eIDAS Connector or service provider. The `idp` mode has the eIDAS
+rules too, so that it can take the place of an eIDAS identity provider in the tests of a
+service provider. It is not a complete eIDAS Proxy-Service. It makes only responses that
+obey the rules, so a test of a wrong response needs a different tool.
+
+This version has two reductions:
 
 - **KA-Nonce / ECDH-ES**: the process refuses a `KA-Nonce` instead of deriving a
   key that the sender did not derive. A peer that sends ECDH-ES with a nonce is
-  refused. The supported eIDAS key transport is RSA-OAEP with RSA 3072.
+  refused. RSA-OAEP with RSA 3072, and ECDH-ES with no nonce, are supported.
 - **P-256 is inbound only**: a peer certificate on P-256 is accepted for incoming
   signatures and messages. A local eIDAS EC key must be P-384 or P-521.
 

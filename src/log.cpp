@@ -127,11 +127,15 @@ static void write_log(const std::string &text) {
     }
 }
 
-void log_start(std::string_view metadata_trust, size_t metadata_trust_certificates) {
+void log_start(std::optional<std::string_view> metadata_trust, size_t metadata_trust_certificates) {
+    std::optional<std::string> trust;
+    if (metadata_trust.has_value()) {
+        trust = valid_utf8(std::string(metadata_trust.value()));
+    }
     write_log(json::start_log_line(head("info"),
                                    {
                                        .version = saml_glovebox_version(),
-                                       .metadata_trust = valid_utf8(std::string(metadata_trust)),
+                                       .metadata_trust = trust,
                                        .metadata_trust_certificates = metadata_trust_certificates,
                                    }));
 }

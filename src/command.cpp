@@ -429,7 +429,8 @@ static int64_t valid_until_seconds(const std::string &text, int64_t now) {
         throw StartError{"--valid-until must be in the future"};
     }
     if (seconds > now + MAX_VALID_UNTIL_SECONDS) {
-        throw StartError{"--valid-until must be at most 366 days after the start"};
+        throw StartError{
+            "--valid-until must be at most 366 days after the present time, or after --now"};
     }
     return seconds;
 }

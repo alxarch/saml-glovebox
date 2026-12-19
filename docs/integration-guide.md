@@ -27,7 +27,8 @@ result and error with JSON Schema descriptions.
   process and reports the request as failed.
 - Do not send a request again after a dead process. The process can produce a
   response that the caller did not read. A create retry makes a new message with a
-  new ID. A verify retry is not safe for a message that stopped the process.
+  new ID. A verify has no effect in the process, but the message that stopped one process
+  can stop the next one: refuse it.
 
 The caller passes the raw `message` value from the HTTP request to the process. It
 does not decode, re-encode or parse the XML. The process processes the bytes as they
@@ -64,8 +65,9 @@ start, and a request names files only inside a folder of the process.
    process and close stdin after the request, or keep a process and send one request
    at a time.
 2. Call `authn_request.create` with the peer entity ID (`idp`), the binding and the
-   options. Keep the values that the result gives: the request ID, the issuer and
-   the issue instant. The caller does not edit the message.
+   options. Keep the request ID (`id`) and `issue_instant` of the result, and the entity ID
+   of the identity provider that you gave as `idp`: it is `require.issuer` of
+   `response.verify`. The caller does not edit the message.
 3. Send the user to the identity provider with the encoded message.
 4. Receive the `SAMLResponse` form field. Call `response.verify` with the raw value
    and a `require` object.

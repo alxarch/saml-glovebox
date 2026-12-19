@@ -19,7 +19,8 @@ struct LogHead {
 
 struct StartLog {
     std::string version;
-    std::string metadata_trust;
+    // Absent in a mode that reads no peer metadata.
+    std::optional<std::string> metadata_trust;
     size_t metadata_trust_certificates = 0;
 };
 

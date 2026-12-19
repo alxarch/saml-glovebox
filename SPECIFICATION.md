@@ -1084,8 +1084,8 @@ between "bad padding" and "bad content" can decrypt data.
 - An ECDH-ES key agreement has one ConcatKDF with a SHA-2 digest of 256 bits or longer, one
   originator EC public key on NIST P-256, P-384 or P-521, and one recipient key
   information. A `KA-Nonce` is refused: this version does not add it to the derived key.
-  This is a **reduced profile** for an eIDAS Connector/SP only: the supported key transport
-  is RSA-OAEP with RSA 3072. A peer that uses ECDH-ES with a nonce is refused. The content
+  This is a **reduced profile** of eIDAS, whose receivers must support the nonce: a peer
+  that uses ECDH-ES with a nonce is refused, and one with no nonce is not. The content
   is AES-GCM with 128 or 256 bits, and the AES key wrap matches the size of the content key.
 - For a local eIDAS entity, an EC key is P-384 or P-521. P-256 is accepted only for
   incoming peer certificates and messages (`eidas-KEY-04`).
@@ -1518,7 +1518,8 @@ source.
 A process with neither setting is refused at start, and `metadata.trust: source` with a
 trust certificate is refused as contradictory. `process.describe` gives the effective
 `metadata_trust` and `metadata_trust_certificates`, and the start log line has the same two
-fields. An operator therefore sees whether the signature check is active.
+fields. The modes `feed` and `publish` read no peer metadata and do not have them. An
+operator therefore sees whether the signature check is active.
 
 The directory must be writable only by the caller. A process that can write a file there
 can add an identity provider; in `source` mode that is enough, in `signed` mode it is not.
@@ -1763,7 +1764,7 @@ shorter is a possible addition, when a deployment needs to refuse SHA-1.
 | Digest | SHA-1, SHA-224, SHA-256, SHA-384, SHA-512 |
 | Data encryption | AES-CBC and AES-GCM with 128, 192, 256 bits. Triple DES CBC |
 | Key transport | RSA-OAEP (two identifiers), RSA PKCS #1 v1.5. The `xmlenc11#rsa-oaep` form must have one `ds:DigestMethod` and one `xenc11:MGF`, both SHA-256 or a longer SHA-2 hash, with the same hash |
-| Key agreement | ECDH-ES with ConcatKDF (SHA-256 or a longer SHA-2 hash) and KW-AES-128 or KW-AES-256. Inbound peer curves: NIST P-256, P-384, P-521. Local eIDAS EC keys: P-384 or P-521 only. No `KA-Nonce` (reduced profile for a Connector/SP) |
+| Key agreement | ECDH-ES with ConcatKDF (SHA-256 or a longer SHA-2 hash) and KW-AES-128 or KW-AES-256. Inbound peer curves: NIST P-256, P-384, P-521. Local eIDAS EC keys: P-384 or P-521 only. No `KA-Nonce` (reduced profile, section 6.7) |
 | Canonicalization | Exclusive, with or without comments. Fixed |
 | Transforms | Enveloped signature, exclusive canonicalization. Fixed |
 
@@ -1890,7 +1891,7 @@ line is strict UTF-8 JSON.
 
 | Event | Level | When | Fields |
 | --- | --- | --- | --- |
-| `start` | `info` | The process reads requests | `version`, `metadata_trust`, `metadata_trust_certificates` |
+| `start` | `info` | The process reads requests | `version`. In the modes `sp`, `idp` and `peers` also `metadata_trust` and `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error | One response is written | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
 | `certificate_without_key` | `info` | A signing certificate of the descriptor has no key (section 13.2). It is before `start`, one line for each certificate | `certificate`: its SHA-256, `message` |
@@ -2208,8 +2209,20 @@ The private keys stay in the key directories of the settings (`active_keys`,
 
 ### 13.3 Settings
 
-Each setting is a command line option, except `profile` and `feed.sources`. Each setting
-has a default. A JSON file can give the settings that are not a path: `--settings FILE`.
+Each setting is a command line option, except `profile` and `feed.sources`. A setting has
+a default, or is necessary, or turns off its function when it is absent. `settings.schema.json`
+and the help of each mode state which. The necessary ones are:
+
+| Mode | Necessary |
+| --- | --- |
+| `sp`, `idp` | `descriptor`, `active_keys`, and the metadata trust |
+| `peers` | The metadata trust |
+| `feed` | `feed.sources`, `feed.input_dir`, `store.dir`, and `feed.certificates_dir` if a source has the mode `signature` |
+| `publish` | `publisher.key`, `publisher.certificate`, `store.dir` and `publish.max_validity_seconds` |
+
+The metadata trust is `metadata.trust` or `metadata.trust_certificate` (section 9.5).
+
+A JSON file can give the settings that are not a path: `--settings FILE`.
 A command line option overrides the value of the file. A settings file is for one mode:
 its `mode` field is the mode of the command (`{"mode": "sp", ...}`), and it has no
 command line option.
@@ -2819,7 +2832,7 @@ the deployment adds a sandbox for it (section 16).
 
 ## 15. Tests and checks
 
-### 15.1 Checks that need a second build
+### 15.1 The rule for a new check
 
 Checks that work on the sources with no second build of the libraries by a different
 compiler are the default. A check that needs such a build needs a decision before it is
@@ -2828,7 +2841,7 @@ added. Section 15.6 states the policy.
 ### 15.2 Tests, in the Docker build, with the Fil-C executable
 
 The `test-runtime` stage has only the executable, Python 3 (standard library only) and the
-Debian `xmlsec1` package. The stage has no network. The `test` target has the stages
+Debian packages `xmlsec1`, `openssl` and `postgresql-client`. The stage has no network. The `test` target has the stages
 `test-core`, `test-saml`, `test-metadata`, `test-mutation` and `test-limits`. The stages
 without limits run at the same time; `test-limits` waits for the others because it measures
 time. The `test-unit` stage builds the C++ tests from `src/testing/` against the objects of
