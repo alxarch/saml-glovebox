@@ -141,6 +141,30 @@ class DecryptTest(DecryptTestCase):
         result = self.result(self.encrypted_response(data=saml.AES128_GCM))
         self.assertEqual(len(result["assertions"]), 1)
 
+    def test_digest_of_rsa_oaep_mgf1p(self):
+        # OpenSAML, and so each Shibboleth identity provider, names the default digest.
+        document = self.encrypted_response()
+        method = f'<xenc:EncryptionMethod Algorithm="{saml.RSA_OAEP}"/>'
+        self.assertEqual(document.count(method), 1)
+
+        def with_digest(uri):
+            return document.replace(
+                method,
+                f'<xenc:EncryptionMethod Algorithm="{saml.RSA_OAEP}">'
+                f'<ds:DigestMethod Algorithm="{uri}"/></xenc:EncryptionMethod>',
+            )
+
+        result = self.result(with_digest("http://www.w3.org/2000/09/xmldsig#sha1"))
+        self.assertEqual(len(result["assertions"]), 1)
+        # A digest that is not the one of the encryption and a digest that is not
+        # permitted have the answer of data for a different recipient.
+        other = self.verify(self.encrypted_response(recipient=self.other))
+        for uri in [saml.SHA256, "urn:unknown"]:
+            with self.subTest(uri=uri):
+                answer = self.verify(with_digest(uri))
+                check_error(self, answer, -32003, "not_signed", 1)
+                self.assertEqual(answer["error"], other["error"])
+
     def test_mgf_that_is_not_permitted(self):
         document = self.encrypted_response()
         method = f'<xenc:EncryptionMethod Algorithm="{saml.RSA_OAEP}"/>'

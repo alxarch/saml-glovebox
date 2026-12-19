@@ -444,8 +444,8 @@ static std::optional<DigestMethod> digest_of_mgf(MGFMethod method) {
 
 // True if the content of the xenc:EncryptionMethod of an xenc:EncryptedKey is permitted for
 // `algorithm`. The eIDAS form of RSA-OAEP names its digest and its MGF, and both are
-// SHA-256 or a longer SHA-2 hash; the two must agree. The legacy forms carry no such
-// parameters.
+// SHA-256 or a longer SHA-2 hash; the two must agree. The rsa-oaep-mgf1p form can name its
+// digest, and OpenSAML always does. Its mask is always MGF1 with SHA-1, so it has no MGF.
 static bool key_encryption_method_permitted(xml::Node method, const std::string &algorithm,
                                             profiles::Profile profile) {
     std::optional<KeyTransportMethod> transport = key_transport_method_from_uri(algorithm);
@@ -473,12 +473,23 @@ static bool key_encryption_method_permitted(xml::Node method, const std::string 
         return digest_of_mgf(mask.value()) == digest;
     }
     case KeyTransportMethod::RSA_OAEP_MGF1P: {
-        // The optional label of OAEP is the only child that this form has.
-        if (method.count() > 1) {
+        // The label of OAEP and the digest are optional. No digest means SHA-1.
+        if (method.count(xml::XENC.OAEPparams) > 1 || method.count(xml::DSIG.DigestMethod) > 1) {
             return false;
         }
-        std::optional<xml::Node> params = method.find_one_child(xml::XENC.OAEPparams);
-        return method.count() == 0 || (params.has_value() && params.value().count() == 0);
+        for (xml::Node child : method.children()) {
+            if (child.count() > 0) {
+                return false;
+            }
+            if (child.name() == xml::DSIG.DigestMethod) {
+                if (!digest_method_from_uri(child.attr("Algorithm").value_or("")).has_value()) {
+                    return false;
+                }
+            } else if (child.name() != xml::XENC.OAEPparams) {
+                return false;
+            }
+        }
+        return true;
     }
     case KeyTransportMethod::RSA_1_5:
         return method.count() == 0;

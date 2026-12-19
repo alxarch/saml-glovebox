@@ -1090,6 +1090,11 @@ between "bad padding" and "bad content" can decrypt data.
   the requester's identity constraint would otherwise disappear from the result.
 - AES-GCM has authentication and no padding oracle. The permitted lists are fixed in this
   version (section 10.3): a setting that removes AES-CBC and RSA PKCS #1 v1.5 is not in it.
+- An `xmlenc#rsa-oaep-mgf1p` key transport can have one `xenc:OAEPparams` and one
+  `ds:DigestMethod`, in each order, with a digest of the permitted list. No digest means
+  SHA-1. OpenSAML always names the digest. The mask is always MGF1 with SHA-1: an
+  `xenc11:MGF` is refused, as XML Encryption 1.1 (section 5.5.2) requires. Other children
+  are refused.
 - An `xmlenc11#rsa-oaep` key transport has one digest and one MGF, both SHA-256 or a longer
   SHA-2 hash, and the two have the same hash. Other children are refused. It is an eIDAS
   transport: the content is AES-GCM with 128 or 256 bits, and the local RSA key has 3072
@@ -1780,7 +1785,7 @@ shorter is a possible addition, when a deployment needs to refuse SHA-1.
 | Signature | RSA with PKCS #1 v1.5, RSA-PSS with SHA-256, SHA-384 or SHA-512, and ECDSA, with SHA-1, SHA-224, SHA-256, SHA-384, SHA-512. HMAC is never permitted. An RSA-PSS key has 3072 bits at least |
 | Digest | SHA-1, SHA-224, SHA-256, SHA-384, SHA-512 |
 | Data encryption | AES-CBC and AES-GCM with 128, 192, 256 bits. Triple DES CBC |
-| Key transport | RSA-OAEP (two identifiers), RSA PKCS #1 v1.5. The `xmlenc11#rsa-oaep` form must have one `ds:DigestMethod` and one `xenc11:MGF`, both SHA-256 or a longer SHA-2 hash, with the same hash |
+| Key transport | RSA-OAEP (two identifiers), RSA PKCS #1 v1.5. The `xmlenc#rsa-oaep-mgf1p` form can have one `ds:DigestMethod` with a digest of this table, and no `xenc11:MGF`. The `xmlenc11#rsa-oaep` form must have one `ds:DigestMethod` and one `xenc11:MGF`, both SHA-256 or a longer SHA-2 hash, with the same hash |
 | Key agreement | ECDH-ES with ConcatKDF (SHA-256 or a longer SHA-2 hash) and KW-AES-128 or KW-AES-256. Inbound peer curves: NIST P-256, P-384, P-521. Local eIDAS EC keys: P-384 or P-521 only. No `KA-Nonce` (reduced profile, section 6.7) |
 | Canonicalization | Exclusive, with or without comments. Fixed |
 | Transforms | Enveloped signature, exclusive canonicalization. Fixed |
