@@ -8,8 +8,10 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import stat
 import subprocess
+import tempfile
 import unittest
 import xml.etree.ElementTree
 
@@ -118,6 +120,17 @@ def schema_settings_of_mode(schema, mode):
             for leaf, setting in field["properties"].items():
                 found[name + "." + leaf] = resolve(setting)
     return found
+
+
+def settings_examples():
+    """The examples of a settings file in SPECIFICATION.md: each JSON block that is an object
+    with the `mode` of a role mode."""
+    with open(schema_path("SPECIFICATION.md")) as file:
+        blocks = re.findall(
+            r"^```json\n(.*?)^```$", file.read(), re.MULTILINE | re.DOTALL
+        )
+    values = [json.loads(block) for block in blocks]
+    return [value for value in values if value.get("mode") in MODES]
 
 
 def main_sp(name="sp.json", **members):
@@ -1267,6 +1280,54 @@ class SettingsTest(unittest.TestCase):
             "--active-keys",
             key_directory(self.main.path),
         ]
+
+    def test_each_example_of_the_specification_starts(self):
+        """The test gives each path as an option. Only the pinned certificate of the feed
+        example changes: the test has no certificate with the fingerprint of the example.
+        """
+        # The sp example signs with RSA-PSS, which needs a key of 3072 bits.
+        signer = key("example", "rsa:3072")
+        examples = settings_examples()
+        self.assertEqual([item["mode"] for item in examples], ["sp", "idp", "feed"])
+        for index, value in enumerate(examples):
+            mode = value["mode"]
+            with self.subTest(mode=mode):
+                if mode == "feed":
+                    certificates = tempfile.mkdtemp(dir=DIRECTORY)
+                    with open(signer.certificate_path) as file:
+                        pem = file.read()
+                    fingerprint = hashlib.sha256(
+                        ssl.PEM_cert_to_DER_cert(pem)
+                    ).hexdigest()
+                    for source in value["feed"]["sources"].values():
+                        for pin in source["certificates"]:
+                            pin["sha256"] = fingerprint
+                            with open(
+                                os.path.join(certificates, pin["path"]), "w"
+                            ) as file:
+                                file.write(pem)
+                    options = [
+                        "--feed-input-dir",
+                        tempfile.mkdtemp(dir=DIRECTORY),
+                        "--store-dir",
+                        tempfile.mkdtemp(dir=DIRECTORY),
+                        "--feed-certificates-dir",
+                        certificates,
+                    ]
+                else:
+                    describe = sp_descriptor if mode == "sp" else idp_descriptor
+                    keys = [signing_key(signer.certificate)]
+                    options = [
+                        "--descriptor",
+                        descriptor_file(f"example-{mode}.json", describe(keys)),
+                        "--active-keys",
+                        key_directory(signer.path),
+                        "--metadata-dir",
+                        metadata_dir(),
+                    ]
+                path = write_file(f"example-{index}.json", json.dumps(value))
+                status, error, _ = start(mode, "check", "--settings", path, *options)
+                self.assertEqual((status, error), (0, ""))
 
     def assert_error(self, result, text):
         self.assertEqual(result[0], 2, result[1])

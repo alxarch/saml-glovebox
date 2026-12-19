@@ -2154,7 +2154,7 @@ call.
 | An active key whose public key is in no certificate of the descriptor | Error. The process would use a key that the peers do not know |
 | An encryption certificate (the use `encryption`, or no use) with no key | Error. A peer would encrypt for a key that the process does not have |
 | A signing certificate with no key | Permitted, with a log line. It is the usual state for the new certificate at the start of a rotation, before the key is deployed. One signing certificate at least must have a key |
-| `signature.rsa_padding=pss` and a signing key that is not RSA | Error. PSS describes an RSA signature; an ECDSA key cannot make one |
+| `signature.rsa_padding=pss` and a signing key that is not RSA, or an RSA key of less than 3072 bits | Error. PSS describes an RSA signature; an ECDSA key cannot make one. An RSA-PSS key has 3072 bits at least (section 10.3) |
 | A retired key whose public key is in a certificate of the descriptor | Error. A retired key is one that the descriptor does not have |
 | A retired key that is also an active key | Error. A key has one role: rotation moves its file from one directory to the other |
 
@@ -2305,7 +2305,7 @@ and `_`:
   the profile name in the error. `process.describe` gives the default, the peer map and the
   rule IDs of each profile in use.
 
-A full file:
+A full file of the `sp` mode:
 
 ```json
 {
@@ -2314,7 +2314,6 @@ A full file:
   "checks": {"clock_skew_seconds": 60, "allow_unsolicited": false},
   "profile": {"default": {"name": "web_sso"}},
   "signature": {"rsa_padding": "pss"},
-  "response": {"key_transport": "rsa-oaep-sha256"},
   "metadata": {
     "max_age_seconds": 3600,
     "trust": "source"
@@ -2332,8 +2331,24 @@ saml-glovebox sp jsonrpc --settings sp-settings.json --descriptor sp.json \
 ```
 
 For the `idp` mode, the settings also have `response` (`signing`, `encryption`, the
-encryption algorithm and the key transport). The `sp` mode refuses a `response` setting
-at start: "the setting response.signing is not for the sp mode".
+encryption algorithm and the key transport):
+
+```json
+{
+  "mode": "idp",
+  "response": {
+    "signing": "both",
+    "encryption": "required",
+    "encryption_algorithm": "aes256-gcm",
+    "key_transport": "rsa-oaep-sha256"
+  },
+  "metadata": {"trust": "source"}
+}
+```
+
+The `sp` mode refuses a `response` setting at start: "the setting response.signing is not
+for the sp mode". A test starts each example of a settings file in this document, with the
+paths of the test.
 
 The baseline that every profile adds to, and the tests that prove it, is
 [docs/assurance/conformance-web-sso.md](docs/assurance/conformance-web-sso.md).
