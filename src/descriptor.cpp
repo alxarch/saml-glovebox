@@ -15,25 +15,22 @@
 #include "refusal.hpp"
 #include "xml/xml.hpp"
 
-static const char SAML_PROTOCOL[] = "urn:oasis:names:tc:SAML:2.0:protocol";
-
 // The value of an xs:boolean attribute: "true", "false", "1" or "0", with or without white
 // space at the ends. Nothing if the element does not have the attribute. Throws a Refusal
 // ("malformed", detail "boolean") for other text (SPECIFICATION.md, section 6.3.1): such a
 // value is not silently false.
 static std::optional<bool> optional_flag(xml::Node element, const char *name) {
-    std::optional<std::string_view> text = element.attr(name).transform(trim);
+    std::optional<std::string_view> text = element.attr(name);
     if (!text.has_value()) {
         return std::nullopt;
     }
-    if (text.value() == "true" || text.value() == "1") {
-        return true;
+    std::optional<bool> value = boolean_of(text.value());
+    if (!value.has_value()) {
+        throw malformed_error(ErrorDetail::BOOLEAN,
+                              std::string("the attribute ") + name +
+                                  " of the metadata is not true, false, 1 or 0");
     }
-    if (text.value() == "false" || text.value() == "0") {
-        return false;
-    }
-    throw malformed_error(ErrorDetail::BOOLEAN, std::string("the attribute ") + name +
-                                                    " of the metadata is not true, false, 1 or 0");
+    return value;
 }
 
 // The value of an xs:boolean attribute whose absence means false.
@@ -273,7 +270,7 @@ std::vector<xml::Node> saml2_role_elements(xml::Node root, const xml::Name &name
                                     .transform(trim)
                                     .transform(copy_text)
                                     .value_or("");
-        if (has_text(split_words(protocols), SAML_PROTOCOL)) {
+        if (has_text(split_words(protocols), xml::NS_SAMLP)) {
             elements.push_back(child);
         }
     }

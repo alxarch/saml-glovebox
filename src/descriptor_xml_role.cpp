@@ -6,13 +6,6 @@
 #include "descriptor.hpp"
 #include "refusal.hpp"
 
-// The value of protocolSupportEnumeration: SAML 2.0.
-static const char SAML_PROTOCOL[] = "urn:oasis:names:tc:SAML:2.0:protocol";
-
-// The binding of idpdisc:DiscoveryResponse.
-static const char DISCOVERY_BINDING[] =
-    "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
-
 // The md:EncryptionMethod elements of a key that encrypts: the methods for the data first,
 // then the methods for the key, each list in its order. rsa-oaep-sha256 is xmlenc11#rsa-oaep
 // with SHA-256 and MGF1 with SHA-256.
@@ -186,7 +179,7 @@ static void add_sp_role_extensions(xml::Element &extensions, const SpDescriptor 
                 .name = xml::IDPDISC.DiscoveryResponse,
                 .attributes =
                     {
-                        {{"Binding"}, DISCOVERY_BINDING},
+                        {{"Binding"}, xml::NS_IDPDISC},
                         {{"Location"}, endpoint.location.text},
                         {{"index"}, number_text(endpoint.index.number)},
                         {{"isDefault"},
@@ -308,7 +301,7 @@ static xml::Element sp_role_element(const SamlForm &form, const SpDescriptor &sp
         .name = xml::MD.SPSSODescriptor,
         .attributes =
             {
-                {{"protocolSupportEnumeration"}, SAML_PROTOCOL},
+                {{"protocolSupportEnumeration"}, xml::NS_SAMLP},
                 {{"AuthnRequestsSigned"}, bool_text(sp.authn_requests_signed)},
                 {{"WantAssertionsSigned"}, bool_text(sp.want_assertions_signed)},
             },
@@ -344,7 +337,7 @@ static xml::Element idp_role_element(const SamlForm &form, const IdpDescriptor &
         .name = xml::MD.IDPSSODescriptor,
         .attributes =
             {
-                {{"protocolSupportEnumeration"}, SAML_PROTOCOL},
+                {{"protocolSupportEnumeration"}, xml::NS_SAMLP},
                 {{"WantAuthnRequestsSigned"}, bool_text(idp.want_authn_requests_signed)},
             },
     };

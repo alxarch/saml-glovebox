@@ -7,7 +7,6 @@
 #include "refusal.hpp"
 #include "text.hpp"
 
-static const char SAML_PROTOCOL[] = "urn:oasis:names:tc:SAML:2.0:protocol";
 static const char RSA_OAEP_MGF1P[] = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p";
 static const char RSA_OAEP[] = "http://www.w3.org/2009/xmlenc11#rsa-oaep";
 
@@ -358,7 +357,7 @@ SamlForm read_role(xml::Node element, CommonParts &common) {
     }
     std::vector<std::string> protocols =
         split_words(take_necessary(marked, {"protocolSupportEnumeration"}));
-    if (protocols != std::vector<std::string>{SAML_PROTOCOL}) {
+    if (protocols != std::vector<std::string>{xml::NS_SAMLP}) {
         throw xml_error(marked.element, "03",
                         "the role descriptor names a protocol other than SAML 2.0");
     }

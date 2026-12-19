@@ -14,9 +14,6 @@
 static const char SUPPORTED_ENCRYPTION_ALGORITHMS[] =
     "http://eidas.europa.eu/entity-attributes/supported-encryption-algorithms";
 
-// The entity ID of saml2int, in bytes. saml2int SDP-G04.
-static const size_t MAX_SAML2INT_ENTITY_ID_BYTES = 256;
-
 static DescriptorProblem problem(const std::string &code, const std::string &pointer,
                                  const std::string &message) {
     return {.code = code, .pointer = pointer, .message = message};
@@ -305,6 +302,12 @@ std::vector<DescriptorProblem> descriptor_signing_method_problems(const SamlDesc
 }
 
 // ---- The rules of the profiles ----
+//
+// The values that a profile permits are in profiles.hpp, which the check of the process uses
+// too. The presence rules are here and in check_local_entity (profiles/profile_rules.hpp):
+// this file examines the JSON descriptor for the profiles of `conforms_to`, and gives each
+// problem with its position. The other one examines the metadata of the local entity, with its
+// certificates and keys, at the start and in `sign-metadata`.
 
 static bool names_profile(const SamlDescriptor &descriptor, profiles::Profile profile) {
     for (profiles::Profile named : conforms_to_of(descriptor.form)) {
@@ -322,10 +325,6 @@ static bool has_key_that_encrypts(const SamlDescriptor &descriptor) {
         }
     }
     return false;
-}
-
-static bool is_gcm(EncryptionMethod method) {
-    return method == EncryptionMethod::AES128_GCM || method == EncryptionMethod::AES256_GCM;
 }
 
 // saml2int-SDP-MD08 and saml2int-SDP-IDP14: the rules of saml2int for one role.
@@ -359,7 +358,7 @@ static void check_saml2int_idp(const IdpDescriptor &idp, std::vector<DescriptorP
 static void check_saml2int(const SamlDescriptor &descriptor,
                            std::vector<DescriptorProblem> &found) {
     const SamlForm &form = descriptor.form;
-    if (entity_id_of(form).size() > MAX_SAML2INT_ENTITY_ID_BYTES) {
+    if (!profiles::permits_entity_id(profiles::SAML2INT, entity_id_of(form))) {
         found.push_back(problem("saml2int-SDP-G04", "/entity_id",
                                 "saml2int: the entity ID is more than 256 bytes"));
     }
@@ -367,7 +366,7 @@ static void check_saml2int(const SamlDescriptor &descriptor,
     if (algorithm_support.has_value()) {
         const AlgorithmSupport &support = algorithm_support.value();
         for (DigestMethod method : support.digest_methods.value_or(DigestMethods{}).items) {
-            if (method != DigestMethod::SHA256) {
+            if (!profiles::permits_digest(profiles::SAML2INT, method)) {
                 found.push_back(problem("saml2int-SDP-ALG01", "/algorithm_support/digest_methods",
                                         "saml2int: the digest " +
                                             std::string(digest_method_word(method)) +
@@ -376,8 +375,7 @@ static void check_saml2int(const SamlDescriptor &descriptor,
         }
         for (const SigningMethodSupport &method :
              support.signing_methods.value_or(SigningMethods{}).items) {
-            if (method.method != SignatureMethod::RSA_SHA256 &&
-                method.method != SignatureMethod::ECDSA_SHA256) {
+            if (!profiles::permits_signature_method(profiles::SAML2INT, method.method)) {
                 found.push_back(problem("saml2int-SDP-ALG01", "/algorithm_support/signing_methods",
                                         "saml2int: the signing method " +
                                             std::string(signature_method_word(method.method)) +
@@ -388,7 +386,7 @@ static void check_saml2int(const SamlDescriptor &descriptor,
     const std::vector<DescriptorKey> &keys = keys_of(form);
     for (size_t i = 0; i < keys.size(); i++) {
         for (EncryptionMethod method : key_content_encryption_methods(keys[i])) {
-            if (!is_gcm(method)) {
+            if (!profiles::permits_encryption_method(profiles::SAML2INT, method)) {
                 found.push_back(problem("saml2int-SDP-ALG01", "/keys/" + std::to_string(i),
                                         "saml2int: the algorithm for the data " +
                                             std::string(encryption_method_word(method)) +
@@ -406,17 +404,6 @@ static void check_saml2int(const SamlDescriptor &descriptor,
     }
 }
 
-static bool is_eidas_digest(DigestMethod method) {
-    return method == DigestMethod::SHA256 || method == DigestMethod::SHA384 ||
-           method == DigestMethod::SHA512;
-}
-
-static bool is_eidas_signing_method(SignatureMethod method) {
-    return method == SignatureMethod::RSA_PSS_SHA256 || method == SignatureMethod::RSA_PSS_SHA384 ||
-           method == SignatureMethod::RSA_PSS_SHA512 || method == SignatureMethod::ECDSA_SHA256 ||
-           method == SignatureMethod::ECDSA_SHA384 || method == SignatureMethod::ECDSA_SHA512;
-}
-
 // eidas-ALG-01 for the algorithms of one encryption key.
 static void check_eidas_encryption_key(const EncryptionKey &key, const std::string &pointer,
                                        std::vector<DescriptorProblem> &found) {
@@ -426,7 +413,7 @@ static void check_eidas_encryption_key(const EncryptionKey &key, const std::stri
     }
     for (EncryptionMethod method :
          key.content_encryption_methods.value_or(ContentEncryptionMethods{}).items) {
-        if (!is_gcm(method)) {
+        if (!profiles::permits_encryption_method(profiles::EIDAS, method)) {
             found.push_back(problem("eidas-ALG-01", pointer,
                                     "eIDAS: the algorithm for the data " +
                                         std::string(encryption_method_word(method)) +
@@ -479,7 +466,7 @@ static void check_eidas_algorithm_support(const SamlDescriptor &descriptor,
                                 "eIDAS: algorithm_support has digest_methods and signing_methods"));
     }
     for (DigestMethod method : support.digest_methods.value_or(DigestMethods{}).items) {
-        if (!is_eidas_digest(method)) {
+        if (!profiles::permits_digest(profiles::EIDAS, method)) {
             found.push_back(problem("eidas-ALG-01", "/algorithm_support/digest_methods",
                                     "eIDAS: the digest " + std::string(digest_method_word(method)) +
                                         " is not permitted"));
@@ -487,7 +474,7 @@ static void check_eidas_algorithm_support(const SamlDescriptor &descriptor,
     }
     for (const SigningMethodSupport &method :
          support.signing_methods.value_or(SigningMethods{}).items) {
-        if (!is_eidas_signing_method(method.method)) {
+        if (!profiles::permits_signature_method(profiles::EIDAS, method.method)) {
             found.push_back(problem("eidas-ALG-01", "/algorithm_support/signing_methods",
                                     "eIDAS: the signing method " +
                                         std::string(signature_method_word(method.method)) +
@@ -518,8 +505,9 @@ static void check_eidas_entity_attributes(const SamlDescriptor &descriptor,
         }
         for (const DescriptorAttributeValue &value : attributes[i].values.items) {
             const std::string &text = value_text(value);
-            bool permitted = text == encryption_method_uri(EncryptionMethod::AES128_GCM) ||
-                             text == encryption_method_uri(EncryptionMethod::AES256_GCM);
+            std::optional<EncryptionMethod> method = encryption_method_from_uri(text);
+            bool permitted = method.has_value() &&
+                             profiles::permits_encryption_method(profiles::EIDAS, method.value());
             if (!permitted) {
                 found.push_back(problem("descriptor-EIDAS-01",
                                         "/entity_attributes/" + std::to_string(i),
@@ -585,7 +573,7 @@ static void check_eidas_idp(const IdpDescriptor &idp, std::vector<DescriptorProb
 
 // The rules of eidas_rules.
 static void check_eidas(const SamlDescriptor &descriptor, std::vector<DescriptorProblem> &found) {
-    if (!entity_id_of(descriptor.form).starts_with("https://")) {
+    if (!profiles::permits_entity_id(profiles::EIDAS, entity_id_of(descriptor.form))) {
         found.push_back(
             problem("eidas-MD-04", "/entity_id", "eIDAS: the entity ID is an HTTPS URL"));
     }

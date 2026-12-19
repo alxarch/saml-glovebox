@@ -16,8 +16,6 @@
 #include "xml/parts.hpp"
 #include "xml/xml.hpp"
 
-static const char NS_XS[] = "http://www.w3.org/2001/XMLSchema";
-
 // ---- The description of a metadata document ----
 //
 // The description has the names and the forms of the descriptor (descriptor_model.hpp).
@@ -30,10 +28,6 @@ static const char NS_XS[] = "http://www.w3.org/2001/XMLSchema";
 // - A list with no item is not in the result. An item after the maximum of a list is not
 //   in it, and an item that is equal to an earlier item of a list of unique items is not
 //   in it.
-
-// The binding of idpdisc:DiscoveryResponse.
-static const char DISCOVERY_BINDING[] =
-    "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
 
 // The definition `text` of the descriptor: 1 to 2048 characters. Nothing if the text does
 // not have that form.
@@ -86,19 +80,6 @@ static std::optional<std::string> lang_value(std::string_view text) {
 // A token of `maximum` characters at most: text with no white space.
 static bool is_token_within(std::string_view text, size_t maximum) {
     return is_xml_text_within(text, maximum) && is_token(text);
-}
-
-// The xs:boolean lexical space: "true", "false", "1" and "0", with or without white space
-// around the value. Nothing for another value.
-static std::optional<bool> boolean_value(std::string_view text) {
-    std::string_view value = trim(text);
-    if (value == "true" || value == "1") {
-        return true;
-    }
-    if (value == "false" || value == "0") {
-        return false;
-    }
-    return std::nullopt;
 }
 
 // A whole number of `minimum` to `maximum`, with or without white space around it.
@@ -231,7 +212,7 @@ describe_attribute_value(xml::Node element, const ValuePrefixCoverage &coverage)
     }
     std::optional<std::string> uri = xml::prefix_namespace(element, prefix);
     std::optional<XsiType> xsi_type = xsi_type_from_name(local);
-    if (uri != NS_XS || !xsi_type.has_value()) {
+    if (uri != xml::NS_XS || !xsi_type.has_value()) {
         return std::nullopt;
     }
     return TypedTextValue{
@@ -321,7 +302,7 @@ describe_requested_attribute(xml::Node element, const ValuePrefixCoverage &cover
     std::optional<bool> is_required = false;
     std::optional<std::string_view> required_text = element.attr("isRequired");
     if (required_text.has_value()) {
-        is_required = boolean_value(required_text.value());
+        is_required = boolean_of(required_text.value());
     }
     if (!name.has_value() || !is_required.has_value()) {
         return std::nullopt;
@@ -355,7 +336,7 @@ static DefaultFlag default_flag(xml::Node element) {
     if (!text.has_value()) {
         return {};
     }
-    std::optional<bool> value = boolean_value(text.value());
+    std::optional<bool> value = boolean_of(text.value());
     DefaultFlag flag = {.is_default = value, .correct = value.has_value()};
     return flag;
 }
@@ -499,7 +480,7 @@ static std::optional<DiscoveryResponses> describe_discovery_responses(xml::Node 
     std::vector<int64_t> indexes;
     std::vector<std::optional<bool>> defaults;
     for (xml::Node child : extensions.children(xml::IDPDISC.DiscoveryResponse)) {
-        bool binding = child.attr("Binding").transform(trim) == DISCOVERY_BINDING;
+        bool binding = child.attr("Binding").transform(trim) == xml::NS_IDPDISC;
         std::optional<int64_t> index = child.attr("index").and_then(index_value);
         std::optional<std::string> location =
             child.attr("Location").transform(trim).and_then(http_url_value);
@@ -684,7 +665,7 @@ static std::vector<Scope> describe_scopes(xml::Node extensions) {
         std::optional<bool> regexp = false;
         std::optional<std::string_view> regexp_text = child.attr("regexp");
         if (regexp_text.has_value()) {
-            regexp = boolean_value(regexp_text.value());
+            regexp = boolean_of(regexp_text.value());
         }
         std::string text = own_trimmed_text(child);
         if (!regexp.has_value() || scopes.size() >= 64) {

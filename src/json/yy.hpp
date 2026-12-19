@@ -69,7 +69,8 @@ std::vector<yyjson_val *> items_of(yyjson_val *array);
 // The text of `value`, or nothing if it is not a JSON string (also nullptr).
 std::optional<std::string> text_of(yyjson_val *value);
 
-// The whole number of `value` if it is a JSON integer that int64_t holds, or nothing.
+// The whole number of `value` if it is a JSON integer that int64_t holds, or nothing. Each
+// read of a JSON integer uses it: yyjson gives a number above INT64_MAX as a negative one.
 std::optional<int64_t> integer_of(yyjson_val *value);
 
 // ---- Write ----

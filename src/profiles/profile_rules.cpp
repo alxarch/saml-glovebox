@@ -33,13 +33,11 @@ enum class CertificateRuleScope : uint8_t { START, PEER };
 // One part of a SIA value: the unique ID or the scope.
 enum class SiaPart : uint8_t { UNIQUE_ID, SCOPE };
 
-constexpr size_t MAX_PROFILE_ENTITY_ID_BYTES = 256;
 constexpr size_t MAX_PROFILE_VALUE_BYTES = 256;
 constexpr char ATTRNAME_URI[] = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri";
 constexpr char NAMEID_TRANSIENT[] = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient";
 constexpr char SUBJECT_ID[] = "urn:oasis:names:tc:SAML:attribute:subject-id";
 constexpr char PAIRWISE_ID[] = "urn:oasis:names:tc:SAML:attribute:pairwise-id";
-constexpr char XSD_NAMESPACE[] = "http://www.w3.org/2001/XMLSchema";
 constexpr char EIDAS_NOT_NOTIFIED_LOA_PREFIX[] = "http://eidas.europa.eu/NotNotified/LoA/";
 constexpr char EIDAS_NATURAL_PERSON_PREFIX[] = "http://eidas.europa.eu/attributes/naturalperson/";
 constexpr char EIDAS_LEGAL_PERSON_PREFIX[] = "http://eidas.europa.eu/attributes/legalperson/";
@@ -76,27 +74,6 @@ static bool named(const Selection &selection, Profile profile) {
         }
     }
     return false;
-}
-
-static bool absolute_uri(std::string_view text) {
-    if (text.empty() || text.size() > MAX_PROFILE_ENTITY_ID_BYTES) {
-        return false;
-    }
-    size_t colon = text.find(':');
-    if (colon == std::string_view::npos || colon == 0) {
-        return false;
-    }
-    for (size_t i = 0; i < colon; i++) {
-        char character = text[i];
-        bool letter =
-            (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
-        bool digit = character >= '0' && character <= '9';
-        bool scheme = character == '+' || character == '-' || character == '.';
-        if ((i == 0 && !letter) || (!letter && !digit && !scheme)) {
-            return false;
-        }
-    }
-    return true;
 }
 
 static void check_certificate_size(const Certificate &certificate, const CertificateRule &rule,
@@ -216,7 +193,7 @@ static bool sia_text(const AttributeValue &value, std::string &text) {
         return true;
     }
     if (const AttributeTyped *item = std::get_if<AttributeTyped>(&value)) {
-        if (item->type.namespace_uri != XSD_NAMESPACE || item->type.name != "string") {
+        if (item->type.namespace_uri != xml::NS_XS || item->type.name != "string") {
             return false;
         }
         text = item->text;
@@ -259,7 +236,7 @@ static bool sia_value_is_valid(const std::string &value) {
 }
 
 static void check_saml2int_entity(const RoleDescriptor &entity) {
-    if (!absolute_uri(entity.entity_id)) {
+    if (!permits_entity_id(Profile::SAML2INT, entity.entity_id)) {
         throw StartError{"saml2int-SDP-G04: the entityID must be an absolute URI of at most 256 "
                          "bytes"};
     }
@@ -324,7 +301,7 @@ static void check_eidas_entity(const RoleDescriptor &entity) {
             throw StartError{"eidas-MD-03: the signing and encryption keys must be different"};
         }
     }
-    if (!std::string_view(entity.entity_id).starts_with("https://")) {
+    if (!permits_entity_id(Profile::EIDAS, entity.entity_id)) {
         throw StartError{"eidas-MD-04: the entityID must be an HTTPS URL"};
     }
     if (!entity.node_country.has_value()) {
@@ -882,8 +859,7 @@ static void check_eidas_response_create(const ResponseCreateParams &params) {
                              "DateOfBirth has exactly one typed value");
     }
     const AttributeTyped *typed = typed_attribute(birth->values[0]);
-    if (typed == nullptr || typed->type.namespace_uri != XSD_NAMESPACE ||
-        typed->type.name != "date") {
+    if (typed == nullptr || typed->type.namespace_uri != xml::NS_XS || typed->type.name != "date") {
         throw invalid_params(ErrorDetail::ATTRIBUTE, ErrorRule::EIDAS_ATTR_03,
                              "DateOfBirth has the xsd:date type");
     }

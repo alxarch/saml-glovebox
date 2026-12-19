@@ -89,6 +89,43 @@ const Profile &for_peer(const Selection &selection, const std::string &entity_id
     return selection.default_profile;
 }
 
+// The longest entity ID of saml2int. saml2int SDP-G04.
+static constexpr size_t MAX_SAML2INT_ENTITY_ID_BYTES = 256;
+
+// An absolute URI of MAX_SAML2INT_ENTITY_ID_BYTES at most: a scheme and ":".
+static bool absolute_uri(std::string_view text) {
+    if (text.empty() || text.size() > MAX_SAML2INT_ENTITY_ID_BYTES) {
+        return false;
+    }
+    size_t colon = text.find(':');
+    if (colon == std::string_view::npos || colon == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < colon; i++) {
+        char character = text[i];
+        bool letter =
+            (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
+        bool digit = character >= '0' && character <= '9';
+        bool scheme = character == '+' || character == '-' || character == '.';
+        if ((i == 0 && !letter) || (!letter && !digit && !scheme)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool permits_entity_id(Profile profile, std::string_view entity_id) {
+    switch (profile) {
+    case Profile::WEB_SSO:
+        return true;
+    case Profile::SAML2INT:
+        return absolute_uri(entity_id);
+    case Profile::EIDAS:
+        return entity_id.starts_with("https://");
+    }
+    return false;
+}
+
 bool permits_signature_method(Profile profile, SignatureMethod method) {
     switch (profile) {
     case Profile::WEB_SSO:

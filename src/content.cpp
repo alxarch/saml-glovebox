@@ -17,8 +17,6 @@
 #include "times.hpp"
 #include "xml/xml.hpp"
 
-static const char NS_XS[] = "http://www.w3.org/2001/XMLSchema";
-
 // ---- Small helpers: one step of a chain on an attribute value ----
 //
 //     .attr("NotBefore").transform(trim).transform(expect_utc_text)
@@ -42,18 +40,15 @@ static int64_t expect_whole_number(std::string_view text) {
     return std::stoll(std::string(text));
 }
 
-// The xs:boolean lexical space: "true", "false", "1" and "0", with or without white space
-// around the value. Another value is malformed; it is not silently false.
+// The value of an xs:boolean (boolean_of). Another text is malformed; it is not silently
+// false.
 static bool expect_boolean(std::string_view text) {
-    std::string_view value = trim(text);
-    if (value == "true" || value == "1") {
-        return true;
+    std::optional<bool> value = boolean_of(text);
+    if (!value.has_value()) {
+        throw malformed_error(ErrorDetail::BOOLEAN,
+                              "an xs:boolean attribute is not true, false, 1 or 0");
     }
-    if (value == "false" || value == "0") {
-        return false;
-    }
-    throw malformed_error(ErrorDetail::BOOLEAN,
-                          "an xs:boolean attribute is not true, false, 1 or 0");
+    return value.value();
 }
 
 // Refuses an attribute of a SAML core element that the process does not read. The JSON
@@ -379,7 +374,7 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
             // A value of the type xs:string is plain text.
             // A type with no name or no namespace is not a type: the value is text too.
             if (declared.has_value() && !declared.value().empty() && !name.empty() &&
-                !(declared.value() == NS_XS && name == "string")) {
+                !(declared.value() == xml::NS_XS && name == "string")) {
                 type_name = {.namespace_uri = declared.value(), .name = name};
                 typed = true;
             }
