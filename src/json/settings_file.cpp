@@ -258,6 +258,22 @@ static std::map<std::string, FeedSourceSetting> read_feed_sources(yyjson_val *va
     return sources;
 }
 
+// Refuses a setting that the root of the file gives by its path, such as "limits.elements".
+// Its one form in the file is the field in its group, as in settings.schema.json. A setting
+// that is only an option, and a name that is not known, get their own errors later.
+static void refuse_path_as_name(const std::string &name) {
+    const size_t dot = name.find('.');
+    if (dot == std::string::npos) {
+        return;
+    }
+    for (const SettingDefinition &definition : setting_definitions()) {
+        if (definition.path == name && !is_option_only(definition)) {
+            throw StartError{"the settings file has the field " + name + ": write it as " +
+                             name.substr(dot + 1) + " in the object " + name.substr(0, dot)};
+        }
+    }
+}
+
 // Reads one object of the settings file, in the order of the text. `prefix` is the path of
 // the object with a dot at its end, or "" for the root. The function calls itself for an
 // object in the object: the table has two levels, and a deeper object is an unknown field.
@@ -267,6 +283,9 @@ static std::map<std::string, FeedSourceSetting> read_feed_sources(yyjson_val *va
 static void read_file_object(yyjson_val *object, const std::string &prefix,
                              std::set<std::string> &seen, SettingsFile &file) {
     for (const std::pair<std::string, yyjson_val *> &member : members_of(object)) {
+        if (prefix.empty()) {
+            refuse_path_as_name(member.first);
+        }
         std::string path = prefix + member.first;
         if (!seen.insert(path).second) {
             throw StartError{"the settings file has the field " + path + " two times"};

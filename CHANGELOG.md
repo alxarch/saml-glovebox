@@ -31,6 +31,9 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
   `--publisher-certificate`. `--sandbox` is only an option too. A settings file
   with one of them is refused. The process restricts itself to the files of its command
   line before it reads the settings file.
+- A settings file gives a setting only as a field in the object of its group:
+  `{"limits": {"elements": 10000}}`. A file with the path of the setting as the name of a
+  field, `{"limits.elements": 10000}`, is refused, as `settings.schema.json` already did.
 - A pinned certificate of `feed.sources` is `{"sha256": FINGERPRINT, "path": FILE}` and
   not a path alone. The file is beneath the folder of the new option
   `--feed-certificates-dir`, and the start refuses a file with a different certificate.
