@@ -246,6 +246,12 @@ After the start the process reads none of these files again. To change the descr
 key or a setting, the caller starts new processes and stops the old ones. `sign-metadata`
 reads no settings and starts no request loop.
 
+The process reads no configuration file and no certificate file of OpenSSL. It does not
+read `openssl.cnf` or the default file and folder of trusted certificates, and the
+variables `OPENSSL_CONF`, `SSL_CERT_FILE` and `SSL_CERT_DIR` of the environment do not
+change this. The process trusts only the certificates of the descriptor, of the metadata
+and of the settings.
+
 ### 4.2 Transport
 
 This section applies to the `jsonrpc` subcommand of every mode. Offline subcommands read no

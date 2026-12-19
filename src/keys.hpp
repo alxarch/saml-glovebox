@@ -84,6 +84,21 @@ bool key_matches_certificate(const PrivateKey &key, const Certificate &certifica
 // key. nullptr if xmlsec cannot use the key.
 XmlSecKey xmlsec_key(const Pkey &key);
 
+// A keys manager of xmlsec with a store for keys and with no store of trusted
+// certificates. nullptr if xmlsec cannot make it.
+//
+// xmlSecCryptoAppDefaultKeysMngrInit is not used: it also makes a store of trusted
+// certificates with the default paths of OpenSSL, and OpenSSL then reads the file
+// cert.pem of its build directory, or the file that the variable SSL_CERT_FILE of the
+// environment names. The process trusts only the certificates of the metadata, and never
+// verifies a chain of certificates.
+KeysManager make_keys_manager();
+
+// Puts `key` in the store for keys of a manager of make_keys_manager. The manager owns
+// the key after a true result. xmlSecCryptoAppDefaultKeysMngrAdoptKey is not used: it
+// needs the store of trusted certificates.
+bool adopt_key(xmlSecKeysMngr *manager, xmlSecKey *key);
+
 // The public key of a certificate, or nullptr if OpenSSL cannot read the certificate.
 Pkey certificate_public_key(const Certificate &certificate);
 

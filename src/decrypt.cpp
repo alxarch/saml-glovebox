@@ -24,8 +24,8 @@
 
 // Makes the keys manager of one private key, with the name `name`.
 static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
-    KeysManager manager(xmlSecKeysMngrCreate());
-    if (manager == nullptr || xmlSecCryptoAppDefaultKeysMngrInit(manager.get()) < 0) {
+    KeysManager manager = make_keys_manager();
+    if (manager == nullptr) {
         throw internal_error(ErrorDetail::KEYS_MANAGER, "xmlsec cannot make a keys manager");
     }
     XmlSecKey loaded = xmlsec_key(key.pkey);
@@ -35,7 +35,7 @@ static KeysManager key_manager(const PrivateKey &key, const std::string &name) {
     if (xmlSecKeySetName(loaded.get(), BAD_CAST name.c_str()) < 0) {
         throw internal_error(ErrorDetail::KEY, "xmlsec cannot name a private key");
     }
-    if (xmlSecCryptoAppDefaultKeysMngrAdoptKey(manager.get(), loaded.get()) < 0) {
+    if (!adopt_key(manager.get(), loaded.get())) {
         throw internal_error(ErrorDetail::KEY, "xmlsec cannot use a private key");
     }
     // The manager owns the key after this line.

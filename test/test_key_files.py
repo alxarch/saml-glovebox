@@ -565,5 +565,41 @@ class MemoryTest(unittest.TestCase):
                 self.assertEqual(status.st_uid, 0)
 
 
+class OpensslFilesTest(unittest.TestCase):
+    """The process reads no configuration file and no certificate file of OpenSSL, also
+    when the environment names one. SPECIFICATION.md, section 4.1.
+
+    Each variable names a pipe that no process writes. An open of it for reading waits
+    with no end, so a process that opens one does not end before the time limit."""
+
+    def environment(self):
+        directory = new_directory("openssl-")
+        environment = dict(os.environ)
+        for name in ["OPENSSL_CONF", "SSL_CERT_FILE"]:
+            path = os.path.join(directory, name)
+            os.mkfifo(path)
+            environment[name] = path
+        environment["SSL_CERT_DIR"] = directory
+        return environment
+
+    def test_commands_do_not_open_the_files(self):
+        for command in ["check", "self-test"]:
+            with self.subTest(command):
+                arguments = jsonrpc(command, key_directory(key("main").path))
+                try:
+                    result = subprocess.run(
+                        [EXECUTABLE, *arguments],
+                        capture_output=True,
+                        text=True,
+                        timeout=20,
+                        check=False,
+                        env=self.environment(),
+                        stdin=subprocess.DEVNULL,
+                    )
+                except subprocess.TimeoutExpired:
+                    self.fail("the process waits at a file of OpenSSL")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,13 @@ void start_libraries() {
     if (xmlSecCheckVersion() != 1) {
         throw StartError{"xmlsec is not the version of the build"};
     }
+    // OpenSSL reads no configuration file. xmlsec asks OpenSSL to load its configuration:
+    // the file openssl.cnf of the build directory, or the file that the variable
+    // OPENSSL_CONF of the environment names. This call is first, and OpenSSL then ignores
+    // the later request of xmlsec.
+    if (OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, nullptr) != 1) {
+        throw StartError{"OpenSSL cannot start"};
+    }
     if (xmlSecCryptoAppInit(nullptr) < 0 || xmlSecCryptoInit() < 0) {
         throw StartError{"the OpenSSL part of xmlsec cannot start"};
     }
