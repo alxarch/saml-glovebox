@@ -537,6 +537,8 @@ std::string_view error_rule_text(ErrorRule value) {
         return "eidas-SIG-02";
     case ErrorRule::EIDAS_SIG_03:
         return "eidas-SIG-03";
+    case ErrorRule::RESTRICTIONS_ALG_01:
+        return "restrictions-ALG-01";
     case ErrorRule::SAML2INT_REQ_AUTHN_CONTEXT:
         return "saml2int-REQ-AUTHN-CONTEXT";
     case ErrorRule::SAML2INT_SDP_ALG01:

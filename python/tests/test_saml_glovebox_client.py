@@ -233,6 +233,7 @@ PROCESS_INFO = {
     "metadata_trust": "signed",
     "metadata_trust_certificates": 1,
     "profile": {"default": "web_sso", "peers": {}, "rules": {"web_sso": []}},
+    "restrictions": {"default": {}, "peers": {}},
     "policy": {
         "verification": {"signature": "descriptor"},
         "decryption": {"signed_only": False},

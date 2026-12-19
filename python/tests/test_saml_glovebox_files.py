@@ -50,6 +50,23 @@ def test_settings_have_only_the_given_members():
     assert read_settings(text) == settings
 
 
+def test_restrictions_of_the_settings():
+    text = json.dumps(
+        {
+            "mode": "idp",
+            "restrictions": {
+                "default": {"digest_algorithms": ["sha256"]},
+                "peers": {"https://old": {}},
+            },
+            "metadata": {"signature_algorithms": ["rsa-sha256"]},
+        }
+    )
+    assert json.loads(json_text(read_settings(text))) == json.loads(text)
+    # The peers mode verifies no message, so it has no restrictions.
+    with pytest.raises(UsageError):
+        read_settings('{"mode": "peers", "restrictions": {}}')
+
+
 def test_the_mode_selects_the_settings():
     source = ConfiguredFeedSource(mode="configured", require_valid_until=True)
     settings = FeedModeSettings(feed=FeedSettings(sources={"https://f": source}))

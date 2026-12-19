@@ -177,8 +177,8 @@ mode has no local entity role. `process.describe` has one shape for each mode, t
 
 | Mode | Members besides `name`, `version`, `interface`, `libraries`, `limits` and `methods` |
 | --- | --- |
-| `sp` | `entity`, the peer metadata (`metadata_dir`, `metadata_max_age_seconds`, `metadata_trust`, `metadata_trust_certificates`), `policy` with `verification`, `decryption` and the `checks` of `response.verify` and of the other incoming messages, `replay`, `profile` |
-| `idp` | `entity`, the peer metadata, `policy` with `response`, `decryption` and the `checks` of the incoming requests (`enforce_destination_when_signed`, `clock_skew_seconds`, `max_message_age_seconds`), `replay`, `profile` |
+| `sp` | `entity`, the peer metadata (`metadata_dir`, `metadata_max_age_seconds`, `metadata_trust`, `metadata_trust_certificates`, and `metadata_signature_algorithms` and `metadata_digest_algorithms` when set), `policy` with `verification`, `decryption` and the `checks` of `response.verify` and of the other incoming messages, `replay`, `profile`, `restrictions` |
+| `idp` | `entity`, the peer metadata, `policy` with `response`, `decryption` and the `checks` of the incoming requests (`enforce_destination_when_signed`, `clock_skew_seconds`, `max_message_age_seconds`), `replay`, `profile`, `restrictions` |
 | `peers` | The peer metadata, `profile` |
 | `feed` | `sources`, `input_dir`, `store_dir` |
 | `publish` | `publisher`, `store_dir`, `mdrpi_publisher` and `assets_base_url` when set, `max_validity_seconds` |
@@ -1095,8 +1095,9 @@ between "bad padding" and "bad content" can decrypt data.
   `Subject` is still accepted, and its result has no identity field. A signed request
   whose `EncryptedID` no key decrypts is refused with `malformed` and the detail `subject`:
   the requester's identity constraint would otherwise disappear from the result.
-- AES-GCM has authentication and no padding oracle. The permitted lists are fixed in this
-  version (section 10.3): a setting that removes AES-CBC and RSA PKCS #1 v1.5 is not in it.
+- AES-GCM has authentication and no padding oracle. The setting `restrictions` (section 10.5)
+  can remove AES-CBC and RSA PKCS #1 v1.5 for each peer. The process examines its lists
+  before the first private key operation, and the answer is that of each other failure.
 - An `xmlenc#rsa-oaep-mgf1p` key transport can have one `xenc:OAEPparams` and one
   `ds:DigestMethod`, in each order, with a digest of the permitted list. No digest means
   SHA-1. OpenSAML always names the digest. The mask is always MGF1 with SHA-1: an
@@ -1547,6 +1548,20 @@ operator therefore sees whether the signature check is active.
 The directory must be writable only by the caller. A process that can write a file there
 can add an identity provider; in `source` mode that is enough, in `signed` mode it is not.
 
+In `signed` mode the algorithms of the root signature have rules of their own. The signer can
+be a federation and not the peer, so the lists of a message and the setting `restrictions`
+do not apply:
+
+- `metadata.signature_algorithms` and `metadata.digest_algorithms` are the permitted
+  algorithms for the metadata of each peer. An absent list does not restrict.
+- For a peer with the profile `saml2int` or `eidas`, SHA-1 and SHA-224 are refused, in the
+  signature algorithm and in the digest, with no setting. The metadata has the keys that
+  each other rule of the profile trusts.
+
+A refused algorithm is a `metadata` error with the cause `signature`. Its `rule` is
+`restrictions-ALG-01` for a list of the settings, and `saml2int-SDP-ALG01` or `eidas-ALG-01`
+for a profile. The two lists do not apply to the feeds of `feed.verify`.
+
 ### 9.6 What the process reads from a file
 
 Only what the process itself uses, from the role descriptor of the role that the local
@@ -1582,7 +1597,7 @@ entity does not have (`IDPSSODescriptor` for a local `sp`, `SPSSODescriptor` for
 | `stale` | The file is older than `metadata.max_age_seconds` | The same |
 | `expired` | `validUntil` is in the past | The same |
 | `invalid` | The file is not the metadata of the entity, breaks an XML rule or a limit, or cannot be read (a permission error, an I/O error or a link outside the directory) | Refuse. Tell the operator: the source gives a bad document |
-| `signature` | `metadata.trust: signed` (or certificates with no setting, which mean signed) and the signature is not valid | The same |
+| `signature` | `metadata.trust: signed` (or certificates with no setting, which mean signed) and the signature is not valid, or its algorithm is not permitted (section 9.5) | The same |
 | `no_role` | The file has no role descriptor for the role of the method. A message can cause it, because the message names the entity and the method selects the role | Refuse. Do not remove the file and do not get a new one |
 | `no_certificate` | The message has a signature, and the metadata has no signing certificate for the role. A message with no signature does not need a certificate: a service provider that does not sign its requests has none | Refuse |
 | `no_endpoint` | The metadata has no endpoint that the method needs | Refuse |
@@ -1777,13 +1792,13 @@ it also reports `conforms_to`, the profile list of the local descriptor.
 ### 10.3 Permitted algorithms
 
 The lists for incoming messages. They keep SHA-1, Triple DES and RSA PKCS #1 v1.5, because
-pysaml2 makes them and identity providers use them. The lists are constants of the code in
-this version (`src/algorithms.cpp`): no setting changes them. A setting that makes a list
-shorter is a possible addition, when a deployment needs to refuse SHA-1.
+pysaml2 makes them and identity providers use them. The lists are constants of the code
+(`src/algorithms.cpp`): no setting makes them longer. A strict profile and the settings of
+section 10.5 make them shorter.
 
 | Type | Permitted |
 | --- | --- |
-| Signature | RSA with PKCS #1 v1.5, RSA-PSS with SHA-256, SHA-384 or SHA-512, and ECDSA, with SHA-1, SHA-224, SHA-256, SHA-384, SHA-512. HMAC is never permitted. An RSA-PSS key has 3072 bits at least |
+| Signature | RSA with PKCS #1 v1.5, RSA-PSS with SHA-256, SHA-384 or SHA-512, and ECDSA, with SHA-1, SHA-224, SHA-256, SHA-384, SHA-512. HMAC is never permitted. The key of the certificate is RSA of 2048 bits or EC of 256 bits at least, under each profile. An RSA-PSS key has 3072 bits at least |
 | Digest | SHA-1, SHA-224, SHA-256, SHA-384, SHA-512 |
 | Data encryption | AES-CBC and AES-GCM with 128, 192, 256 bits. Triple DES CBC |
 | Key transport | RSA-OAEP (two identifiers), RSA PKCS #1 v1.5. The `xmlenc#rsa-oaep-mgf1p` form can have one `ds:DigestMethod` with a digest of this table, and no `xenc11:MGF`. The `xmlenc11#rsa-oaep` form must have one `ds:DigestMethod` and one `xenc11:MGF`, both SHA-256 or a longer SHA-2 hash, with the same hash |
@@ -1799,6 +1814,10 @@ or ECDH-ES. The eIDAS transports use AES-GCM.
 An algorithm that is not permitted in a signature makes the signature not valid for the
 rules of 6.4.3. An encrypted element with an algorithm that is not permitted stays
 encrypted.
+
+A signature with a smaller key is not valid (`not_verified`), and no setting permits it. The
+log then has the warning `certificate_key_too_small` (section 12.3). A trust certificate
+of the metadata and a pinned certificate of a feed with such a key refuse the start.
 
 ### 10.4 The private keys in the memory
 
@@ -1817,6 +1836,51 @@ encrypted.
   not hide it from the system.
 - A decrypted element is not a key. It is in the result, so the process does not clear
   each copy of it.
+
+### 10.5 Restrictions of the settings
+
+The setting `restrictions` makes the lists of section 10.3 shorter for the incoming messages
+of each peer, in the modes `sp` and `idp`. It is for a deployment that must refuse SHA-1 or
+AES-CBC and that does not use a strict profile, or that needs more than its profile.
+
+```json
+{"restrictions": {
+  "default": {
+    "signature_algorithms": ["rsa-sha256", "ecdsa-sha256"],
+    "digest_algorithms": ["sha256"],
+    "encryption_algorithms": ["aes128-gcm", "aes256-gcm"],
+    "key_transport_algorithms": ["rsa-oaep-mgf1p", "rsa-oaep"]
+  },
+  "peers": {
+    "https://old-idp.example.org/metadata": {
+      "signature_algorithms": ["rsa-sha1", "rsa-sha256"],
+      "digest_algorithms": ["sha1", "sha256"]
+    }
+  }
+}}
+```
+
+- A message must obey the lists of section 10.3, the rules of the profile of the peer and the
+  restrictions of the peer. A list never permits an algorithm that one of the others refuses.
+- Each list is optional, and an absent list does not restrict. The words are those of
+  `settings.schema.json`. `ecdh-es` is the key agreement of section 6.7.
+- `peers` has exact entity IDs. An entry replaces all of `default`: in the example, the old
+  peer can use each encryption algorithm. The issuer of the message selects the entry, as it
+  selects the profile (section 6.5).
+- `signature_algorithms` is also for the `SigAlg` of a query string (section 6.8).
+- The setting has lists and not a switch "no legacy algorithms": the meaning of a list does not change
+  with a new version.
+- The caller cannot select, relax or omit a restriction: a request has no parameter for it
+  (section 4.1.1). A caller that forgets a parameter would otherwise get the weaker rule, and
+  the issuer of a logout request is not known before the verification.
+- A contradiction refuses the start: an empty list, a word that is not known or is there two
+  times, and lists that permit nothing with the profile of the peer.
+- A signature with a refused algorithm is not valid, with the detail `not_permitted` and the
+  rule `restrictions-ALG-01`. An encrypted element with a refused algorithm stays encrypted,
+  and the answer does not tell the cause (section 6.7).
+- The restrictions do not change the messages and the metadata that the process makes.
+  `algorithm_support` of the descriptor tells the peers what they can use.
+- `process.describe` gives the lists in `restrictions`.
 
 ## 11. Limits
 
@@ -1885,7 +1949,7 @@ English text for the operator and can change. The caller must use the code and `
 
 | Member | Errors | Meaning |
 | --- | --- | --- |
-| `rule` | Each error that a rule with an ID causes | The ID of the rule of a profile (`saml2int-SDP-IDP10`) or of the descriptor (`descriptor-CERT-03`). `process.describe` lists the rules of the profiles in use. With no such rule, the member is absent |
+| `rule` | Each error that a rule with an ID causes | The ID of the rule of a profile (`saml2int-SDP-IDP10`) of the descriptor (`descriptor-CERT-03`) or of the setting `restrictions` (`restrictions-ALG-01`). `process.describe` lists the rules of the profiles in use. With no such rule, the member is absent |
 | `cause` | `metadata` | The cause of section 9.7 |
 | `check` | `condition` | The name of the check |
 | `entity` | `metadata`, `issuer` | The entity ID of the peer. An `issuer` error for a message with no issuer does not have it |
@@ -1918,6 +1982,7 @@ line is strict UTF-8 JSON.
 | `request` | `info`, or `warning` for an error | One response is written | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
 | `certificate_without_key` | `info` | A signing certificate of the descriptor has no key (section 13.2). It is before `start`, one line for each certificate | `certificate`: its SHA-256, `message` |
+| `certificate_key_too_small` | `warning` | The metadata of a peer has a signing certificate whose key is smaller than RSA 2048 bits or EC 256 bits (section 10.3). It is before the `request` line of the request that read the file | `entity`: the entity ID of the peer, `certificates`: the number of these certificates |
 | `certificates_ignored` | `warning` | The metadata of a peer has more certificates for a use than `limits.certificates` (section 9.6). It is before the `request` line of the request that read the file | `entity`: the entity ID of the peer, `certificates`: the number of certificates that are ignored for one use at least |
 | `weak_setting` | `warning` | A setting makes a check weaker than its default: `metadata.max_age_seconds` is 0 (no limit) or larger than the default, or `checks.clock_skew_seconds` or `checks.max_message_age_seconds` is larger than the default. It is after `start`, one line for each setting, in the modes that use the setting | `setting`: its path, `value`, `default` |
 | `stop` | `info`, `warning` for a request that was cut, or `error` for an exception | The end of stdin, a stdin read error, stdin that ends in a line (the cause `incomplete request`, status 1), or stdout is closed. Also an exception that no code catches in a request, before the process stops with status 133 (section 4.4) | `cause`: `end of stdin`, `stdin error`, `incomplete request`, `stdout is closed` or `exception`. With `exception` also `id` and `method` of the request (`""` if they were not read) and `message`, the text of the exception with 256 bytes at most |
@@ -2233,7 +2298,7 @@ The private keys stay in the key directories of the settings (`active_keys`,
 
 ### 13.3 Settings
 
-Each setting is a command line option, except `profile` and `feed.sources`. A setting has
+Each setting is a command line option, except `profile`, `restrictions` and `feed.sources`. A setting has
 a default, or is necessary, or turns off its function when it is absent. `settings.schema.json`
 and the help of each mode state which. The necessary ones are:
 
@@ -2303,7 +2368,7 @@ and `_`:
 
   | Settings | Modes |
   | --- | --- |
-  | `descriptor`, `active_keys`, `retired_keys`, `checks.enforce_destination_when_signed`, `checks.clock_skew_seconds`, `checks.max_message_age_seconds`, `signature.*`, `self_metadata.*`, `decryption.*`, `limits.signatures`, `limits.nested_levels`, `limits.encrypted_in_child` | `sp`, `idp` |
+  | `descriptor`, `active_keys`, `retired_keys`, `checks.enforce_destination_when_signed`, `checks.clock_skew_seconds`, `checks.max_message_age_seconds`, `signature.*`, `self_metadata.*`, `decryption.*`, `limits.signatures`, `limits.nested_levels`, `limits.encrypted_in_child`, `restrictions` | `sp`, `idp` |
   | `checks.allow_unsolicited`, `checks.enforce_audience`, `checks.enforce_authn_statement`, `verification.signature_policy` (the settings of `response.verify` only) | `sp` |
   | `response.*` | `idp` |
   | `metadata.*`, `profile`, `limits.certificates` | `sp`, `idp`, `peers` |
@@ -2368,6 +2433,8 @@ and `_`:
   never selects a profile. A profile that the process cannot enforce refuses the start with
   the profile name in the error. `process.describe` gives the default, the peer map and the
   rule IDs of each profile in use.
+- The setting `restrictions` is an object in the file and has no command line option. Section
+  10.5 has its form and its rules.
 
 A full file of the `sp` mode:
 

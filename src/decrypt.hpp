@@ -6,6 +6,7 @@
 
 #include "decryption_keys.hpp"
 #include "profiles/profiles.hpp"
+#include "restrictions.hpp"
 #include "xml/xml.hpp"
 
 // True if the element is one that SAML encrypts: EncryptedAssertion, EncryptedID,
@@ -16,6 +17,7 @@ bool is_encrypted_element(xml::Node element);
 struct DecryptionRules {
     const Limits &limits;
     profiles::Profile profile = profiles::WEB_SSO;
+    Restrictions restrictions = {};
     // True if no verified signature covers the encrypted element: an attacker can have
     // changed the encrypted data. The private key operations of each key then count
     // before the first try, so that the count does not tell which try gave XML.

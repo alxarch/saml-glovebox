@@ -105,6 +105,9 @@ bool signature_value_valid(const SignatureValue &signature, const Certificate &c
     if ((elliptic && type != EVP_PKEY_EC) || (!elliptic && type != EVP_PKEY_RSA)) {
         return false;
     }
+    if (!public_key_is_large_enough(key.get())) {
+        return false;
+    }
     if (signature_method_is_pss(signature.method) &&
         EVP_PKEY_get_bits(key.get()) < MIN_EIDAS_RSA_BITS) {
         return false;
@@ -427,9 +430,11 @@ static std::optional<ExaminedTransforms> examine_transforms(xml::Node transform_
 // Examines a signature before xmlsec gets it, with the rules of SPECIFICATION.md, section
 // 6.4.1. `id` is the ID of the signed element. An InvalidSignature is a rule that refuses
 // the signature; an ExaminedSignature has passed every rule before xmlsec.
-static SignatureExamination examine_signature(xml::Node signature, const std::string &id,
-                                              ElementPosition position, profiles::Profile profile,
-                                              const Limits &limits) {
+static SignatureExamination examine_signature(const SignatureCheck &check, const std::string &id) {
+    const xml::Node signature = check.signature;
+    const ElementPosition position = check.position;
+    const profiles::Profile profile = check.profile;
+    const Limits &limits = check.limits;
     // Exactly one ds:SignedInfo. Beside it only ds:SignatureValue and ds:KeyInfo: no
     // ds:Object, which can carry a manifest or data that no reader expects.
     std::optional<xml::Node> found_signed_info = signature.find_one_child(xml::DSIG.SignedInfo);
@@ -496,6 +501,11 @@ static SignatureExamination examine_signature(xml::Node signature, const std::st
         !profiles::permits_signature_method(profile, method.value()) ||
         !profiles::permits_digest(profile, digest.value())) {
         return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED};
+    }
+    if (!restrictions_permit_signature(check.restrictions, method.value()) ||
+        !restrictions_permit_digest(check.restrictions, digest.value())) {
+        return InvalidSignature{.reason = SignatureReason::NOT_PERMITTED,
+                                .rule = ErrorRule::RESTRICTIONS_ALG_01};
     }
 
     // With no ds:Transforms, the list is MISSING, and the loop over it runs zero times.
@@ -696,7 +706,6 @@ SignatureResult verify_signature(const SignatureCheck &check) {
     const xml::Node signature = check.signature;
     const ElementPosition position = check.position;
     SigningCertificates &certificates = check.certificates;
-    const profiles::Profile profile = check.profile;
     // Remove it before each return: an element with a signature that is not valid is
     // removed, and the KeyInfo must not be freed while its IDs are in the document's ID
     // table (or seen by xmlsec).
@@ -726,8 +735,7 @@ SignatureResult verify_signature(const SignatureCheck &check) {
             return InvalidSignature{.reason = SignatureReason::WRONG_REFERENCE};
         }
     }
-    SignatureExamination examination =
-        examine_signature(signature, id, position, profile, check.limits);
+    SignatureExamination examination = examine_signature(check, id);
     const InvalidSignature *invalid = invalid_examination(examination);
     if (invalid != nullptr) {
         return *invalid;

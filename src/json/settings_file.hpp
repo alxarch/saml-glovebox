@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../profiles/profiles.hpp"
+#include "../restrictions.hpp"
 #include "../settings.hpp"
 
 namespace json {
@@ -25,6 +26,8 @@ struct SettingsFile {
     std::vector<std::pair<std::string, std::vector<std::string>>> values;
     // The `profile` field, if the file has it.
     std::optional<profiles::Selection> profile;
+    // The `restrictions` field, if the file has it.
+    std::optional<RestrictionSelection> restrictions;
     // The `feed.sources` field, if the file has it. The fingerprint of each certificate is
     // 64 lowercase hexadecimal digits, and its path is as the file has it.
     std::optional<std::map<std::string, FeedSourceSetting>> feed_sources;

@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from .errors import UsageError
 from .models import (
     Closed,
+    ContentEncryptionMethod,
     DescriptorAlgorithmSupport,
     DescriptorAssertionConsumerServices,
     DescriptorAttribute,
@@ -38,20 +39,14 @@ from .models import (
     DescriptorSingleSignOnService,
     DescriptorSpEidas,
     DescriptorUiInfo,
+    DigestMethod,
     EndpointKind,
     ProfileName,
+    RestrictionLists,
+    SigningMethodName,
     problems_of,
 )
 
-ContentEncryptionMethod = Literal[
-    "aes128-cbc",
-    "aes192-cbc",
-    "aes256-cbc",
-    "aes128-gcm",
-    "aes192-gcm",
-    "aes256-gcm",
-    "tripledes-cbc",
-]
 KeyTransportMethod = Literal["rsa-oaep-mgf1p", "rsa-oaep-sha256"]
 
 # The descriptor.
@@ -231,6 +226,14 @@ class ProfileSettings(Closed):
     peers: Optional[dict[str, ProfileChoice]] = None
 
 
+class RestrictionSettings(Closed):
+    """The default restrictions, and those of each peer by its entity ID. The lists of a peer
+    replace all of the default."""
+
+    default: Optional[RestrictionLists] = None
+    peers: Optional[dict[str, RestrictionLists]] = None
+
+
 class FeedLimitSettings(Closed):
     namespace_uri_bytes: Optional[int] = None
     namespace_prefix_bytes: Optional[int] = None
@@ -263,6 +266,8 @@ class MetadataSettings(Closed):
     max_age_seconds: Optional[int] = None
     require_valid_until: Optional[bool] = None
     trust: Optional[Literal["signed", "source"]] = None
+    signature_algorithms: Optional[list[SigningMethodName]] = None
+    digest_algorithms: Optional[list[DigestMethod]] = None
 
 
 class IdpCheckSettings(Closed):
@@ -349,6 +354,7 @@ class SpModeSettings(Closed):
 
     mode: Literal["sp"] = "sp"
     profile: Optional[ProfileSettings] = None
+    restrictions: Optional[RestrictionSettings] = None
     limits: Optional[EntityLimitSettings] = None
     process: Optional[ProcessSettings] = None
     metadata: Optional[MetadataSettings] = None
@@ -364,6 +370,7 @@ class IdpModeSettings(Closed):
 
     mode: Literal["idp"] = "idp"
     profile: Optional[ProfileSettings] = None
+    restrictions: Optional[RestrictionSettings] = None
     limits: Optional[EntityLimitSettings] = None
     process: Optional[ProcessSettings] = None
     metadata: Optional[MetadataSettings] = None
@@ -505,6 +512,7 @@ __all__ = [
     "PublishModeSettings",
     "PublishValiditySettings",
     "ResponseSettings",
+    "RestrictionSettings",
     "SelfMetadataSettings",
     "Settings",
     "SignatureFeedSource",

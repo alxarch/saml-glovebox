@@ -166,6 +166,36 @@ static yyjson_mut_val *profile_value(yyjson_mut_doc *doc, const ProfileInfo &pro
     return object;
 }
 
+static void put_list_if_present(yyjson_mut_doc *doc, yyjson_mut_val *object, const char *name,
+                                const std::optional<std::vector<std::string>> &words) {
+    if (words.has_value()) {
+        put_texts(doc, object, name, words.value());
+    }
+}
+
+static yyjson_mut_val *restriction_lists_value(yyjson_mut_doc *doc,
+                                               const RestrictionListsInfo &lists) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_list_if_present(doc, object, "signature_algorithms", lists.signature_algorithms);
+    put_list_if_present(doc, object, "digest_algorithms", lists.digest_algorithms);
+    put_list_if_present(doc, object, "encryption_algorithms", lists.encryption_algorithms);
+    put_list_if_present(doc, object, "key_transport_algorithms", lists.key_transport_algorithms);
+    return object;
+}
+
+static yyjson_mut_val *restrictions_value(yyjson_mut_doc *doc,
+                                          const RestrictionsInfo &restrictions) {
+    yyjson_mut_val *object = yyjson_mut_obj(doc);
+    put_value(doc, object, "default", restriction_lists_value(doc, restrictions.default_lists));
+    // One member for each peer: its entity ID, with its lists as the value.
+    yyjson_mut_val *peers = yyjson_mut_obj(doc);
+    for (const RestrictionPeerInfo &peer : restrictions.peers) {
+        put_named(doc, peers, peer.entity_id, restriction_lists_value(doc, peer.lists));
+    }
+    put_value(doc, object, "peers", peers);
+    return object;
+}
+
 static yyjson_mut_val *feed_sources_value(yyjson_mut_doc *doc,
                                           const std::vector<FeedSourceInfo> &sources) {
     yyjson_mut_val *array = yyjson_mut_arr(doc);
@@ -195,6 +225,10 @@ static void put_peer_metadata(yyjson_mut_doc *doc, yyjson_mut_val *result,
     put_integer(doc, result, "metadata_max_age_seconds", info.metadata_max_age_seconds);
     put_text(doc, result, "metadata_trust", info.metadata_trust);
     put_unsigned(doc, result, "metadata_trust_certificates", info.metadata_trust_certificates);
+    put_list_if_present(doc, result, "metadata_signature_algorithms",
+                        info.metadata_algorithms.signature_algorithms);
+    put_list_if_present(doc, result, "metadata_digest_algorithms",
+                        info.metadata_algorithms.digest_algorithms);
 }
 
 std::string encode_process_info(const std::string &id, const ProcessInfo &info) {
@@ -231,6 +265,7 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
         put_value(doc, result, "policy", policy_value(doc, info));
         put_value(doc, result, "replay", replay_report_value(doc, info.replay));
         put_value(doc, result, "profile", profile_value(doc, info.profile));
+        put_value(doc, result, "restrictions", restrictions_value(doc, info.restrictions));
     }
     put_texts(doc, result, "methods", info.methods);
     return result_response(doc, id, result);

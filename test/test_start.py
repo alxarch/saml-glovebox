@@ -1892,7 +1892,7 @@ class SettingsTest(unittest.TestCase):
             re.MULTILINE,
         )
         settings = {path: (value, text, modes) for value, text, path, modes in entries}
-        # The settings with no command line option: profile and feed.sources.
+        # The settings with no command line option: each one is an object.
         objects = {
             path: (text, modes)
             for path, text, modes in re.findall(
@@ -1901,7 +1901,7 @@ class SettingsTest(unittest.TestCase):
                 re.MULTILINE,
             )
         }
-        self.assertEqual(set(objects), {"profile", "feed.sources"})
+        self.assertEqual(set(objects), {"profile", "restrictions", "feed.sources"})
         # The settings that are only an option: each path, and sandbox. The
         # schema of the file has none of them.
         only_options = set(
@@ -1962,6 +1962,13 @@ class SettingsTest(unittest.TestCase):
                     ("string", 1, text),
                     path,
                 )
+            elif value == "ALGORITHM (can be given more than one time)":
+                words = ", ".join(field["items"]["enum"])
+                self.assertEqual(
+                    (field["type"], f"{field['description']} One of: {words}."),
+                    ("array", text),
+                    path,
+                )
             else:
                 self.assertEqual(
                     (field["type"], "|".join(field["enum"]), field["description"]),
@@ -1981,7 +1988,7 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual((status, error), (0, ""))
                 for path in found:
                     option = "  --" + re.sub("[._]", "-", path) + " "
-                    if path in ("profile", "feed.sources"):
+                    if path in ("profile", "restrictions", "feed.sources"):
                         option = "  In the settings file: " + path + "\n"
                     if path in branch:
                         self.assertIn(option, output, path)

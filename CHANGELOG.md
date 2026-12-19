@@ -56,13 +56,22 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
   The caller could not know the sender before the verification. The result gives the
   verified `issuer`: end a session only if the issuer, the name ID and the session index
   match it.
+- The key of a peer that signs a message must be RSA of 2048 bits or EC of 256 bits at least
+  under each profile, also `web_sso`. A signature with a smaller key is not valid, and the
+  log has the new warning `certificate_key_too_small`. A trust certificate of the metadata
+  and a pinned certificate of a feed with a smaller key refuse the start.
+- For a peer with the profile `saml2int` or `eidas`, signed metadata with SHA-1 or SHA-224 in
+  its signature is refused.
 
 ### Features
 
 - The log has a `weak_setting` warning at start for each of `metadata.max_age_seconds`,
   `checks.clock_skew_seconds` and `checks.max_message_age_seconds` that is weaker than its
   default.
-
+- The setting `restrictions` gives the algorithms that the incoming messages of each peer can
+  have, in addition to its profile: a deployment can refuse SHA-1, AES-CBC and RSA
+  PKCS #1 v1.5. `metadata.signature_algorithms` and `metadata.digest_algorithms` do this for
+  the signature of the metadata. `process.describe` gives the lists.
 - Each release has a signed build provenance for its executables, and a CycloneDX bill of
   materials with a signed attestation for each executable. `gh attestation verify` checks
   them.

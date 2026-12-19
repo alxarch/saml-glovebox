@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 
+#include "algorithms.hpp"
 #include "descriptor_forms.hpp"
 #include "embedded.hpp"
 #include "files.hpp"
@@ -27,6 +29,24 @@ static const std::vector<Mode> ROLE_MODES = {Mode::SP, Mode::IDP, Mode::PEERS, M
 static const std::vector<Mode> FEED_MODES = {Mode::FEED};
 static const std::vector<Mode> STORE_MODES = {Mode::FEED, Mode::PUBLISH};
 static const std::vector<Mode> PUBLISH_MODES = {Mode::PUBLISH};
+
+// The words of each signature algorithm of the process.
+static std::vector<std::string> signature_algorithm_words() {
+    std::vector<std::string> words;
+    for (SignatureMethod method : ALL_SIGNATURE_METHODS) {
+        words.emplace_back(signature_method_word(method));
+    }
+    return words;
+}
+
+// The words of each digest algorithm of the process.
+static std::vector<std::string> digest_algorithm_words() {
+    std::vector<std::string> words;
+    for (DigestMethod method : ALL_DIGEST_METHODS) {
+        words.emplace_back(digest_method_word(method));
+    }
+    return words;
+}
 
 const std::vector<SettingDefinition> &setting_definitions() {
     static const std::vector<SettingDefinition> definitions = {
@@ -74,6 +94,23 @@ const std::vector<SettingDefinition> &setting_definitions() {
          "that the process cannot enforce refuses the start. The setting is only in the "
          "settings file; it has no command line option.",
          ONLINE_MODES},
+        {"restrictions",
+         SettingType::RESTRICTIONS,
+         "",
+         0,
+         0,
+         {},
+         "The algorithms that the incoming messages of each peer can have, in addition to the "
+         "rules of its profile: {\"default\": {\"signature_algorithms\": [\"rsa-sha256\"], "
+         "\"digest_algorithms\": [\"sha256\"], \"encryption_algorithms\": [\"aes256-gcm\"], "
+         "\"key_transport_algorithms\": [\"rsa-oaep-mgf1p\"]}, \"peers\": "
+         "{\"https://idp.example.org/metadata\": {}}}. Each list is optional, and an absent list "
+         "does not restrict. An entry of the exact peer map replaces all of the default. A "
+         "restriction never permits an algorithm that the process or the profile refuses. A "
+         "list that permits nothing refuses the start. The caller never selects a "
+         "restriction. The setting is only in the settings file; it has no command line "
+         "option.",
+         ENTITY_MODES},
         {"limits.elements",
          SettingType::INTEGER,
          std::to_string(DEFAULT_ELEMENTS),
@@ -226,6 +263,17 @@ const std::vector<SettingDefinition> &setting_definitions() {
          "A certificate (PEM) that signs the metadata of peers. With one or more, the "
          "default trust mode is signed and a metadata file must have a signature of one of "
          "them. With metadata.trust=source no certificate may be set.",
+         ONLINE_MODES},
+        {"metadata.signature_algorithms", SettingType::CHOICE_LIST, "", 0, 0,
+         signature_algorithm_words(),
+         "A signature algorithm that the signature of a metadata file of a peer can have. "
+         "Only with metadata.trust=signed. Default: each signature algorithm of the process; "
+         "for a peer with the profile saml2int or eidas, none with SHA-1 or SHA-224.",
+         ONLINE_MODES},
+        {"metadata.digest_algorithms", SettingType::CHOICE_LIST, "", 0, 0, digest_algorithm_words(),
+         "A digest algorithm that the signature of a metadata file of a peer can have. Only "
+         "with metadata.trust=signed. Default: each digest algorithm of the process; for a "
+         "peer with the profile saml2int or eidas, not SHA-1 and not SHA-224.",
          ONLINE_MODES},
         {"feed.sources",
          SettingType::SOURCES,
@@ -474,6 +522,11 @@ bool is_option_only(const SettingDefinition &definition) {
            definition.path == "sandbox";
 }
 
+bool is_file_object(const SettingDefinition &definition) {
+    return definition.type == SettingType::PROFILE ||
+           definition.type == SettingType::RESTRICTIONS || definition.type == SettingType::SOURCES;
+}
+
 // The value of the option --sandbox. The table of the settings has checked the word.
 static SandboxLevel sandbox_level(const std::string &word) {
     if (word == "off") {
@@ -503,6 +556,18 @@ std::string option_name(const std::string &path) {
     return name;
 }
 
+// The words with a comma between them: "signed, source".
+static std::string joined(const std::vector<std::string> &words) {
+    std::string text;
+    for (const std::string &word : words) {
+        if (!text.empty()) {
+            text += ", ";
+        }
+        text += word;
+    }
+    return text;
+}
+
 // What is wrong with a value of a setting, for a message after the name of the option or of
 // the field ("must be true or false"). Nothing for a correct value.
 static std::optional<std::string> value_problem(const SettingDefinition &definition,
@@ -522,22 +587,16 @@ static std::optional<std::string> value_problem(const SettingDefinition &definit
         if (value != "true" && value != "false") {
             return "must be true or false";
         }
-    } else if (definition.type == SettingType::PROFILE || definition.type == SettingType::SOURCES) {
+    } else if (is_file_object(definition)) {
         return "is only in the settings file";
-    } else if (definition.type == SettingType::CHOICE) {
+    } else if (definition.type == SettingType::CHOICE ||
+               definition.type == SettingType::CHOICE_LIST) {
         bool known = false;
-        std::string all;
         for (const std::string &choice : definition.choices) {
-            if (value == choice) {
-                known = true;
-            }
-            if (!all.empty()) {
-                all += ", ";
-            }
-            all += choice;
+            known = known || value == choice;
         }
         if (!known) {
-            return "must be one of: " + all;
+            return "must be one of: " + joined(definition.choices);
         }
     } else if (value.empty()) {
         return "must not be empty";
@@ -587,15 +646,15 @@ static std::filesystem::path read_options(const std::vector<std::string> &option
             if (option_name(definition.path) != name) {
                 continue;
             }
-            if (definition.type == SettingType::PROFILE ||
-                definition.type == SettingType::SOURCES) {
+            if (is_file_object(definition)) {
                 throw StartError{"the setting is only in the settings file: " + name};
             }
             std::optional<std::string> problem = value_problem(definition, value);
             if (problem.has_value()) {
                 throw StartError{name + " " + problem.value()};
             }
-            if (definition.type != SettingType::PATH_LIST && given.count(definition.path) > 0) {
+            if (definition.type != SettingType::PATH_LIST &&
+                definition.type != SettingType::CHOICE_LIST && given.count(definition.path) > 0) {
                 throw StartError{"the option is given two times: " + name};
             }
             given[definition.path].push_back(value);
@@ -607,6 +666,7 @@ static std::filesystem::path read_options(const std::vector<std::string> &option
 // The objects of the settings file that have no command line option.
 struct FileObjects {
     std::optional<profiles::Selection> profile;
+    std::optional<RestrictionSelection> restrictions;
     std::optional<std::map<std::string, FeedSourceSetting>> feed_sources;
 };
 
@@ -658,6 +718,7 @@ static void read_settings_file(const std::filesystem::path &path, Mode mode, Giv
         }
     }
     objects.profile = file.profile;
+    objects.restrictions = file.restrictions;
     objects.feed_sources = file.feed_sources;
 }
 
@@ -673,6 +734,34 @@ static void check_profile_selection(const profiles::Selection &selection) {
     check_profile_implemented(selection.default_profile, "profile.default");
     for (const auto &[entity_id, profile] : selection.peers) {
         check_profile_implemented(profile, "profile.peers." + entity_id);
+    }
+}
+
+// Refuses restrictions that no message of a peer can obey with the profile of the peer. `who`
+// names the peer in the message.
+static void check_restrictions_of(const Restrictions &restrictions, profiles::Profile profile,
+                                  const std::string &who) {
+    std::optional<std::string_view> list = list_that_excludes_profile(restrictions, profile);
+    if (list.has_value()) {
+        throw StartError{"the list " + std::string(list.value()) + " of the restrictions of " +
+                         who + " permits nothing that its profile " +
+                         std::string(profiles::name(profile)) + " permits"};
+    }
+}
+
+// Checks the restrictions of the default and of each peer that a map names. A peer can be in
+// one map only: the other map then gives its default.
+static void check_restrictions(const RestrictionSelection &restrictions,
+                               const profiles::Selection &selection) {
+    check_restrictions_of(restrictions.default_restrictions, selection.default_profile,
+                          "the default");
+    for (const auto &[entity_id, profile] : selection.peers) {
+        check_restrictions_of(restrictions_for_peer(restrictions, entity_id), profile,
+                              "the peer " + entity_id);
+    }
+    for (const auto &[entity_id, entry] : restrictions.peers) {
+        check_restrictions_of(entry, profiles::for_peer(selection, entity_id),
+                              "the peer " + entity_id);
     }
 }
 
@@ -738,6 +827,9 @@ static std::vector<std::string> given_paths(const GivenSettings &given) {
     if (given.objects.profile.has_value()) {
         paths.emplace_back("profile");
     }
+    if (given.objects.restrictions.has_value()) {
+        paths.emplace_back("restrictions");
+    }
     if (given.objects.feed_sources.has_value()) {
         paths.emplace_back("feed.sources");
     }
@@ -758,6 +850,81 @@ static void read_limits(const GivenSettings &given, Settings &settings) {
     settings.limits.certificates = integer_in(given, "limits.certificates");
     settings.max_requests = integer_in(given, "process.max_requests");
     settings.sandbox = sandbox_level(value_in(given, "sandbox"));
+}
+
+// Refuses a list that names an algorithm two times.
+static void check_no_duplicate(const std::string &path, const std::vector<std::string> &words) {
+    std::set<std::string> seen;
+    for (const std::string &word : words) {
+        if (!seen.insert(word).second) {
+            throw StartError{"the setting " + path + " names the algorithm two times: " + word};
+        }
+    }
+}
+
+// The lists of the algorithms of the signature of a metadata file. The reader of the settings
+// accepted only the words of the algorithms.
+static void read_metadata_algorithms(const GivenSettings &given, Settings &settings) {
+    const std::vector<std::string> signature_words =
+        list_of("metadata.signature_algorithms", given.options, given.file);
+    const std::vector<std::string> digest_words =
+        list_of("metadata.digest_algorithms", given.options, given.file);
+    if (signature_words.empty() && digest_words.empty()) {
+        return;
+    }
+    if (settings.metadata_trust == MetadataTrust::SOURCE) {
+        throw StartError{"metadata.trust is source, but metadata.signature_algorithms or "
+                         "metadata.digest_algorithms is set: no signature is examined"};
+    }
+    check_no_duplicate("metadata.signature_algorithms", signature_words);
+    check_no_duplicate("metadata.digest_algorithms", digest_words);
+    std::vector<SignatureMethod> methods;
+    for (const std::string &word : signature_words) {
+        std::optional<SignatureMethod> method = signature_method_from_word(word);
+        if (method.has_value()) {
+            methods.push_back(method.value());
+        }
+    }
+    std::vector<DigestMethod> digests;
+    for (const std::string &word : digest_words) {
+        std::optional<DigestMethod> digest = digest_method_from_word(word);
+        if (digest.has_value()) {
+            digests.push_back(digest.value());
+        }
+    }
+    if (!methods.empty()) {
+        settings.metadata_restrictions.signature_algorithms = methods;
+    }
+    if (!digests.empty()) {
+        settings.metadata_restrictions.digest_algorithms = digests;
+    }
+}
+
+// Refuses metadata lists that permit no signature for a profile of the settings: no metadata
+// file of a peer with the profile could be accepted.
+static void check_metadata_algorithms(const Restrictions &restrictions,
+                                      const profiles::Selection &selection) {
+    std::vector<profiles::Profile> used = {selection.default_profile};
+    for (const auto &[entity_id, profile] : selection.peers) {
+        (void)entity_id;
+        used.push_back(profile);
+    }
+    for (profiles::Profile profile : used) {
+        bool possible = false;
+        for (SignatureMethod method : ALL_SIGNATURE_METHODS) {
+            for (DigestMethod digest : ALL_DIGEST_METHODS) {
+                possible =
+                    possible || (restrictions_permit_signature(restrictions, method) &&
+                                 restrictions_permit_digest(restrictions, digest) &&
+                                 profiles::permits_metadata_signature(profile, method, digest));
+            }
+        }
+        if (!possible) {
+            throw StartError{"metadata.signature_algorithms and metadata.digest_algorithms permit "
+                             "no signature that the profile " +
+                             std::string(profiles::name(profile)) + " permits"};
+        }
+    }
 }
 
 // The metadata settings and the trust decision of the metadata of the peers. The setting and
@@ -989,6 +1156,10 @@ Settings read_settings(Mode mode, const StartOptions &options) {
         settings.profile = given.objects.profile.value();
     }
     check_profile_selection(settings.profile);
+    if (given.objects.restrictions.has_value()) {
+        settings.restrictions = given.objects.restrictions.value();
+        check_restrictions(settings.restrictions, settings.profile);
+    }
     settings.given_settings = paths;
     check_required(mode, settings);
     if (mode_uses_setting(mode, "metadata.trust")) {
@@ -998,6 +1169,8 @@ Settings read_settings(Mode mode, const StartOptions &options) {
         if (settings.metadata_dir.empty()) {
             throw StartError{"--metadata-dir is necessary"};
         }
+        read_metadata_algorithms(given, settings);
+        check_metadata_algorithms(settings.metadata_restrictions, settings.profile);
     }
     return settings;
 }
@@ -1063,7 +1236,10 @@ static std::string help_value(const SettingDefinition &definition) {
         }
         return value;
     }
+    case SettingType::CHOICE_LIST:
+        return "ALGORITHM (can be given more than one time)";
     case SettingType::PROFILE:
+    case SettingType::RESTRICTIONS:
     case SettingType::SOURCES:
         return "";
     }
@@ -1083,7 +1259,7 @@ std::string settings_help_text(std::optional<Mode> mode) {
         if (!mode.has_value()) {
             modes = "      Modes: " + modes_text(definition.modes) + "\n";
         }
-        if (definition.type == SettingType::PROFILE || definition.type == SettingType::SOURCES) {
+        if (is_file_object(definition)) {
             text += "  In the settings file: " + definition.path + "\n      " +
                     definition.description + "\n" + modes;
             continue;
@@ -1097,6 +1273,9 @@ std::string settings_help_text(std::optional<Mode> mode) {
         if ((definition.type == SettingType::INTEGER || definition.type == SettingType::BOOLEAN) &&
             !definition.default_value.empty()) {
             text += " Default: " + definition.default_value + ".";
+        }
+        if (definition.type == SettingType::CHOICE_LIST) {
+            text += " One of: " + joined(definition.choices) + ".";
         }
         if (is_option_only(definition)) {
             text += "\n      Only on the command line.\n" + modes;

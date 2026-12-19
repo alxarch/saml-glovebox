@@ -102,6 +102,14 @@ bool adopt_key(xmlSecKeysMngr *manager, xmlSecKey *key);
 // The public key of a certificate, or nullptr if OpenSSL cannot read the certificate.
 Pkey certificate_public_key(const Certificate &certificate);
 
+// True if the key is an RSA key of MIN_RSA_BITS or an EC key of MIN_EC_BITS at least: the
+// smallest keys that the process uses, under each profile.
+bool public_key_is_large_enough(const EVP_PKEY *key);
+
+// True if the public key of `certificate` is large enough, as public_key_is_large_enough
+// tells. False if OpenSSL cannot read the certificate.
+bool certificate_key_is_large_enough(const Certificate &certificate);
+
 // True if the public key of `certificate` is an RSA key of `min_bits` bits at least.
 bool certificate_has_rsa_key(const Certificate &certificate, int32_t min_bits);
 
@@ -124,7 +132,8 @@ bool signing_key_suits_pss(const RoleDescriptor &entity);
 std::optional<Certificate> certificate_from_pem(const std::string &pem);
 
 // Reads certificate files (PEM): the certificates that sign the metadata of peers. Each one
-// is a signing certificate. Throws StartError if a file is not one PEM certificate.
+// is a signing certificate. Throws StartError if a file is not one PEM certificate, or if the
+// key of the certificate is not large enough.
 std::vector<Certificate> load_certificate_files(const std::vector<std::filesystem::path> &paths);
 
 // Pairs the active and retired keys with the certificates of the local entity, and sets

@@ -176,6 +176,7 @@ TEST_CASE("refusal contract") {
         {ErrorRule::EIDAS_SIG_01, "eidas-SIG-01"},
         {ErrorRule::EIDAS_SIG_02, "eidas-SIG-02"},
         {ErrorRule::EIDAS_SIG_03, "eidas-SIG-03"},
+        {ErrorRule::RESTRICTIONS_ALG_01, "restrictions-ALG-01"},
         {ErrorRule::SAML2INT_REQ_AUTHN_CONTEXT, "saml2int-REQ-AUTHN-CONTEXT"},
         {ErrorRule::SAML2INT_SDP_ALG01, "saml2int-SDP-ALG01"},
         {ErrorRule::SAML2INT_SDP_G01, "saml2int-SDP-G01"},

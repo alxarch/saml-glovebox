@@ -447,9 +447,11 @@ static std::optional<DigestMethod> digest_of_mgf(MGFMethod method) {
 // SHA-256 or a longer SHA-2 hash; the two must agree. The rsa-oaep-mgf1p form can name its
 // digest, and OpenSAML always does. Its mask is always MGF1 with SHA-1, so it has no MGF.
 static bool key_encryption_method_permitted(xml::Node method, const std::string &algorithm,
-                                            profiles::Profile profile) {
+                                            const DecryptionRules &rules) {
     std::optional<KeyTransportMethod> transport = key_transport_method_from_uri(algorithm);
-    if (!transport.has_value() || !profiles::permits_key_transport(profile, transport.value())) {
+    if (!transport.has_value() ||
+        !profiles::permits_key_transport(rules.profile, transport.value()) ||
+        !restrictions_permit_key_transport(rules.restrictions, transport.value())) {
         return false;
     }
     switch (transport.value()) {
@@ -533,7 +535,7 @@ static bool in_encrypted_key(xml::Node element) {
 
 // Examines the elements in `parent`. Returns false if one of them is not permitted. The
 // function calls itself for each level: the depth of the document has a limit.
-static bool examine_tree(xml::Node parent, EncryptedParts &parts, profiles::Profile profile) {
+static bool examine_tree(xml::Node parent, EncryptedParts &parts, const DecryptionRules &rules) {
     for (xml::Node child : parent.children()) {
         xml::Name name = child.name();
         if (!has_name(PERMITTED_IN_ENCRYPTED, name)) {
@@ -555,7 +557,8 @@ static bool examine_tree(xml::Node parent, EncryptedParts &parts, profiles::Prof
             std::string key_algorithm = method.attr("Algorithm").transform(copy_text).value_or("");
             std::optional<KeyWrapMethod> key_wrap = key_wrap_method_from_uri(key_algorithm);
             if (key_wrap.has_value()) {
-                if (!profiles::permits_key_agreement(profile)) {
+                if (!profiles::permits_key_agreement(rules.profile) ||
+                    !restrictions_permit_key_agreement(rules.restrictions)) {
                     return false;
                 }
                 parts.key_agreement = true;
@@ -585,13 +588,14 @@ static bool examine_tree(xml::Node parent, EncryptedParts &parts, profiles::Prof
                 if (child.count() != 0) {
                     return false;
                 }
-            } else if (in_key && !key_encryption_method_permitted(child, algorithm, profile)) {
+            } else if (in_key && !key_encryption_method_permitted(child, algorithm, rules)) {
                 return false;
             }
             if (!in_key) {
                 std::optional<EncryptionMethod> encryption = encryption_method_from_uri(algorithm);
                 if (!encryption.has_value() ||
-                    !profiles::permits_encryption_method(profile, encryption.value())) {
+                    !profiles::permits_encryption_method(rules.profile, encryption.value()) ||
+                    !restrictions_permit_encryption(rules.restrictions, encryption.value())) {
                     return false;
                 }
             }
@@ -613,7 +617,7 @@ static bool examine_tree(xml::Node parent, EncryptedParts &parts, profiles::Prof
             parts.references.push_back(child);
         }
 
-        if (!examine_tree(child, parts, profile)) {
+        if (!examine_tree(child, parts, rules)) {
             return false;
         }
     }
@@ -668,7 +672,7 @@ static std::optional<EncryptedElement> encrypted_element(xml::Node element) {
 // Examines an encrypted element before xmlsec gets it. Returns true if the element has the
 // shape that SAML uses: one xenc:EncryptedData, with encrypted keys that are in the same
 // element. Fills `shape` with the number of encrypted keys and the transport properties.
-static bool encrypted_permitted(const EncryptedElement &encrypted, profiles::Profile profile,
+static bool encrypted_permitted(const EncryptedElement &encrypted, const DecryptionRules &rules,
                                 EncryptedShape &shape) {
     // The children of the element: one xenc:EncryptedData, and encrypted keys.
     for (xml::Node child : encrypted.element.children()) {
@@ -678,7 +682,7 @@ static bool encrypted_permitted(const EncryptedElement &encrypted, profiles::Pro
     }
 
     EncryptedParts parts;
-    if (!examine_tree(encrypted.element, parts, profile)) {
+    if (!examine_tree(encrypted.element, parts, rules)) {
         return false;
     }
     shape.encrypted_keys = parts.encrypted_keys;
@@ -1014,7 +1018,7 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
 
     // The element is examined one time, before xmlsec gets it.
     EncryptedShape shape;
-    if (!encrypted_permitted(original.value(), rules.profile, shape)) {
+    if (!encrypted_permitted(original.value(), rules, shape)) {
         return false;
     }
     // An attacker can change CBC data that no verified signature covers, and the answers

@@ -687,10 +687,56 @@ class IdpPolicyInfo(Closed):
     checks: IdpChecksPolicy
 
 
+# The words of the signature and digest algorithms, also in the descriptor.
+DigestMethod = Literal["sha1", "sha224", "sha256", "sha384", "sha512"]
+SigningMethodName = Literal[
+    "rsa-sha1",
+    "rsa-sha224",
+    "rsa-sha256",
+    "rsa-sha384",
+    "rsa-sha512",
+    "rsa-pss-sha256",
+    "rsa-pss-sha384",
+    "rsa-pss-sha512",
+    "ecdsa-sha1",
+    "ecdsa-sha224",
+    "ecdsa-sha256",
+    "ecdsa-sha384",
+    "ecdsa-sha512",
+]
+ContentEncryptionMethod = Literal[
+    "aes128-cbc",
+    "aes192-cbc",
+    "aes256-cbc",
+    "aes128-gcm",
+    "aes192-gcm",
+    "aes256-gcm",
+    "tripledes-cbc",
+]
+KeyTransportWord = Literal["rsa-oaep-mgf1p", "rsa-oaep", "rsa-1_5", "ecdh-es"]
+
+
 class ProfileInfo(Closed):
     default: Literal["web_sso", "saml2int", "eidas"]
     peers: dict[str, Literal["web_sso", "saml2int", "eidas"]]
     rules: dict[str, list[str]]
+
+
+class RestrictionLists(Closed):
+    """The algorithms that the settings permit for the incoming messages of a peer, in
+    addition to the rules of its profile. An absent list does not restrict."""
+
+    signature_algorithms: Optional[list[SigningMethodName]] = None
+    digest_algorithms: Optional[list[DigestMethod]] = None
+    encryption_algorithms: Optional[list[ContentEncryptionMethod]] = None
+    key_transport_algorithms: Optional[list[KeyTransportWord]] = None
+
+
+class RestrictionsInfo(Closed):
+    """The setting `restrictions`: the lists of the default and of each named peer."""
+
+    default: RestrictionLists
+    peers: dict[str, RestrictionLists]
 
 
 class ProcessReplay(Closed):
@@ -733,8 +779,11 @@ class EntityProcessInfo(Closed):
     metadata_max_age_seconds: int
     metadata_trust: Literal["signed", "source"]
     metadata_trust_certificates: int
+    metadata_signature_algorithms: Optional[list[SigningMethodName]] = None
+    metadata_digest_algorithms: Optional[list[DigestMethod]] = None
     replay: ProcessReplay
     profile: ProfileInfo
+    restrictions: RestrictionsInfo
     methods: list[str]
 
 
@@ -766,6 +815,8 @@ class PeersProcessInfo(Closed):
     metadata_max_age_seconds: int
     metadata_trust: Literal["signed", "source"]
     metadata_trust_certificates: int
+    metadata_signature_algorithms: Optional[list[SigningMethodName]] = None
+    metadata_digest_algorithms: Optional[list[DigestMethod]] = None
     profile: ProfileInfo
     methods: list[str]
 
@@ -870,22 +921,6 @@ class ExtensionName(Closed):
 # `Descriptor...` of `openrpc.json`. `metadata.describe` gives them.
 
 ContactType = Literal["technical", "support", "administrative", "billing", "other"]
-DigestMethod = Literal["sha1", "sha224", "sha256", "sha384", "sha512"]
-SigningMethodName = Literal[
-    "rsa-sha1",
-    "rsa-sha224",
-    "rsa-sha256",
-    "rsa-sha384",
-    "rsa-sha512",
-    "rsa-pss-sha256",
-    "rsa-pss-sha384",
-    "rsa-pss-sha512",
-    "ecdsa-sha1",
-    "ecdsa-sha224",
-    "ecdsa-sha256",
-    "ecdsa-sha384",
-    "ecdsa-sha512",
-]
 
 
 class DescriptorLocalizedText(Closed):
@@ -1488,6 +1523,8 @@ __all__ = [
     "ResponseFields",
     "ResponsePolicy",
     "ResponseVerifyParams",
+    "RestrictionLists",
+    "RestrictionsInfo",
     "Role",
     "Scoping",
     "SelfMetadata",

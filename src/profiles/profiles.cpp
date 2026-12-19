@@ -212,6 +212,39 @@ bool permits_key_agreement(Profile profile) {
     return false;
 }
 
+static bool has_short_hash(SignatureMethod method) {
+    switch (method) {
+    case SignatureMethod::RSA_SHA1:
+    case SignatureMethod::RSA_SHA224:
+    case SignatureMethod::ECDSA_SHA1:
+    case SignatureMethod::ECDSA_SHA224:
+        return true;
+    case SignatureMethod::RSA_SHA256:
+    case SignatureMethod::RSA_SHA384:
+    case SignatureMethod::RSA_SHA512:
+    case SignatureMethod::RSA_PSS_SHA256:
+    case SignatureMethod::RSA_PSS_SHA384:
+    case SignatureMethod::RSA_PSS_SHA512:
+    case SignatureMethod::ECDSA_SHA256:
+    case SignatureMethod::ECDSA_SHA384:
+    case SignatureMethod::ECDSA_SHA512:
+        return false;
+    }
+    return true;
+}
+
+bool permits_metadata_signature(Profile profile, SignatureMethod method, DigestMethod digest) {
+    switch (profile) {
+    case Profile::WEB_SSO:
+        return true;
+    case Profile::SAML2INT:
+    case Profile::EIDAS:
+        return !has_short_hash(method) && digest != DigestMethod::SHA1 &&
+               digest != DigestMethod::SHA224;
+    }
+    return false;
+}
+
 std::optional<ErrorRule> algorithm_rule(Profile profile) {
     switch (profile) {
     case Profile::WEB_SSO:

@@ -109,7 +109,10 @@ static void count_signature(Walk &walk) {
                                                   const std::string &name,
                                                   profiles::Profile profile) {
     const ErrorDetail detail = error_detail_from_signature_reason(invalid.reason);
-    const std::optional<ErrorRule> rule = profiles::algorithm_rule(profile);
+    std::optional<ErrorRule> rule = profiles::algorithm_rule(profile);
+    if (invalid.rule.has_value()) {
+        rule = invalid.rule;
+    }
     if (invalid.reason == SignatureReason::NOT_PERMITTED && rule.has_value()) {
         throw signature_error(detail, rule,
                               "the signature of the element " + name + " is not valid");
@@ -145,6 +148,7 @@ static ElementFate verify_own_signature(Walk &walk, xml::Node element, xml::Node
             .certificates = walk.certificates,
             .limits = walk.policy.limits,
             .profile = walk.message.profile,
+            .restrictions = walk.message.restrictions,
         });
     }
 
@@ -255,6 +259,7 @@ static bool decrypt_in_place(Walk &walk, xml::Node element, bool covered) {
         !decrypt_element(element.raw, walk.counts, walk.key_operations, walk.policy.decryption,
                          {.limits = walk.policy.limits,
                           .profile = walk.message.profile,
+                          .restrictions = walk.message.restrictions,
                           .unauthenticated = !covered})) {
         // No key decrypts it: it can be for a different recipient. It stays encrypted.
         walk.message.not_decrypted = walk.message.not_decrypted + 1;
@@ -417,6 +422,11 @@ static void verify_query_signature(VerifiedMessage &message, const RedirectMessa
         throw signature_error(ErrorDetail::NOT_PERMITTED, profiles::algorithm_rule(message.profile),
                               "the signature algorithm is not permitted");
     }
+    if (method.has_value() &&
+        !restrictions_permit_signature(message.restrictions, method.value())) {
+        throw signature_error(ErrorDetail::NOT_PERMITTED, ErrorRule::RESTRICTIONS_ALG_01,
+                              "the settings do not permit the signature algorithm");
+    }
     if (method.has_value()) {
         const SignatureValue signature = {
             .method = method.value(),
@@ -462,9 +472,10 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     // walk does the decryption.
     message.issuer = message_issuer(root, expectation);
 
-    // 4. The profile of the issuer selects the stricter incoming rules. It comes from the
-    // settings by the issuer ID, never from the message.
+    // 4. The profile and the restrictions of the issuer select the stricter incoming rules.
+    // They come from the settings by the issuer ID, never from the message.
     message.profile = profiles::for_peer(verification.profiles, message.issuer);
+    message.restrictions = restrictions_for_peer(verification.restrictions, message.issuer);
 
     // 5. The certificates of the issuer, from its metadata file.
     message.metadata = load_peer_metadata(message.issuer, verification.metadata);
