@@ -7,10 +7,21 @@
 
 #include "mode.hpp"
 
+// Restricts the process to the system calls of the start of a mode and of its requests.
+// The process calls it one time, before it starts the libraries and before it reads the
+// descriptor and the key files: the code that reads key material cannot open a socket,
+// start a process or a program, or map memory that can run as code. The kernel stops the
+// process with the signal SIGSYS at a different call. restrict_system_calls later adds
+// the smaller list of the requests.
+//
+// Throws StartError if the kernel refuses the filter.
+void restrict_system_calls_of_start(Mode mode);
+
 // Restricts the process to the system calls that a mode needs to answer requests. The
 // kernel stops the process with the signal SIGSYS at a different call. The process calls
-// it one time, after the start and before it reads the first request: the start reads the
-// descriptor, the keys and the settings, and no request needs them again.
+// it one time, after restrict_system_calls_of_start and the start, and before it reads the
+// first request: the start reads the descriptor, the keys and the settings, and no request
+// needs them again. A filter cannot be removed: the two filters apply together.
 //
 // After the call the process cannot open a socket, start a process or a program, map
 // memory that can run as code, or use a system call that is not in the list of the mode.

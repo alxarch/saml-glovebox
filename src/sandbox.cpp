@@ -10,6 +10,7 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sched.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
@@ -33,8 +34,10 @@ static const uint32_t X32_SYSTEM_CALL_BIT = 0x40000000;
 #endif
 
 // The flags of an open that can change a file. With none of them the open is for reading.
+// O_TMPFILE has also the bit of O_DIRECTORY, which an open of a folder for reading has: only
+// its own bit is in the list.
 static const uint32_t OPEN_WRITE_FLAGS =
-    O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND | O_TMPFILE;
+    O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND | (O_TMPFILE & ~O_DIRECTORY);
 
 static const uint32_t FILTER_ALLOW = SECCOMP_RET_ALLOW;
 static const uint32_t FILTER_STOP = SECCOMP_RET_KILL_PROCESS;
@@ -83,6 +86,16 @@ static void permit_with_bits(std::vector<sock_filter> &filter, int64_t number, u
     filter.push_back(load(argument_offset(index)));
     filter.push_back(instruction(BPF_ALU | BPF_AND | BPF_K, 0, 0, mask));
     filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 1, 0, mask));
+    filter.push_back(answer(FILTER_STOP));
+    filter.push_back(answer(FILTER_ALLOW));
+}
+
+// Permits a system call only if its argument `index` is `value`.
+static void permit_with_value(std::vector<sock_filter> &filter, int64_t number, uint32_t index,
+                              uint32_t value) {
+    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 0, 4, static_cast<uint32_t>(number)));
+    filter.push_back(load(argument_offset(index)));
+    filter.push_back(instruction(BPF_JMP | BPF_JEQ | BPF_K, 1, 0, value));
     filter.push_back(answer(FILTER_STOP));
     filter.push_back(answer(FILTER_ALLOW));
 }
@@ -298,7 +311,26 @@ bool system_calls_restricted() {
     return restricted;
 }
 
-void restrict_system_calls(Mode mode) {
+// The system calls that only the start uses: it reads the settings, the descriptor and the
+// key folders, prepares the metadata folder, and installs the restrictions of the requests.
+static const std::vector<int64_t> START_SYSTEM_CALLS = {
+    SYS_readv,
+    SYS_fcntl,
+    SYS_getdents64,
+    SYS_newfstatat,
+    SYS_readlinkat,
+    SYS_mkdirat,
+    // The restrictions of the requests: restrict_files and restrict_system_calls.
+    SYS_prctl,
+    SYS_landlock_create_ruleset,
+    SYS_landlock_add_rule,
+    SYS_landlock_restrict_self,
+};
+
+// The part of the process that a filter is for.
+enum class FilterStage : uint8_t { START, REQUESTS };
+
+static void install_filter(Mode mode, FilterStage stage) {
     std::vector<sock_filter> filter;
     // A system call of a different architecture has different numbers.
     filter.push_back(load(offsetof(seccomp_data, arch)));
@@ -312,6 +344,14 @@ void restrict_system_calls(Mode mode) {
 
     for (int64_t number : BASE_SYSTEM_CALLS) {
         permit(filter, number);
+    }
+    if (stage == FilterStage::START) {
+        for (int64_t number : START_SYSTEM_CALLS) {
+            permit(filter, number);
+        }
+        // The C library asks one time if stdout is a terminal, at the first line that the
+        // check and self-test commands print.
+        permit_with_value(filter, SYS_ioctl, 1, TIOCGWINSZ);
     }
     // A new thread, and not a new process.
     permit_with_bits(filter, SYS_clone, 0, CLONE_VM | CLONE_THREAD);
@@ -345,5 +385,13 @@ void restrict_system_calls(Mode mode) {
         throw StartError{"the process cannot restrict its system calls (seccomp). The setting "
                          "process.sandbox=false starts it with no restriction"};
     }
+}
+
+void restrict_system_calls_of_start(Mode mode) {
+    install_filter(mode, FilterStage::START);
+}
+
+void restrict_system_calls(Mode mode) {
+    install_filter(mode, FilterStage::REQUESTS);
     restricted = true;
 }

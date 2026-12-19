@@ -51,11 +51,12 @@ class SandboxTest(unittest.TestCase):
         # The file restriction is on only where the kernel has Landlock.
         self.assertIs(info["sandbox"]["files"], landlock_is_on())
         # The first thread is the one that the Fil-C runtime keeps. It has no filter and
-        # runs no code of a request. Each other thread has the filter.
+        # runs no code of a request. Each other thread has two filters: the filter of the
+        # start, which goes on before the key files are read, and the filter of the requests.
         before = filters_of_this_process()
         self.assertGreater(len(filters), 1)
         self.assertEqual(filters[0], before)
-        self.assertEqual(set(filters[1:]), {before + 1})
+        self.assertEqual(set(filters[1:]), {before + 2})
 
     def test_filter_stays_through_requests(self):
         """A thread that the runtime starts after the filter also has it."""
@@ -64,7 +65,7 @@ class SandboxTest(unittest.TestCase):
                 response = process.request("rpc.discover", request_id=request_id)
                 self.assertIn("result", response)
             filters = seccomp_filters(process.process.pid)
-        self.assertEqual(set(filters[1:]), {filters_of_this_process() + 1})
+        self.assertEqual(set(filters[1:]), {filters_of_this_process() + 2})
 
     def test_setting_false_starts_with_no_filter(self):
         for name, options in [

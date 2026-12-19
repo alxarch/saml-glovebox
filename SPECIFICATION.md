@@ -384,12 +384,19 @@ The process does not read `/proc`.
 
 ### 4.7 Restriction of files and system calls
 
-After the start and before it reads the first request, a process of a mode puts two
-restrictions on itself: a Landlock restriction of its files, where the kernel has
-Landlock, and then a seccomp filter. The start is over at that point: the process has
-read the descriptor, the keys and the settings, and it has opened its folders. The
-restrictions stay to the end of the process, and no code can remove them. The setting
-`process.sandbox` is `true` by default.
+A process of a mode puts three restrictions on itself, in this sequence:
+
+1. A seccomp filter of the start. It goes on after the process has read its settings, and
+   before it starts the libraries and reads the descriptor and the key files. The code
+   that reads key material runs with this filter.
+2. A Landlock restriction of its files, where the kernel has Landlock. It goes on after
+   the start and before the process reads the first request. The start is over at that
+   point: the process has read the descriptor and the keys, and it has opened its folders.
+3. A seccomp filter of the requests, directly after the file restriction. It has a
+   smaller list of system calls.
+
+The restrictions stay to the end of the process, and no code can remove them. The two
+filters apply together. The setting `process.sandbox` is `true` by default.
 
 With the file restriction (Landlock):
 
@@ -408,7 +415,19 @@ With the file restriction (Landlock):
 - The restriction is on the thread that runs the requests and on each thread that it
   starts.
 
-With the filter (seccomp):
+With the filter of the start (seccomp):
+
+- No call makes a socket or uses one, starts a process or a program, or maps memory that
+  can run as code. `openat` opens only for reading. In the modes `sp`, `idp` and `peers`,
+  `write` and `writev` go only to stdout and stderr, and no call renames or removes a
+  file.
+- The filter has the calls of the filter of the requests, and the calls that only the
+  start needs: the calls that read a directory and the state of a file by its path,
+  `mkdirat` for the metadata directory, one `ioctl` that asks if stdout is a terminal,
+  and the calls that put the two later restrictions on the process.
+- The commands `check` and `self-test` of a mode run with this filter only.
+
+With the filter of the requests (seccomp):
 
 - The process has only the system calls of a list: reads, memory, threads of the Fil-C
   runtime, signals, the clock, random bytes and the end of the process. The kernel stops

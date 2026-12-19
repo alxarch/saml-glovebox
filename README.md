@@ -35,8 +35,9 @@ caller.
   directory that the application fills. The `feed` and `publish` modes write only fixed
   content-addressed paths in a store folder that they open at start. The process creates
   the default metadata directory if it is missing.
-- **Restricts itself.** Before the first request the process puts a seccomp filter on
-  itself: no socket, no new process, and only the system calls of its mode. Where the
+- **Restricts itself.** Before it reads a key file the process puts a seccomp filter on
+  itself: no socket and no new process. Before the first request a second filter leaves
+  only the system calls that the requests of its mode need. Where the
   kernel has Landlock, the process can also open only the files beneath the folders of
   its mode. `process.describe` reports the two.
 - **Strict output.** A verified response contains only data that a signature covers. The
