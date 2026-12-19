@@ -5,10 +5,3 @@ set -eu
 cd "$(dirname "$0")/.."
 
 make --silent compile-commands
-
-installer=$(mktemp)
-trap 'rm -f "$installer"' EXIT
-curl --fail --silent --show-error --location \
-  --output "$installer" https://chatgpt.com/codex/install.sh
-
-CODEX_NON_INTERACTIVE=1 sh "$installer"
