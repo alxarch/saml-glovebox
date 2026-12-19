@@ -69,6 +69,31 @@ saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --meta
 echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-keys keys/active --metadata-trust source
 ```
 
+## Status
+
+`saml-glovebox` is new software. Read this section before you use it for the logins of
+real users.
+
+- **Before version 1.0.** A minor release, for example from 0.2 to 0.3, can change the
+  command line, the settings, the descriptor and the JSON-RPC methods.
+  [CHANGELOG.md](CHANGELOG.md) lists each breaking change. A patch release, for example
+  from 0.2.0 to 0.2.1, has fixes and updates of the libraries. It has no breaking change,
+  unless a security fix needs one, and the changelog then states it.
+- **The interface number.** `process.describe` reports `interface`, currently `1`. A
+  release that changes the JSON-RPC methods in an incompatible way has a new number. A
+  caller reads the number at start and stops if it does not know it. The Python SDK does
+  this in `get_process_info()`.
+- **No independent audit.** No independent party examined the design, the code or the
+  build. The documents in [docs/assurance/](docs/assurance/traceability.md) are the work
+  of the project itself: they show which rule has which test, and they are not an audit.
+- **One maintainer.** Support is best effort, with no promised response time.
+  [SECURITY.md](SECURITY.md) says how to report a vulnerability. Only the current minor
+  release gets security fixes.
+- **Dependence on Fil-C.** The memory safety is from [Fil-C](https://fil-c.org/), which is
+  itself before version 1.0. A defect of its compiler or of its runtime can remove the
+  memory safety of the executable. The executable is only for Linux on x86_64 and arm64,
+  because Fil-C and the restrictions of the process need them.
+
 ## Releases
 
 Each GitHub release contains:

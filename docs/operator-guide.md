@@ -258,3 +258,7 @@ decision. See `docs/integration-guide.md` and `docs/assumptions-of-use.md`.
   entries are ignored, and its links resolve inside the directory. Any other file
   name refuses the start.
 - Check `saml-glovebox version` and the log `start` fields after an upgrade.
+- Before version 1.0, a minor release can change the command line, the settings, the
+  descriptor and the JSON-RPC methods. Read `CHANGELOG.md` before an upgrade, and check
+  the `interface` number of `process.describe` at start. See the section "Status" of
+  `README.md`.
