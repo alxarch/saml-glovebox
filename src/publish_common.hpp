@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-// The text of an mdui:Logo with a path (SPECIFICATION.md, section 13.5.14), from its text
+// The text of an mdui:Logo with a path (SPECIFICATION.md, section 13.5.1), from its text
 // with the white space at its two ends removed: an http or https URL with no white space of
 // at most 2048 bytes, as it is; or a base64 data URL of an image type of at most 1.5 MiB,
 // with each white space character removed. Nothing for a text with no path. The data is not

@@ -4,7 +4,7 @@
 #include "files.hpp"
 #include "text.hpp"
 
-// The longest logo URL, and the longest data URL (section 13.5.14).
+// The longest logo URL, and the longest data URL, of logo_path_text.
 static const size_t MAX_LOGO_URL_BYTES = 2048;
 static const size_t MAX_LOGO_DATA_URL_BYTES = size_t{1536} * 1024;
 

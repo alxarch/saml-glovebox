@@ -1,5 +1,5 @@
 // The reading of a large metadata feed from a file, for `feed.verify`. SPECIFICATION.md,
-// section 13.5.5.
+// section 13.5.1.
 //
 // A feed is read two times, and no pass keeps the file in memory: libxml2 gets the bytes in
 // parts from a read function. That function counts the bytes, `<` and `=`, refuses a NUL
@@ -86,15 +86,15 @@ struct GroupFrame {
 
 // One md:EntityDescriptor of a feed, as a document of its own.
 struct FeedEntity {
-    // The descriptor with the changes 1 and 2 of section 13.5.7: the namespaces that it uses
-    // are declared on it, and the mdrpi:RegistrationInfo and mdrpi:PublicationPath that it
-    // inherits are in its md:Extensions.
+    // The descriptor with two changes: the namespaces that it uses are declared on it, and
+    // the mdrpi:RegistrationInfo and mdrpi:PublicationPath that it inherits are in its
+    // md:Extensions.
     Doc document;
     // The entityID attribute, or "".
     std::string entity_id;
     // The validUntil of each md:EntitiesDescriptor around it, the outer first.
     std::vector<std::string> group_valid_until;
-    // True if change 1 could not keep a namespace prefix: the descriptor must be skipped.
+    // True if the document could not keep a namespace prefix: the descriptor must be skipped.
     bool prefix_changed = false;
 };
 
