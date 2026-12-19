@@ -13,6 +13,7 @@
 #include "../algorithms.hpp"
 #include "../limits.hpp"
 #include "../refusal.hpp"
+#include "parser_errors.hpp"
 
 namespace xml {
 
@@ -154,8 +155,11 @@ static Doc parse_bytes(const std::string &bytes) {
     // xmlSecParseMemory uses the parser options that start_libraries set: no network, and
     // the limits of the parser itself are on.
     xmlResetLastError();
+    xmlErrorLevel highest = XML_ERR_NONE;
+    xmlSetStructuredErrorFunc(&highest, note_parser_error);
     Doc document(xmlSecParseMemory(reinterpret_cast<const xmlSecByte *>(bytes.data()),
                                    static_cast<xmlSecSize>(bytes.size()), 0));
+    xmlSetStructuredErrorFunc(nullptr, note_parser_error);
     if (document == nullptr) {
         const xmlError *error = xmlGetLastError();
         if (error != nullptr && error->code == XML_ERR_RESOURCE_LIMIT) {
@@ -170,8 +174,7 @@ static Doc parse_bytes(const std::string &bytes) {
     // The parser gives a document also for an error that it can continue after, for
     // example a prefix with no namespace declaration. Such a document is refused: two
     // readers can understand it in two ways.
-    const xmlError *warning = xmlGetLastError();
-    if (warning != nullptr && warning->level >= XML_ERR_ERROR) {
+    if (highest >= XML_ERR_ERROR) {
         throw malformed_error(ErrorDetail::NOT_XML,
                               "the document is not correct XML with namespaces");
     }
@@ -215,18 +218,19 @@ DetachedNodes parse_added_content(xmlNode *parent, std::string_view text, Counts
 
     // The parser uses the options that start_libraries set, as for a document.
     xmlNode *first = nullptr;
-    xmlResetLastError();
+    xmlErrorLevel highest = XML_ERR_NONE;
+    xmlSetStructuredErrorFunc(&highest, note_parser_error);
     xmlParserErrors result =
         xmlParseInNodeContext(parent, text.data(), static_cast<int32_t>(text.size()),
                               xmlSecParserGetDefaultOptions(), &first);
+    xmlSetStructuredErrorFunc(nullptr, note_parser_error);
     DetachedNodes content(first);
     if (result != XML_ERR_OK) {
         throw malformed_error(ErrorDetail::NOT_XML, "the data is not XML");
     }
     // The parser gives content also for an error that it can continue after, for example a
     // prefix with no namespace declaration. The rule for a document applies.
-    const xmlError *warning = xmlGetLastError();
-    if (warning != nullptr && warning->level >= XML_ERR_ERROR) {
+    if (highest >= XML_ERR_ERROR) {
         throw malformed_error(ErrorDetail::NOT_XML, "the data is not correct XML with namespaces");
     }
 

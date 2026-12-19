@@ -386,6 +386,8 @@ TEST_CASE("decrypted data that breaks a rule stays encrypted") {
         {"an assertion with no namespace", "<Assertion ID=\"_a1\"/>"},
         {"an assertion of a different namespace", "<x:Assertion xmlns:x=\"urn:x\" ID=\"_a1\"/>"},
         {"a prefix with no declaration", "<saml:Assertion ID=\"_a1\"><x:a/></saml:Assertion>"},
+        {"a prefix with no declaration before a warning of the parser",
+         "<saml:Assertion ID=\"_a1\"><x:a/><a xml:space=\"other\"/></saml:Assertion>"},
         {"an ID that is in the document", "<saml:Assertion ID=\"_r1\"/>"},
         {"one ID on two elements",
          "<saml:Assertion ID=\"_a1\"><saml:Assertion ID=\"_a1\"/></saml:Assertion>"},

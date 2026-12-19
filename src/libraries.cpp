@@ -15,11 +15,7 @@
 #include <zlib.h>
 
 #include "refusal.hpp"
-
-// libxml2 calls this function for each error of the parser. It writes nothing: stderr has
-// only the log lines of the process, and an error has text of the document.
-static void ignore_xml_error(void * /*user_data*/, const xmlError * /*error*/) {
-}
+#include "xml/parser_errors.hpp"
 
 // libxml2 calls this function for each resource that a document asks it to load: an
 // external DTD subset, an external entity, a parameter entity or an XInclude target. It
@@ -31,7 +27,8 @@ static xmlParserInput *refuse_resource(const char * /*url*/, const char * /*publ
     return nullptr;
 }
 
-// xmlsec calls this function for each of its errors. It writes nothing, for the same cause.
+// xmlsec calls this function for each of its errors. It writes nothing: stderr has only the
+// log lines of the process, and an error has text of the document.
 static void ignore_xmlsec_error(const char * /*file*/, int32_t /*line*/, const char * /*function*/,
                                 const char * /*object*/, const char * /*subject*/,
                                 int32_t /*reason*/, const char * /*message*/) {
@@ -39,7 +36,7 @@ static void ignore_xmlsec_error(const char * /*file*/, int32_t /*line*/, const c
 
 void start_libraries() {
     xmlInitParser();
-    xmlSetStructuredErrorFunc(nullptr, ignore_xml_error);
+    xmlSetStructuredErrorFunc(nullptr, xml::note_parser_error);
     if (xmlSecInit() < 0) {
         throw StartError{"xmlsec cannot start"};
     }

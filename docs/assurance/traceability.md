@@ -68,6 +68,7 @@ that each named test is in the sources.
 | Message size after decoding | `test_response.py`, `test_requests.py`, `test_worst.py` |
 | No document type declaration, no entities, no external subset | `test_advisories.py`, `ParserTest`; `test_worst.py` |
 | Text starts with `<`, no NUL, UTF-16/32 refused | `test_advisories.py`, `ParserTest` |
+| An error that the parser can continue after is refused, also before a warning | `src/testing/signature_rule_tests.cpp`, `undeclared element prefix before a warning`; `src/testing/decrypt_tests.cpp`, `decrypted data that breaks a rule stays encrypted`; `src/testing/feed_tests.cpp` |
 | `<` and `=` counts before the parser | `test_worst.py`, `test_elements_within_and_over_the_limit`, `test_attributes_within_and_over_the_limit`; `src/testing/worst_tests.cpp`, `parser elements`, `parser attributes` |
 | Element and attribute counts, element depth, attributes of one element | `test_worst.py`; `test_response.py` |
 | Namespace declarations, URI and prefix lengths, `PrefixList` | `test_worst.py`; `src/testing/signature_tests.cpp`, `signature namespace limit settings`, `signature inclusive prefix limit settings` |

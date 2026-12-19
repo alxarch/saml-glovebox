@@ -138,6 +138,29 @@ TEST_CASE("the reasons to skip a descriptor of a feed") {
         CHECK_EQ(run.result.descriptor_count, 2);
         CHECK_EQ(run.result.skipped_count, 0);
     }
+    // The parser can continue after a prefix with no declaration, and it gives only a warning
+    // for the value of xml:space.
+    const std::string undeclared = "<undeclared:a/>";
+    const std::string warning = "<a xml:space=\"other\"/>";
+    for (const std::string &fragment : {undeclared, undeclared + warning, warning + undeclared}) {
+        SUBCASE(("a feed with " + fragment).c_str()) {
+            std::string detail;
+            try {
+                verify_feed({{.action = Action::APPEND_FRAGMENT,
+                              .xpath = {entity + "/md:Extensions"},
+                              .fragment = fragment}});
+            } catch (const Refusal &caught) {
+                detail = refusal_detail_text(caught.detail);
+            }
+            CHECK_EQ(detail, "not_xml");
+        }
+    }
+    SUBCASE("a feed with a warning of the parser only") {
+        const FeedRun run = verify_feed({{.action = Action::APPEND_FRAGMENT,
+                                          .xpath = {entity + "/md:Extensions"},
+                                          .fragment = warning}});
+        CHECK_EQ(run.result.descriptor_count, 2);
+    }
 }
 
 TEST_CASE_FIXTURE(SignatureFixture, "the endpoint locations of peer metadata") {

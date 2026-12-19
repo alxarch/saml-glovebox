@@ -746,7 +746,7 @@ libraries.
 | A namespace URI is 2048 bytes or less, and a prefix is 64 bytes or less | Exclusive canonicalization writes the declaration again for each sibling element that uses it, and the JSON has the URI for each element. 2000 signed elements with a URI of 100 KB: 0.81 s. 9000 elements with that URI in the JSON: more than 5 s |
 | An ID value is on one element only, also after decryption. IDs are the `ID` attribute of SAML elements and the `Id` attribute of XML Encryption elements | Signature wrapping: a reference that finds a different element than the reader |
 | No element has an `xml:id` attribute | The parser registers `xml:id` as an ID by itself. A message could use it to make a reference find a different element |
-| The parser reports no error. A prefix with no namespace declaration is an error that the parser can continue after: such a document is refused | Two readers can understand such a document in two ways |
+| The parser reports no error. A prefix with no namespace declaration is an error that the parser can continue after: such a document is refused, also if a warning comes after the error | Two readers can understand such a document in two ways |
 | A limit of the parser is reported as `limit`, other parser errors as `malformed` | Clear cause for the operator |
 | Comments and processing instructions are not in the result. Text around a comment is joined | Canonicalization does not cover comments. A comment in a name ID changed the value that some libraries read (2018) |
 | An element that has a text value (an issuer, a name ID, an audience and so on) has no child element | A reader that joins the text around a child element gets a different value than a reader that takes the first text |
