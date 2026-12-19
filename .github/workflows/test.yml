@@ -13,6 +13,9 @@ env:
 
 # The jobs that build images use the runner's default buildx builder. Do not add
 # docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
+# The label `native-x64` is a machine with an x86_64 kernel. The jobs that run the amd64
+# executable need it: a runner that emulates amd64 cannot install a seccomp filter, so the
+# process does not start there (SPECIFICATION.md, section 4.7).
 jobs:
   # Builds the default target — the tests and the executable — on a native machine
   # of each architecture.
@@ -22,7 +25,7 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: [self-hosted, Linux, X64, docker]
+            runner: [native-x64]
           - arch: arm64
             runner: [self-hosted, Linux, ARM64, docker]
     runs-on: ${{ matrix.runner }}
@@ -67,7 +70,7 @@ jobs:
   # The tests of the Python SDK, with the executable of the job `test`.
   python:
     needs: test
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [native-x64]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

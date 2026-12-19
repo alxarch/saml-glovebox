@@ -269,6 +269,13 @@ Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
 | `release` | A push to `main` that changes the `Dockerfile`, or by hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the tag and the release |
 
+The jobs that run the amd64 executable (`test` for amd64, `python` and `fuzz`, and the same
+jobs of `release`) run on the runner with the label `native-x64`: a machine with an x86_64
+kernel. The other X64 runner emulates amd64 on an arm64 machine, and its kernel refuses a
+seccomp filter, so the process does not start there. `native-x64` is the only label of the
+runner, so no other job goes to it. While it is offline, these jobs wait. The job `postgres`
+tests the arm64 executable and stays on the other runner.
+
 The workflow `release` creates a tag `vX.Y.Z` on `main` and the GitHub release after all
 checks pass. A push to `main` that changes a library version in the `Dockerfile` releases
 the next patch version. A manual run with the `version` input releases that explicit

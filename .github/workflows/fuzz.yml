@@ -15,9 +15,12 @@ env:
 
 # The default buildx builder of the runner is used. Do not add
 # docker/setup-buildx-action: socktainer cannot bootstrap a fresh builder here.
+# The label `native-x64` is a machine with an x86_64 kernel. The jobs that run the amd64
+# executable need it: a runner that emulates amd64 cannot install a seccomp filter, so the
+# process does not start there (SPECIFICATION.md, section 4.7).
 jobs:
   fuzz:
-    runs-on: [self-hosted, Linux, X64, docker]
+    runs-on: [native-x64]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
