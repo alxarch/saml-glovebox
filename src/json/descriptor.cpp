@@ -19,10 +19,8 @@
 #include "descriptor.hpp"
 
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -31,6 +29,7 @@
 #include "levels.hpp"
 
 #include "../limits.hpp"
+#include "../refusal.hpp"
 #include "../text.hpp"
 
 namespace json {
@@ -362,21 +361,14 @@ static std::string write_saml_descriptor(const SamlDescriptor &descriptor) {
         put_idp_descriptor(doc.get(), root, std::get<IdpDescriptor>(descriptor.form));
         break;
     }
-    yyjson_mut_doc_set_root(doc.get(), root);
-    yyjson_write_err error;
-    size_t size = 0;
-    char *bytes =
-        yyjson_mut_write_opts(doc.get(), YYJSON_WRITE_PRETTY_TWO_SPACES, nullptr, &size, &error);
-    if (bytes == nullptr) {
+    std::optional<std::string> text =
+        write_document(doc.get(), root, YYJSON_WRITE_PRETTY_TWO_SPACES);
+    if (!text.has_value()) {
         // A text that is not UTF-8. A descriptor that the decoder or the XML reader made has
         // none.
-        throw std::runtime_error(std::string("An error occured while writing to JSON: ") +
-                                 error.msg);
+        throw internal_error(ErrorDetail::JSON, "the descriptor cannot be written as JSON");
     }
-    std::string text(bytes, size);
-    // yyjson made the text with malloc.
-    std::free(bytes);
-    return text + "\n";
+    return text.value() + "\n";
 }
 
 Descriptor decode_descriptor(std::string_view text) {
