@@ -9,6 +9,9 @@ This guide shows the shortest path from zero to a verified SAML response.
 `saml-glovebox` is one static Linux executable for x86_64 or arm64. It needs no
 runtime files and no network.
 
+The software is before version 1.0 and has no independent audit. The section "Status" of
+`README.md` says what that means for a deployment.
+
 A release has the executable. To build it from the repository:
 
 ```sh
