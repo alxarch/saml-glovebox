@@ -213,6 +213,18 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
         .xpath = {"/samlp:Response"},
         .fragment = R"XML(<a undeclared:b="c"/>)XML",
     };
+    // The parser gives a warning for the value of xml:space and for a relative namespace. The
+    // last problem of the document is then not the error.
+    const XmlMutation undeclared_then_space = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = {"/samlp:Response"},
+        .fragment = R"XML(<undeclared:a/><a xml:space="other"/>)XML",
+    };
+    const XmlMutation undeclared_then_relative = {
+        .action = Action::APPEND_FRAGMENT,
+        .xpath = {"/samlp:Response"},
+        .fragment = R"XML(<a undeclared:b="c"/><a xmlns="relative"/>)XML",
+    };
     const std::vector<RefusalCase> cases = {
         {"another message type", logout, CODE_UNSUPPORTED, "message_type"},
         {"another protocol namespace", signature_response_other_protocol, CODE_UNSUPPORTED,
@@ -229,6 +241,10 @@ TEST_CASE_FIXTURE(SignatureFixture, "verification refusals") {
          CODE_MALFORMED, "not_xml"},
         {"undeclared attribute prefix", mutate_test_xml(response_minimal, {undeclared_attribute}),
          CODE_MALFORMED, "not_xml"},
+        {"undeclared element prefix before a warning",
+         mutate_test_xml(response_minimal, {undeclared_then_space}), CODE_MALFORMED, "not_xml"},
+        {"undeclared attribute prefix before a warning",
+         mutate_test_xml(response_minimal, {undeclared_then_relative}), CODE_MALFORMED, "not_xml"},
     };
     for (const RefusalCase &row : cases) {
         SUBCASE(row.name) {

@@ -24,6 +24,7 @@
 #include "../text.hpp"
 #include "changes.hpp"
 #include "names.hpp"
+#include "parser_errors.hpp"
 #include "xml.hpp"
 
 namespace xml {
@@ -218,13 +219,15 @@ FeedDocument parse_feed(FileDescriptor file, const StreamLimits &limits) {
     if (context == nullptr) {
         throw internal_error(ErrorDetail::PARSER, "libxml2 cannot make a parser");
     }
+    xmlErrorLevel highest = XML_ERR_NONE;
+    xmlCtxtSetErrorHandler(context.get(), note_parser_error, &highest);
     Doc document(xmlCtxtReadIO(context.get(), read_part, nullptr, read.get(), "feed.xml", nullptr,
                                feed_options()));
     if (read->failure_detail.has_value()) {
         throw_failure(*read);
     }
-    const xmlError *error = xmlCtxtGetLastError(context.get());
     if (document == nullptr) {
+        const xmlError *error = xmlCtxtGetLastError(context.get());
         if (error != nullptr && error->code == XML_ERR_RESOURCE_LIMIT) {
             throw limit_error(ErrorDetail::PARSER_LIMIT,
                               "the feed is over a limit of the XML parser");
@@ -236,7 +239,7 @@ FeedDocument parse_feed(FileDescriptor file, const StreamLimits &limits) {
     }
     // A document is also given for an error that the parser can continue after, for example
     // a prefix with no namespace declaration. Two readers can understand it in two ways.
-    if (error != nullptr && error->level >= XML_ERR_ERROR) {
+    if (highest >= XML_ERR_ERROR) {
         throw malformed_error(ErrorDetail::NOT_XML, "the feed is not correct XML with namespaces");
     }
     xmlNode *root = xmlDocGetRootElement(document.get());
