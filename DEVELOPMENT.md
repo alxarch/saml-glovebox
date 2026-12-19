@@ -261,9 +261,9 @@ one.
 
 ## Settings of the repository
 
-These settings are not in a file. GitHub does not have the first two for a private
-repository of this plan, so a person sets them immediately after the repository becomes
-public:
+These settings are not in a file. GitHub does not have the first two and the last one for a
+private repository of this plan, so a person sets them immediately after the repository
+becomes public:
 
 - Private vulnerability reporting (Settings, Advanced Security): the link of
   [SECURITY.md](SECURITY.md) needs it.
@@ -271,6 +271,17 @@ public:
   pull request for a change. It must not need a status check, because no workflow runs for a
   pull request.
 - "Automatically delete head branches" (Settings, General): on.
+- The topics (About): `saml`, `saml2`, `sso`, `security`, `sandbox`, `memory-safety`,
+  `fil-c`, `json-rpc` and `cpp`.
+- The interface page and the homepage: `docs/render-docs.py` writes the page, and nothing
+  publishes it. To publish it, turn on GitHub Pages (Settings, Pages) with a workflow that
+  runs the script, and put the address of the page in the homepage (About).
+
+The repository has no code of conduct: it has one maintainer. Add the file when a second
+person reviews contributions, with an address for reports that this person reads.
+
+The author address of the commits is the personal address of the maintainer. It is public
+with the repository, and it stays.
 
 ## CI and releases
 
