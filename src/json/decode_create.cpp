@@ -90,7 +90,7 @@ static Scoping read_scoping(yyjson_val *value) {
     Members members = expect_members(value, "scoping");
     while (members.next()) {
         if (members.take("proxy_count")) {
-            scoping.proxy_count = expect_integer(members.value, members.name, 0, 1000);
+            scoping.proxy_count = expect_integer(members.value, members.name, 0, MAX_PROXY_COUNT);
         } else if (members.take("idp_list")) {
             for (yyjson_val *item : expect_items(members.value, members.name)) {
                 scoping.idp_list.push_back(read_idp_entry(item));

@@ -291,7 +291,7 @@ static void check_saml2int_start(const Settings &settings, const RoleDescriptor 
     }
     if (entity.role == Role::IDP) {
         if (settings.response_signing == ResponseSign::ASSERTIONS) {
-            throw StartError{"saml2int-SDP-IDP09: response.signing must be response or both"};
+            throw StartError{"saml2int-SDP-IDP09: response.signing must be both"};
         }
         if (settings.response_encryption != EncryptAssertions::REQUIRED) {
             throw StartError{"saml2int-SDP-IDP11: response.encryption must be required"};
@@ -364,7 +364,7 @@ static void check_eidas_start(const Settings &settings, const RoleDescriptor &en
     }
     if (entity.role == Role::IDP) {
         if (settings.response_signing == ResponseSign::ASSERTIONS) {
-            throw StartError{"eidas-SIG-01: response.signing must be response or both"};
+            throw StartError{"eidas-SIG-01: response.signing must be both"};
         }
         if (settings.response_encryption != EncryptAssertions::REQUIRED) {
             throw StartError{"eidas-ENC-01: response.encryption must be required"};

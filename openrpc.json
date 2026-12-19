@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "saml-glovebox",
-    "version": "1-draft",
-    "description": "All the XML work of SAML behind JSON-RPC 2.0 on stdin and stdout. One request is one line of JSON, and one response is one line. The process handles one request at a time. Parameters are by name. A parameter that this document does not have is refused.\n\nThe executable has five modes: `sp` and `idp` for a local entity, `peers` for keyless peer metadata lookup, `feed` for keyless feed verification, and `publish` for descriptor signing. The mode word selects the context. The required subcommand selects `jsonrpc` for the request loop or an offline operation such as `check`, `self-test` or `sign-metadata`. The `jsonrpc` method selects the operation inside the mode allowlist.\n\nNo mode uses the network. The `sp`, `idp` and `peers` modes read peer metadata from a directory that the caller fills (see the `metadata` error) and write no file. If no option names the metadata directory, the start makes the default one. The `feed` and `publish` modes write only content-addressed paths in the store of their settings.\n\nIn `sp` and `idp`, the process reads the descriptor, the local keys and the settings at start. They have what does not change between requests: the entity ID, the endpoints, the certificates, the signature policy and the limits. A request has only the data of one operation. A deployment with more entities runs one pool of processes for each entity. The `peers`, `feed` and `publish` modes get their context from their own settings.\n\nSPECIFICATION.md has the rules and limits behind each method.\n\nErrors -32700 to -32603 are those of JSON-RPC 2.0 and each method can give them. Use `code` and `data` in a program: `message` is text for a person and can change.\n\nIf a request takes more than the time limit, the caller stops the process and starts a new process: the process does not stop itself.\n\nMethod names use `<resource>.<action>`. The actions are `create` for an outgoing SAML message, `verify` for an incoming message that needs a verified signature, `decode` for an incoming message that can be unsigned, `describe` for read-only facts, and `sign` for a signed artifact. `rpc.discover` is the OpenRPC standard method. The binding is not in the method name: `message.binding` or the `binding` parameter gives it. The mode is not in the method name: each method has mode tags (`sp`, `idp`, `peers`, `feed`, `publish`), and `rpc.discover` gives only the methods of the current mode.\n\n`response.verify` has a tagged `require` object because it has a `solicited` mode and an `unsolicited` mode. Each logout method has one fixed mode, so its required expectation fields are direct parameters. Target entity parameters use `idp` or `sp` for role-specific create methods, `peer` when either role is valid, and `entity` for metadata lookup."
+    "version": "1",
+    "description": "All the XML work of SAML behind JSON-RPC 2.0 on stdin and stdout. One request is one line of JSON, and one response is one line. The process handles one request at a time. Parameters are by name. A parameter that this document does not have is refused.\n\n`maxLength` is the limit of the process in bytes of UTF-8, and JSON Schema counts characters: a parameter with characters outside ASCII can agree with its schema and be refused.\n\nThe executable has five modes: `sp` and `idp` for a local entity, `peers` for keyless peer metadata lookup, `feed` for keyless feed verification, and `publish` for descriptor signing. The mode word selects the context. The required subcommand selects `jsonrpc` for the request loop or an offline operation such as `check`, `self-test` or `sign-metadata`. The `jsonrpc` method selects the operation inside the mode allowlist.\n\nNo mode uses the network. The `sp`, `idp` and `peers` modes read peer metadata from a directory that the caller fills (see the `metadata` error) and write no file. If no option names the metadata directory, the start makes the default one. The `feed` and `publish` modes write only content-addressed paths in the store of their settings.\n\nIn `sp` and `idp`, the process reads the descriptor, the local keys and the settings at start. They have what does not change between requests: the entity ID, the endpoints, the certificates, the signature policy and the limits. A request has only the data of one operation. A deployment with more entities runs one pool of processes for each entity. The `peers`, `feed` and `publish` modes get their context from their own settings.\n\nSPECIFICATION.md has the rules and limits behind each method.\n\nErrors -32700 to -32603 are those of JSON-RPC 2.0 and each method can give them. Use `code` and `data` in a program: `message` is text for a person and can change.\n\nIf a request takes more than the time limit, the caller stops the process and starts a new process: the process does not stop itself.\n\nMethod names use `<resource>.<action>`. The actions are `create` for an outgoing SAML message, `verify` for an incoming message that needs a verified signature, `decode` for an incoming message that can be unsigned, `describe` for read-only facts, and `sign` for a signed artifact. `rpc.discover` is the OpenRPC standard method. The binding is not in the method name: `message.binding` or the `binding` parameter gives it. The mode is not in the method name: each method has mode tags (`sp`, `idp`, `peers`, `feed`, `publish`), and `rpc.discover` gives only the methods of the current mode.\n\n`response.verify` has a tagged `require` object because it has a `solicited` mode and an `unsolicited` mode. Each logout method has one fixed mode, so its required expectation fields are direct parameters. Target entity parameters use `idp` or `sp` for role-specific create methods, `peer` when either role is valid, and `entity` for metadata lookup."
   },
   "methods": [
     {
@@ -910,7 +910,7 @@
     {
       "name": "authn_request.create",
       "summary": "Build an authentication request",
-      "description": "Role of the local entity: `sp`.\n\nBuilds an `AuthnRequest` of the local entity for one identity provider, and encodes it for the binding. The process makes the ID and the issue time. The destination is the single sign-on service of the metadata of the identity provider. The request is signed if the descriptor of the local entity has `AuthnRequestsSigned` or if the metadata of the identity provider has `WantAuthnRequestsSigned`.\n\nKeep the `id` of the result and the identity provider with the user session: they are `request_id` and `expected_issuer` of `response.verify`.",
+      "description": "Role of the local entity: `sp`.\n\nBuilds an `AuthnRequest` of the local entity for one identity provider, and encodes it for the binding. The process makes the ID and the issue time. The destination is the single sign-on service of the metadata of the identity provider. The request is signed if the descriptor of the local entity has `AuthnRequestsSigned` or if the metadata of the identity provider has `WantAuthnRequestsSigned`.\n\nKeep the `id` of the result and the identity provider with the user session: they are `request_id` and `require.issuer` of `response.verify`.",
       "tags": [
         {
           "name": "outgoing"
@@ -944,6 +944,7 @@
           "schema": {
             "type": "string",
             "description": "Opaque text that the peer sends back. The process limits it to 80 UTF-8 bytes; `maxLength` is a character bound.",
+            "minLength": 1,
             "maxLength": 80
           }
         },
@@ -1236,6 +1237,7 @@
           "schema": {
             "type": "string",
             "description": "Opaque text that the peer sends back. The process limits it to 80 UTF-8 bytes; `maxLength` is a character bound.",
+            "minLength": 1,
             "maxLength": 80
           }
         }
@@ -1350,6 +1352,7 @@
           "schema": {
             "type": "string",
             "description": "Opaque text that the peer sends back. The process limits it to 80 UTF-8 bytes; `maxLength` is a character bound.",
+            "minLength": 1,
             "maxLength": 80
           }
         }
@@ -1406,7 +1409,7 @@
     {
       "name": "metadata.describe",
       "summary": "The facts of the metadata of a peer",
-      "description": "Reads the metadata file of a peer with the rules of the other methods (SPECIFICATION.md, section 9), and gives the facts of one role that the verification does not return: the endpoints, the name ID formats, the flags, the requested attributes, the organization, the contacts and the extensions. The caller does not parse the XML of the metadata.\n\nThe content of `md:Extensions` is not fixed, so the process does not interpret it. The caller names the elements that it wants in `extension_names`. An element is in the result only if its name is in the list, and the same rule applies at each level in it: a child whose name is not in the list is not in the result, with all its content. Text in a kept element is kept. With no names, `entity_extensions` and `role_extensions` are empty.\n\nIf the metadata directory has no usable file, the error is `metadata` with `data.path`, as for the other methods. A file that does not have the role is `metadata` with the cause `invalid`. The method refuses no other file that the other methods accept: a value of the description that does not have its form is not in the result. The `sp` and `idp` modes have this method. The `peers` mode also has it, and there the `role` parameter is necessary because the mode has no local entity role.",
+      "description": "Reads the metadata file of a peer with the rules of the other methods (SPECIFICATION.md, section 9), and gives the facts of one role that the verification does not return: the endpoints, the name ID formats, the flags, the requested attributes, the organization, the contacts and the extensions. The caller does not parse the XML of the metadata.\n\nThe content of `md:Extensions` is not fixed, so the process does not interpret it. The caller names the elements that it wants in `extension_names`. An element is in the result only if its name is in the list, and the same rule applies at each level in it: a child whose name is not in the list is not in the result, with all its content. Text in a kept element is kept. With no names, `entity_extensions` and `role_extensions` are empty.\n\nIf the metadata directory has no usable file, the error is `metadata` with `data.path`, as for the other methods. A file that does not have the role is `metadata` with the cause `no_role`. The method refuses no other file that the other methods accept: a value of the description that does not have its form is not in the result. The `sp` and `idp` modes have this method. The `peers` mode also has it, and there the `role` parameter is necessary because the mode has no local entity role.",
       "tags": [
         {
           "name": "peers"
@@ -1430,7 +1433,7 @@
         },
         {
           "name": "role",
-          "description": "The role descriptor to read. Default: the role that the local entity does not have (`idp` for a local `sp`, `sp` for a local `idp`).",
+          "description": "The role descriptor to read. In the modes `sp` and `idp` the default is the role that the local entity does not have (`idp` for a local `sp`, `sp` for a local `idp`). In the mode `peers` there is no local entity and no default: the parameter is necessary, and a request without it is refused with `invalid_params`.",
           "required": false,
           "schema": {
             "type": "string",
@@ -2013,7 +2016,7 @@
           },
           "children": {
             "type": "array",
-            "description": "The content in document order: text and elements.",
+            "description": "The content in document order: text and elements. As a parameter, 256 items at most.",
             "items": {
               "oneOf": [
                 {
@@ -2096,11 +2099,13 @@
                 "properties": {
                   "namespace": {
                     "type": "string",
-                    "description": "The namespace URI of the type."
+                    "description": "The namespace URI of the type. As a parameter, 2048 bytes at most.",
+                    "minLength": 1
                   },
                   "name": {
                     "type": "string",
-                    "description": "The local name of the type."
+                    "description": "The local name of the type. As a parameter, 2048 bytes at most.",
+                    "minLength": 1
                   }
                 },
                 "required": [
@@ -2171,7 +2176,7 @@
           },
           "values": {
             "type": "array",
-            "description": "The values in document order.",
+            "description": "The values in document order. As a parameter, 256 items at most.",
             "items": {
               "$ref": "#/components/schemas/AttributeValue"
             },
@@ -2196,7 +2201,7 @@
           },
           "sub_codes": {
             "type": "array",
-            "description": "The status codes in the top-level code, from the outer one to the inner one.",
+            "description": "The status codes in the top-level code, from the outer one to the inner one. As a parameter, 256 items at most.",
             "items": {
               "type": "string",
               "minLength": 1,
@@ -2206,13 +2211,13 @@
           },
           "message": {
             "type": "string",
-            "description": "`StatusMessage`: text from the peer. It is not safe to show as HTML.",
+            "description": "`StatusMessage`: text from the peer. It is not safe to show as HTML. A longer text from the peer is cut to 2048 bytes.",
             "minLength": 1,
             "maxLength": 2048
           },
           "detail": {
             "type": "array",
-            "description": "The content of `StatusDetail`.",
+            "description": "The content of `StatusDetail`. As a parameter, 256 items at most.",
             "items": {
               "$ref": "#/components/schemas/Element"
             },
@@ -2332,7 +2337,7 @@
           },
           "authenticating_authorities": {
             "type": "array",
-            "description": "`AuthenticatingAuthority`: the identity providers before this one, for a proxy.",
+            "description": "`AuthenticatingAuthority`: the identity providers before this one, for a proxy. As a parameter, 256 items at most.",
             "items": {
               "$ref": "#/components/schemas/EntityId"
             },
@@ -2569,7 +2574,7 @@
               "minLength": 1,
               "maxLength": 2048
             },
-            "maxItems": 100000
+            "maxItems": 256
           },
           "decl_refs": {
             "type": "array",
@@ -2579,7 +2584,7 @@
               "minLength": 1,
               "maxLength": 2048
             },
-            "maxItems": 100000
+            "maxItems": 256
           }
         }
       },
@@ -2592,11 +2597,11 @@
             "type": "integer",
             "description": "`ProxyCount`.",
             "minimum": 0,
-            "maximum": 1000
+            "maximum": 999999999
           },
           "idp_list": {
             "type": "array",
-            "description": "`IDPList`.",
+            "description": "`IDPList`. As a parameter, 256 items at most.",
             "items": {
               "type": "object",
               "description": "One `IDPEntry`.",
@@ -2630,7 +2635,7 @@
           },
           "requester_ids": {
             "type": "array",
-            "description": "`RequesterID` values.",
+            "description": "`RequesterID` values. As a parameter, 256 items at most.",
             "items": {
               "$ref": "#/components/schemas/EntityId"
             },
@@ -4814,7 +4819,7 @@
         "maxLength": 4096,
         "pattern": "^(?![\\s\\S]*\\n$)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$|^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*\\n$",
         "not": {
-          "pattern": "^[ \\t\\r\\n]*(md|ds|saml|samlp|alg|mdui|mdattr|shibmd|eidas|mdrpi|idpdisc|xenc|xsi|xs|xml|xmlns|x[0-9]+):[A-Za-z_][A-Za-z0-9._-]*[ \\t\\r\\n]*$"
+          "pattern": "^[ \\t\\r\\n]*(md|ds|saml|samlp|alg|mdui|mdattr|shibmd|eidas|mdrpi|idpdisc|xenc|xenc11|xsi|xs|xml|xmlns|x[0-9]+):[A-Za-z_][A-Za-z0-9._-]*[ \\t\\r\\n]*$"
         }
       },
       "DescriptorExtensions": {
@@ -5990,54 +5995,6 @@
           }
         }
       },
-      "PublicationInfo": {
-        "type": "object",
-        "description": "The mdrpi:PublicationInfo that the executable read from the root of the feed.",
-        "additionalProperties": false,
-        "required": [
-          "publisher",
-          "creation_instant",
-          "publication_id"
-        ],
-        "properties": {
-          "publisher": {
-            "type": "string",
-            "description": "A non-empty text value of at most 1024 bytes.",
-            "minLength": 1,
-            "maxLength": 1024
-          },
-          "creation_instant": {
-            "description": "The creation instant, or null.",
-            "oneOf": [
-              {
-                "type": "string",
-                "description": "A non-empty text value of at most 1024 bytes.",
-                "minLength": 1,
-                "maxLength": 1024
-              },
-              {
-                "type": "null",
-                "description": "No creation instant."
-              }
-            ]
-          },
-          "publication_id": {
-            "description": "The publication ID, or null.",
-            "oneOf": [
-              {
-                "type": "string",
-                "description": "A non-empty text value of at most 1024 bytes.",
-                "minLength": 1,
-                "maxLength": 1024
-              },
-              {
-                "type": "null",
-                "description": "No publication ID."
-              }
-            ]
-          }
-        }
-      },
       "DescriptorSignResult": {
         "type": "object",
         "description": "The small summary of a signed descriptor in the CAS.",
@@ -6741,10 +6698,9 @@
                 "type": "string",
                 "enum": [
                   "both",
-                  "assertions",
-                  "response"
+                  "assertions"
                 ],
-                "description": "What response.create signs: both, assertions, or response."
+                "description": "What response.create signs: each assertion and the response (both), or only the assertions (assertions). A response with no assertion is always signed at the root."
               },
               "encryption": {
                 "type": "string",
@@ -7222,7 +7178,7 @@
       },
       "Issuer": {
         "code": -32006,
-        "message": "The message has no issuer, an assertion has a different issuer than the message, or the issuer is not `expected_issuer`.",
+        "message": "The message has no issuer, an assertion has a different issuer than the message, or the issuer is not the one that the request names (`require.issuer`, or `issuer` of a logout method).",
         "data": {
           "$ref": "#/components/schemas/ErrorData"
         }

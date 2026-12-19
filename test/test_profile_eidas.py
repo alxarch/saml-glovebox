@@ -291,7 +291,7 @@ class StartRulesTest(unittest.TestCase):
         }
         status, error, _ = self.check(descriptor, self.idp_key, **value)
         self.assertEqual(status, 2, error)
-        self.assertIn("eidas-SIG-01", error)
+        self.assertIn("eidas-SIG-01: response.signing must be both", error)
 
     @rule("eidas-SIG-02")
     def test_sig02_rsa_pss_and_size(self):

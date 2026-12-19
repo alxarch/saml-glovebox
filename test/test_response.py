@@ -292,6 +292,39 @@ class ContentTest(ResponseTestCase):
             self, self.verify(self.signed({"subject": two})), -32002, "subject", 1
         )
 
+    def test_bounds_of_a_name_id(self):
+        # An empty optional attribute is absent in the result: logout_request.create takes
+        # the name ID of a result, and refuses an empty text.
+        empty = 'Format="" NameQualifier="" SPNameQualifier=" " SPProvidedID=""'
+        subject = self.subject(f"<saml:NameID {empty}>{'a' * 2048}</saml:NameID>")
+        result = self.result(self.signed({"subject": subject}))
+        self.assertEqual(
+            result["assertions"][0]["subject"]["name_id"], {"value": "a" * 2048}
+        )
+        long = "a" * 2049
+        for name, name_id in [
+            ("value", f"<saml:NameID>{long}</saml:NameID>"),
+            ("format", f'<saml:NameID Format="{long}">x</saml:NameID>'),
+            ("qualifier", f'<saml:NameID NameQualifier="{long}">x</saml:NameID>'),
+        ]:
+            with self.subTest(name=name):
+                document = self.signed({"subject": self.subject(name_id)})
+                check_error(self, self.verify(document), -32002, "name_id", 1)
+
+    def test_bounds_of_an_attribute(self):
+        attribute = '<saml:Attribute Name="{}" NameFormat="{}" FriendlyName=""/>'
+        result = self.result(self.signed({"attributes": attribute.format("a", "")}))
+        self.assertEqual(
+            result["assertions"][0]["attributes"], [{"name": "a", "values": []}]
+        )
+        for name, values in [
+            ("name", ("a" * 2049, "")),
+            ("format", ("a", "b" * 2049)),
+        ]:
+            with self.subTest(name=name):
+                document = self.signed({"attributes": attribute.format(*values)})
+                check_error(self, self.verify(document), -32002, "attribute", 1)
+
     def test_attribute_values(self):
         attributes = (
             '<saml:Attribute Name="text"><saml:AttributeValue>a</saml:AttributeValue>'
@@ -592,6 +625,34 @@ class ContentTest(ResponseTestCase):
                 )
                 document = sign(document, self.idp, "_r1")
                 check_error(self, self.verify(document), -32002, "status", 1)
+
+    def test_bounds_of_the_status_texts(self):
+        requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
+        # The 2048th byte is the first byte of a character with two bytes: the cut is
+        # before it. An empty message is absent.
+        for name, message, expected in [
+            ("long", "a" * 2047 + "\u00e9" * 20, {"message": "a" * 2047}),
+            ("limit", "a" * 2048, {"message": "a" * 2048}),
+            ("empty", "", {}),
+        ]:
+            with self.subTest(name=name):
+                document = login_response(
+                    "", status=requester, signature=signature_template("_r1")
+                ).replace(
+                    "</samlp:Status>",
+                    f"<samlp:StatusMessage>{message}</samlp:StatusMessage></samlp:Status>",
+                )
+                response = self.verify(sign(document, self.idp, "_r1"))
+                check_error(self, response, -32008, "not_success", 1)
+                self.assertEqual(
+                    response["error"]["data"]["status"],
+                    {"code": requester, "sub_codes": [], **expected},
+                )
+        document = login_response(
+            "", status="a" * 2049, signature=signature_template("_r1")
+        )
+        response = self.verify(sign(document, self.idp, "_r1"))
+        check_error(self, response, -32002, "status", 1)
 
     def test_status_with_no_sub_code_and_no_message(self):
         requester = "urn:oasis:names:tc:SAML:2.0:status:Requester"
@@ -1455,7 +1516,8 @@ class PolicyAndRoleTest(ResponseTestCase):
         ]
         with Process(*options, entity=False) as process:
             self.assertNotIn(
-                "response.verify", process.request("process.describe")["result"]["methods"]
+                "response.verify",
+                process.request("process.describe")["result"]["methods"],
             )
             check_error(
                 self,
@@ -1472,7 +1534,8 @@ class PolicyAndRoleTest(ResponseTestCase):
             )
         with Process() as process:
             self.assertIn(
-                "response.verify", process.request("process.describe")["result"]["methods"]
+                "response.verify",
+                process.request("process.describe")["result"]["methods"],
             )
 
 

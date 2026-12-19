@@ -91,6 +91,8 @@ const size_t MAX_RELAY_STATE_BYTES = 80;
 const size_t MAX_PARAM_TEXT_BYTES = 2048;
 // The items that one list parameter can have.
 const size_t MAX_PARAM_ITEMS = 256;
+// The number of a ProxyCount: nine digits, as the reader of a message accepts.
+const int64_t MAX_PROXY_COUNT = 999999999;
 // The element names that one metadata.describe request can give. The selection compares
 // each element of md:Extensions with each name.
 const size_t MAX_EXTENSION_NAMES = 64;
