@@ -509,6 +509,24 @@ class EncryptedShapeTest(DecryptTestCase):
         )
         self.assert_not_decrypted(with_transform)
 
+    def test_retrieval_method_beside_the_key_that_it_names(self):
+        # The key is already in the ds:KeyInfo. The process removes the reference, so
+        # xmlsec reads the key and not the reference or its Type.
+        key_element = re.search(
+            r"<xenc:EncryptedKey.*?</xenc:EncryptedKey>", self.document, flags=re.S
+        ).group(0)
+        key_id = re.search(r'Id="([^"]*)"', key_element).group(1)
+        for kind in [
+            "http://www.w3.org/2001/04/xmlenc#EncryptedKey",
+            "http://www.w3.org/2000/09/xmldsig#rawX509Certificate",
+            "urn:example:unknown",
+        ]:
+            retrieval = f'<ds:RetrievalMethod Type="{kind}" URI="#{key_id}"/>'
+            for content in [retrieval + key_element, key_element + retrieval]:
+                with self.subTest(kind=kind, first=content[:10]):
+                    changed = self.document.replace(key_element, content)
+                    self.assertEqual(len(self.result(changed)["assertions"]), 1)
+
     def hidden_signature(self):
         return fake_signature("_a1").replace(
             "<ds:Signature", '<ds:Signature ID="_sig"', 1

@@ -837,9 +837,11 @@ static void name_recipient_keys(const std::vector<xml::Node> &keys, const std::s
 // read again, so the change has no effect on a result.
 static void move_keys_into_key_info(const EncryptedElement &encrypted) {
     std::optional<xml::Node> key_info = encrypted.data.find_one_child(xml::DSIG.KeyInfo);
-    if (encrypted.element.count(xml::XENC.EncryptedKey) == 0 || !key_info.has_value()) {
+    if (!key_info.has_value()) {
         return;
     }
+    // Also with no key beside the data: the reference then names a key that is already in
+    // the ds:KeyInfo.
     for (xml::Node retrieval : key_info.value().children(xml::DSIG.RetrievalMethod)) {
         xml::remove_node(retrieval.raw);
     }
