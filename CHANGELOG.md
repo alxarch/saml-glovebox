@@ -42,6 +42,10 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 - `response.create` refuses an assertion that is not for the service provider of the
   response: an item of `audiences` without the entity ID `sp`, and a `recipient` that is not
   an HTTP-POST assertion consumer service in its metadata.
+- `logout_request.verify` has no `issuer` parameter, and a request that has it is refused.
+  The caller could not know the sender before the verification. The result gives the
+  verified `issuer`: end a session only if the issuer, the name ID and the session index
+  match it.
 
 ### Features
 

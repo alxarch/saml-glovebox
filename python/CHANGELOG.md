@@ -22,3 +22,6 @@ interface 1.
 - `FeedSourceInfo` has `certificates`: each pinned certificate with its `sha256` and its
   `not_after`. `scripts/prepare.py` writes the fingerprint and the file name of each pinned
   certificate, and gives the folders of the feed process as options.
+- `verify_logout_request` has no `issuer` argument. `VerifiedLogoutRequest.issuer` is the
+  verified sender: end a session only if the issuer, the name ID and the session index
+  match it.

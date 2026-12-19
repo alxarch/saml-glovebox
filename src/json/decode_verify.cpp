@@ -198,14 +198,11 @@ LogoutRequestVerifyParams decode_logout_request_verify_params(const std::string 
     while (members.next()) {
         if (members.take("message")) {
             result.message = read_message(members.value);
-        } else if (members.take("issuer")) {
-            result.issuer = expect_text(members.value, members.name, MAX_ENTITY_ID_BYTES);
         } else {
             throw unknown_parameter();
         }
     }
     members.expect("message");
-    members.expect("issuer");
     return result;
 }
 

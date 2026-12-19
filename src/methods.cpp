@@ -313,12 +313,14 @@ Expectation Expectation::for_logout(const xml::Name &root_name, const std::strin
 }
 
 VerifiedLogoutRequest logout_request_verify(const LogoutRequestVerifyParams &params) {
-    Expectation expectation = Expectation::for_logout(xml::SAMLP.LogoutRequest, params.issuer);
+    // No issuer is expected: the request is from each peer that the metadata trusts, and
+    // only the caller knows which peers have a part in the session.
+    Expectation expectation = Expectation::for_logout(xml::SAMLP.LogoutRequest, "");
     int64_t now = now_seconds();
     VerificationPolicy verification = make_verification_policy(now);
     VerifiedMessage message =
         verify_message(params.message, expectation, "SAMLRequest", verification);
-    check_logout(message, Unsolicited{.issuer = params.issuer}, make_check_policy(now));
+    check_logout(message, Unsolicited{}, make_check_policy(now));
     return logout_request_content(message, make_content_policy());
 }
 

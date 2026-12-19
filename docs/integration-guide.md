@@ -105,13 +105,26 @@ Both modes accept the optional strict-profile members `force_authn_since`,
 ## Logout flow
 
 `logout_request.create` builds, signs and encodes a logout request for a peer.
-`logout_request.verify` verifies an incoming request with the `issuer` parameter.
+`logout_request.verify` verifies an incoming request and gives its verified `issuer`.
 `logout_response.create` builds, signs and encodes the response.
 `logout_response.verify` verifies the response with `request_id` and `issuer`.
 
-The logout methods use expectation fields as direct parameters. The caller
-matches the name ID to its own session and chooses the status code. The process does
-not look up sessions.
+`logout_response.verify` uses expectation fields as direct parameters.
+`logout_request.verify` takes only the message: a logout request answers no request of
+the caller, and the caller does not know the sender before the verification. Do not read
+the message to find the sender.
+
+The process does not look up sessions. After `logout_request.verify`, the caller does
+this:
+
+1. Find the sessions with the verified `issuer`, each field of `name_id` and, if the
+   request has them, one of `session_indexes`. For an `sp`, the issuer is the identity
+   provider of the session. For an `idp`, the issuer is a service provider that got an
+   assertion in the session. The value of a name ID alone is not sufficient.
+2. If a session matches, end it. An `idp` then sends a logout request to each other
+   service provider of the session.
+3. If no session matches, end nothing. Answer with `logout_response.create` and a status
+   that is not success.
 
 ## Metadata reconciliation
 

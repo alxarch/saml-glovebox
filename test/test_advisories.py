@@ -1262,7 +1262,6 @@ class LogoutAdvisoryTest(unittest.TestCase):
             "logout_request.verify",
             {
                 "message": {"binding": "post", "encoded": encode(logout_request())},
-                "issuer": IDP,
             },
         )
         check_error(self, answer, -32003, "not_signed", 1)
@@ -1273,7 +1272,6 @@ class LogoutAdvisoryTest(unittest.TestCase):
                     "binding": "redirect",
                     "query": redirect_query(logout_request()),
                 },
-                "issuer": IDP,
             },
         )
         check_error(self, answer, -32003, "not_signed", 1)
@@ -1295,7 +1293,6 @@ class LogoutAdvisoryTest(unittest.TestCase):
                     "binding": "post",
                     "encoded": encode(sign(document, self.idp, "_l1")),
                 },
-                "issuer": IDP,
             },
         )
         check_error(self, answer, -32005, "time", 1)

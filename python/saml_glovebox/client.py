@@ -458,11 +458,15 @@ class EntityClient(RoleClient[InfoModel]):
     """The base of `SpClient` and `IdpClient`: the methods of a local entity with its keys."""
 
     def verify_logout_request(
-        self, *, message: IncomingMessage, issuer: str
+        self, *, message: IncomingMessage
     ) -> VerifiedLogoutRequest:
-        """Verifies a logout request (`logout_request.verify`)."""
+        """Verifies a logout request (`logout_request.verify`).
+
+        The method takes no expected issuer. The result gives the verified issuer: end a
+        session only if the issuer, the name ID and the session index match it.
+        """
         deadline = Deadline.after(self.timeout)
-        params = _params(LogoutRequestVerifyParams, message=message, issuer=issuer)
+        params = _params(LogoutRequestVerifyParams, message=message)
         return self._typed(
             "logout_request.verify", params, VerifiedLogoutRequest, deadline
         )

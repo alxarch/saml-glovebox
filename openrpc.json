@@ -676,7 +676,7 @@
     {
       "name": "logout_request.verify",
       "summary": "Verify a logout request",
-      "description": "Verifies a `LogoutRequest` that a peer sent to a single logout service of the local entity, with HTTP-Redirect or HTTP-POST. A logout request must have a verified signature. A message that is not a `LogoutRequest`, or that is not in the parameter `SAMLRequest`, is refused.\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nTo end a session, match the session by `issuer`, by each field of `name_id` (`value`, `format`, `name_qualifier`, `sp_name_qualifier`, `sp_provided_id`), and, if present, by one of `session_indexes`. The value of a name ID alone is not sufficient: a transient value can be the same for two identity providers, and a persistent value is unique only for its issuer. The message answers no request, so the required `issuer` is a direct parameter. A local `idp` requires at least one `session_index` in a request from an `sp`; a local `sp` accepts a request from an `idp` without one.",
+      "description": "Verifies a `LogoutRequest` that a peer sent to a single logout service of the local entity, with HTTP-Redirect or HTTP-POST. A logout request must have a verified signature. A message that is not a `LogoutRequest`, or that is not in the parameter `SAMLRequest`, is refused.\n\nThe message is hostile input: all rules and limits of the specification apply. A message that fails a rule is refused with an error, and the error has no content of the message. Show the same page to the user for each refusal.\n\nTo end a session, match the session by `issuer`, by each field of `name_id` (`value`, `format`, `name_qualifier`, `sp_name_qualifier`, `sp_provided_id`), and, if present, by one of `session_indexes`. The value of a name ID alone is not sufficient: a transient value can be the same for two identity providers, and a persistent value is unique only for its issuer. The method takes no expected issuer: the message answers no request, and the caller does not know the sender before the verification. The process verifies the request with the trusted metadata of the peer that it names, and the result gives that verified `issuer`. If no session matches, end nothing and answer with a logout response that has a status of failure. A local `idp` requires at least one `session_index` in a request from an `sp`; a local `sp` accepts a request from an `idp` without one.",
       "tags": [
         {
           "name": "incoming"
@@ -696,14 +696,6 @@
           "required": true,
           "schema": {
             "$ref": "#/components/schemas/IncomingMessage"
-          }
-        },
-        {
-          "name": "issuer",
-          "description": "The peer that must have sent the request.",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/EntityId"
           }
         }
       ],
@@ -747,10 +739,6 @@
                 "binding": "redirect",
                 "query": "SAMLRequest=nZFB...&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=Zm9v..."
               }
-            },
-            {
-              "name": "issuer",
-              "value": "https://idp.example.edu/idp"
             }
           ],
           "result": {

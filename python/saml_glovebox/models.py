@@ -1170,7 +1170,6 @@ class AuthnRequestDecodeParams(Closed):
 
 class LogoutRequestVerifyParams(Closed):
     message: IncomingMessage
-    issuer: str
 
 
 class LogoutResponseVerifyParams(Closed):

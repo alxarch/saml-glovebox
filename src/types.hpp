@@ -555,10 +555,10 @@ struct AuthnRequestDecodeParams {
     MessageInput message;
 };
 
+// A logout request answers no request of the caller, so the caller expects no issuer. The
+// result gives the verified issuer, and the caller matches it to its session.
 struct LogoutRequestVerifyParams {
     MessageInput message;
-    // The peer that must have sent the request.
-    std::string issuer;
 };
 
 // A logout response answers the logout request `request_id` that went to `issuer`.
