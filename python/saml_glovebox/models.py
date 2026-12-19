@@ -4,14 +4,48 @@ The schemas are in `openrpc.json`. A field has the name of its JSON member.
 An optional member is `None` when the JSON has no such member. A schema with
 `additionalProperties: false` is a model that refuses other members. Thus a result with a
 member that the model does not have, also from a newer saml-glovebox, raises an error and is not
-used. Text values such as times and entity IDs stay `str`, as saml-glovebox gives them.
+used. Text values such as times and entity IDs stay `str`, as saml-glovebox gives them: the
+caller sends some of them back, for example `force_authn_since`. `datetime.fromisoformat`
+reads a time.
+
+The models are strict: a value must have the JSON type of its member, so `"12"` and `12.0`
+are not integers. They are also frozen: a member cannot get another value. `model_copy` with
+`update` makes a changed copy, and does not examine it.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
+
+
+def problems_of(error: ValidationError) -> str:
+    """Returns the place and the cause of each problem of `error`, with no input value.
+
+    The text of a `ValidationError` has the values that it refuses. They can be the decrypted
+    content of a message, and a host writes the text of an exception to its log.
+    """
+    texts = []
+    for problem in error.errors(
+        include_url=False, include_context=False, include_input=False
+    ):
+        place = ".".join(str(part) for part in problem["loc"])
+        cause = problem["msg"]
+        if problem["type"] == "union_tag_invalid":
+            # This message has the tag of the input.
+            cause = "the tag is not one of the expected tags"
+        texts.append(f"{place}: {cause}" if place else cause)
+    return "; ".join(texts)
+
 
 # Fixed word lists of the interface.
 Role = Literal["idp", "sp"]
@@ -31,12 +65,42 @@ RemovedReason = Literal[
     "not_permitted",
     "not_signed",
 ]
+# Why the process cannot use the metadata of a peer (`cause` of an error).
+MetadataCause = Literal[
+    "missing",
+    "stale",
+    "expired",
+    "invalid",
+    "signature",
+    "no_role",
+    "no_certificate",
+    "no_endpoint",
+]
+# The SAML check that failed (`check` of an error).
+ConditionCheck = Literal[
+    "version",
+    "destination",
+    "in_response_to",
+    "time",
+    "audience",
+    "subject_confirmation",
+    "authn_statement",
+    "assertion_consumer_service",
+    "unknown_condition",
+    "name_id_policy",
+    "authn_context",
+    "required_attribute",
+    "profile",
+    "valid_until",
+    "id",
+    "session_index",
+]
 
 
 class Closed(BaseModel):
     """A JSON object with `additionalProperties: false`."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
 # The shared shapes (components/schemas).
@@ -292,6 +356,8 @@ class EncodedMessage(RootModel[Union[EncodedPostMessage, EncodedRedirectMessage]
     """The result of a create method. `binding` is the tag: `root` is the message of its
     binding, with only its own member."""
 
+    model_config = ConfigDict(strict=True, frozen=True)
+
 
 class SubjectConfirmationInput(Closed):
     recipient: Optional[str] = None
@@ -340,13 +406,17 @@ class ErrorData(BaseModel):
     """The `data` of a saml-glovebox error.
 
     It accepts other members and other words, so that an error of a newer saml-glovebox is still
-    reported.
+    reported. `MetadataCause` and `ConditionCheck` are the words of this interface.
     """
+
+    model_config = ConfigDict(strict=True, frozen=True)
 
     reason: str
     detail: str
-    cause: Optional[str] = None
-    check: Optional[str] = None
+    # The stable ID of the rule of a profile or of the descriptor that caused the error.
+    rule: Optional[str] = None
+    cause: Optional[Union[MetadataCause, str]] = None
+    check: Optional[Union[ConditionCheck, str]] = None
     entity: Optional[str] = None
     path: Optional[str] = None
     # For the reason `status`: see `LoginFailed`.
@@ -464,9 +534,8 @@ class DecodedAuthnRequest(Closed):
     """The result of `authn_request.decode`.
 
     The content is in `signed_request` only if the request has a verified signature, and
-    else in `unsigned_request`. `RequesterAsks` (requester_asks.py) is the one reader of
-    `unsigned_request`. `response_endpoint` is from the metadata of the issuer of the
-    request.
+    else in `unsigned_request`: anyone can write that one. `response_endpoint` is from the
+    metadata of the issuer of the request.
     """
 
     signed_request: Optional[AuthnRequestFields] = None
@@ -530,7 +599,7 @@ class FixedLimits(BaseModel):
     """The limits of each mode. Other members are other limits, by the names of the
     settings."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", strict=True, frozen=True)
 
     request_bytes: int
     response_bytes: int
@@ -769,6 +838,8 @@ class ProcessInfo(
 ):
     """The result of `process.describe`: one shape for each mode, tagged by `mode`, with
     only the context of the mode. `root` is the shape of the mode."""
+
+    model_config = ConfigDict(strict=True, frozen=True)
 
 
 # metadata.sign.
@@ -1093,14 +1164,16 @@ class MetadataDescription(Closed):
     algorithm_support: Optional[DescriptorAlgorithmSupport] = None
     entity_extensions: Optional[list[DescriptorExtensionElement]] = None
 
-    @model_validator(mode="after")
-    def _eidas_of_the_role(self) -> MetadataDescription:
-        expected = DescriptorSpEidas if self.role == "sp" else DescriptorIdpEidas
-        if self.eidas is not None and not isinstance(self.eidas, expected):
-            self.eidas = expected.model_validate(
-                self.eidas.model_dump(exclude_none=True)
-            )
-        return self
+    @field_validator("eidas", mode="before")
+    @classmethod
+    def _eidas_of_the_role(cls, value: Any, info: ValidationInfo) -> Any:
+        # `role` is not in the data if it is not valid: that error is then sufficient.
+        if value is None or "role" not in info.data:
+            return value
+        expected = (
+            DescriptorSpEidas if info.data["role"] == "sp" else DescriptorIdpEidas
+        )
+        return expected.model_validate(value)
 
 
 # The parameters of each method.
@@ -1288,3 +1361,154 @@ METHODS: dict[str, tuple[type[BaseModel], Optional[type[BaseModel]]]] = {
 
 for _model in (Element, Advice, Assertion, DescriptorElementsExtension):
     _model.model_rebuild()
+
+__all__ = [
+    "Advice",
+    "Assertion",
+    "AssertionInput",
+    "Attribute",
+    "AttributeValue",
+    "AuthnContext",
+    "AuthnContextRequirement",
+    "AuthnRequestCreateParams",
+    "AuthnRequestDecodeParams",
+    "AuthnRequestFields",
+    "AuthnRequestOptions",
+    "AuthnStatement",
+    "AuthnStatementInput",
+    "Binding",
+    "Comparison",
+    "ConditionCheck",
+    "Conditions",
+    "ConditionsInput",
+    "ContactType",
+    "CoveredBy",
+    "DecodedAuthnRequest",
+    "DecryptionPolicy",
+    "DescriptorAlgorithmSupport",
+    "DescriptorAssertionConsumerService",
+    "DescriptorAssertionConsumerServices",
+    "DescriptorAttribute",
+    "DescriptorAttributeConsumingService",
+    "DescriptorAttributeConsumingServices",
+    "DescriptorAttributeDeclaration",
+    "DescriptorAttributeValue",
+    "DescriptorContact",
+    "DescriptorDiscoHints",
+    "DescriptorDiscoveryResponse",
+    "DescriptorDiscoveryResponses",
+    "DescriptorElementsExtension",
+    "DescriptorEmptyExtension",
+    "DescriptorExtensionElement",
+    "DescriptorIdpEidas",
+    "DescriptorKeywords",
+    "DescriptorLiteralScope",
+    "DescriptorLocalizedText",
+    "DescriptorLocalizedUrl",
+    "DescriptorLogo",
+    "DescriptorOrganization",
+    "DescriptorRegexpScope",
+    "DescriptorRegistration",
+    "DescriptorRequestedAttribute",
+    "DescriptorScope",
+    "DescriptorSignParams",
+    "DescriptorSignResult",
+    "DescriptorSigningMethod",
+    "DescriptorSingleLogoutService",
+    "DescriptorSingleSignOnService",
+    "DescriptorSpEidas",
+    "DescriptorTextExtension",
+    "DescriptorTextValue",
+    "DescriptorTypedTextValue",
+    "DescriptorUiInfo",
+    "DescriptorXsiType",
+    "DigestMethod",
+    "EidasRequest",
+    "EidasRequestedAttribute",
+    "Element",
+    "ElementAttribute",
+    "ElementValue",
+    "EncodedMessage",
+    "EncodedPostMessage",
+    "EncodedRedirectMessage",
+    "Endpoint",
+    "EndpointKind",
+    "EntityProcessInfo",
+    "ErrorData",
+    "ExtensionName",
+    "FeedCertificateInfo",
+    "FeedLimits",
+    "FeedProcessInfo",
+    "FeedSourceInfo",
+    "FeedVerifyParams",
+    "FeedVerifyResult",
+    "FixedLimits",
+    "FormField",
+    "IdpChecksPolicy",
+    "IdpEntry",
+    "IdpPolicyInfo",
+    "IdpProcessInfo",
+    "IncomingMessage",
+    "KeyCertificate",
+    "Limits",
+    "LocalEntity",
+    "LogoutRequestCreateParams",
+    "LogoutRequestVerifyParams",
+    "LogoutResponseCreateParams",
+    "LogoutResponseVerifyParams",
+    "MetadataCause",
+    "MetadataDescribeParams",
+    "MetadataDescription",
+    "MetadataUse",
+    "NameId",
+    "NameIdPolicy",
+    "NameIdValue",
+    "NoParams",
+    "PeersLimits",
+    "PeersProcessInfo",
+    "PostMessage",
+    "ProcessInfo",
+    "ProcessReplay",
+    "ProcessSandbox",
+    "ProfileInfo",
+    "ProfileName",
+    "ProxyRestriction",
+    "PublishLimits",
+    "PublishProcessInfo",
+    "QualifiedName",
+    "RedirectMessage",
+    "RemovedElement",
+    "RemovedReason",
+    "ReplayContract",
+    "ReplayEntry",
+    "RequestedAuthnContext",
+    "RequestedAuthnContextOptions",
+    "Requirement",
+    "ResponseCreateParams",
+    "ResponseFields",
+    "ResponsePolicy",
+    "ResponseVerifyParams",
+    "Role",
+    "Scoping",
+    "SelfMetadata",
+    "SigningMethodName",
+    "SolicitedRequirement",
+    "SpChecksPolicy",
+    "SpPolicyInfo",
+    "SpProcessInfo",
+    "Status",
+    "Subject",
+    "SubjectConfirmation",
+    "SubjectConfirmationInput",
+    "SubjectInput",
+    "SubjectLocality",
+    "TypedValue",
+    "UnsignedAuthnRequest",
+    "UnsolicitedRequirement",
+    "VerificationPolicy",
+    "VerifiedAssertion",
+    "VerifiedLogoutRequest",
+    "VerifiedLogoutResponse",
+    "VerifiedResponse",
+    "VerifiedSignature",
+]

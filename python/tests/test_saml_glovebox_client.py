@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import shutil
+import socket
 import subprocess
 import time
 import traceback
@@ -43,7 +44,6 @@ from saml_glovebox.client import (
     UnexpectedResult,
     Unsupported,
     UsageError,
-    _problems,
 )
 from saml_glovebox.errors import TransportError
 from saml_glovebox.models import (
@@ -79,6 +79,7 @@ from saml_glovebox.models import (
     VerifiedLogoutRequest,
     VerifiedLogoutResponse,
     VerifiedResponse,
+    problems_of,
 )
 from saml_glovebox.transport import NoReply, NoSlot, ProcessTransport, RpcError
 
@@ -1230,6 +1231,46 @@ def test_peers_describe_metadata_requires_the_role():
     assert transport.calls == []
 
 
+def test_the_version_of_a_publication_request_has_a_default():
+    client, transport = client_with(FEED_VERIFY_RESULT, role=FeedClient)
+    client.verify_feed(url="https://feed.example.org/feed.xml", input="a.xml")
+    assert transport.calls[0][1]["version"] == 1
+    client, transport = client_with(DESCRIPTOR_SIGN_RESULT, role=PublishClient)
+    client.sign_descriptor(
+        body_sha256="0" * 64,
+        verify_key="1" * 64,
+        descriptor_sha256="4" * 64,
+        now="2026-12-09T12:00:00Z",
+    )
+    assert transport.calls[0][1]["version"] == 1
+
+
+@pytest.mark.parametrize("value", ["12", 12.0, True])
+def test_a_number_of_a_result_must_be_an_integer(value):
+    entry = {**REPLAY_ENTRY, "expires_at_ms": value}
+    client, _ = client_with(verified_with_replay([entry]))
+    with pytest.raises(UnexpectedResult):
+        client.verify_response(message=POST, require=UNSOLICITED)
+
+
+def test_a_result_cannot_be_changed():
+    client, _ = client_with(VERIFIED_RESPONSE)
+    verified = client.verify_response(message=POST, require=UNSOLICITED)
+    with pytest.raises(ValidationError):
+        verified.not_decrypted = 1
+    with pytest.raises(ValidationError):
+        verified.assertions[0].issuer = "https://other"
+
+
+def test_a_wrong_eidas_member_does_not_show_the_values():
+    eidas = {"node_country": "DE", "secret_name": "secret-value"}
+    client, _ = client_with({**DESCRIPTION, "eidas": eidas})
+    with pytest.raises(UnexpectedResult) as error:
+        client.describe_metadata(entity="https://sp")
+    assert "eidas.secret_name" in str(error.value)
+    assert "secret-value" not in exception_texts(error.value)
+
+
 def test_feed_verify_has_no_trust_parameters():
     client, _ = client_with(FEED_VERIFY_RESULT, role=FeedClient)
     with pytest.raises(TypeError):
@@ -1340,6 +1381,16 @@ def test_condition_failed_has_the_check():
     with pytest.raises(ConditionFailed) as error:
         client.verify_response(message=POST, require=UNSOLICITED)
     assert error.value.check == "time"
+    assert error.value.rule is None
+
+
+def test_a_refusal_has_the_rule():
+    data = {"reason": "condition", "detail": "x", "check": "profile"}
+    data["rule"] = "saml2int-SDP-IDP10"
+    client, _ = client_with(RpcError(-32005, "x", data))
+    with pytest.raises(ConditionFailed) as error:
+        client.verify_response(message=POST, require=UNSOLICITED)
+    assert error.value.rule == "saml2int-SDP-IDP10"
 
 
 @pytest.mark.parametrize(
@@ -1410,7 +1461,7 @@ def test_an_unexpected_union_tag_does_not_show_the_tag():
     with pytest.raises(ValidationError) as raised:
         ProcessInfo.model_validate({**PROCESS_INFO, "mode": "secret-value"})
     assert "secret-value" in str(raised.value)
-    assert _problems(raised.value) == "the tag is not one of the expected tags"
+    assert problems_of(raised.value) == "the tag is not one of the expected tags"
 
 
 def test_a_usage_error_does_not_show_the_values():
@@ -1969,6 +2020,35 @@ def test_the_postgres_guard_connects_with_a_conninfo(
             POSTGRES_CONTRACT, [postgres_entry()], Deadline.after(5.0)
         )
     assert count_replay_rows(connection, namespace) == 1
+
+
+@pytest.fixture(params=["closed", "silent"])
+def unreachable_postgres(request):
+    """The port of a server that refuses each connection, or that gives no answer."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        if request.param == "silent":
+            server.listen()
+        yield server.getsockname()[1]
+
+
+def test_an_unreachable_database_gives_no_login(unreachable_postgres):
+    pytest.importorskip("psycopg")
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    guard = PostgresReplayGuard(
+        "gate", host="127.0.0.1", port=unreachable_postgres, user="u", password="p"
+    )
+    transport = FakeTransport(verified_with_replay([REPLAY_ENTRY]))
+    client = ReplayProtectedClient(checked_sp_client(transport, 1.0), guard)
+    start = time.monotonic()
+    with pytest.raises(ReplayUnavailable):
+        client.verify_login_response(message=POST, require=UNSOLICITED)
+    assert time.monotonic() - start < 10
+    with pytest.raises(ReplayUnavailable):
+        guard.check(POSTGRES_CONTRACT, timeout=1.0)
+    with pytest.raises(ReplayUnavailable):
+        guard.purge_expired(timeout=1.0)
 
 
 def test_the_settings_of_the_postgres_guard_are_examined():

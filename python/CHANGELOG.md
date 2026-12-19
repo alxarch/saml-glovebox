@@ -46,3 +46,22 @@ interface 1.
   also a `GloveboxError`.
 - `ReplayGuard.lock` must return `None`. `ReplayProtectedClient` refuses the login for each
   other value, for example `False` or the coroutine of an `async` method.
+- The models are strict and frozen. A value must have the JSON type of its member: `"12"`
+  and `12.0` are not integers, and a tuple is not a list. A member of a model cannot get
+  another value: `model_copy(update=...)` makes a changed copy.
+- `ProcessTransport` raises `ValueError` for a number of slots that is not a positive integer.
+  It also refuses a `slots_dir` that is a symbolic link, that belongs to a different user, or
+  where the group or others can write. Use a folder with the mode `0700`: for example, a new
+  folder in a shared volume, and not the volume itself.
+
+### Additions
+
+- `GloveboxRefusal` and `ErrorData` have `rule`: the stable ID of the rule that caused the
+  error. `MetadataCause` and `ConditionCheck` are the known words of `cause` and `check`.
+- `version` of `verify_feed` and `sign_descriptor` has the default `1`.
+- Each model is a name of the package: `from saml_glovebox import PostMessage`.
+- `saml_glovebox.files` has the descriptor, the settings file of each mode and the entity file
+  of the store as models, with `json_text`, `read_descriptor`, `read_settings` and
+  `read_entity`.
+- `saml_glovebox.commands` has `CommandLine`, for the commands `check`, `self-test`,
+  `sign-metadata`, `version`, `schema` and `sql`. A failed command raises `CommandFailed`.

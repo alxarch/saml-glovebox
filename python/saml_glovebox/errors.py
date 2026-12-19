@@ -13,6 +13,20 @@ class UsageError(GloveboxError):
     """
 
 
+class CommandFailed(GloveboxError):
+    """A command of `saml_glovebox.commands` stopped with a status that is not 0.
+
+    `status` is its exit status, and a negative number is the signal that stopped it.
+    `text` is its stderr: text for a person, which can change.
+    """
+
+    def __init__(self, command: str, status: int, text: str) -> None:
+        super().__init__(f"saml-glovebox {command} stopped (status {status}): {text}")
+        self.command = command
+        self.status = status
+        self.text = text
+
+
 class TransportError(GloveboxError):
     """The operating system failed in the call, for example with no free file descriptor.
 

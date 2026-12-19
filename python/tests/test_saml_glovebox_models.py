@@ -4,6 +4,7 @@ The tests read the methods from the file, so that a new method of saml-glovebox 
 """
 
 import json
+import sys
 import types
 import typing
 from pathlib import Path
@@ -11,6 +12,8 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, RootModel
 
+import saml_glovebox
+from saml_glovebox import files, models
 from saml_glovebox.client import (
     ERRORS,
     FeedClient,
@@ -19,7 +22,7 @@ from saml_glovebox.client import (
     PublishClient,
     SpClient,
 )
-from saml_glovebox.models import METHODS
+from saml_glovebox.models import METHODS, ConditionCheck, ErrorData, MetadataCause
 
 OPENRPC = Path(__file__).resolve().parents[2] / "openrpc.json"
 
@@ -90,11 +93,13 @@ SIMPLE_TYPES = {"string": str, "integer": int, "boolean": bool}
 
 
 def without_none(annotation):
-    """The type in `Optional[...]`, or the type itself."""
+    """The type in `Optional[...]` and in `Annotated[...]`, or the type itself."""
+    if typing.get_origin(annotation) is typing.Annotated:
+        return without_none(typing.get_args(annotation)[0])
     if typing.get_origin(annotation) in (typing.Union, types.UnionType):
         arguments = [a for a in typing.get_args(annotation) if a is not types.NoneType]
         if len(arguments) == 1:
-            return arguments[0]
+            return without_none(arguments[0])
     return annotation
 
 
@@ -109,6 +114,12 @@ def check_type(annotation, schema, path):
     origin = typing.get_origin(annotation)
     if origin in (typing.Union, types.UnionType):
         assert "oneOf" in schema or "anyOf" in schema, path
+        return
+    if "enum" in schema and all(isinstance(word, list) for word in schema["enum"]):
+        # A list with one of some contents: the words of these contents.
+        (item,) = typing.get_args(annotation)
+        words = {word for content in schema["enum"] for word in content}
+        assert origin is list and set(typing.get_args(item)) == words, path
         return
     if origin is typing.Literal:
         words = schema["enum"] if "enum" in schema else [schema.get("const")]
@@ -133,6 +144,15 @@ def check_type(annotation, schema, path):
         assert kind is None and ("oneOf" in schema or "anyOf" in schema), path
 
 
+def has_tags(model, schema):
+    """True if each `const` of the schema is the one word of the field of the model."""
+    return all(
+        typing.get_args(model.model_fields[name].annotation) == (form["const"],)
+        for name, form in schema["properties"].items()
+        if "const" in form
+    )
+
+
 def check_model(model, schema, path, seen):
     """Checks that `model` has the members of the object `schema`, and its nested objects."""
     if (model, id(schema)) in seen:
@@ -148,14 +168,21 @@ def check_model(model, schema, path, seen):
         assert set(properties) <= set(fields), path
         assert model.model_config.get("extra") != "forbid", path
     for name in properties:
-        assert fields[name].is_required() == (name in required), f"{path}.{name}"
-        if not fields[name].is_required():
-            assert fields[name].default is None, f"{path}.{name}"
+        default = fields[name].get_default()
+        if name in required and not fields[name].is_required():
+            # A member that has one value can have it as the default.
+            assert default == properties[name]["const"], f"{path}.{name}"
+        else:
+            assert fields[name].is_required() == (name in required), f"{path}.{name}"
+            assert default is None or name in required, f"{path}.{name}"
         check_type(fields[name].annotation, properties[name], f"{path}.{name}")
         classes = model_classes(fields[name].annotation)
         for sub in object_schemas(properties[name]):
             names = set(sub["properties"])
             matching = [cls for cls in classes if set(cls.model_fields) == names]
+            if len(matching) > 1:
+                # Objects with the same members: the tag selects the model.
+                matching = [cls for cls in matching if has_tags(cls, sub)]
             if sub.get("additionalProperties") is not False:
                 matching = matching or [
                     cls for cls in classes if names <= set(cls.model_fields)
@@ -306,6 +333,81 @@ def test_error_codes():
         "reason"
     ]["enum"]
     assert sorted(reason for _, reason in ERRORS.values()) == sorted(reasons)
+
+
+def test_error_data_has_the_members_of_the_contract():
+    properties = resolve({"$ref": "#/components/schemas/ErrorData"})["properties"]
+    assert set(ErrorData.model_fields) == set(properties)
+    assert set(typing.get_args(MetadataCause)) == set(properties["cause"]["enum"])
+    assert set(typing.get_args(ConditionCheck)) == set(properties["check"]["enum"])
+    types_of = {"string": str, "boolean": bool, "integer": int}
+    for name in set(properties) - {"cause", "check", "status"}:
+        annotation = without_none(ErrorData.model_fields[name].annotation)
+        assert annotation is types_of[resolve(properties[name])["type"]], name
+
+
+def file_schema(monkeypatch, name, *path):
+    """A schema of a JSON file. `resolve` then reads the references of that file."""
+    document = json.loads((OPENRPC.parent / f"{name}.schema.json").read_text())
+    monkeypatch.setattr(sys.modules[__name__], "DOCUMENT", document)
+    for part in path:
+        document = document[part]
+    return document
+
+
+FILE_MODELS = [
+    (files.SpDescriptor, "descriptor", ("definitions", "sp_descriptor")),
+    (files.IdpDescriptor, "descriptor", ("definitions", "idp_descriptor")),
+    (files.Entity, "entity", ()),
+    (files.SpModeSettings, "settings", ("definitions", "modes", "sp")),
+    (files.IdpModeSettings, "settings", ("definitions", "modes", "idp")),
+    (files.PeersModeSettings, "settings", ("definitions", "modes", "peers")),
+    (files.FeedModeSettings, "settings", ("definitions", "modes", "feed")),
+    (files.PublishModeSettings, "settings", ("definitions", "modes", "publish")),
+]
+
+
+@pytest.mark.parametrize(("model", "name", "path"), FILE_MODELS)
+def test_file_model(monkeypatch, model, name, path):
+    check_model(model, file_schema(monkeypatch, name, *path), model.__name__, set())
+
+
+def test_each_mode_has_a_settings_model(monkeypatch):
+    modes = file_schema(monkeypatch, "settings", "definitions", "modes")
+    assert set(modes) == {
+        path[-1] for _, name, path in FILE_MODELS if name == "settings"
+    }
+
+
+@pytest.mark.parametrize("module", [models, files])
+def test_each_model_is_a_name_of_the_package(module):
+    public = {
+        name
+        for name, value in vars(module).items()
+        if isinstance(value, type)
+        and issubclass(value, BaseModel)
+        and (value.__module__, value.__name__) == (module.__name__, name)
+        and not name.startswith("_")
+        # pydantic also puts the generic bases of the root models in the module.
+        and "[" not in name
+    } - {"Closed"}
+    assert public <= set(module.__all__)
+    for name in module.__all__:
+        assert getattr(saml_glovebox, name) is getattr(module, name)
+        assert name in saml_glovebox.__all__
+
+
+def test_the_names_of_the_package_are_different():
+    assert len(saml_glovebox.__all__) == len(set(saml_glovebox.__all__))
+
+
+@pytest.mark.parametrize("module", [models, files])
+def test_each_model_is_strict_and_frozen(module):
+    for name in module.__all__:
+        value = getattr(module, name)
+        if isinstance(value, type) and issubclass(value, BaseModel):
+            assert value.model_config.get("strict") is True, name
+            assert value.model_config.get("frozen") is True, name
 
 
 def test_model_classes_helper():
