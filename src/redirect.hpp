@@ -4,9 +4,6 @@
 
 #include <string>
 
-#include "algorithms.hpp"
-#include "descriptor.hpp"
-
 // What the query string of a redirect has.
 struct RedirectMessage {
     // The XML of the message, after base64 decoding and inflation.
@@ -34,16 +31,3 @@ struct RedirectMessage {
 // percent-encoding or base64, data that is not DEFLATE, or a message of more than
 // MAX_MESSAGE_BYTES after inflation.
 RedirectMessage read_redirect_query(const std::string &query);
-
-// A signature value, and what it is for.
-struct SignatureValue {
-    SignatureMethod method;
-    // The bytes of the value. For ECDSA they are the two numbers r and s, as XML Signature
-    // has them.
-    std::string value;
-    // The bytes that were signed.
-    std::string signed_bytes;
-};
-
-// True if the signature value is valid for the public key of the certificate.
-bool signature_value_valid(const SignatureValue &signature, const Certificate &certificate);

@@ -27,6 +27,19 @@ struct SigningCertificates {
     std::vector<SigningCertificate> entries;
 };
 
+// A signature value, and what it is for.
+struct SignatureValue {
+    SignatureMethod method;
+    // The bytes of the value. For ECDSA they are the two numbers r and s, as XML Signature
+    // has them.
+    std::string value;
+    // The bytes that were signed.
+    std::string signed_bytes;
+};
+
+// True if the signature value is valid for the public key of the certificate.
+bool signature_value_valid(const SignatureValue &signature, const Certificate &certificate);
+
 // The keys manager of one certificate: it has the public key of the certificate. Throws a
 // Refusal if xmlsec cannot read or use the certificate. The caller decides whether the
 // certificate is for signing; an encryption certificate also needs a manager.
