@@ -77,9 +77,9 @@ void start_process(const Settings &settings, Mode mode);
 // the folders that the options name: the settings file, the directory of the descriptor
 // (a certificate file of the descriptor is beneath it), the key folders, the metadata
 // folder and its trust certificates, the folders of the feed, the publisher key and
-// certificate, and the store. It makes the default metadata folder first, if no option
-// names one. Throws StartError if the metadata folder is not correct, and if the kernel
-// has no Landlock.
+// certificate, and the store. Throws StartError if the metadata folder is not correct or
+// no option names it in a mode that reads peer metadata, and if the kernel has no
+// Landlock.
 void restrict_start_files(const StartOptions &options, Mode mode);
 
 // The context of feed.verify in the started feed mode.

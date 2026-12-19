@@ -289,11 +289,10 @@ int32_t run_sign_metadata(const ModeSignMetadata &sign) {
         }
         log_metadata_sign(result.sha256, result.profiles, result.valid_until);
     } catch (const MetadataIoError &error) {
-        std::fprintf(stderr, "saml-glovebox: %s\n", error.message.c_str());
-        return 1;
+        // A file that cannot be read is refused input, as in a role mode: status 2.
+        throw StartError{error.message};
     } catch (const KeyFileError &error) {
-        std::fprintf(stderr, "saml-glovebox: %s\n", error.message.c_str());
-        return 1;
+        throw StartError{error.message};
     }
     return 0;
 }

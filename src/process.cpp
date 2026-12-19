@@ -175,9 +175,9 @@ void restrict_start_files(const StartOptions &options, Mode mode) {
         // directory (descriptor-CERT-01).
         read.push_back(directory_of(std::filesystem::path(options.descriptor)).string());
     }
-    if (has_peer_metadata(mode)) {
-        // Makes the default folder if no option names one: the restriction permits no new
-        // folder outside the store.
+    // With no folder option there is no rule for it: the check of the necessary settings
+    // refuses the start after this, with the same message at each level of --sandbox.
+    if (has_peer_metadata(mode) && !options.metadata_dir.empty()) {
         read.push_back(prepare_metadata_dir(std::filesystem::path(options.metadata_dir)).string());
     }
     std::vector<std::string> write;
@@ -187,8 +187,7 @@ void restrict_start_files(const StartOptions &options, Mode mode) {
     restrict_files_of_start({.read = std::move(read), .write = std::move(write)});
 }
 
-// The path of the metadata folder of the peers. Makes the default folder if the settings
-// name none.
+// The path of the metadata folder of the peers.
 static void prepare_peer_metadata() {
     state.metadata_dir = prepare_metadata_dir(std::filesystem::path(state.settings.metadata_dir));
 }

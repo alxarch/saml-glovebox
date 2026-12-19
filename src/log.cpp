@@ -154,8 +154,8 @@ void log_request(const std::string &id, const std::string &method, int32_t code,
                                                   }));
 }
 
-void log_stop(const std::string &cause) {
-    write_log(json::stop_log_line(head("info"), {.cause = valid_utf8(cause)}));
+void log_stop(const char *level, const std::string &cause) {
+    write_log(json::stop_log_line(head(level), {.cause = valid_utf8(cause)}));
 }
 
 void log_exception(const std::string &id, const std::string &method, std::string_view message) {

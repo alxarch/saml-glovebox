@@ -247,15 +247,16 @@ def test_the_default_environment_has_no_secret_of_the_caller(tmp_path, monkeypat
     environment = environment_of_a_process(tmp_path, None)
     assert "secret" not in environment.values()
     assert environment["PATH"] == os.environ["PATH"]
-    assert environment["TMPDIR"] == str(tmp_path)
+    # saml-glovebox reads no variable: TMPDIR names no metadata directory.
+    assert "TMPDIR" not in environment
     # The interpreter of the stand-in and the system can add variables of their own.
     inherited = {name for name in environment if name in os.environ}
-    assert inherited - {"LC_CTYPE", "__CF_USER_TEXT_ENCODING"} == {"PATH", "TMPDIR"}
+    assert inherited - {"LC_CTYPE", "__CF_USER_TEXT_ENCODING"} == {"PATH"}
 
 
 def test_a_variable_that_the_caller_does_not_have_is_not_set(tmp_path, monkeypatch):
-    monkeypatch.delenv("TMPDIR", raising=False)
-    assert "TMPDIR" not in environment_of_a_process(tmp_path, None)
+    monkeypatch.delenv("PATH", raising=False)
+    assert "PATH" not in environment_of_a_process(tmp_path, None)
 
 
 def test_the_caller_can_give_the_whole_environment(tmp_path, monkeypatch):

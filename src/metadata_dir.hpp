@@ -5,14 +5,9 @@
 
 #include "handles.hpp"
 
-// Returns the absolute path of the metadata directory.
-//
-// If `configured` is not "", it is that directory, which must exist.
-//
-// If `configured` is "", it is `saml-glovebox-UID/metadata` in the directory of TMPDIR, or
-// in /tmp. The function makes it if it does not exist. The name is known to each user of
-// the machine, so the function refuses it if it is a symbolic link, if a different user
-// owns it, or if other users can write to it.
+// Returns the absolute path of the metadata directory `configured`: the value of
+// --metadata-dir. The directory must exist, and no other user must be able to write to it.
+// There is no default: "" is refused.
 //
 // Throws StartError if the directory cannot be used.
 std::filesystem::path prepare_metadata_dir(const std::filesystem::path &configured);

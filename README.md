@@ -35,7 +35,7 @@ caller.
   executable: it is true for each command and each setting. The `sp` and `idp` modes
   read peer metadata from a directory that the application fills. The `feed` and
   `publish` modes write only fixed content-addressed paths in a store folder that they
-  open at start. The process creates the default metadata directory if it is missing.
+  open at start. No mode makes a folder: `--metadata-dir` names the metadata directory.
 - **Restricts itself.** A process of a mode puts a seccomp filter on itself before it
   reads its settings file, its descriptor or a key file: the kernel then stops it at a
   call for a socket, a new process or a new program. Before the first request a second
@@ -64,9 +64,9 @@ type=local,dest=dist .` command makes the executable.
 
 ```sh
 saml-glovebox help
-saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-trust source
-saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-trust source
-echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-keys keys/active --metadata-trust source
+saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
+echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
 ```
 
 ## Status

@@ -50,6 +50,7 @@ LineStatus read_line(LineReader &reader, std::string &line) {
         }
 
         // No line feed in the bytes that the reader has.
+        bool in_line = reader.discarding || !reader.pending.empty();
         if (reader.discarding || reader.pending.size() > MAX_REQUEST_BYTES) {
             // The line is too long. Its bytes are not kept.
             reader.discarding = true;
@@ -61,6 +62,13 @@ LineStatus read_line(LineReader &reader, std::string &line) {
             return LineStatus::ERROR;
         }
         if (reader.ended) {
+            // The bytes of a cut line are not kept: the next call gives END.
+            reader.pending.clear();
+            reader.searched = 0;
+            reader.discarding = false;
+            if (in_line) {
+                return LineStatus::CUT;
+            }
             return LineStatus::END;
         }
         read_more(reader);

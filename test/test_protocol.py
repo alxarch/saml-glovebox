@@ -87,7 +87,37 @@ class RequestTest(unittest.TestCase):
         self.assertIsNotNone(process.read_response())
         process.process.stdin.close()
         self.assertIsNone(process.read_response())
-        self.assertEqual(process.close(), 0)
+        # The status is not the one of a clean end: the caller sees that a request was cut.
+        self.assertEqual(process.close(), 1)
+        stop = process.log_lines()[-1]
+        self.assertEqual(stop["event"], "stop")
+        self.assertEqual(stop["cause"], "incomplete request")
+        self.assertEqual(stop["level"], "warning")
+
+    def test_bytes_with_no_line_feed_are_never_a_request(self):
+        # Each of these ends stdin in a line. None gets a response.
+        for data in [DISCOVER, b"{", b" ", b"\r", DISCOVER + b"\n\n" + b"x"]:
+            with self.subTest(data=data[-12:]):
+                process = Process()
+                process.send(data)
+                process.process.stdin.close()
+                responses = 0
+                while process.read_response() is not None:
+                    responses = responses + 1
+                self.assertEqual(responses, data.count(b"\n"))
+                self.assertEqual(process.close(), 1)
+                self.assertEqual(process.log_lines()[-1]["cause"], "incomplete request")
+
+    def test_end_after_a_line_feed_is_a_clean_end(self):
+        for data in [b"", DISCOVER + b"\n", b"\n"]:
+            with self.subTest(data=data[-12:]):
+                process = Process()
+                process.send(data)
+                process.process.stdin.close()
+                while process.read_response() is not None:
+                    pass
+                self.assertEqual(process.close(), 0)
+                self.assertEqual(process.log_lines()[-1]["cause"], "end of stdin")
 
 
 class BadRequestTest(unittest.TestCase):
@@ -198,7 +228,8 @@ class LimitTest(unittest.TestCase):
         process.send(b"x" * (MAX_REQUEST_BYTES + 100000))
         process.process.stdin.close()
         self.assertIsNone(process.read_response())
-        self.assertEqual(process.close(), 0)
+        self.assertEqual(process.close(), 1)
+        self.assertEqual(process.log_lines()[-1]["cause"], "incomplete request")
 
     def test_line_sizes_at_the_boundaries_of_the_read_buffer(self):
         # The process reads 65536 bytes at a time. A line can end before, at and after the

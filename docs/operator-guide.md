@@ -81,7 +81,8 @@ Log events:
 | `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
 | `certificate_without_key` | `info` | `certificate` (its SHA-256), `message`; emitted before `start` for each signing certificate of the descriptor with no key |
 | `certificates_ignored` | `warning` | `entity`, `certificates`; the metadata of the peer has more certificates for signing or for encryption than `limits.certificates`, and this number is ignored |
-| `stop` | `info`, or `error` for an exception | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id`, `method` and `message`: an exception that no code catches, before exit status 133 |
+| `weak_setting` | `warning` | `setting`, `value`, `default`; emitted after `start`, one line for each of `metadata.max_age_seconds`, `checks.clock_skew_seconds` and `checks.max_message_age_seconds` that is weaker than its default: a larger value, or 0 (no limit) for the metadata age |
+| `stop` | `info`, `warning` for a request that was cut, or `error` for an exception | `cause`: `end of stdin`, `stdin error`, `stdout is closed`, `incomplete request` or `exception`. `incomplete request`: stdin ended in a line with no line feed; the bytes are not run and the exit status is 1. With `exception` also `id`, `method` and `message`: an exception that no code catches, before exit status 133 |
 | `max_requests` | `info` | `requests`; emitted before exit with status 0 |
 | `metadata_sign` | `info` | `sha256`, `conforms_to`, `valid_until` |
 
@@ -163,10 +164,9 @@ It must return the process exit status and stop the process when the caller stop
   ignore the warning. Verify that the log has no `key_permissions` event on hosts
   that can enforce `0400`.
 - **Metadata directory**: must be writable only by the caller and the process user.
-  The process refuses a directory that group or other users can write. With no
-  `metadata.dir`, the process uses `saml-glovebox-UID/metadata` under `$TMPDIR` or
-  `/tmp` and creates it with mode `0700` when it is missing. It refuses the default
-  directory if it is a symlink, owned by another user or writable by others.
+  The process refuses a directory that group or other users can write. The option
+  `--metadata-dir` is necessary in the modes `sp`, `idp` and `peers`: there is no default
+  directory, and no environment variable names one. Do not use a directory in `/tmp`.
 - **Trust decision**: set `metadata.trust` to `signed` with one or more
   `metadata.trust_certificate` entries, or to `source` with no certificate. The
   process refuses an implicit decision at start. Check `process.describe` and the
@@ -181,9 +181,9 @@ It must return the process exit status and stop the process when the caller stop
 Use these offline subcommands at deployment and in health checks:
 
 ```sh
-saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-trust source
-saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-trust source
-saml-glovebox peers check --metadata-trust source
+saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
+saml-glovebox peers check --metadata-dir metadata --metadata-trust source
 saml-glovebox feed check --settings feed.json --feed-input-dir /var/lib/mdx/downloads \
     --store-dir /var/lib/mdx/cas --feed-certificates-dir /etc/mdx/feed-certificates
 saml-glovebox publish check --publisher-key publisher.key --publisher-certificate publisher.crt \

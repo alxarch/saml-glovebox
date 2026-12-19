@@ -85,9 +85,8 @@ EXIT_ALARMS = {
 }
 
 # The environment variables of the caller that a process gets by default. `PATH` finds the
-# command, and the programs of a wrapper. `TMPDIR` is the only variable that the code of
-# saml-glovebox reads: the parent of its default metadata directory.
-PASSED_VARIABLES = ("PATH", "TMPDIR")
+# command, and the programs of a wrapper. The code of saml-glovebox reads no variable.
+PASSED_VARIABLES = ("PATH",)
 
 
 def process_environment(env: Mapping[str, str] | None = None) -> dict[str, str]:

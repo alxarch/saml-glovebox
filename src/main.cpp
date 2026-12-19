@@ -56,6 +56,42 @@ static std::string version_text() {
     return text;
 }
 
+// One `weak_setting` log line if the mode uses the setting `path` and `value` is weaker
+// than the default of the settings table: a larger number, or 0 where 0 is "no limit".
+static void log_weak_setting(Mode mode, const std::string &path, int64_t value,
+                             bool zero_is_no_limit) {
+    if (!mode_uses_setting(mode, path)) {
+        return;
+    }
+    for (const SettingDefinition &definition : setting_definitions()) {
+        if (definition.path != path) {
+            continue;
+        }
+        const int64_t usual = std::stoll(definition.default_value);
+        const bool no_limit = zero_is_no_limit && value == 0;
+        if (no_limit || value > usual) {
+            log_event("warning", "weak_setting",
+                      {
+                          {.name = "setting", .text = path},
+                          {.name = "value", .number = value},
+                          {.name = "default", .number = usual},
+                      });
+        }
+        return;
+    }
+    throw std::logic_error("no setting " + path);
+}
+
+// The settings that make a check weaker than its default. The process starts with them:
+// the log says so, because process.describe is the only other place that shows them.
+static void log_weak_settings(Mode mode) {
+    const Settings &settings = process_state().settings;
+    log_weak_setting(mode, "metadata.max_age_seconds", settings.metadata_max_age_seconds, true);
+    log_weak_setting(mode, "checks.clock_skew_seconds", settings.clock_skew_seconds, false);
+    log_weak_setting(mode, "checks.max_message_age_seconds", settings.max_message_age_seconds,
+                     false);
+}
+
 // Reads requests from stdin and writes responses to stdout, to the end of stdin, or to the
 // response of the last request of the setting process.max_requests. Returns the exit
 // status.
@@ -85,18 +121,25 @@ static int32_t serve(Mode mode) {
         trust = metadata_trust_text(process_state().settings.metadata_trust);
     }
     log_start(trust, process_state().metadata_trust.size());
+    log_weak_settings(mode);
 
     rpc::LineReader reader;
     std::string line;
     for (;;) {
         rpc::LineStatus status = rpc::read_line(reader, line);
         if (status == rpc::LINE_STATUS_ERROR) {
-            log_stop("stdin error");
+            log_stop("info", "stdin error");
             return 1;
         }
         if (status == rpc::LINE_STATUS_END) {
-            log_stop("end of stdin");
+            log_stop("info", "end of stdin");
             return 0;
+        }
+        if (status == rpc::LINE_STATUS_CUT) {
+            // The bytes can be a request that was cut. It is not done, and the caller must
+            // not read the status of a clean end.
+            log_stop("warning", "incomplete request");
+            return 1;
         }
 
         // The time of the request for its log line starts here: the line is read.
@@ -112,7 +155,7 @@ static int32_t serve(Mode mode) {
             std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
 
         if (!rpc::write_line(handled.response)) {
-            log_stop("stdout is closed");
+            log_stop("info", "stdout is closed");
             return 1;
         }
         log_request(handled.id, handled.method, handled.code, milliseconds);

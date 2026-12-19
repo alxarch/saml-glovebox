@@ -112,8 +112,7 @@ fills. The trust decision is necessary and explicit:
 If a trust certificate is set and `--metadata-trust` is omitted, the mode is
 `signed`. If neither is set, the process refuses to start.
 
-The default metadata directory is `saml-glovebox-UID/metadata` under `$TMPDIR` or
-`/tmp`. Use `--metadata-dir` or the `metadata.dir` setting to choose another
+`--metadata-dir` names the metadata directory. It is necessary: there is no default
 directory. The caller can write it. It must not be writable by group or other
 users.
 
@@ -121,13 +120,16 @@ users.
 
 ```sh
 saml-glovebox version
+mkdir -m 700 metadata
 saml-glovebox sp check \
   --descriptor sp.json \
   --active-keys keys/active \
+  --metadata-dir metadata \
   --metadata-trust source
 saml-glovebox sp self-test \
   --descriptor sp.json \
   --active-keys keys/active \
+  --metadata-dir metadata \
   --metadata-trust source
 ```
 
@@ -145,6 +147,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | \
   saml-glovebox sp jsonrpc \
     --descriptor sp.json \
     --active-keys keys/active \
+    --metadata-dir metadata \
     --metadata-trust source
 ```
 
@@ -159,7 +162,9 @@ document for the current mode.
 ## 6. Verify a response
 
 `response.verify` takes the raw value of the `SAMLResponse` form field and the
-expectations that the caller kept from its own `authn_request.create` call:
+expectations that the caller kept from its own `authn_request.create` call. The request
+is wrapped here for reading. Send it as one line with a line feed at the end: the process
+answers each line, and it does not run bytes with no line feed after them.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"response.verify","params":{

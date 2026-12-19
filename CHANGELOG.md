@@ -42,6 +42,13 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 - The option `--sandbox full|syscalls|off` gives the restrictions that a process puts on
   itself. The default `full` needs a kernel with Landlock, and the process does not start
   without it: give `--sandbox syscalls` on a kernel with no Landlock.
+- `--metadata-dir` is necessary in the modes `sp`, `idp` and `peers`. The default folder
+  `saml-glovebox-UID/metadata` beneath `TMPDIR` or `/tmp` is removed, and the process
+  reads no environment variable and makes no folder.
+- `sp sign-metadata` and `idp sign-metadata` exit with status 2, and not 1, for a
+  descriptor or a key file that they cannot read, as each other command does.
+- `jsonrpc` exits with status 1, and not 0, if stdin ends in a line with no line feed. The
+  bytes are not run, as before. The `stop` log line has the cause `incomplete request`.
 - `response.create` refuses an assertion that is not for the service provider of the
   response: an item of `audiences` without the entity ID `sp`, and a `recipient` that is not
   an HTTP-POST assertion consumer service in its metadata.
@@ -51,6 +58,10 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
   match it.
 
 ### Features
+
+- The log has a `weak_setting` warning at start for each of `metadata.max_age_seconds`,
+  `checks.clock_skew_seconds` and `checks.max_message_age_seconds` that is weaker than its
+  default.
 
 - Each release has a signed build provenance for its executables, and a CycloneDX bill of
   materials with a signed attestation for each executable. `gh attestation verify` checks
