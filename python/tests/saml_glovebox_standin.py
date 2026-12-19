@@ -81,6 +81,8 @@ def main():
             pass
         elif method == "null":
             reply["result"] = None
+        elif method == "environment":
+            reply["result"] = dict(os.environ)
         elif method == "pid":
             reply["result"] = os.getpid()
         else:

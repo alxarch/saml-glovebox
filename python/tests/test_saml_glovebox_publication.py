@@ -880,3 +880,22 @@ def test_images_imgproxy_process_logo_uses_local_source_file(tmp_path):
     encoded = seen["url"].rsplit("/", 1)[1]
     local = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode()
     assert local == f"local:///sources/{logo_path}"
+
+
+def test_the_processes_of_a_pool_do_not_get_the_secrets_of_the_host(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PGPASSWORD", "secret")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    command = [
+        sys.executable,
+        str(Path(__file__).with_name("saml_glovebox_standin.py")),
+    ]
+    with pub.RpcPool(command, 1) as pool:
+        environment = pool.call("environment", {})
+    assert "secret" not in environment.values()
+    assert environment["TMPDIR"] == str(tmp_path)
+    with pub.RpcPool(command, 1, env={"ONLY": "this"}) as pool:
+        environment = pool.call("environment", {})
+    assert environment["ONLY"] == "this"
+    assert "TMPDIR" not in environment

@@ -23,6 +23,9 @@ stop (the signal SIGTRAP: the return code is -5, not 133) and the status 133 (an
 that no code catches) are errors that a message can cause on purpose. The reply and stderr of a process are read with a byte limit; a larger
 reply stops the process, and stderr beyond its limit is drained and dropped. The process
 runs in its own process group, so a wrapper and its descendants are stopped together.
+
+The process parses hostile input, so by default it gets only the environment variables of
+`PASSED_VARIABLES`, and not the secrets of the caller (for example `PGPASSWORD`).
 """
 
 from __future__ import annotations
@@ -78,6 +81,22 @@ EXIT_ALARMS = {
     -signal.SIGTRAP: "Fil-C safety stop",
     133: "an exception that no code catches, or a Fil-C safety stop behind a wrapper",
 }
+
+# The environment variables of the caller that a process gets by default. `PATH` finds the
+# command, and the programs of a wrapper. `TMPDIR` is the only variable that the code of
+# saml-glovebox reads: the parent of its default metadata directory.
+PASSED_VARIABLES = ("PATH", "TMPDIR")
+
+
+def process_environment(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The whole environment of a saml-glovebox process.
+
+    `env` as it is, if the caller gives it. If not, the variables of `PASSED_VARIABLES`
+    that the caller has.
+    """
+    if env is not None:
+        return dict(env)
+    return {name: os.environ[name] for name in PASSED_VARIABLES if name in os.environ}
 
 
 class NoReply(Exception):
@@ -228,6 +247,10 @@ class ProcessTransport:
     It implements `RpcTransport`. The constructor makes `slots_dir` and starts no process.
     `slot_timeout` caps the wait for a slot within the `call` time limit. A process starts
     in its own session, so a wrapper and its descendants are stopped with it.
+
+    `env` is the whole environment of each process. The default has only the variables of
+    `PASSED_VARIABLES`. `env=os.environ` gives the process all the variables of the caller,
+    with its secrets.
     """
 
     def __init__(
@@ -300,7 +323,7 @@ class ProcessTransport:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                env=self.env,
+                env=process_environment(self.env),
                 start_new_session=True,
             )
         except OSError as error:

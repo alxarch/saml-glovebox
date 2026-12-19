@@ -137,6 +137,13 @@ been sent. The SDK does not start the next blocking phase after the deadline, bu
 cannot interrupt CPU work or a guard that ignores its deadline: the caller still needs its
 own timeout.
 
+`ProcessTransport` gives a process only the variables `PATH` and `TMPDIR` of the
+environment of the caller: the process parses hostile input, and must not have the secrets
+of the caller, for example the `PGPASSWORD` that `PostgresReplayGuard` reads. The argument
+`env` replaces this default with the whole environment of the process. `env=os.environ`
+passes all the variables of the caller, with its secrets. The processes of the publication
+pool (`RpcPool`) have the same default and the same argument.
+
 `ProcessTransport` holds its slot until the reply has been parsed and, when the client
 supplied it, the result model has been validated. A custom `RpcTransport` must call the
 `validate` callback while it holds its own resources.
