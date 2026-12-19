@@ -9,9 +9,9 @@
 // not have its form. A necessary member that is not there comes after these, in the order
 // of the schema. A list is examined item by item, and its number of items after that.
 //
-// `context` is the text in front of the message of a problem: it names each member from the
-// root object to the value ("Failed to parse field 'ui_info': "). descriptor.cpp makes the
-// JSON pointer of a problem from these names, so the texts of the messages are fixed.
+// `context` is the place of the value: the text in front of the message of a problem, and
+// the JSON pointer. The pointer comes from the names and the indexes of the levels, and not
+// from a message: a message can have text of the document.
 //
 // The write functions. Each one gives the JSON value of a struct, made in `doc`. A member
 // with no value is not written, and a list with no item is not written (put_list).
@@ -35,9 +35,18 @@
 namespace json {
 
 // A value that does not have the form of the schema. `message` is the full text, with the
-// context in front.
+// text of the context in front. `pointer` is the JSON pointer of the problem.
 struct FormProblem {
     std::string message;
+    std::string pointer;
+};
+
+// The place of a value. `text` names each member from the root object to the value ("Failed
+// to parse field 'ui_info': "), and `pointer` is its JSON pointer. Both are "" for the root
+// object.
+struct Context {
+    std::string text;
+    std::string pointer;
 };
 
 // ---- The JSON types (descriptor_values.cpp) ----
@@ -45,49 +54,51 @@ struct FormProblem {
 // The members of a JSON object, in the order of the text.
 using Members = std::vector<std::pair<std::string, yyjson_val *>>;
 
+// The problem `message` of the value at `context`.
+FormProblem problem_at(const Context &context, std::string_view message);
+
 // The members of `value`. Throws if it is not a JSON object.
-Members expect_object(yyjson_val *value, const std::string &context);
+Members expect_object(yyjson_val *value, const Context &context);
 
 // The context of the member `name` of the object with the context `context`.
-std::string member_context(const std::string &context, std::string_view name);
+Context member_context(const Context &context, std::string_view name);
 
-// The context of item `index` of a list with the context `context`. descriptor.cpp makes
-// the JSON pointer of a problem from the names of the members and of the list items.
-std::string item_context(const std::string &context, size_t index);
+// The context of item `index` of a list with the context `context`.
+Context item_context(const Context &context, size_t index);
 
-// The problem of a member that the object cannot have.
-FormProblem unused_member(const std::string &context, std::string_view name);
+// The problem of a member that the object cannot have. Its pointer is that of the member.
+FormProblem unused_member(const Context &context, std::string_view name);
 
-// Throws if `object` does not have the member `name`.
-void expect_member(yyjson_val *object, const char *name, const std::string &context);
+// Throws if `object` does not have the member `name`. The pointer of the problem is the one
+// that the member would have.
+void expect_member(yyjson_val *object, const char *name, const Context &context);
 
 // The items of `value`. Throws if it is not a JSON array.
-std::vector<yyjson_val *> expect_array(yyjson_val *value, const std::string &context);
+std::vector<yyjson_val *> expect_array(yyjson_val *value, const Context &context);
 
 // Throws if a list of `count` items does not have `minimum` to `maximum` items.
-void expect_item_count(size_t count, size_t minimum, size_t maximum, const std::string &context);
+void expect_item_count(size_t count, size_t minimum, size_t maximum, const Context &context);
 
 // The text of a JSON string.
-std::string read_string(yyjson_val *value, const std::string &context);
+std::string read_string(yyjson_val *value, const Context &context);
 
 // The text of a JSON string of `minimum` to `maximum` characters.
 std::string read_string_of(yyjson_val *value, size_t minimum, size_t maximum,
-                           const std::string &context);
+                           const Context &context);
 
 // true or false.
-bool read_bool(yyjson_val *value, const std::string &context);
+bool read_bool(yyjson_val *value, const Context &context);
 
 // A JSON integer from `minimum` to `maximum`. A number with a fraction or an exponent is
 // not an integer.
-int64_t read_number(yyjson_val *value, int64_t minimum, int64_t maximum,
-                    const std::string &context);
+int64_t read_number(yyjson_val *value, int64_t minimum, int64_t maximum, const Context &context);
 
 // The problem of a text that does not have its form. `form` names the form: "a language
 // tag".
-FormProblem wrong_form(const std::string &context, std::string_view text, std::string_view form);
+FormProblem wrong_form(const Context &context, std::string_view text, std::string_view form);
 
 // The problem of a text that is not a word of its list.
-FormProblem not_a_word(const std::string &context);
+FormProblem not_a_word(const Context &context);
 
 // ---- The unions (descriptor_values.cpp) ----
 //
@@ -96,63 +107,63 @@ FormProblem not_a_word(const std::string &context);
 
 // The word of the tag member `tag` of the union `value`. Throws if `value` is not an
 // object, or has no tag that is a text.
-std::string read_union_tag(yyjson_val *value, const char *tag, const std::string &context);
+std::string read_union_tag(yyjson_val *value, const char *tag, const Context &context);
 
 // The context of the members of the form with the word `word`.
-std::string form_context(const std::string &context, std::string_view tag, std::string_view word);
+Context form_context(const Context &context, std::string_view tag, std::string_view word);
 
 // The problem of a tag whose word is no form. `words` has the words of the forms: "file,
 // inline".
-FormProblem unknown_form(const std::string &context, std::string_view tag, std::string_view word,
+FormProblem unknown_form(const Context &context, std::string_view tag, std::string_view word,
                          std::string_view words);
 
 // ---- The values with a form (descriptor_values.cpp) ----
 
-EntityId read_entity_id(yyjson_val *value, const std::string &context);
-Uri read_uri(yyjson_val *value, const std::string &context);
-HttpUrl read_http_url(yyjson_val *value, const std::string &context);
-Lang read_lang(yyjson_val *value, const std::string &context);
-Text read_text(yyjson_val *value, const std::string &context);
-EndpointIndex read_endpoint_index(yyjson_val *value, const std::string &context);
+EntityId read_entity_id(yyjson_val *value, const Context &context);
+Uri read_uri(yyjson_val *value, const Context &context);
+HttpUrl read_http_url(yyjson_val *value, const Context &context);
+Lang read_lang(yyjson_val *value, const Context &context);
+Text read_text(yyjson_val *value, const Context &context);
+EndpointIndex read_endpoint_index(yyjson_val *value, const Context &context);
 
 // The member `conforms_to`: a list of the names of profiles, with no limit here.
-std::vector<profiles::Profile> read_conforms_to(yyjson_val *value, const std::string &context);
+std::vector<profiles::Profile> read_conforms_to(yyjson_val *value, const Context &context);
 
 // ---- The groups of the model: read ----
 
 // descriptor_texts.cpp
-LocalizedTexts read_localized_texts(yyjson_val *value, const std::string &context);
-LocalizedUrls read_localized_urls(yyjson_val *value, const std::string &context);
-Organization read_organization(yyjson_val *value, const std::string &context);
-Contacts read_contacts(yyjson_val *value, const std::string &context);
-Registration read_registration(yyjson_val *value, const std::string &context);
-AttributeValues read_attribute_values(yyjson_val *value, const std::string &context);
-EntityAttributes read_entity_attributes(yyjson_val *value, const std::string &context);
-AttributeDeclarations read_attribute_declarations(yyjson_val *value, const std::string &context);
+LocalizedTexts read_localized_texts(yyjson_val *value, const Context &context);
+LocalizedUrls read_localized_urls(yyjson_val *value, const Context &context);
+Organization read_organization(yyjson_val *value, const Context &context);
+Contacts read_contacts(yyjson_val *value, const Context &context);
+Registration read_registration(yyjson_val *value, const Context &context);
+AttributeValues read_attribute_values(yyjson_val *value, const Context &context);
+EntityAttributes read_entity_attributes(yyjson_val *value, const Context &context);
+AttributeDeclarations read_attribute_declarations(yyjson_val *value, const Context &context);
 
 // descriptor_endpoints.cpp
 AssertionConsumerServices read_assertion_consumer_services(yyjson_val *value,
-                                                           const std::string &context);
+                                                           const Context &context);
 AttributeConsumingServices read_attribute_consuming_services(yyjson_val *value,
-                                                             const std::string &context);
-DiscoveryResponses read_discovery_responses(yyjson_val *value, const std::string &context);
-SingleSignOnServices read_single_sign_on_services(yyjson_val *value, const std::string &context);
-SingleLogoutServices read_single_logout_services(yyjson_val *value, const std::string &context);
-NameIdFormats read_name_id_formats(yyjson_val *value, const std::string &context);
+                                                             const Context &context);
+DiscoveryResponses read_discovery_responses(yyjson_val *value, const Context &context);
+SingleSignOnServices read_single_sign_on_services(yyjson_val *value, const Context &context);
+SingleLogoutServices read_single_logout_services(yyjson_val *value, const Context &context);
+NameIdFormats read_name_id_formats(yyjson_val *value, const Context &context);
 
 // descriptor_keys.cpp
-DescriptorKeys read_keys(yyjson_val *value, const std::string &context);
-AlgorithmSupport read_algorithm_support(yyjson_val *value, const std::string &context);
-Scopes read_scopes(yyjson_val *value, const std::string &context);
+DescriptorKeys read_keys(yyjson_val *value, const Context &context);
+AlgorithmSupport read_algorithm_support(yyjson_val *value, const Context &context);
+Scopes read_scopes(yyjson_val *value, const Context &context);
 
 // descriptor_ui.cpp
-UiInfo read_ui_info(yyjson_val *value, const std::string &context);
-DiscoHints read_disco_hints(yyjson_val *value, const std::string &context);
-SpEidas read_sp_eidas(yyjson_val *value, const std::string &context);
-IdpEidas read_idp_eidas(yyjson_val *value, const std::string &context);
+UiInfo read_ui_info(yyjson_val *value, const Context &context);
+DiscoHints read_disco_hints(yyjson_val *value, const Context &context);
+SpEidas read_sp_eidas(yyjson_val *value, const Context &context);
+IdpEidas read_idp_eidas(yyjson_val *value, const Context &context);
 
 // descriptor_extensions.cpp
-ExtensionList1 read_extensions(yyjson_val *value, const std::string &context);
+ExtensionList1 read_extensions(yyjson_val *value, const Context &context);
 
 // The descriptor of a role of the root object `root`: the members of the role, and the
 // members `document`, `version`, `protocol` and `role`, which descriptor.cpp examined

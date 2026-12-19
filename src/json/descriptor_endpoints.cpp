@@ -8,7 +8,7 @@ namespace json {
 
 // ---- The words ----
 
-static Binding read_binding(yyjson_val *value, const std::string &context) {
+static Binding read_binding(yyjson_val *value, const Context &context) {
     std::optional<Binding> binding = binding_from_text(read_string(value, context));
     if (!binding.has_value()) {
         throw not_a_word(context);
@@ -19,9 +19,9 @@ static Binding read_binding(yyjson_val *value, const std::string &context) {
 // The binding of an assertion consumer service: one word, so the read has no list to
 // compare with.
 static AssertionConsumerBinding read_assertion_consumer_binding(yyjson_val *value,
-                                                                const std::string &context) {
+                                                                const Context &context) {
     if (read_string(value, context) != "post") {
-        throw FormProblem{context + "the binding is not post"};
+        throw problem_at(context, "the binding is not post");
     }
     return AssertionConsumerBinding::POST;
 }
@@ -36,7 +36,7 @@ static std::string_view assertion_consumer_binding_text(AssertionConsumerBinding
 // ---- The assertion consumer services ----
 
 static AssertionConsumerService read_assertion_consumer_service(yyjson_val *value,
-                                                                const std::string &context) {
+                                                                const Context &context) {
     AssertionConsumerService service;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "index") {
@@ -56,8 +56,8 @@ static AssertionConsumerService read_assertion_consumer_service(yyjson_val *valu
     return service;
 }
 
-static AssertionConsumerServiceList
-read_assertion_consumer_service_list(yyjson_val *value, const std::string &context) {
+static AssertionConsumerServiceList read_assertion_consumer_service_list(yyjson_val *value,
+                                                                         const Context &context) {
     AssertionConsumerServiceList list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -70,7 +70,7 @@ read_assertion_consumer_service_list(yyjson_val *value, const std::string &conte
 }
 
 AssertionConsumerServices read_assertion_consumer_services(yyjson_val *value,
-                                                           const std::string &context) {
+                                                           const Context &context) {
     AssertionConsumerServices services;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "default_index") {
@@ -104,7 +104,7 @@ yyjson_mut_val *assertion_consumer_services_value(yyjson_mut_doc *doc,
 
 // ---- The attribute consuming services ----
 
-static RequestedAttribute read_requested_attribute(yyjson_val *value, const std::string &context) {
+static RequestedAttribute read_requested_attribute(yyjson_val *value, const Context &context) {
     RequestedAttribute attribute;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "name") {
@@ -126,8 +126,7 @@ static RequestedAttribute read_requested_attribute(yyjson_val *value, const std:
     return attribute;
 }
 
-static RequestedAttributes read_requested_attributes(yyjson_val *value,
-                                                     const std::string &context) {
+static RequestedAttributes read_requested_attributes(yyjson_val *value, const Context &context) {
     RequestedAttributes attributes;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -160,7 +159,7 @@ static yyjson_mut_val *requested_attributes_value(yyjson_mut_doc *doc,
 }
 
 static AttributeConsumingService read_attribute_consuming_service(yyjson_val *value,
-                                                                  const std::string &context) {
+                                                                  const Context &context) {
     AttributeConsumingService service;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "index") {
@@ -182,8 +181,8 @@ static AttributeConsumingService read_attribute_consuming_service(yyjson_val *va
     return service;
 }
 
-static AttributeConsumingServiceList
-read_attribute_consuming_service_list(yyjson_val *value, const std::string &context) {
+static AttributeConsumingServiceList read_attribute_consuming_service_list(yyjson_val *value,
+                                                                           const Context &context) {
     AttributeConsumingServiceList list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -196,7 +195,7 @@ read_attribute_consuming_service_list(yyjson_val *value, const std::string &cont
 }
 
 AttributeConsumingServices read_attribute_consuming_services(yyjson_val *value,
-                                                             const std::string &context) {
+                                                             const Context &context) {
     AttributeConsumingServices services;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "default_index") {
@@ -235,7 +234,7 @@ yyjson_mut_val *attribute_consuming_services_value(yyjson_mut_doc *doc,
 
 // ---- The discovery responses ----
 
-static DiscoveryResponse read_discovery_response(yyjson_val *value, const std::string &context) {
+static DiscoveryResponse read_discovery_response(yyjson_val *value, const Context &context) {
     DiscoveryResponse response;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "index") {
@@ -252,7 +251,7 @@ static DiscoveryResponse read_discovery_response(yyjson_val *value, const std::s
 }
 
 static DiscoveryResponseList read_discovery_response_list(yyjson_val *value,
-                                                          const std::string &context) {
+                                                          const Context &context) {
     DiscoveryResponseList list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -263,7 +262,7 @@ static DiscoveryResponseList read_discovery_response_list(yyjson_val *value,
     return list;
 }
 
-DiscoveryResponses read_discovery_responses(yyjson_val *value, const std::string &context) {
+DiscoveryResponses read_discovery_responses(yyjson_val *value, const Context &context) {
     DiscoveryResponses responses;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "default_index") {
@@ -296,8 +295,7 @@ yyjson_mut_val *discovery_responses_value(yyjson_mut_doc *doc,
 
 // ---- The single sign-on services and the single logout services ----
 
-static SingleSignOnService read_single_sign_on_service(yyjson_val *value,
-                                                       const std::string &context) {
+static SingleSignOnService read_single_sign_on_service(yyjson_val *value, const Context &context) {
     SingleSignOnService service;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "binding") {
@@ -313,7 +311,7 @@ static SingleSignOnService read_single_sign_on_service(yyjson_val *value,
     return service;
 }
 
-SingleSignOnServices read_single_sign_on_services(yyjson_val *value, const std::string &context) {
+SingleSignOnServices read_single_sign_on_services(yyjson_val *value, const Context &context) {
     SingleSignOnServices services;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -336,8 +334,7 @@ yyjson_mut_val *single_sign_on_services_value(yyjson_mut_doc *doc,
     return list;
 }
 
-static SingleLogoutService read_single_logout_service(yyjson_val *value,
-                                                      const std::string &context) {
+static SingleLogoutService read_single_logout_service(yyjson_val *value, const Context &context) {
     SingleLogoutService service;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "binding") {
@@ -355,7 +352,7 @@ static SingleLogoutService read_single_logout_service(yyjson_val *value,
     return service;
 }
 
-SingleLogoutServices read_single_logout_services(yyjson_val *value, const std::string &context) {
+SingleLogoutServices read_single_logout_services(yyjson_val *value, const Context &context) {
     SingleLogoutServices services;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -383,7 +380,7 @@ yyjson_mut_val *single_logout_services_value(yyjson_mut_doc *doc,
 
 // ---- The name ID formats ----
 
-NameIdFormats read_name_id_formats(yyjson_val *value, const std::string &context) {
+NameIdFormats read_name_id_formats(yyjson_val *value, const Context &context) {
     NameIdFormats formats;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {

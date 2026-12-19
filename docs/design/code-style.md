@@ -602,7 +602,7 @@ yyjson. The other files give and get plain structs and JSON text.
 | `json/results.hpp`, `json/encode_shapes.cpp`, `json/encode_messages.cpp`, `json/encode_info.cpp` | A result struct to the JSON of a response: one function for each shape, which makes its JSON value | Yes |
 | `json/encode_metadata.cpp` | The result of `metadata.describe`: the projection of the descriptor, written by the write functions of the descriptor | Yes |
 | `json/encode_entity.cpp` | The JSON file of a published entity, written by the write functions of the descriptor | Yes |
-| `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol, and the JSON pointer of a problem | Yes |
+| `json/descriptor.cpp` | The strict JSON of a descriptor, and its structs to JSON text: the codes of the document, the version and the protocol | Yes |
 | `json/descriptor_parts.hpp`, `json/descriptor_values.cpp`, `json/descriptor_texts.cpp`, `json/descriptor_endpoints.cpp`, `json/descriptor_keys.cpp`, `json/descriptor_ui.cpp`, `json/descriptor_extensions.cpp`, `json/descriptor_sp.cpp`, `json/descriptor_idp.cpp` | The read function and the write function of each struct of `descriptor_model.hpp`: one header that declares all of them, one file for the values that each group uses, one file for each group of the model, and one file for the members of each role | Yes |
 | `json/descriptor_checks.cpp` | The rules of `descriptor.schema.json` that the type of one value cannot state: two equal items, `conforms_to`, one key that can sign, an object with no member, the rules with `not` and the names of the extension attributes. The rules on the bytes of a text (descriptor-ID-01, descriptor-TEXT-01, descriptor-TEXT-02) | No |
 | `json/settings_file.cpp` | The settings file as JSON values, with the fields of the table of the settings | Yes |
@@ -719,10 +719,10 @@ executable and the schema for each example.
   text: a member that the object cannot have, or a member whose value does not have its
   form. A necessary member that is not there comes after these, in the order of the schema.
   A list is examined item by item, and its number of items after that.
-- **The context.** Each read function takes `context`, the text in front of the message of a
-  problem. It names each member from the root object to the value. `json/descriptor.cpp`
-  makes the JSON pointer of a problem from these names, so the texts of the messages are
-  fixed.
+- **The context.** Each read function takes `context`, the place of the value: the text in
+  front of the message of a problem, which names each member from the root object to the
+  value, and the JSON pointer. `member_context` and `item_context` add a level to both. A
+  pointer is never read from a message, because a message can have text of the document.
 - **A union.** A union is a JSON object with a tag member. `read_union_tag` gives the word
   of the tag, and the read function of the union selects the read of the form by that word.
   The write function writes the tag and the members of the form.

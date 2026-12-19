@@ -11,13 +11,13 @@ namespace json {
 
 // ---- The certificate of a key ----
 
-static CertificateFile read_certificate_file(yyjson_val *value, const std::string &context) {
+static CertificateFile read_certificate_file(yyjson_val *value, const Context &context) {
     CertificateFile file;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "source") {
             // The tag: read_certificate read it.
         } else if (name == "path") {
-            std::string inner = member_context(context, name);
+            const Context inner = member_context(context, name);
             std::string text = read_string_of(member, 1, 4096, inner);
             if (!is_text(text)) {
                 throw wrong_form(inner, text, "a path with no white space at its ends");
@@ -31,13 +31,13 @@ static CertificateFile read_certificate_file(yyjson_val *value, const std::strin
     return file;
 }
 
-static CertificateInline read_certificate_inline(yyjson_val *value, const std::string &context) {
+static CertificateInline read_certificate_inline(yyjson_val *value, const Context &context) {
     CertificateInline certificate;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "source") {
             // The tag: read_certificate read it.
         } else if (name == "der_base64") {
-            std::string inner = member_context(context, name);
+            const Context inner = member_context(context, name);
             std::string text = read_string_of(member, 1, 16384, inner);
             if (!is_der_base64(text)) {
                 throw wrong_form(inner, text, "base64 text with no white space");
@@ -51,7 +51,7 @@ static CertificateInline read_certificate_inline(yyjson_val *value, const std::s
     return certificate;
 }
 
-static DescriptorCertificate read_certificate(yyjson_val *value, const std::string &context) {
+static DescriptorCertificate read_certificate(yyjson_val *value, const Context &context) {
     std::string source = read_union_tag(value, "source", context);
     if (source == "file") {
         return read_certificate_file(value, form_context(context, "source", source));
@@ -82,11 +82,11 @@ static yyjson_mut_val *certificate_value(yyjson_mut_doc *doc,
 // ---- The algorithms of a key that encrypts ----
 
 static ContentEncryptionMethods read_content_encryption_methods(yyjson_val *value,
-                                                                const std::string &context) {
+                                                                const Context &context) {
     ContentEncryptionMethods methods;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::optional<EncryptionMethod> method =
             encryption_method_from_word(read_string(items[index], inner));
         if (!method.has_value()) {
@@ -99,12 +99,11 @@ static ContentEncryptionMethods read_content_encryption_methods(yyjson_val *valu
     return methods;
 }
 
-static KeyTransportMethods read_key_transport_methods(yyjson_val *value,
-                                                      const std::string &context) {
+static KeyTransportMethods read_key_transport_methods(yyjson_val *value, const Context &context) {
     KeyTransportMethods methods;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::optional<KeyTransportAlgorithm> method =
             key_transport_from_text(read_string(items[index], inner));
         if (!method.has_value()) {
@@ -139,7 +138,7 @@ static void put_encryption_methods(yyjson_mut_doc *doc, yyjson_mut_val *object,
 
 // ---- The keys ----
 
-static SigningKey read_signing_key(yyjson_val *value, const std::string &context) {
+static SigningKey read_signing_key(yyjson_val *value, const Context &context) {
     SigningKey key;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "use") {
@@ -154,7 +153,7 @@ static SigningKey read_signing_key(yyjson_val *value, const std::string &context
     return key;
 }
 
-static EncryptionKey read_encryption_key(yyjson_val *value, const std::string &context) {
+static EncryptionKey read_encryption_key(yyjson_val *value, const Context &context) {
     EncryptionKey key;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "use") {
@@ -175,7 +174,7 @@ static EncryptionKey read_encryption_key(yyjson_val *value, const std::string &c
     return key;
 }
 
-static DescriptorKey read_key(yyjson_val *value, const std::string &context) {
+static DescriptorKey read_key(yyjson_val *value, const Context &context) {
     std::string use = read_union_tag(value, "use", context);
     if (use == "signing") {
         return read_signing_key(value, form_context(context, "use", use));
@@ -195,7 +194,7 @@ static DescriptorKey read_key(yyjson_val *value, const std::string &context) {
     throw unknown_form(context, "use", use, "signing, encryption, signing_and_encryption");
 }
 
-DescriptorKeys read_keys(yyjson_val *value, const std::string &context) {
+DescriptorKeys read_keys(yyjson_val *value, const Context &context) {
     DescriptorKeys keys;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -244,11 +243,11 @@ yyjson_mut_val *keys_value(yyjson_mut_doc *doc, const DescriptorKeys &keys) {
 
 // ---- The algorithms of the entity ----
 
-static DigestMethods read_digest_methods(yyjson_val *value, const std::string &context) {
+static DigestMethods read_digest_methods(yyjson_val *value, const Context &context) {
     DigestMethods methods;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::optional<DigestMethod> method =
             digest_method_from_word(read_string(items[index], inner));
         if (!method.has_value()) {
@@ -261,7 +260,7 @@ static DigestMethods read_digest_methods(yyjson_val *value, const std::string &c
     return methods;
 }
 
-static SignatureMethod read_signature_method(yyjson_val *value, const std::string &context) {
+static SignatureMethod read_signature_method(yyjson_val *value, const Context &context) {
     std::optional<SignatureMethod> method = signature_method_from_word(read_string(value, context));
     if (!method.has_value()) {
         throw not_a_word(context);
@@ -269,11 +268,11 @@ static SignatureMethod read_signature_method(yyjson_val *value, const std::strin
     return method.value();
 }
 
-static KeyBits read_key_bits(yyjson_val *value, const std::string &context) {
+static KeyBits read_key_bits(yyjson_val *value, const Context &context) {
     return KeyBits{.number = read_number(value, 256, 16384, context)};
 }
 
-static SigningMethodSupport read_signing_method(yyjson_val *value, const std::string &context) {
+static SigningMethodSupport read_signing_method(yyjson_val *value, const Context &context) {
     SigningMethodSupport support;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "method") {
@@ -290,7 +289,7 @@ static SigningMethodSupport read_signing_method(yyjson_val *value, const std::st
     return support;
 }
 
-static SigningMethods read_signing_methods(yyjson_val *value, const std::string &context) {
+static SigningMethods read_signing_methods(yyjson_val *value, const Context &context) {
     SigningMethods methods;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -301,7 +300,7 @@ static SigningMethods read_signing_methods(yyjson_val *value, const std::string 
     return methods;
 }
 
-AlgorithmSupport read_algorithm_support(yyjson_val *value, const std::string &context) {
+AlgorithmSupport read_algorithm_support(yyjson_val *value, const Context &context) {
     AlgorithmSupport support;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "digest_methods") {
@@ -343,13 +342,13 @@ yyjson_mut_val *algorithm_support_value(yyjson_mut_doc *doc, const AlgorithmSupp
 
 // ---- The scopes ----
 
-static LiteralScope read_literal_scope(yyjson_val *value, const std::string &context) {
+static LiteralScope read_literal_scope(yyjson_val *value, const Context &context) {
     LiteralScope scope;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "match") {
             // The tag: read_scope read it.
         } else if (name == "value") {
-            std::string inner = member_context(context, name);
+            const Context inner = member_context(context, name);
             std::string text = read_string_of(member, 1, 255, inner);
             if (!is_token(text)) {
                 throw wrong_form(inner, text, "a text with no white space");
@@ -363,13 +362,13 @@ static LiteralScope read_literal_scope(yyjson_val *value, const std::string &con
     return scope;
 }
 
-static RegexpScope read_regexp_scope(yyjson_val *value, const std::string &context) {
+static RegexpScope read_regexp_scope(yyjson_val *value, const Context &context) {
     RegexpScope scope;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "match") {
             // The tag: read_scope read it.
         } else if (name == "pattern") {
-            std::string inner = member_context(context, name);
+            const Context inner = member_context(context, name);
             std::string text = read_string_of(member, 1, 1024, inner);
             if (!is_token(text)) {
                 throw wrong_form(inner, text, "a text with no white space");
@@ -383,7 +382,7 @@ static RegexpScope read_regexp_scope(yyjson_val *value, const std::string &conte
     return scope;
 }
 
-static Scope read_scope(yyjson_val *value, const std::string &context) {
+static Scope read_scope(yyjson_val *value, const Context &context) {
     std::string match = read_union_tag(value, "match", context);
     if (match == "literal") {
         return read_literal_scope(value, form_context(context, "match", match));
@@ -394,7 +393,7 @@ static Scope read_scope(yyjson_val *value, const std::string &context) {
     throw unknown_form(context, "match", match, "literal, regexp");
 }
 
-Scopes read_scopes(yyjson_val *value, const std::string &context) {
+Scopes read_scopes(yyjson_val *value, const Context &context) {
     Scopes scopes;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {

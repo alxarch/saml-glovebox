@@ -7,19 +7,19 @@ namespace json {
 // The member `role` of a root object that is not that of a service provider: the word
 // "idp". descriptor.cpp reads each root object whose role is not "sp" as an identity
 // provider, so this read refuses each other value of `role`.
-static void expect_idp_role(yyjson_val *value, const std::string &context) {
+static void expect_idp_role(yyjson_val *value, const Context &context) {
     std::string role = read_string(value, context);
     if (role != "idp") {
         std::string message = "Literal does not support string '" + role +
                               "'. The following strings are supported: 'idp'.";
         // The message stops in front of the first NUL character of the role.
-        throw FormProblem{context + message.substr(0, message.find('\0'))};
+        throw problem_at(context, message.substr(0, message.find('\0')));
     }
 }
 
 IdpDescriptor read_idp_descriptor(yyjson_val *root) {
     // The root object has no context: the message of a problem starts with its member.
-    const std::string context;
+    const Context context;
     IdpDescriptor idp;
     for (const auto &[name, member] : expect_object(root, context)) {
         if (name == "document" || name == "version" || name == "protocol") {

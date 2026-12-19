@@ -7,6 +7,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "descriptor_checks.hpp"
+
 #include "../descriptor_forms.hpp"
 #include "../text.hpp"
 
@@ -14,48 +16,62 @@ namespace json {
 
 // ---- The JSON types ----
 
-Members expect_object(yyjson_val *value, const std::string &context) {
+FormProblem problem_at(const Context &context, std::string_view message) {
+    return FormProblem{.message = context.text + std::string(message), .pointer = context.pointer};
+}
+
+Members expect_object(yyjson_val *value, const Context &context) {
     if (!yyjson_is_obj(value)) {
-        throw FormProblem{context + "Could not cast to object!"};
+        throw problem_at(context, "Could not cast to object!");
     }
     return members_of(value);
 }
 
-std::string member_context(const std::string &context, std::string_view name) {
-    return context + "Failed to parse field '" + std::string(name) + "': ";
+Context member_context(const Context &context, std::string_view name) {
+    return Context{.text = context.text + "Failed to parse field '" + std::string(name) + "': ",
+                   .pointer = member_pointer(context.pointer, name)};
 }
 
-std::string item_context(const std::string &context, size_t index) {
-    return context + "Array item " + std::to_string(index) + ": ";
+Context item_context(const Context &context, size_t index) {
+    return Context{.text = context.text + "Array item " + std::to_string(index) + ": ",
+                   .pointer = item_pointer(context.pointer, index)};
 }
 
-FormProblem unused_member(const std::string &context, std::string_view name) {
-    return FormProblem{context + "Value named '" + std::string(name) + "' not used."};
+// The problem `message` of the member `name` of the object at `context`. The message names
+// the member itself, so it does not have the text of member_context.
+static FormProblem member_problem(const Context &context, std::string_view name,
+                                  const std::string &message) {
+    return FormProblem{.message = context.text + message,
+                       .pointer = member_pointer(context.pointer, name)};
 }
 
-void expect_member(yyjson_val *object, const char *name, const std::string &context) {
+FormProblem unused_member(const Context &context, std::string_view name) {
+    return member_problem(context, name, "Value named '" + std::string(name) + "' not used.");
+}
+
+void expect_member(yyjson_val *object, const char *name, const Context &context) {
     if (member_of(object, name) == nullptr) {
-        throw FormProblem{context + "Field named '" + name + "' not found."};
+        throw member_problem(context, name, "Field named '" + std::string(name) + "' not found.");
     }
 }
 
-std::vector<yyjson_val *> expect_array(yyjson_val *value, const std::string &context) {
+std::vector<yyjson_val *> expect_array(yyjson_val *value, const Context &context) {
     if (!yyjson_is_arr(value)) {
-        throw FormProblem{context + "Could not cast to array!"};
+        throw problem_at(context, "Could not cast to array!");
     }
     return items_of(value);
 }
 
-void expect_item_count(size_t count, size_t minimum, size_t maximum, const std::string &context) {
+void expect_item_count(size_t count, size_t minimum, size_t maximum, const Context &context) {
     if (count < minimum || count > maximum) {
-        throw FormProblem{context + "the number of items is not permitted"};
+        throw problem_at(context, "the number of items is not permitted");
     }
 }
 
-std::string read_string(yyjson_val *value, const std::string &context) {
+std::string read_string(yyjson_val *value, const Context &context) {
     std::optional<std::string> text = text_of(value);
     if (!text.has_value()) {
-        throw FormProblem{context + "Could not cast to string."};
+        throw problem_at(context, "Could not cast to string.");
     }
     return text.value();
 }
@@ -76,75 +92,76 @@ static std::string short_prefix(std::string_view text) {
 }
 
 std::string read_string_of(yyjson_val *value, size_t minimum, size_t maximum,
-                           const std::string &context) {
+                           const Context &context) {
     std::string text = read_string(value, context);
     size_t count = text_characters(text);
     if (count < minimum || count > maximum) {
-        throw FormProblem{context + "the length of the text '" + short_prefix(text) +
-                          "' is not permitted"};
+        throw problem_at(context,
+                         "the length of the text '" + short_prefix(text) + "' is not permitted");
     }
     return text;
 }
 
-bool read_bool(yyjson_val *value, const std::string &context) {
+bool read_bool(yyjson_val *value, const Context &context) {
     if (!yyjson_is_bool(value)) {
-        throw FormProblem{context + "Could not cast to boolean."};
+        throw problem_at(context, "Could not cast to boolean.");
     }
     return yyjson_get_bool(value);
 }
 
-int64_t read_number(yyjson_val *value, int64_t minimum, int64_t maximum,
-                    const std::string &context) {
+int64_t read_number(yyjson_val *value, int64_t minimum, int64_t maximum, const Context &context) {
     if (!yyjson_is_int(value)) {
-        throw FormProblem{context + "Could not cast to int."};
+        throw problem_at(context, "Could not cast to int.");
     }
     // yyjson gives a whole number above INT64_MAX as a negative number here: it is out of
     // each range of the descriptor, and the message has the negative number.
     int64_t number = yyjson_get_sint(value);
     if (number < minimum || number > maximum) {
-        throw FormProblem{context + "the number " + std::to_string(number) + " is out of range"};
+        throw problem_at(context, "the number " + std::to_string(number) + " is out of range");
     }
     return number;
 }
 
-FormProblem wrong_form(const std::string &context, std::string_view text, std::string_view form) {
-    return FormProblem{context + "the text '" + short_prefix(text) +
-                       "' does not have the form of " + std::string(form)};
+FormProblem wrong_form(const Context &context, std::string_view text, std::string_view form) {
+    return problem_at(context, "the text '" + short_prefix(text) + "' does not have the form of " +
+                                   std::string(form));
 }
 
-FormProblem not_a_word(const std::string &context) {
-    return FormProblem{context + "the text is not a word of the list"};
+FormProblem not_a_word(const Context &context) {
+    return problem_at(context, "the text is not a word of the list");
 }
 
 // ---- The unions ----
 
-std::string read_union_tag(yyjson_val *value, const char *tag, const std::string &context) {
+std::string read_union_tag(yyjson_val *value, const char *tag, const Context &context) {
     if (!yyjson_is_obj(value)) {
-        throw FormProblem{context + "Could not cast to object!"};
+        throw problem_at(context, "Could not cast to object!");
     }
     std::optional<std::string> word = text_of(member_of(value, tag));
     if (!word.has_value()) {
-        throw FormProblem{context + "Could not parse tagged union: Could not find field '" + tag +
-                          "' or type of field was not a string."};
+        throw member_problem(context, tag,
+                             "Could not parse tagged union: Could not find field '" +
+                                 std::string(tag) + "' or type of field was not a string.");
     }
     return word.value();
 }
 
-std::string form_context(const std::string &context, std::string_view tag, std::string_view word) {
-    return context + "Could not parse tagged union with discriminator " + std::string(tag) + " '" +
-           std::string(word) + "': ";
+Context form_context(const Context &context, std::string_view tag, std::string_view word) {
+    return Context{.text = context.text + "Could not parse tagged union with discriminator " +
+                           std::string(tag) + " '" + std::string(word) + "': ",
+                   .pointer = context.pointer};
 }
 
-FormProblem unknown_form(const std::string &context, std::string_view tag, std::string_view word,
+FormProblem unknown_form(const Context &context, std::string_view tag, std::string_view word,
                          std::string_view words) {
-    return FormProblem{context + "Could not parse tagged union, could not match " +
-                       std::string(tag) + " '" + std::string(word) +
-                       "'. The following tags are allowed: " + std::string(words)};
+    return problem_at(context, "Could not parse tagged union, could not match " + std::string(tag) +
+                                   " '" + std::string(word) +
+                                   "'. The following tags are allowed: " + std::string(words));
 }
 
 // ---- The values with a form ----
 
-EntityId read_entity_id(yyjson_val *value, const std::string &context) {
+EntityId read_entity_id(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 1024, context);
     if (!is_uri(text)) {
         throw wrong_form(context, text, "an absolute URI");
@@ -152,7 +169,7 @@ EntityId read_entity_id(yyjson_val *value, const std::string &context) {
     return EntityId{.text = text};
 }
 
-Uri read_uri(yyjson_val *value, const std::string &context) {
+Uri read_uri(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 2048, context);
     if (!is_uri(text)) {
         throw wrong_form(context, text, "an absolute URI");
@@ -160,7 +177,7 @@ Uri read_uri(yyjson_val *value, const std::string &context) {
     return Uri{.text = text};
 }
 
-HttpUrl read_http_url(yyjson_val *value, const std::string &context) {
+HttpUrl read_http_url(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 2048, context);
     if (!is_http_url(text)) {
         throw wrong_form(context, text, "an http or https URL");
@@ -168,7 +185,7 @@ HttpUrl read_http_url(yyjson_val *value, const std::string &context) {
     return HttpUrl{.text = text};
 }
 
-Lang read_lang(yyjson_val *value, const std::string &context) {
+Lang read_lang(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 64, context);
     if (!is_lang(text)) {
         throw wrong_form(context, text, "a language tag");
@@ -176,7 +193,7 @@ Lang read_lang(yyjson_val *value, const std::string &context) {
     return Lang{.text = text};
 }
 
-Text read_text(yyjson_val *value, const std::string &context) {
+Text read_text(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 2048, context);
     if (!is_text(text)) {
         throw wrong_form(context, text, "a text with no white space at its ends");
@@ -184,15 +201,15 @@ Text read_text(yyjson_val *value, const std::string &context) {
     return Text{.text = text};
 }
 
-EndpointIndex read_endpoint_index(yyjson_val *value, const std::string &context) {
+EndpointIndex read_endpoint_index(yyjson_val *value, const Context &context) {
     return EndpointIndex{.number = read_number(value, 0, 65535, context)};
 }
 
-std::vector<profiles::Profile> read_conforms_to(yyjson_val *value, const std::string &context) {
+std::vector<profiles::Profile> read_conforms_to(yyjson_val *value, const Context &context) {
     std::vector<profiles::Profile> list;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::optional<profiles::Profile> profile =
             profiles::from_text(read_string(items[index], inner));
         if (!profile.has_value()) {

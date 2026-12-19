@@ -297,6 +297,66 @@ TEST_CASE("descriptor JSON and XML") {
                  std::string("/keys/0"));
     }
 
+    SUBCASE("descriptor JSON error pointer does not come from the text of the document") {
+        struct PointerCase {
+            const char *name;
+            const char *json;
+            std::vector<PatchOperation> patch;
+            const char *pointer;
+        };
+        const PatchAction add = PatchAction::ADD;
+        const PatchAction replace = PatchAction::REPLACE;
+        const std::string attributes = "/role_extensions/1/attributes";
+        const std::vector<PointerCase> cases = {
+            {"a value that names a field",
+             valid_sp_web_sso_json,
+             {{replace, "/entity_id", "field 'keys': x"}},
+             "/entity_id"},
+            {"a value that names an unused member",
+             valid_sp_web_sso_json,
+             {{replace, "/entity_id", "Value named 'keys' not"}},
+             "/entity_id"},
+            {"a value that names an item",
+             valid_sp_web_sso_json,
+             {{replace, "/entity_id", "Array item 7: x"}},
+             "/entity_id"},
+            {"a role that names a field",
+             valid_idp_web_sso_json,
+             {{replace, "/role", "field 'keys': Array item 0: "}},
+             "/role"},
+            {"a union word that names a field",
+             valid_sp_web_sso_json,
+             {{replace, "/keys/0/use", "field 'certificate': "}},
+             "/keys/0"},
+            {"a union tag that is not a text",
+             valid_sp_web_sso_json,
+             {{replace, "/keys/0/use", 7}},
+             "/keys/0/use"},
+            {"an unknown member that names a field",
+             valid_sp_web_sso_json,
+             {{add, "/field 'keys", "x"}},
+             "/field 'keys"},
+            {"an unknown member with a quote, a slash and a tilde",
+             valid_sp_web_sso_json,
+             {{add, "/keys/0/a'b~1c~0d", "x"}},
+             "/keys/0/a'b~1c~0d"},
+            {"an attribute name that names a field",
+             roundtrip_sp_all_members_json,
+             {{add, attributes + "/field 'content'", 7}},
+             "/role_extensions/1/attributes/field 'content'"},
+            {"two attributes with a problem",
+             roundtrip_sp_all_members_json,
+             {{add, attributes + "/one", 7}, {add, attributes + "/two", 7}},
+             "/role_extensions/1/attributes"},
+        };
+        for (const PointerCase &row : cases) {
+            SUBCASE(row.name) {
+                CHECK_EQ(decode_pointer(apply_test_patch(row.json, row.patch)),
+                         std::string(row.pointer));
+            }
+        }
+    }
+
     SUBCASE("descriptor JSON refuses an extension value with a writer prefix") {
         std::vector<std::string> prefixes;
         for (const WriterNamespace &item : descriptor_root_namespaces()) {

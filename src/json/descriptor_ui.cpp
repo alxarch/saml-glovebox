@@ -10,11 +10,11 @@ namespace json {
 
 // ---- The logos ----
 
-static Pixels read_pixels(yyjson_val *value, const std::string &context) {
+static Pixels read_pixels(yyjson_val *value, const Context &context) {
     return Pixels{.number = read_number(value, 1, 100000, context)};
 }
 
-static LogoUrl read_logo_url(yyjson_val *value, const std::string &context) {
+static LogoUrl read_logo_url(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 65536, context);
     if (!is_logo_url(text)) {
         throw wrong_form(context, text, "an http or https URL, or a data URL of an image");
@@ -22,7 +22,7 @@ static LogoUrl read_logo_url(yyjson_val *value, const std::string &context) {
     return LogoUrl{.text = text};
 }
 
-static Logo read_logo(yyjson_val *value, const std::string &context) {
+static Logo read_logo(yyjson_val *value, const Context &context) {
     Logo logo;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "url") {
@@ -43,7 +43,7 @@ static Logo read_logo(yyjson_val *value, const std::string &context) {
     return logo;
 }
 
-static Logos read_logos(yyjson_val *value, const std::string &context) {
+static Logos read_logos(yyjson_val *value, const Context &context) {
     Logos logos;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -69,11 +69,11 @@ static yyjson_mut_val *logos_value(yyjson_mut_doc *doc, const Logos &logos) {
 
 // ---- The keywords ----
 
-static KeywordTexts read_keyword_texts(yyjson_val *value, const std::string &context) {
+static KeywordTexts read_keyword_texts(yyjson_val *value, const Context &context) {
     KeywordTexts words;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::string text = read_string_of(items[index], 1, 256, inner);
         if (!is_keyword(text)) {
             throw wrong_form(inner, text, "a keyword");
@@ -85,7 +85,7 @@ static KeywordTexts read_keyword_texts(yyjson_val *value, const std::string &con
     return words;
 }
 
-static Keywords read_keywords(yyjson_val *value, const std::string &context) {
+static Keywords read_keywords(yyjson_val *value, const Context &context) {
     Keywords keywords;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "lang") {
@@ -101,7 +101,7 @@ static Keywords read_keywords(yyjson_val *value, const std::string &context) {
     return keywords;
 }
 
-static KeywordLists read_keyword_lists(yyjson_val *value, const std::string &context) {
+static KeywordLists read_keyword_lists(yyjson_val *value, const Context &context) {
     KeywordLists lists;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
@@ -128,7 +128,7 @@ static yyjson_mut_val *keyword_lists_value(yyjson_mut_doc *doc, const KeywordLis
 
 // ---- mdui:UIInfo ----
 
-UiInfo read_ui_info(yyjson_val *value, const std::string &context) {
+UiInfo read_ui_info(yyjson_val *value, const Context &context) {
     UiInfo ui_info;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "display_names") {
@@ -180,11 +180,11 @@ yyjson_mut_val *ui_info_value(yyjson_mut_doc *doc, const UiInfo &ui_info) {
 
 // ---- mdui:DiscoHints ----
 
-static IpHints read_ip_hints(yyjson_val *value, const std::string &context) {
+static IpHints read_ip_hints(yyjson_val *value, const Context &context) {
     IpHints hints;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::string text = read_string_of(items[index], 1, 64, inner);
         if (!is_token(text)) {
             throw wrong_form(inner, text, "a text with no white space");
@@ -195,11 +195,11 @@ static IpHints read_ip_hints(yyjson_val *value, const std::string &context) {
     return hints;
 }
 
-static DomainHints read_domain_hints(yyjson_val *value, const std::string &context) {
+static DomainHints read_domain_hints(yyjson_val *value, const Context &context) {
     DomainHints hints;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::string text = read_string_of(items[index], 1, 255, inner);
         if (!is_token(text)) {
             throw wrong_form(inner, text, "a text with no white space");
@@ -210,11 +210,11 @@ static DomainHints read_domain_hints(yyjson_val *value, const std::string &conte
     return hints;
 }
 
-static GeolocationHints read_geolocation_hints(yyjson_val *value, const std::string &context) {
+static GeolocationHints read_geolocation_hints(yyjson_val *value, const Context &context) {
     GeolocationHints hints;
     const std::vector<yyjson_val *> items = expect_array(value, context);
     for (size_t index = 0; index < items.size(); index++) {
-        const std::string inner = item_context(context, index);
+        const Context inner = item_context(context, index);
         std::string text = read_string_of(items[index], 1, 255, inner);
         if (!is_uri(text)) {
             throw wrong_form(inner, text, "an absolute URI");
@@ -226,7 +226,7 @@ static GeolocationHints read_geolocation_hints(yyjson_val *value, const std::str
     return hints;
 }
 
-DiscoHints read_disco_hints(yyjson_val *value, const std::string &context) {
+DiscoHints read_disco_hints(yyjson_val *value, const Context &context) {
     DiscoHints hints;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "ip_hints") {
@@ -271,7 +271,7 @@ yyjson_mut_val *disco_hints_value(yyjson_mut_doc *doc, const DiscoHints &hints) 
 // ---- eIDAS ----
 
 // eidas:NodeCountry: two capital letters.
-static NodeCountry read_node_country(yyjson_val *value, const std::string &context) {
+static NodeCountry read_node_country(yyjson_val *value, const Context &context) {
     std::string text = read_string_of(value, 1, 2, context);
     if (!is_node_country(text)) {
         throw wrong_form(context, text, "an ISO 3166-1 alpha-2 code");
@@ -279,7 +279,7 @@ static NodeCountry read_node_country(yyjson_val *value, const std::string &conte
     return NodeCountry{.text = text};
 }
 
-static SpType read_sp_type(yyjson_val *value, const std::string &context) {
+static SpType read_sp_type(yyjson_val *value, const Context &context) {
     std::optional<SpType> type = sp_type_from_text(read_string(value, context));
     if (!type.has_value()) {
         throw not_a_word(context);
@@ -287,7 +287,7 @@ static SpType read_sp_type(yyjson_val *value, const std::string &context) {
     return type.value();
 }
 
-SpEidas read_sp_eidas(yyjson_val *value, const std::string &context) {
+SpEidas read_sp_eidas(yyjson_val *value, const Context &context) {
     SpEidas eidas;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "node_country") {
@@ -312,7 +312,7 @@ yyjson_mut_val *sp_eidas_value(yyjson_mut_doc *doc, const SpEidas &eidas) {
     return object;
 }
 
-IdpEidas read_idp_eidas(yyjson_val *value, const std::string &context) {
+IdpEidas read_idp_eidas(yyjson_val *value, const Context &context) {
     IdpEidas eidas;
     for (const auto &[name, member] : expect_object(value, context)) {
         if (name == "node_country") {
