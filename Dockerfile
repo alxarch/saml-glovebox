@@ -333,7 +333,7 @@ WORKDIR /project
 # outside the image. The Makefile compiles src/embedded.cpp (#embed) with no ccache.
 FROM libraries AS build
 ARG VERSION=0.0.0
-COPY Makefile openrpc.json descriptor.schema.json settings.schema.json feed-methods.schema.json publish-methods.schema.json /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json entity.schema.json feed-methods.schema.json publish-methods.schema.json /project/
 COPY src /project/src
 COPY sql /project/sql
 COPY tools/check-symbols.sh /project/tools/check-symbols.sh
@@ -374,7 +374,7 @@ COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
 COPY --from=doctest /src/doctest/include /src/doctest/include
 WORKDIR /project
-COPY Makefile openrpc.json descriptor.schema.json settings.schema.json feed-methods.schema.json publish-methods.schema.json .clang-format .clang-tidy .clang-tidy-fast /project/
+COPY Makefile openrpc.json descriptor.schema.json settings.schema.json entity.schema.json feed-methods.schema.json publish-methods.schema.json .clang-format .clang-tidy .clang-tidy-fast /project/
 COPY tools/lint-file.sh /project/tools/
 COPY src /project/src
 COPY sql /project/sql

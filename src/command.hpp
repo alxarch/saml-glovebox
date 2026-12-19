@@ -43,6 +43,7 @@ enum class SchemaName : uint8_t {
     OPENRPC,
     SETTINGS,
     DESCRIPTOR,
+    ENTITY,
     FEED_METHODS,
     PUBLISH_METHODS,
 };

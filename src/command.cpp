@@ -12,8 +12,8 @@
 
 const std::vector<SchemaName> &schema_names() {
     static const std::vector<SchemaName> names = {
-        SchemaName::OPENRPC,      SchemaName::SETTINGS,        SchemaName::DESCRIPTOR,
-        SchemaName::FEED_METHODS, SchemaName::PUBLISH_METHODS,
+        SchemaName::OPENRPC, SchemaName::SETTINGS,     SchemaName::DESCRIPTOR,
+        SchemaName::ENTITY,  SchemaName::FEED_METHODS, SchemaName::PUBLISH_METHODS,
     };
     return names;
 }
@@ -26,6 +26,8 @@ std::string_view schema_name_text(SchemaName name) {
         return "settings";
     case SchemaName::DESCRIPTOR:
         return "descriptor";
+    case SchemaName::ENTITY:
+        return "entity";
     case SchemaName::FEED_METHODS:
         return "feed-methods";
     case SchemaName::PUBLISH_METHODS:
@@ -215,7 +217,8 @@ const std::vector<CommandDefinition> &command_definitions() {
             .description =
                 "Writes a JSON Schema that the executable has: openrpc is the interface\n"
                 "(the method rpc.discover gives it too), settings is the settings file,\n"
-                "descriptor is the descriptor file, feed-methods has the parameters of\n"
+                "descriptor is the descriptor file, entity is the facts of an entity that\n"
+                "feed.verify and descriptor.sign write, feed-methods has the parameters of\n"
                 "feed.verify and publish-methods has the parameters of descriptor.sign.",
         },
         listed_command(

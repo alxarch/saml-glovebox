@@ -954,8 +954,8 @@ static IdpDescriptor describe_idp(const DescribedCommon &common, const RoleDescr
 // The content of the role `role` of the md:EntityDescriptor `root`, with the names and the
 // forms of the descriptor. The elements of md:Extensions with no type are those whose names
 // are in `extension_names`. It refuses nothing: a value that does not have its form is not
-// in the result. metadata.describe (SPECIFICATION.md, section 9.8) and the JSON file of a
-// published entity (section 13.5.9) use it.
+// in the result. metadata.describe (SPECIFICATION.md, section 9.8) and the facts of a
+// published entity (sections 13.5.1 and 13.5.2) use it.
 static SamlDescriptor describe_descriptor(xml::Node root, const RoleDescriptor &role,
                                           const std::vector<ExtensionName> &extension_names,
                                           const ValuePrefixCoverage &coverage) {

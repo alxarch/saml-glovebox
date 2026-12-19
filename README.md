@@ -142,6 +142,7 @@ with neither the process refuses to start. `process.describe` gives the effectiv
 | [openrpc.json](openrpc.json) | The JSON-RPC interface as an [OpenRPC](https://spec.open-rpc.org/) document: each method, its parameters, its result and its errors as JSON Schema, with descriptions |
 | [descriptor.schema.json](descriptor.schema.json) | The JSON Schema of the local entity descriptor (`--descriptor`) |
 | [settings.schema.json](settings.schema.json) | The JSON Schema of the settings file. The executable has the file as bytes, `saml-glovebox schema settings` writes it, and a test checks that it states the table of the settings |
+| [entity.schema.json](entity.schema.json) | The JSON Schema of the facts of an entity that `feed.verify` and `descriptor.sign` write in the store |
 | [python/README.md](python/README.md) | The typed Python client, the replay-protected client, the PostgreSQL replay guard, the publication module and the host publish scripts |
 | [SPECIFICATION.md](SPECIFICATION.md) | The reference for what the executable does, each security rule and limit, the threat model, the test plan and the implementation steps |
 

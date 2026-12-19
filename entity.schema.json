@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://saml-glovebox.invalid/entity.schema.json",
-  "title": "entities/<sha1>.json of a manifest of saml-glovebox publish",
-  "description": "The facts of one published md:EntityDescriptor for discovery and display (SPECIFICATION.md, section 13.5.2). The file is a projection of the descriptor (descriptor.schema.json): each member has the name and the form of the descriptor, and each definition with the name of a definition of the descriptor schema is that definition. `idp` and `sp` are members, because a published entity can have the two roles. The file has no keys, no flags of a role and no extension element with no type. Each role has the conformance claim `conforms_to`. saml-glovebox leaves out a value that does not have its form, and a list with no item.",
+  "title": "The facts of a published entity: descriptors/<descriptor_sha256>.json and result.json in the store of saml-glovebox",
+  "description": "The facts of one published md:EntityDescriptor for discovery and display (SPECIFICATION.md, sections 13.5.1 and 13.5.2). The object is a projection of the descriptor (descriptor.schema.json): each member has the name and the form of the descriptor, and each definition with the name of a definition of the descriptor schema is that definition. `idp` and `sp` are members, because a published entity can have the two roles. The file has no keys, no flags of a role and no extension element with no type. Each role has the conformance claim `conforms_to`. saml-glovebox leaves out a value that does not have its form, and a list with no item.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -24,7 +24,7 @@
   ],
   "properties": {
     "version": {
-      "description": "The version of this shape. It is also the number in the name of the file in the store (entity-2.json).",
+      "description": "The version of this shape. A change of the shape has a new number.",
       "const": 2
     },
     "protocol": {

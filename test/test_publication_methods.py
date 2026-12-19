@@ -17,6 +17,8 @@ import xml.etree.ElementTree as ElementTree
 import schema
 from harness import DIRECTORY, EXECUTABLE, key, key_directory
 from publication_fixtures import FEED, OTHER, entity, feed, logo_idp, signed, utc
+from test_descriptor_xml import rich_idp, rich_sp
+from test_metadata_sign import EXAMPLE_KEYS, Signed, until
 
 MD = "urn:oasis:names:tc:SAML:2.0:metadata"
 DS = "http://www.w3.org/2000/09/xmldsig#"
@@ -190,6 +192,25 @@ def help_options(test, arguments, present, absent):
         test.assertIn("  " + option + " ", output)
     for option in absent:
         test.assertNotIn("  " + option + " ", output)
+
+
+def check_facts(test, facts):
+    """The facts of an entity agree with entity.schema.json."""
+    problems = schema.problems(
+        facts, schema.ENTITY_SCHEMA, "facts", schema.ENTITY_SCHEMA
+    )
+    test.assertEqual(problems, [])
+
+
+def rich_entity(value, algorithms):
+    """The md:EntityDescriptor of a descriptor, with no XML declaration and no signature of
+    its own: the signature of the feed covers it."""
+    metadata = Signed(value, algorithms)
+    result = metadata.sign(valid_until=until(7))
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    text = metadata.xml().split("?>", 1)[1]
+    return re.sub(r"<ds:Signature[ >].*?</ds:Signature>", "", text, flags=re.DOTALL)
 
 
 class PeersModeTest(unittest.TestCase):
@@ -776,6 +797,7 @@ class FeedModeTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(file.read()).hexdigest(), line["sha256"])
         with open(descriptor_json) as file:
             facts = json.load(file)
+        check_facts(self, facts)
         self.assertEqual(facts["version"], 2)
         self.assertEqual(facts["protocol"], "saml")
         self.assertEqual(facts["entity_id"], line["entity_id"])
@@ -1298,6 +1320,7 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(sidecar["signed_sha256"], result["signed_sha256"])
         self.assertEqual(sidecar["valid_until"], result["valid_until"])
         self.assertEqual(sidecar["certificate_sha256"], result["certificate_sha256"])
+        check_facts(self, sidecar["facts"])
         self.assertEqual(sidecar["facts"]["protocol"], "saml")
         self.assertEqual(sidecar["facts"]["entity_id"], "https://idp.example.org/idp")
         self.assertEqual(sidecar["facts"]["idp"]["conforms_to"], ["saml2int"])
@@ -1323,6 +1346,40 @@ class PublishModeTest(unittest.TestCase):
             item.text for item in claim.findall("{urn:saml-glovebox:metadata:1}Profile")
         ]
         self.assertEqual(values, ["saml2int"])
+
+    def test_the_facts_of_each_member_agree_with_the_schema(self):
+        for role, value, algorithms in [
+            ("sp", rich_sp(), ["rsa:3072"] * 3),
+            ("idp", rich_idp(), EXAMPLE_KEYS[("eidas", "idp")][0]),
+        ]:
+            with self.subTest(role=role):
+                # The facts have no extension element with no type. The example uses one
+                # prefix for two namespaces in them, and a feed skips such a descriptor.
+                value.pop("entity_extensions", None)
+                value.pop("role_extensions", None)
+                body = signed(feed([rich_entity(value, algorithms)]))
+                workspace, verified, descriptor = self.prepared(body)
+                path = self.descriptor_path(workspace, verified, descriptor)
+                with open(path.removesuffix(".xml") + ".json") as file:
+                    facts = json.load(file)
+                check_facts(self, facts)
+                self.assertEqual(facts["entity_id"], value["entity_id"])
+                # The facts have each member of the descriptor that the schema has: the
+                # check does not pass because the encoder left them out.
+                definition = schema.ENTITY_SCHEMA["definitions"][role]["properties"]
+                self.assertLessEqual(set(value) & set(definition), set(facts[role]))
+                members = set(value) & set(schema.ENTITY_SCHEMA["properties"])
+                self.assertLessEqual(members - {"conforms_to"}, set(facts))
+                # The keys of the entity are strong, thus it has the eidas claim, and the
+                # publisher needs a key that can make an RSA-PSS signature.
+                # The key is made first: its certificate must be valid at the time `now`.
+                publisher = key("publisher-rsa-3072", "rsa:3072")
+                params = self.sign_params(verified, descriptor)
+                response = self.sign(workspace, params, publisher)
+                self.assertIn("result", response)
+                out = response["result"]["out"]
+                with open(os.path.join(workspace.cas, out, "result.json")) as file:
+                    check_facts(self, json.load(file)["facts"])
 
     def test_the_signature_method_comes_from_the_key(self):
         """The table of section 13.4.3: an EC key signs with ECDSA-SHA256; the request

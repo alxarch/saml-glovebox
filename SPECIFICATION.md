@@ -112,7 +112,7 @@ saml-glovebox publish jsonrpc --publisher-key FILE --publisher-certificate FILE 
                      --publish-max-validity-seconds NUMBER [--SETTING VALUE ...]
 saml-glovebox publish check --publisher-key FILE --publisher-certificate FILE ...
 saml-glovebox publish self-test --publisher-key FILE --publisher-certificate FILE ...
-saml-glovebox schema openrpc|settings|descriptor|feed-methods|publish-methods
+saml-glovebox schema openrpc|settings|descriptor|entity|feed-methods|publish-methods
 saml-glovebox sql migrations [--format sql|json]
 saml-glovebox sql schema-version
 saml-glovebox version
@@ -2595,7 +2595,9 @@ It writes the bundle `feeds/<body_sha256>/<verify_key>/` in the store with:
   counts and the hashes of `descriptors.jsonl` and `skipped.jsonl`.
 - `descriptors.jsonl`: one line for each descriptor with `entity_id`, `sha256`,
   `valid_until`, `roles` and `logos`.
-- `descriptors/<descriptor_sha256>.xml` and `.json`: the descriptor XML and its facts.
+- `descriptors/<descriptor_sha256>.xml` and `.json`: the descriptor XML and its facts. The
+  facts have the form of [entity.schema.json](entity.schema.json), which `saml-glovebox schema
+  entity` writes, as do the facts in the `result.json` of `descriptor.sign`.
 - `logos.jsonl`: the logo path and source text of the body.
 - `skipped.jsonl`: one line for each descriptor of the feed that is not in the bundle,
   with `entity_id`, `reason` and `message`.
@@ -2687,11 +2689,10 @@ It signs the root with the publisher key and the method of the table of section 
 (the key type, and the computed claims), checks the signed metadata before it writes, and
 writes `signatures/<descriptor_sha256>/<sign_inputs_key>/` in the store with `signed.xml`
 and `result.json`. `result.json` has the signed hash, `validUntil`, certificate hash and
-end, the removed publication, the facts and the logos. The facts JSON
-(`entity.schema.json`) has the same `conforms_to` list in each role object (`idp` and
-`sp`). The result is the small summary with the names and hashes. No request parameter and
-no process flag changes the claim; the claim is a function of the final signed descriptor
-and the peer metadata rules.
+end, the removed publication, the facts and the logos. The facts have the same
+`conforms_to` list in each role object (`idp` and `sp`). The result is the small summary
+with the names and hashes. No request parameter and no process flag changes the claim; the
+claim is a function of the final signed descriptor and the peer metadata rules.
 
 `sign_inputs_key` is the SHA-256 of the canonical signing inputs: the rules version, the
 descriptor hash, the publisher certificate hash, the signature method, the effective
