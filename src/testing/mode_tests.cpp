@@ -296,9 +296,22 @@ TEST_CASE("each mode needs its own settings") {
     CHECK(has_text(settings_error(Mode::SP, {}).value_or(""), "--descriptor"));
     CHECK(has_text(settings_error(Mode::FEED, {}).value_or(""), "feed.sources"));
     CHECK(has_text(settings_error(Mode::PUBLISH, {}).value_or(""), "--publisher-key"));
-    CHECK_FALSE(settings_error(Mode::PEERS, {"--metadata-trust", "source", "--limits-elements",
-                                             "250", "--process-max-requests", "10"})
-                    .has_value());
+    CHECK_FALSE(
+        settings_error(Mode::PEERS, {"--metadata-dir", "/m", "--metadata-trust", "source",
+                                     "--limits-elements", "250", "--process-max-requests", "10"})
+            .has_value());
+    // The modes that read peer metadata need the folder: there is no default one.
+    CHECK_EQ(settings_error(Mode::PEERS, {"--metadata-trust", "source"}).value_or(""),
+             "--metadata-dir is necessary");
+    for (Mode mode : {Mode::SP, Mode::IDP}) {
+        CHECK_EQ(settings_error(mode, {"--descriptor", "/d", "--active-keys", "/k",
+                                       "--metadata-trust", "source"})
+                     .value_or(""),
+                 "--metadata-dir is necessary");
+        CHECK_FALSE(settings_error(mode, {"--descriptor", "/d", "--active-keys", "/k",
+                                          "--metadata-dir", "/m", "--metadata-trust", "source"})
+                        .has_value());
+    }
     // The publisher policy without its maximum validity is a start error.
     std::string publish =
         settings_error(Mode::PUBLISH, {"--publisher-key", "/k", "--publisher-certificate", "/c",

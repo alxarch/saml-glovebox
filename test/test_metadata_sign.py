@@ -549,7 +549,9 @@ class RefusalTest(unittest.TestCase):
         signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
         os.remove(signed.path)
         result = signed.sign()
-        self.assertEqual(result.returncode, 1, result.stderr)
+        # The status of refused input, as in a role mode.
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("cannot be read", result.stderr)
         self.assertFalse(os.path.exists(signed.out))
         # The key file must be a regular file.
         signed = Signed(example("web_sso", "sp"), ["rsa:2048"])

@@ -1483,7 +1483,7 @@
             "name": "result",
             "value": {
               "metadata": {
-                "path": "/tmp/saml-glovebox-1000/metadata/0f6a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2.xml",
+                "path": "/var/lib/saml-glovebox/metadata/0f6a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2.xml",
                 "age_seconds": 120
               },
               "role": "sp",
@@ -6349,7 +6349,7 @@
           },
           "metadata_dir": {
             "type": "string",
-            "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
+            "description": "The absolute path of the metadata directory: the folder of the option `--metadata-dir`. The processes of a user can share it."
           },
           "metadata_max_age_seconds": {
             "type": "integer",
@@ -6489,7 +6489,7 @@
           },
           "metadata_dir": {
             "type": "string",
-            "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
+            "description": "The absolute path of the metadata directory: the folder of the option `--metadata-dir`. The processes of a user can share it."
           },
           "metadata_max_age_seconds": {
             "type": "integer",
@@ -6804,7 +6804,7 @@
           },
           "metadata_dir": {
             "type": "string",
-            "description": "The absolute path of the metadata directory. All processes of a user share it. If the settings name none, it is `saml-glovebox-UID/metadata` in the temporary directory of the system, and the process makes it at start if it does not exist."
+            "description": "The absolute path of the metadata directory: the folder of the option `--metadata-dir`. The processes of a user can share it."
           },
           "metadata_max_age_seconds": {
             "type": "integer",

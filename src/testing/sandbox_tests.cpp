@@ -572,8 +572,7 @@ static bool refused(const char *path, int32_t flags) {
     return !opens(AT_FDCWD, path, flags) && errno == EACCES;
 }
 
-// The default metadata folder of the test, and a folder that the test tries to make.
-static std::string default_metadata_path;
+// A folder that the test tries to make after the restriction.
 static std::string later_folder_path;
 
 TEST_CASE("file restriction of the start from the options") {
@@ -611,18 +610,12 @@ TEST_CASE("file restriction of the start from the options") {
     publish.publisher_key = at("publisher/key.pem");
     publish.publisher_certificate = at("publisher/cert.pem");
     publish.store_dir = at("store");
-    // No option names the metadata folder: the default folder is made before the
-    // restriction, beneath TMPDIR.
     StartOptions peers;
-    const std::string tmp = std::filesystem::absolute(at("tmp")).string();
-    REQUIRE(setenv("TMPDIR", tmp.c_str(), 1) == 0);
-    const std::string default_metadata =
-        tmp + "/saml-glovebox-" + std::to_string(getuid()) + "/metadata";
+    peers.metadata_dir = at("metadata");
 
     // The work of a child captures no text: each path is a literal beneath the folder
-    // of the test, or one of the two paths of the default metadata folder.
-    default_metadata_path = default_metadata;
-    later_folder_path = tmp + "/later";
+    // of the test, or the path of the folder that the test tries to make.
+    later_folder_path = at("later");
     struct Case {
         std::string name;
         const StartOptions *options;
@@ -666,11 +659,6 @@ TEST_CASE("file restriction of the start from the options") {
          [] { return opens(AT_FDCWD, "sandbox-options/store/new", O_WRONLY | O_CREAT); }},
         {"feed does not write the input folder", &feed, Mode::FEED,
          [] { return refused("sandbox-options/input/new", O_WRONLY | O_CREAT); }},
-        {"feed makes no metadata folder", &feed, Mode::FEED,
-         [] {
-             struct stat state = {};
-             return stat(default_metadata_path.c_str(), &state) != 0 && errno == ENOENT;
-         }},
         {"feed does not read the key folders of a different mode", &feed, Mode::FEED,
          [] { return refused("sandbox-options/active/key", O_RDONLY); }},
         {"publish reads the publisher key and certificate", &publish, Mode::PUBLISH,
@@ -682,9 +670,10 @@ TEST_CASE("file restriction of the start from the options") {
          [] { return refused("sandbox-options/publisher/beside.pem", O_RDONLY); }},
         {"publish writes the store", &publish, Mode::PUBLISH,
          [] { return opens(AT_FDCWD, "sandbox-options/store/signed", O_WRONLY | O_CREAT); }},
-        {"peers makes the default metadata folder before the restriction, and reads it", &peers,
-         Mode::PEERS,
-         [] { return opens(AT_FDCWD, default_metadata_path.c_str(), O_RDONLY | O_DIRECTORY); }},
+        {"peers reads the metadata folder", &peers, Mode::PEERS,
+         [] { return reads("sandbox-options/metadata/peer"); }},
+        {"peers does not read a different folder", &peers, Mode::PEERS,
+         [] { return refused("sandbox-options/other/file", O_RDONLY); }},
         {"peers makes no folder after the restriction", &peers, Mode::PEERS,
          [] { return mkdir(later_folder_path.c_str(), 0700) != 0 && errno == EACCES; }},
     };
@@ -703,11 +692,17 @@ TEST_CASE("file restriction of the start from the options") {
     // A metadata folder that is not correct is a start error.
     StartOptions absent;
     absent.metadata_dir = at("no-such-folder");
+    // With no folder option there is no default folder and no rule for one: the process
+    // reads no metadata folder. The check of the necessary settings refuses the start later.
+    const StartOptions none;
     if (has_landlock) {
         CHECK_EQ(after_options_restriction(absent, Mode::PEERS, [] { return true; }), 6);
+        CHECK_EQ(after_options_restriction(
+                     none, Mode::PEERS,
+                     [] { return refused("sandbox-options/metadata/peer", O_RDONLY); }),
+                 0);
     }
 
-    unsetenv("TMPDIR");
     CHECK_FALSE(files_restricted_at_start());
     std::filesystem::remove_all(root);
 }

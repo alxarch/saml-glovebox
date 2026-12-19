@@ -221,12 +221,12 @@ class KeyFileTest(unittest.TestCase):
                     self.assertIn("the key file is not a regular file: " + path, output)
 
     def test_a_file_that_does_not_exist(self):
-        # sign-metadata has the status 1 for a failure of a file operation.
+        # Each command has the status 2 for a file that it cannot read.
         for name in ["sign-metadata", "publish check"]:
             with self.subTest(command=name):
                 build = metadata_sign if name == "sign-metadata" else publish
                 status, output = run(build("/no/such/key"))
-                self.assertEqual(status, 1 if name == "sign-metadata" else 2, output)
+                self.assertEqual(status, 2, output)
                 self.assertIn("the key file cannot be read: /no/such/key", output)
         for name in ["jsonrpc", "check", "self-test"]:
             with self.subTest(command=name):

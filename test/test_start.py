@@ -156,6 +156,8 @@ class StartTest(unittest.TestCase):
             main_sp("self-test-sp.json"),
             "--active-keys",
             key_directory(main.path),
+            "--metadata-dir",
+            metadata_dir(),
             "--metadata-trust",
             "source",
         )
@@ -2004,15 +2006,6 @@ class MetadataDirectoryTest(unittest.TestCase):
         ]
         self.tmp = os.path.join(DIRECTORY, "tmp-" + self.id().split(".")[-1])
         os.makedirs(self.tmp)
-        self.environment = {"TMPDIR": self.tmp}
-        self.parent = os.path.join(
-            os.path.realpath(self.tmp), f"saml-glovebox-{os.getuid()}"
-        )
-        self.default = os.path.join(self.parent, "metadata")
-
-    def default_info(self):
-        with Process(*self.base, entity=False, environment=self.environment) as process:
-            return process.request("process.describe")["result"]
 
     def test_directory_that_does_not_exist(self):
         status, error, _ = start(
@@ -2051,49 +2044,140 @@ class MetadataDirectoryTest(unittest.TestCase):
         )
         self.assertEqual(status, 0, error)
 
-    def test_default_directory_is_made_and_is_the_same_for_each_process(self):
-        self.assertEqual(self.default_info()["metadata_dir"], self.default)
-        self.assertEqual(stat.S_IMODE(os.stat(self.default).st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE(os.stat(self.parent).st_mode), 0o700)
-        self.assertEqual(self.default_info()["metadata_dir"], self.default)
+    def test_no_directory_is_refused(self):
+        # There is no default folder: sp, idp and peers do not start without the option.
+        idp = [
+            "--descriptor",
+            descriptor_file(
+                "no-dir-idp.json",
+                idp_descriptor([signing_and_encryption_key(self.main.certificate)]),
+            ),
+            "--active-keys",
+            key_directory(self.main.path),
+            "--metadata-trust",
+            "source",
+        ]
+        for name, mode, options in [
+            ("sp", "sp", self.base),
+            ("idp", "idp", idp),
+            ("peers", "peers", ["--metadata-trust", "source"]),
+        ]:
+            for action in ["check", "jsonrpc"]:
+                with self.subTest(mode=name, action=action):
+                    status, error, output = start(mode, action, *options)
+                    self.assertEqual(status, 2, error)
+                    self.assertIn("--metadata-dir is necessary", error)
+                    self.assertEqual(output, "")
+
+    def test_an_empty_value_is_refused(self):
+        status, error, _ = start("sp", "check", *self.base, "--metadata-dir", "")
+        self.assertEqual(status, 2, error)
+
+    def test_the_environment_names_no_directory(self):
+        # TMPDIR gave the place of a default folder before. It has no effect now, and the
+        # process makes no folder.
+        status, error, _ = start(
+            "sp", "check", *self.base, environment={"TMPDIR": self.tmp}
+        )
+        self.assertEqual(status, 2, error)
+        self.assertIn("--metadata-dir is necessary", error)
+        self.assertEqual(os.listdir(self.tmp), [])
 
     def test_process_writes_nothing_in_the_directory(self):
-        self.default_info()
-        self.assertEqual(os.listdir(self.default), [])
+        path = os.path.join(self.tmp, "private")
+        os.makedirs(path, 0o700)
+        with Process(*self.base, "--metadata-dir", path, entity=False) as process:
+            info = process.request("process.describe")["result"]
+        self.assertEqual(info["metadata_dir"], os.path.realpath(path))
+        self.assertEqual(os.listdir(path), [])
 
-    def test_default_directory_that_is_a_symbolic_link(self):
-        target = os.path.join(self.tmp, "target")
-        os.makedirs(target)
-        os.symlink(target, self.parent)
-        status, error, _ = start(
-            mode_word(*self.base), "check", *self.base, environment=self.environment
-        )
-        self.assertEqual(status, 2)
-        self.assertIn("is not a directory", error)
 
-    def test_default_directory_that_other_users_can_write(self):
-        os.makedirs(self.default)
-        for path in [self.default, self.parent]:
-            os.chmod(self.parent, 0o700)
-            os.chmod(self.default, 0o700)
-            os.chmod(path, 0o777)
-            status, error, _ = start(
-                mode_word(*self.base), "check", *self.base, environment=self.environment
+class WeakSettingTest(unittest.TestCase):
+    """A setting that makes a check weaker than its default has a warning in the log."""
+
+    def weak(self, *options, mode=None):
+        if mode is None:
+            process = Process(*options)
+        else:
+            process = Process(
+                *options,
+                "--metadata-dir",
+                metadata_dir(),
+                entity=False,
+                command=[mode, "jsonrpc"],
             )
-            self.assertEqual(status, 2, path)
-            self.assertIn("other users can write", error)
+        lines = process.log_lines()
+        events = [line["event"] for line in lines]
+        # The warnings are after the start line and before each request.
+        self.assertEqual(events[0], "start", events)
+        self.assertEqual(events[-1], "stop", events)
+        found = {}
+        for line in lines:
+            if line["event"] == "weak_setting":
+                self.assertEqual(line["level"], "warning")
+                found[line["setting"]] = (line["value"], line["default"])
+        return found
 
-    @unittest.skipUnless(
-        os.getuid() == 0, "needs root to change the owner of a directory"
-    )
-    def test_default_directory_of_a_different_user(self):
-        os.makedirs(self.default)
-        os.chown(self.parent, 12345, 12345)
-        status, error, _ = start(
-            mode_word(*self.base), "check", *self.base, environment=self.environment
+    def test_the_defaults_have_no_warning(self):
+        self.assertEqual(self.weak(), {})
+
+    def test_each_weak_setting_has_one_warning(self):
+        for option, setting, value, usual in [
+            ("--metadata-max-age-seconds", "metadata.max_age_seconds", 0, 3600),
+            ("--metadata-max-age-seconds", "metadata.max_age_seconds", 3601, 3600),
+            ("--checks-clock-skew-seconds", "checks.clock_skew_seconds", 61, 60),
+            ("--checks-clock-skew-seconds", "checks.clock_skew_seconds", 600, 60),
+            (
+                "--checks-max-message-age-seconds",
+                "checks.max_message_age_seconds",
+                301,
+                300,
+            ),
+        ]:
+            with self.subTest(setting=setting, value=value):
+                self.assertEqual(
+                    self.weak(option, str(value)), {setting: (value, usual)}
+                )
+
+    def test_a_value_at_the_default_or_stricter_has_no_warning(self):
+        for option, value in [
+            ("--metadata-max-age-seconds", 3600),
+            ("--metadata-max-age-seconds", 1),
+            ("--checks-clock-skew-seconds", 60),
+            ("--checks-clock-skew-seconds", 0),
+            ("--checks-max-message-age-seconds", 300),
+            ("--checks-max-message-age-seconds", 60),
+        ]:
+            with self.subTest(option=option, value=value):
+                self.assertEqual(self.weak(option, str(value)), {})
+
+    def test_all_three_together(self):
+        found = self.weak(
+            "--metadata-max-age-seconds",
+            "0",
+            "--checks-clock-skew-seconds",
+            "600",
+            "--checks-max-message-age-seconds",
+            "86400",
         )
-        self.assertEqual(status, 2)
-        self.assertIn("a different user owns", error)
+        self.assertEqual(
+            found,
+            {
+                "metadata.max_age_seconds": (0, 3600),
+                "checks.clock_skew_seconds": (600, 60),
+                "checks.max_message_age_seconds": (86400, 300),
+            },
+        )
+
+    def test_peers_has_the_warning_of_its_own_setting_only(self):
+        found = self.weak(
+            "--metadata-trust",
+            "source",
+            "--metadata-max-age-seconds",
+            "0",
+            mode="peers",
+        )
+        self.assertEqual(found, {"metadata.max_age_seconds": (0, 3600)})
 
 
 class MetadataTrustTest(unittest.TestCase):

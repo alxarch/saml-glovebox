@@ -19,8 +19,8 @@ interface 1.
   notation, `{urn:oasis:names:tc:SAML:2.0:assertion}Assertion`, and not the local name
   `Assertion`. The value `query`, for the signature of a redirect query string, does not
   change.
-- `ProcessTransport` and the publication pool give a process only the variables `PATH` and
-  `TMPDIR` of the environment of the caller, and not its secrets. A wrapper that needs other
+- `ProcessTransport` and the publication pool give a process only the variable `PATH` of
+  the environment of the caller, and not its secrets or its `TMPDIR`. A wrapper that needs other
   variables must get them with the argument `env`; `env=os.environ` passes all of them.
 - `FeedSourceInfo` has `certificates`: each pinned certificate with its `sha256` and its
   `not_after`. `scripts/prepare.py` writes the fingerprint and the file name of each pinned

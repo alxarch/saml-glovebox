@@ -301,6 +301,8 @@ class PeersModeTest(unittest.TestCase):
                 "check",
                 "--settings",
                 path,
+                "--metadata-dir",
+                root,
                 "--metadata-trust",
                 "source",
                 "--metadata-max-age-seconds",
@@ -372,12 +374,12 @@ class PeersModeTest(unittest.TestCase):
 
 
 class MetadataFolderTest(unittest.TestCase):
-    """Only the modes that read peer metadata (sp, idp, peers) prepare the default
-    metadata folder `$TMPDIR/saml-glovebox-UID/metadata`."""
+    """Only the modes that read peer metadata (sp, idp, peers) need --metadata-dir. No
+    mode makes a folder, and TMPDIR names none."""
 
     def check_in(self, temporary, *arguments):
         environment = {**os.environ, "TMPDIR": temporary}
-        result = subprocess.run(
+        return subprocess.run(
             [EXECUTABLE, *arguments],
             capture_output=True,
             text=True,
@@ -386,22 +388,40 @@ class MetadataFolderTest(unittest.TestCase):
             timeout=10,
             env=environment,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_feed_and_publish_make_no_metadata_folder(self):
+    def test_feed_and_publish_need_no_metadata_folder(self):
         workspace = Workspace()
-        folder = f"saml-glovebox-{os.getuid()}"
         for arguments in [
             ["feed", "check", *workspace.feed_options()],
             ["publish", "check", *workspace.publish_command()[2:]],
         ]:
             with self.subTest(mode=arguments[0]):
                 with tempfile.TemporaryDirectory(dir=DIRECTORY) as temporary:
-                    self.check_in(temporary, *arguments)
+                    result = self.check_in(temporary, *arguments)
+                    self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(os.listdir(temporary), [])
+
+    def test_peers_needs_the_metadata_folder(self):
         with tempfile.TemporaryDirectory(dir=DIRECTORY) as temporary:
-            self.check_in(temporary, "peers", "check", "--metadata-trust", "source")
-            self.assertTrue(os.path.isdir(os.path.join(temporary, folder, "metadata")))
+            result = self.check_in(
+                temporary, "peers", "check", "--metadata-trust", "source"
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("--metadata-dir is necessary", result.stderr)
+            # TMPDIR gives no folder, and the process makes none.
+            self.assertEqual(os.listdir(temporary), [])
+            folder = os.path.join(temporary, "metadata")
+            os.mkdir(folder, 0o700)
+            result = self.check_in(
+                temporary,
+                "peers",
+                "check",
+                "--metadata-trust",
+                "source",
+                "--metadata-dir",
+                folder,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class FeedModeTest(unittest.TestCase):

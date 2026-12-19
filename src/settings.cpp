@@ -185,8 +185,8 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          0,
          {},
-         "The folder with the metadata files of the peers. Default: "
-         "saml-glovebox-UID/metadata in the temporary directory of the system.",
+         "The folder with the metadata files of the peers. It is necessary and has no "
+         "default. Only the user of the process must be able to write to it.",
          ONLINE_MODES},
         {"metadata.max_age_seconds",
          SettingType::INTEGER,
@@ -993,6 +993,11 @@ Settings read_settings(Mode mode, const StartOptions &options) {
     check_required(mode, settings);
     if (mode_uses_setting(mode, "metadata.trust")) {
         read_metadata(given, settings);
+        // There is no default folder: a name in the temporary directory must not decide
+        // which peers are trusted.
+        if (settings.metadata_dir.empty()) {
+            throw StartError{"--metadata-dir is necessary"};
+        }
     }
     return settings;
 }
@@ -1010,9 +1015,9 @@ std::string required_settings_usage(Mode mode) {
     switch (mode) {
     case Mode::SP:
     case Mode::IDP:
-        return "--descriptor FILE --active-keys DIR";
+        return "--descriptor FILE --active-keys DIR --metadata-dir DIR";
     case Mode::PEERS:
-        return "--metadata-trust signed|source";
+        return "--metadata-dir DIR --metadata-trust signed|source";
     case Mode::FEED:
         return "--settings FILE --feed-input-dir DIR --store-dir DIR "
                "[--feed-certificates-dir DIR]";

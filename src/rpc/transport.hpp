@@ -9,7 +9,8 @@ namespace rpc {
 enum class LineStatus {
     LINE,     // `line` has one full line, without its line feed.
     TOO_LONG, // A line of more than MAX_REQUEST_BYTES was read and discarded.
-    END,      // stdin has no more full line.
+    END,      // stdin ended after a line feed, or with no byte.
+    CUT,      // stdin ended in a line: bytes with no line feed after them.
     ERROR,    // Reading stdin failed; this is not a clean end of input.
 };
 
@@ -18,6 +19,7 @@ enum class LineStatus {
 inline constexpr LineStatus LINE_STATUS_LINE = LineStatus::LINE;
 inline constexpr LineStatus LINE_STATUS_TOO_LONG = LineStatus::TOO_LONG;
 inline constexpr LineStatus LINE_STATUS_END = LineStatus::END;
+inline constexpr LineStatus LINE_STATUS_CUT = LineStatus::CUT;
 inline constexpr LineStatus LINE_STATUS_ERROR = LineStatus::ERROR;
 
 // The state of the reader between calls: the bytes that were read and are not yet a line.
@@ -34,7 +36,8 @@ struct LineReader {
 
 // Reads the next line from stdin into `line`. It waits for input. It never keeps more
 // than MAX_REQUEST_BYTES and one read buffer in memory. Bytes after the last line feed at
-// the end of stdin are not a line: a request that was cut is not done.
+// the end of stdin are not a line: a request that was cut is not done, and the status is
+// CUT and not END.
 LineStatus read_line(LineReader &reader, std::string &line);
 
 // Writes `text` and a line feed to stdout. Returns false if stdout cannot take it.

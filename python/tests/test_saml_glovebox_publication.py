@@ -894,8 +894,8 @@ def test_the_processes_of_a_pool_do_not_get_the_secrets_of_the_host(
     with pub.RpcPool(command, 1) as pool:
         environment = pool.call("environment", {})
     assert "secret" not in environment.values()
-    assert environment["TMPDIR"] == str(tmp_path)
+    assert "TMPDIR" not in environment
     with pub.RpcPool(command, 1, env={"ONLY": "this"}) as pool:
         environment = pool.call("environment", {})
     assert environment["ONLY"] == "this"
-    assert "TMPDIR" not in environment
+    assert "PATH" not in environment

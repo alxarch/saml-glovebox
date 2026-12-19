@@ -24,10 +24,8 @@ process:
 - No mode uses the network.
 - Each mode reads and writes only the folders and files of its context (section 4.1.1):
   - `sp` and `idp` read their descriptor, their keys and the peer metadata folder. They
-    write no file; if no option names the metadata folder, the start makes the default
-    folder `saml-glovebox-UID/metadata` in the temporary directory (section 9.1).
-  - `peers` reads the peer metadata folder and writes no file. The start makes the same
-    default folder.
+    write no file and make no folder (section 9.1).
+  - `peers` reads the peer metadata folder, writes no file and makes no folder.
   - `feed` reads the certificates of its feed sources and the feed input folder, and
     writes only fixed content-addressed paths in the store.
   - `publish` reads the publisher key and certificate and the store, and writes only fixed
@@ -281,13 +279,17 @@ stdin.
   becomes full and the process waits in the write. The caller's timer stops it then
   (section 4.3). The process does not stop itself.
 - A read error on stdin is not the end of stdin: the process writes the `stop` log with
-  the cause `stdin error` and exits with status 1. The end of stdin gives status 0.
+  the cause `stdin error` and exits with status 1. The end of stdin after a line feed, or
+  with no byte, gives status 0.
 - If stdout is closed, the write returns an error and the process writes the `stop` log
   with the cause `stdout is closed` and exits with status 1. SIGPIPE is ignored, so the
   process is not killed by a signal before it can report that.
 - An ID is text or a number. The response has it with no change.
-- A line that the end of stdin cuts (no line feed) is not done.
-- The process stops with status 0 when stdin ends.
+- A line that the end of stdin cuts (no line feed) is not done, and it gets no response:
+  the bytes can be a request that was cut. The process writes the `stop` log with the
+  cause `incomplete request` and exits with status 1, so the caller does not read a clean
+  end.
+- The process stops with status 0 when stdin ends after a line feed.
 
 ### 4.3 Time limit
 
@@ -448,7 +450,6 @@ With the file restriction of the start (Landlock):
   `--feed-certificates-dir`, and can read and write its store.
 - The mode `publish` can read the publisher key and the publisher certificate, and can
   read and write its store.
-- The default metadata directory is made before the restriction.
 - A path that does not exist gets no rule. The start then fails at that path with the
   error of the path, as with no restriction.
 - The commands `check` and `self-test` of a mode run with this restriction only.
@@ -1426,20 +1427,14 @@ fills the directory.
 
 - All processes of a user share one directory, also processes of different pools. The
   metadata of a peer does not depend on the local entity, so one file serves each pool.
-- `metadata.dir` in the settings names the directory. It must exist, be a directory, and
+- The option `--metadata-dir` names the directory. It must exist, be a directory, and
   not be writable by group or other users; the process refuses with status 2 otherwise.
   The caller must be able to write it.
-- With no `metadata.dir`, the directory is `saml-glovebox-UID/metadata` in the directory of
-  the `TMPDIR` environment variable, or in `/tmp`. UID is the number of the user of the
-  process. The name does not change, so each process of that user gets the same directory
-  and the caller fills it one time.
-- If the default directory does not exist, the process makes it at start, with mode 0700.
-  This is the one thing that the process creates. Two processes that start at the same
-  time are not a problem: the directory that exists is used.
-- The default name is known to each user of the machine. Thus at start the process refuses
-  the default directory, with status 2, if it or `saml-glovebox-UID` is a symbolic link, is
-  not a directory, has a different owner than the user of the process, or can be written by
-  other users. A different user cannot prepare the directory with files of its own.
+- The option is necessary in the modes `sp`, `idp` and `peers`. With no `--metadata-dir`
+  the process refuses with status 2. There is no default directory: a name that each user
+  of the machine knows, in a directory that the environment variable `TMPDIR` gives, must
+  not decide which peers are trusted. The process reads no environment variable, and it
+  makes no directory.
 - `process.describe` gives the absolute path of the directory.
 - The directory starts empty. The caller adds a file when the process asks for it
   (section 9.3). The caller can also add files before the first login.
@@ -1924,7 +1919,8 @@ line is strict UTF-8 JSON.
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
 | `certificate_without_key` | `info` | A signing certificate of the descriptor has no key (section 13.2). It is before `start`, one line for each certificate | `certificate`: its SHA-256, `message` |
 | `certificates_ignored` | `warning` | The metadata of a peer has more certificates for a use than `limits.certificates` (section 9.6). It is before the `request` line of the request that read the file | `entity`: the entity ID of the peer, `certificates`: the number of certificates that are ignored for one use at least |
-| `stop` | `info`, or `error` for an exception | The end of stdin, a stdin read error, or stdout is closed. Also an exception that no code catches in a request, before the process stops with status 133 (section 4.4) | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id` and `method` of the request (`""` if they were not read) and `message`, the text of the exception with 256 bytes at most |
+| `weak_setting` | `warning` | A setting makes a check weaker than its default: `metadata.max_age_seconds` is 0 (no limit) or larger than the default, or `checks.clock_skew_seconds` or `checks.max_message_age_seconds` is larger than the default. It is after `start`, one line for each setting, in the modes that use the setting | `setting`: its path, `value`, `default` |
+| `stop` | `info`, `warning` for a request that was cut, or `error` for an exception | The end of stdin, a stdin read error, stdin that ends in a line (the cause `incomplete request`, status 1), or stdout is closed. Also an exception that no code catches in a request, before the process stops with status 133 (section 4.4) | `cause`: `end of stdin`, `stdin error`, `incomplete request`, `stdout is closed` or `exception`. With `exception` also `id` and `method` of the request (`""` if they were not read) and `message`, the text of the exception with 256 bytes at most |
 | `max_requests` | `info` | The process wrote the response of its last request (section 4.5) and stops with status 0 | `requests` |
 | `metadata_sign` | `info` | `sp|idp sign-metadata` wrote signed XML to stdout | `sha256`, `conforms_to`, `valid_until`; no output path and no key material |
 
@@ -2996,7 +2992,7 @@ executable.
 - A sandbox for the process by namespace (no network namespace, a read-only file
   system). The process restricts its own system calls, and its files where the kernel
   has Landlock (section 4.7). No mode needs network access. `sp`,
-  `idp` and `peers` write no file and make only the default metadata directory, `feed` and `publish` write only their fixed CAS paths
+  `idp` and `peers` write no file and make no directory, `feed` and `publish` write only their fixed CAS paths
   in the store, and `sign-metadata` writes only stdout, so a strict mode-specific sandbox
   is possible. It is a good addition, in the deployment.
 - OCI packaging, registry state, tags and push. The host writes artifact directories under

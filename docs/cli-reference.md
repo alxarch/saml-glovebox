@@ -8,9 +8,9 @@ Exit status:
 
 | Status | Meaning |
 | --- | --- |
-| 0 | Success, or end of stdin for `jsonrpc` |
-| 1 | I/O failure: a closed stdout or a stdin read error. For `sign-metadata` also a descriptor or a key file that it cannot read |
-| 2 | Refused input: command, option, descriptor, key, certificate, setting or time. For a role mode also a file that it cannot read, and a self-test that fails |
+| 0 | Success, or end of stdin after a line feed for `jsonrpc` |
+| 1 | I/O failure: a closed stdout, a stdin read error, or stdin that ends in a line with no line feed (a request that was cut) |
+| 2 | Refused input: command, option, descriptor, key, certificate, setting or time, and a file that the command cannot read. For a role mode also a self-test that fails |
 | 133 | An exception that no code catches |
 
 A Fil-C safety stop is not an exit status: the signal SIGTRAP (signal 5) stops the
@@ -45,10 +45,10 @@ from the settings file, stops the start with "the setting X is not for the Y mod
 ### `jsonrpc`
 
 ```sh
-saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR [--retired-keys DIR]
-                     [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox idp jsonrpc --descriptor FILE --active-keys DIR [--retired-keys DIR]
-                      [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR --metadata-dir DIR
+                     [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox idp jsonrpc --descriptor FILE --active-keys DIR --metadata-dir DIR
+                      [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
 ```
 
 Reads JSON-RPC 2.0 requests from stdin, one request per line, and writes one response
@@ -93,10 +93,10 @@ single-valued option is a start error.
 ### `check` and `self-test`
 
 ```sh
-saml-glovebox sp check --descriptor FILE --active-keys DIR [--retired-keys DIR]
-                    [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox sp self-test --descriptor FILE --active-keys DIR [--retired-keys DIR]
-                        [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp check --descriptor FILE --active-keys DIR --metadata-dir DIR
+                    [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp self-test --descriptor FILE --active-keys DIR --metadata-dir DIR
+                        [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
 ```
 
 `check` validates the descriptor, keys, certificates and settings and stops.
@@ -134,8 +134,8 @@ belong to exactly one signing certificate of the descriptor.
 ## `peers`
 
 ```sh
-saml-glovebox peers jsonrpc --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox peers check --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox peers jsonrpc --metadata-dir DIR --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox peers check --metadata-dir DIR --metadata-trust signed|source [--settings FILE] [--SETTING VALUE ...]
 ```
 
 The keyless peer metadata mode. `jsonrpc` serves `metadata.describe` in addition to

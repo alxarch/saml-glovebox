@@ -19,7 +19,7 @@ void log_request(const std::string &id, const std::string &method, int32_t code,
                  int64_t milliseconds);
 
 // The process stops for a cause that is not a request.
-void log_stop(const std::string &cause);
+void log_stop(const char *level, const std::string &cause);
 
 // The process stops in a request for an exception that no code catches: a "stop" line with
 // the level "error" and the cause "exception". `id` and `method` are those of the request,
