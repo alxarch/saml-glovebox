@@ -334,7 +334,7 @@ def summary(library: Library, current: str, version: str, patches: list) -> str:
     )
     lines += [
         "",
-        "After the merge, and after the tests on `main` pass, the workflow `tag` releases "
+        "After the merge, and after its checks pass, the workflow `release` releases "
         "`main` with the next patch version.",
     ]
     return "\n".join(lines) + "\n"

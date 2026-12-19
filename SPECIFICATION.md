@@ -2795,7 +2795,7 @@ time. The `test-unit` stage builds the C++ tests from `src/testing/` against the
 the executable and runs them directly. The final image copies the executable
 from the `test` stage, so a build of the default target runs the tests and fails if one
 fails. The `untested` target has the executable without the tests. The CI job `test` and
-the release build the `test` target, and take the executable only after it passes.
+the release build the default target, and take the executable only after the tests pass.
 
 | Test set | Content |
 | --- | --- |
@@ -2815,7 +2815,7 @@ the release build the `test` target, and take the executable only after it passe
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops (status 133, or SIGTRAP for a Fil-C safety error), a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
 | Publication | `test/test_publication_methods.py` covers the mode allowlists, discovery, `feed.verify`, `descriptor.sign`, CAS layout, refusals, signing inputs and reuse. `python/tests/test_saml_glovebox_publication.py` covers the artifact module and the three host scripts: fetch, keyless verification, release reuse, pruning and image normalization |
-| PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; CI runs it in the job `postgres` |
+| PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; the job `postgres` of the workflows `test` and `release` runs it |
 
 ### 15.3 Traceability, mutation and the self-test
 
@@ -2825,8 +2825,9 @@ does not speak for the Fil-C artifact.
 
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
 `fuzz` CI job runs it with many more rounds on a schedule or by hand.
-The job `test` runs all the tests on amd64 and on arm64, each on a machine of that
-architecture. `saml-glovebox sp self-test`, `idp self-test` and `publish self-test` are the
+The job `test` of the workflow `test`, which a person starts, and the job `build` of each
+release run all the tests on amd64 and on arm64, each on a machine of that architecture.
+`saml-glovebox sp self-test`, `idp self-test` and `publish self-test` are the
 known-answer checks of the Fil-C build and the key.
 
 ### 15.4 Checks on the sources, with no second build
@@ -2847,16 +2848,24 @@ The workflows are in `.github/workflows/`.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
-| `test`, `test` | A pull request, and a push to `main` | The Docker build to the `test` stage, on amd64 and on arm64 |
-| `test`, `lint` | The same | The `lint` stage: 15.4. Four parts at the same time, each with a quarter of the files |
-| `test`, `postgres` | The same | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
-| `test`, `schema` | The same | `docs/check-schema.py` |
-| `test`, `python` | The same | The tests of the Python SDK (`python/`), with the executable of the job `test` |
-| `fuzz` | Each week, or by hand | The test stage with 100000 request mutations and 20000 message mutations |
-| `analyze` | Each night, or by hand | The `analyze` stage: the static analyzer on all the files, with the analysis of the code of the templates. The job `lint` runs the analyzer without it |
-| `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none) |
-| `tag` | After `test` passes on `main` | The tag of the next patch version and the start of `release`, if the version of one of these libraries is not the one of the last release |
-| `release` | A `v*` tag, or the workflow `tag` | The executable for amd64 and arm64, each with its tests, and a SHA-256 file |
+| `test`, `test` | By hand | The default target of the Dockerfile, which runs the `test` stage, on amd64 and on arm64 |
+| `test`, `postgres` | By hand | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
+| `test`, `python` | By hand | The format and the tests of the Python SDK (`python/`), with the executable of the job `test` |
+| `test`, `schema` | By hand | `docs/check-schema.py` |
+| `test`, `dependencies` | By hand | `tools/check-dependencies.py`: the include boundaries of `src/` |
+| `test`, `notices` | By hand | `tools/check-notices.py`: the third-party notices have the versions of the Dockerfile |
+| `fuzz`, `fuzz` | Each week, or by hand | The `test` stage with 100000 request mutations and 20000 message mutations |
+| `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none) |
+| `release`, `tag` | A push to `main` that changes the `Dockerfile`, or by hand | The version to release: the next patch version if a library version is not the one of the last release, or the version of a manual run. With no version, the other jobs do not run |
+| `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
+| `release`, `lint` | After the job `tag` | The `lint` stage: section 15.4 |
+| `release`, `release` | After all the other jobs pass | The tag, and the GitHub release with the executable for amd64 and arm64, the notices and a SHA-256 file |
+
+No workflow runs for a pull request or for a push to `main` that does not change the
+`Dockerfile`. A person runs `make test` and `make check`, or the workflow `test`, before a
+merge. No workflow runs the `analyze` stage, which is the static analyzer with the
+analysis of the code of the templates: run `docker build --target analyze .` by hand. The job
+`lint` runs the analyzer without it.
 
 ### 15.6 Checks that need a second build
 
