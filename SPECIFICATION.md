@@ -919,8 +919,8 @@ exception that is data of one login: `require` (section 5).
 
 | Check | Rule | Input |
 | --- | --- | --- |
-| Message type | The root is the type of the method | The method |
-| Version | `Version` is `2.0` on the root and on each assertion | |
+| Message type | The root is the type of the method. A different root is refused with `unsupported` and the detail `message_type` | The method |
+| Version | `Version` is `2.0` on the root and on each assertion. A different root is refused with `unsupported` and the detail `version`, a different assertion with `condition` and the check `version` | |
 | Destination | If the root has `Destination`, it must be equal to the location of an endpoint of the local entity of the correct kind (assertion consumer, single sign-on, single logout). If the root has a signature, or the query string has one, `Destination` must be present | The endpoints of the descriptor |
 | InResponseTo | With the mode `solicited`: the `InResponseTo` of a `Response` or `LogoutResponse` must be equal to `request_id`, and a `LogoutRequest` is refused. With the mode `unsolicited`: a `LogoutResponse` is refused, and a `Response` must have no `InResponseTo` and needs `checks.allow_unsolicited` | `require` of the request |
 | Status | The last check of a `Response`, after the checks of this table for the root. A status that is not `Success` is the error `status` (-32008), and not a result: a result is a login. The error has the status only if a verified signature covers the root | A caller cannot take a failed login for a login. An attacker can write the status of a root with no signature |
@@ -939,8 +939,8 @@ exception that is data of one login: `require` (section 5).
   the name ID and, if present, by one of the session indexes. The value of a name ID alone
   is not sufficient: a transient value can be the same for two identity providers, and a
   persistent value is unique only for its issuer.
-- A check that fails refuses the message with `condition` and the name of the check. The
-  result has no content: a caller cannot use an assertion that failed a check.
+- A check that fails refuses the message with `condition` and the name of the check, if its
+  row does not name a different error. The result has no content: a caller cannot use an assertion that failed a check.
 - The clock skew is `checks.clock_skew_seconds` in the settings. Default: 60.
 - The maximum age of a message is `checks.max_message_age_seconds`, 60 to 86400. Default:
   300. It cannot be turned off.
@@ -1551,9 +1551,9 @@ entity does not have (`IDPSSODescriptor` for a local `sp`, `SPSSODescriptor` for
 | `no_role` | The file has no role descriptor for the role of the method. A message can cause it, because the message names the entity and the method selects the role | Refuse. Do not remove the file and do not get a new one |
 | `no_certificate` | The message has a signature, and the metadata has no signing certificate for the role. A message with no signature does not need a certificate: a service provider that does not sign its requests has none | Refuse |
 | `no_endpoint` | The metadata has no endpoint that the method needs | Refuse |
-| `no_issuer` | The message names no entity. The error has no `path` | Refuse |
 
-`path` is present for each cause that has an entity.
+Each `metadata` error has the `entity` and the `path`. A message that names no entity is not a
+`metadata` error: it is refused with `issuer` and the detail `no_issuer` (section 6.5).
 
 ### 9.8 `metadata.describe`
 
@@ -1845,8 +1845,17 @@ provider. The codes from -32001 to -32007 are faults of the message, except `int
 create method. A fault of the deployment or of the caller has a JSON-RPC code.
 
 `error.data` has `reason` (the name of the table), a `detail` code that is stable (for
-example `too_many_elements`), and for some errors `entity`, `cause`, `path`, `check`. `message` is
+example `too_many_elements`), and for some errors the members of this table. `message` is
 English text for the operator and can change. The caller must use the code and `data`.
+
+| Member | Errors | Meaning |
+| --- | --- | --- |
+| `rule` | Each error that a rule with an ID causes | The ID of the rule of a profile (`saml2int-SDP-IDP10`) or of the descriptor (`descriptor-CERT-03`). `process.describe` lists the rules of the profiles in use. With no such rule, the member is absent |
+| `cause` | `metadata` | The cause of section 9.7 |
+| `check` | `condition` | The name of the check |
+| `entity` | `metadata`, `issuer` | The entity ID of the peer. An `issuer` error for a message with no issuer does not have it |
+| `path` | `metadata` | Where the caller writes the file |
+| `signed`, `status`, `not_decrypted` | `status` | The row of -32008 |
 
 `message` can contain text of the message, for example the name of the element that failed
 a rule, but it must not contain a private key or decrypted data. The caller must not show
