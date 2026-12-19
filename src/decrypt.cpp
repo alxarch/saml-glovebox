@@ -976,6 +976,23 @@ static bool insert_decrypted(xml::Node data, xml::DetachedNodes content) {
     return true;
 }
 
+// True if the process tries `key` for an encrypted element. The eIDAS xmlenc11#rsa-oaep
+// transport needs a 3072-bit RSA key: a smaller key is not tried, and it does not use a
+// private key operation.
+static bool key_is_tried(const DecryptionKey &key, const EncryptedShape &shape) {
+    return !shape.eidas_rsa_oaep || key.bits >= MIN_EIDAS_RSA_BITS;
+}
+
+// Adds `added` to the private key operations of the message. Throws a Refusal if the message
+// has more than MAX_KEY_OPERATIONS.
+static void count_key_operations(int64_t &key_operations, int64_t added) {
+    key_operations = key_operations + added;
+    if (key_operations > MAX_KEY_OPERATIONS) {
+        throw limit_error(ErrorDetail::KEY_OPERATIONS,
+                          "the message needs too many private key operations");
+    }
+}
+
 bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operations,
                      const DecryptionKeys &keys, const DecryptionRules &rules) {
     std::optional<EncryptedElement> original = encrypted_element(element);
@@ -1019,32 +1036,28 @@ bool decrypt_element(xml::Node element, xml::Counts &counts, int64_t &key_operat
     collect_encrypted_keys(working, encrypted_key_nodes);
     sanitize_encrypted_keys(encrypted_key_nodes);
 
+    // For unauthenticated data the operations of each key count before the first try: the
+    // tries stop at data that is XML, and the limit must not tell that.
+    if (rules.unauthenticated) {
+        for (const DecryptionKey &key : keys.keys) {
+            if (key_is_tried(key, shape)) {
+                count_key_operations(key_operations, shape.encrypted_keys);
+            }
+        }
+    }
+
     size_t count = keys.keys.size();
     xml::DetachedNodes content;
     for (size_t tried = 0; tried < count && content == nullptr; tried++) {
         size_t index = (keys.last_used + tried) % count;
-        if (shape.eidas_rsa_oaep && keys.keys[index].bits < MIN_EIDAS_RSA_BITS) {
-            // The eIDAS xmlenc11#rsa-oaep transport needs a 3072-bit RSA key. A smaller key
-            // is not tried, and it does not use a private key operation.
+        if (!key_is_tried(keys.keys[index], shape)) {
             continue;
         }
 
         // xmlsec can try the key with each encrypted key of the element: each one is a
-        // private key operation, which takes much more time than other work. For
-        // unauthenticated data the operations of each key count at the first try: the
-        // tries stop at data that is XML, and the limit must not tell that.
+        // private key operation, which takes much more time than other work.
         if (!rules.unauthenticated) {
-            key_operations = key_operations + shape.encrypted_keys;
-        } else if (tried == 0) {
-            for (const DecryptionKey &key : keys.keys) {
-                if (!shape.eidas_rsa_oaep || key.bits >= MIN_EIDAS_RSA_BITS) {
-                    key_operations = key_operations + shape.encrypted_keys;
-                }
-            }
-        }
-        if (key_operations > MAX_KEY_OPERATIONS) {
-            throw limit_error(ErrorDetail::KEY_OPERATIONS,
-                              "the message needs too many private key operations");
+            count_key_operations(key_operations, shape.encrypted_keys);
         }
 
         if (shape.key_agreement) {
