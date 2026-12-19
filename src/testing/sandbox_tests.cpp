@@ -9,8 +9,10 @@
 #include <string>
 #include <vector>
 
+#include <dirent.h>
 #include <doctest/doctest.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -56,6 +58,46 @@ static ChildEnd after_filter(Mode mode, const std::function<void()> &work) {
     return end;
 }
 
+// Runs `work` in a child process with the filter of the start of `mode`, and also with
+// the filter of the requests if `then_requests` is true.
+static ChildEnd after_start_filter(Mode mode, bool then_requests,
+                                   const std::function<void()> &work) {
+    const pid_t child = fork();
+    if (child < 0) {
+        throw std::runtime_error("cannot fork for the sandbox test");
+    }
+    if (child == 0) {
+        restrict_system_calls_of_start(mode);
+        if (then_requests) {
+            // The filter of the start permits the calls that install the second filter.
+            restrict_system_calls(mode);
+        }
+        work();
+        _exit(0);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) != child) {
+        throw std::runtime_error("cannot wait for the sandbox test");
+    }
+    ChildEnd end;
+    if (WIFSIGNALED(status)) {
+        end.signal = WTERMSIG(status);
+    } else {
+        end.status = WEXITSTATUS(status);
+    }
+    return end;
+}
+
+// Reads the names of the working directory.
+static void list_folder() {
+    DIR *folder = opendir(".");
+    if (folder == nullptr) {
+        _exit(5);
+    }
+    (void)readdir(folder);
+    (void)closedir(folder);
+}
+
 // The directory of a test that writes a file: the working directory of the unit tests.
 static const char *const SCRATCH_FILE = "sandbox-test-scratch";
 
@@ -81,6 +123,15 @@ TEST_CASE("system call filter") {
                  (void)write(STDERR_FILENO, "", 0);
              }},
         {.name = "an open for reading", .work = [] { (void)open("/dev/null", O_RDONLY); }},
+        {.name = "an open of a folder for reading",
+         .work =
+             [] {
+                 // No O_CLOEXEC: the C library sets it with fcntl, which this filter
+                 // does not have.
+                 if (open(".", O_RDONLY | O_DIRECTORY) < 0) {
+                     _exit(5);
+                 }
+             }},
         {.name = "memory that is not code",
          .work =
              [] {
@@ -252,4 +303,75 @@ TEST_CASE("file restriction") {
     std::filesystem::remove_all("sandbox-test-read");
     std::filesystem::remove_all("sandbox-test-write");
     std::filesystem::remove_all("sandbox-test-other");
+}
+
+TEST_CASE("system call filter of the start") {
+    struct Case {
+        std::string name;
+        Mode mode = Mode::SP;
+        // True if the filter of the requests is also on the child.
+        bool then_requests = false;
+        std::function<void()> work;
+        // SIGSYS if the kernel must stop the process, or 0.
+        int32_t signal = 0;
+    };
+    const std::vector<Case> cases = {
+        {.name = "the names of a folder, as for the key files", .work = list_folder},
+        {.name = "the state of a file by its path",
+         .work =
+             [] {
+                 struct stat state = {};
+                 (void)stat(".", &state);
+             }},
+        {.name = "the question if stdout is a terminal",
+         .work =
+             [] {
+                 struct winsize size = {};
+                 (void)ioctl(STDOUT_FILENO, TIOCGWINSZ, &size);
+             }},
+        {.name = "a different ioctl",
+         .work =
+             [] {
+                 int count = 0;
+                 (void)ioctl(STDIN_FILENO, FIONREAD, &count);
+             },
+         .signal = SIGSYS},
+        {.name = "a socket",
+         .work = [] { (void)socket(AF_INET, SOCK_STREAM, 0); },
+         .signal = SIGSYS},
+        {.name = "a new process", .work = [] { (void)fork(); }, .signal = SIGSYS},
+        {.name = "a new program",
+         .work =
+             [] {
+                 char *const arguments[] = {nullptr};
+                 (void)execve("/bin/true", arguments, arguments);
+             },
+         .signal = SIGSYS},
+        {.name = "an open for writing",
+         .work = [] { (void)open("/dev/null", O_WRONLY); },
+         .signal = SIGSYS},
+        {.name = "a file removed in a mode with no store",
+         .work = [] { (void)unlink("sandbox-test-absent"); },
+         .signal = SIGSYS},
+        {.name = "a file removed in a mode with a store",
+         .mode = Mode::PUBLISH,
+         .work = [] { (void)unlink("sandbox-test-absent"); }},
+        {.name = "the filter of the requests goes on after it",
+         .then_requests = true,
+         .work = [] { (void)getpid(); }},
+        {.name = "the names of a folder after the filter of the requests",
+         .then_requests = true,
+         .work = list_folder,
+         .signal = SIGSYS},
+        {.name = "a third filter after the filter of the requests",
+         .then_requests = true,
+         .work = [] { restrict_system_calls(Mode::SP); },
+         .signal = SIGSYS},
+    };
+    for (const Case &item : cases) {
+        CAPTURE(item.name);
+        const ChildEnd end = after_start_filter(item.mode, item.then_requests, item.work);
+        CHECK_EQ(end.signal, item.signal);
+        CHECK_EQ(end.status, 0);
+    }
 }

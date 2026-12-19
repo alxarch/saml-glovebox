@@ -96,8 +96,9 @@ The process cannot limit its own memory. Fil-C reserves about 1.25 GB of address
 space at start, and `RLIMIT_AS` and `RLIMIT_DATA` do not work with the Fil-C
 runtime.
 
-The process restricts its own system calls before the first request
-(`process.sandbox`, default `true`; `SPECIFICATION.md`, section 4.7). It then has no
+The process restricts its own system calls before it reads the descriptor and the key
+files, and again with a smaller list before the first request
+(`process.sandbox`, default `true`; `SPECIFICATION.md`, section 4.7). It has no
 socket call, cannot start a process or a program, and in the `sp`, `idp` and `peers`
 modes writes only to stdout and stderr. Where the kernel has Landlock, the process
 can also open only the files beneath its metadata directory, its input folder and

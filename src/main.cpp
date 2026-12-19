@@ -171,6 +171,11 @@ static int32_t run_mode(Mode mode, const Settings &settings, ModeAction action) 
     if (mode != Mode::PEERS && mode != Mode::FEED) {
         protect_memory();
     }
+    // Before the libraries start and before a key file is read. serve() adds the
+    // restrictions of the requests.
+    if (settings.sandbox) {
+        restrict_system_calls_of_start(mode);
+    }
     start_libraries();
     start_process(settings, mode);
     switch (action) {
