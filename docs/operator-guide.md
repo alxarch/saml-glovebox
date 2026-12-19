@@ -114,6 +114,9 @@ its store. `process.describe` reports the two in `sandbox.system_calls` and
 - A supervisor that puts its own seccomp filter on the process must permit the
   Landlock system calls, or the process starts with no file restriction. The default
   profile of Docker permits them.
+- The restrictions limit the compiled code. They are not a full boundary against a
+  defect of the Fil-C runtime, because the first thread of the runtime has none. A
+  container or a namespace of the deployment is still a good addition.
 - A process does not start if the kernel refuses the filter. Set
   `process.sandbox=false` only where seccomp is not available, and record the reason.
 - A supervisor that puts its own seccomp filter on the process must permit `prctl`

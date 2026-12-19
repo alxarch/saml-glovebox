@@ -55,9 +55,12 @@ the message string as XML and must not parse it.
 - Tree, time, size, algorithm, and depth limits.
 - Uniform refusal of message faults and uniform decryption failure.
 - Fail-stop on an exception that is not a `Refusal`.
-- No network access in any mode.
-- A system call filter on the process before it reads the descriptor and the key files,
-  and a smaller one before the first request (`process.sandbox`, default `true`). It is not on the first thread, which the Fil-C runtime keeps.
+- No networking code in the executable. This is a property of the build, which each
+  build checks. It is true for each command and each setting.
+- A system call filter on a process of a mode before it reads the descriptor and the key
+  files, and a smaller one before the first request (`process.sandbox`, default `true`).
+  The kernel enforces it. It is not on the first thread, which the Fil-C runtime keeps,
+  so it is not a boundary against a defect of the runtime.
 - A Landlock restriction of the files of the process, only where the kernel has
   Landlock. The caller reads `sandbox.files` of `process.describe`. With `false`, the
   deployment restricts the files that the user of the process can read.
