@@ -451,8 +451,10 @@ ARG VERSION=0.0.0
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
 ARG MUTATION_ROUNDS=4000
 ARG MESSAGE_MUTATION_ROUNDS=1500
+# With SAML_GLOVEBOX, run_tests.py can put its program for a kernel with no Landlock in front
+# of the executable. Without it, the tests fail on a builder with such a kernel.
 ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" \
-    SAML_GLOVEBOX_VERSION="${VERSION}"
+    SAML_GLOVEBOX=/usr/bin/saml-glovebox SAML_GLOVEBOX_VERSION="${VERSION}"
 RUN --network=none test ! -e /opt/filc
 
 # Each group is its own stage, so a failure names the group and the groups that do not
@@ -510,8 +512,8 @@ COPY openrpc.json settings.schema.json descriptor.schema.json feed-methods.schem
 COPY SPECIFICATION.md /test/
 ARG VERSION=0.0.0
 RUN --network=none test ! -e /opt/filc \
-    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \
-    && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_start.py" --verbose
+    && SAML_GLOVEBOX=/usr/bin/saml-glovebox SAML_GLOVEBOX_VERSION="${VERSION}" \
+      python3 -I /test/run_tests.py test_protocol test_start
 
 # The images of the Python SDK tests, with the production executable. The suite includes
 # the ReplayProtectedClient tests (the replay-guarded client), the tests that start the
