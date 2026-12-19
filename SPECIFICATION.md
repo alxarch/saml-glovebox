@@ -1196,6 +1196,15 @@ given, because the process did not verify that signature.
 - White space at the start and the end of an identifier (issuer, name ID value, audience,
   URI attributes) is removed, as XML Schema tells for these types. The text of an attribute
   value is not changed.
+- A result agrees with the bounds of the shapes that it shares with the parameters. In a
+  message of a peer, an optional text attribute of a `NameID`, a `NameIDPolicy`, an
+  `Attribute` or an `IDPEntry` that is empty (`Format=""`) is absent in the result. A text
+  of more than 2048 bytes in these elements or in a status code, and an authentication
+  context URI that is empty or longer, refuse the message as `malformed`. A
+  `StatusMessage` is cut to 2048 bytes: a caller must see why a login failed.
+- `maxLength` of a schema is the limit of the process in bytes, and a validator counts
+  characters. A list of a shape that is also a result can have 100000 items in its schema,
+  the maximum of `limits.elements`; as a parameter it has 256 at most.
 
 | SAML | JSON |
 | --- | --- |

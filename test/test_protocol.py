@@ -5,6 +5,7 @@ import os
 import subprocess
 import unittest
 
+import schema
 from harness import (
     DIRECTORY,
     EXECUTABLE,
@@ -297,6 +298,29 @@ class IoFaultTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stdout, b"")
         self.assertIn("stdin error", result.stderr.decode())
+
+
+class ContractTest(unittest.TestCase):
+    """openrpc.json against the process and the other contracts."""
+
+    def test_version_of_the_interface(self):
+        with Process() as process:
+            interface = process.request("process.describe")["result"]["interface"]
+            document = process.request("rpc.discover")["result"]
+        self.assertEqual(document["info"]["version"], interface)
+
+    def test_each_schema_has_a_reference(self):
+        text = json.dumps(schema.DOCUMENT)
+        for name in schema.DOCUMENT["components"]["schemas"]:
+            with self.subTest(name=name):
+                self.assertIn(f'"#/components/schemas/{name}"', text)
+
+    def test_prefixes_of_an_extension_value(self):
+        # The two schemas refuse a text that reads as a name with a prefix of the writer.
+        with open(schema_path("descriptor.schema.json")) as file:
+            text = file.read()
+        value = schema.DOCUMENT["components"]["schemas"]["DescriptorExtensionValue"]
+        self.assertIn(json.dumps(value["not"]["pattern"]), text)
 
 
 class LogTest(unittest.TestCase):

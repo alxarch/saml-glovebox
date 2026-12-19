@@ -79,6 +79,39 @@ static void expect_attributes(xml::Node element, std::initializer_list<std::stri
     }
 }
 
+// `text`, which the API shape gives with MAX_PARAM_TEXT_BYTES at most: a caller can give a
+// value of a result to a create method. Throws a Refusal if it is longer.
+static std::string expect_short_text(const std::string &text, ErrorDetail reason) {
+    if (text.size() > MAX_PARAM_TEXT_BYTES) {
+        throw malformed_error(reason, "a text of a SAML element is too long");
+    }
+    return text;
+}
+
+// The attribute `name` as text, or nothing if the element does not have it or it is empty.
+// For these optional attributes an empty text says nothing: an empty Format is no format.
+static std::optional<std::string> short_attribute(xml::Node element, const char *name,
+                                                  ErrorDetail reason) {
+    std::string text = element.attr(name).transform(trim).transform(copy_text).value_or("");
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    return expect_short_text(text, reason);
+}
+
+// The text of each child with this name, which is the URI of an authentication context: not
+// empty and within the limit of openrpc.json.
+static std::vector<std::string> expect_context_uris(xml::Node parent, const xml::Name &name,
+                                                    ErrorDetail reason) {
+    std::vector<std::string> texts = parent.expect_texts(name);
+    for (const std::string &text : texts) {
+        if (text.empty() || text.size() > MAX_PARAM_TEXT_BYTES) {
+            throw malformed_error(reason, "an authentication context URI is empty or too long");
+        }
+    }
+    return texts;
+}
+
 // The text of the first child element with this name, or nothing if there is none. Each
 // child with the name must have only text.
 static std::optional<std::string> expect_first_text(xml::Node parent, const xml::Name &name,
@@ -194,11 +227,11 @@ NameId NameId::from_element(xml::Node element) {
                       ErrorDetail::NAME_ID);
     NameId name_id = {
         // expect_text() gives all the text of the element. A comment in the text does not cut it.
-        .value = std::string(trim(element.expect_text())),
-        .format = element.attr("Format").transform(trim).transform(copy_text),
-        .name_qualifier = element.attr("NameQualifier").transform(trim).transform(copy_text),
-        .sp_name_qualifier = element.attr("SPNameQualifier").transform(trim).transform(copy_text),
-        .sp_provided_id = element.attr("SPProvidedID").transform(trim).transform(copy_text),
+        .value = expect_short_text(std::string(trim(element.expect_text())), ErrorDetail::NAME_ID),
+        .format = short_attribute(element, "Format", ErrorDetail::NAME_ID),
+        .name_qualifier = short_attribute(element, "NameQualifier", ErrorDetail::NAME_ID),
+        .sp_name_qualifier = short_attribute(element, "SPNameQualifier", ErrorDetail::NAME_ID),
+        .sp_provided_id = short_attribute(element, "SPProvidedID", ErrorDetail::NAME_ID),
     };
     if (name_id.value.empty()) {
         throw malformed_error(ErrorDetail::NAME_ID, "a name ID has no value");
@@ -344,7 +377,9 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
         if (signature_covers_value_prefix(message, value, prefix)) {
             std::optional<std::string> declared = value.namespace_of_prefix(prefix);
             // A value of the type xs:string is plain text.
-            if (declared.has_value() && !(declared.value() == NS_XS && name == "string")) {
+            // A type with no name or no namespace is not a type: the value is text too.
+            if (declared.has_value() && !declared.value().empty() && !name.empty() &&
+                !(declared.value() == NS_XS && name == "string")) {
                 type_name = {.namespace_uri = declared.value(), .name = name};
                 typed = true;
             }
@@ -360,9 +395,9 @@ AttributeValue attribute_value_from_element(const VerifiedMessage &message, xml:
 Attribute Attribute::from_element(const VerifiedMessage &message, xml::Node element) {
     expect_attributes(element, {"Name", "NameFormat", "FriendlyName"}, ErrorDetail::ATTRIBUTE);
     Attribute result = {
-        .name = element.attr("Name").transform(trim).transform(copy_text).value_or(""),
-        .name_format = element.attr("NameFormat").transform(trim).transform(copy_text),
-        .friendly_name = element.attr("FriendlyName").transform(trim).transform(copy_text),
+        .name = short_attribute(element, "Name", ErrorDetail::ATTRIBUTE).value_or(""),
+        .name_format = short_attribute(element, "NameFormat", ErrorDetail::ATTRIBUTE),
+        .friendly_name = short_attribute(element, "FriendlyName", ErrorDetail::ATTRIBUTE),
     };
     if (result.name.empty()) {
         throw malformed_error(ErrorDetail::ATTRIBUTE, "an attribute has no Name");
@@ -474,6 +509,17 @@ Conditions Conditions::from_element(xml::Node conditions) {
     return result;
 }
 
+// The URI of the first child with this name of a saml:AuthnContext, or nothing if there is
+// none.
+static std::optional<std::string> expect_context_uri(xml::Node context, const xml::Name &name) {
+    expect_first_text(context, name, ErrorDetail::AUTHN_CONTEXT);
+    std::vector<std::string> uris = expect_context_uris(context, name, ErrorDetail::AUTHN_CONTEXT);
+    if (uris.empty()) {
+        return std::nullopt;
+    }
+    return uris.front();
+}
+
 // A saml:AuthnContext in the shape `AuthnContext`.
 AuthnContext AuthnContext::from_element(xml::Node context) {
     expect_attributes(context, {}, ErrorDetail::AUTHN_CONTEXT);
@@ -501,10 +547,8 @@ AuthnContext AuthnContext::from_element(xml::Node context) {
                               "reference");
     }
     AuthnContext result = {
-        .class_ref =
-            expect_first_text(context, xml::SAML.AuthnContextClassRef, ErrorDetail::AUTHN_CONTEXT),
-        .decl_ref =
-            expect_first_text(context, xml::SAML.AuthnContextDeclRef, ErrorDetail::AUTHN_CONTEXT),
+        .class_ref = expect_context_uri(context, xml::SAML.AuthnContextClassRef),
+        .decl_ref = expect_context_uri(context, xml::SAML.AuthnContextDeclRef),
         .authenticating_authorities = expect_entity_ids(context, xml::SAML.AuthenticatingAuthority,
                                                         ErrorDetail::AUTHN_CONTEXT),
     };
@@ -711,7 +755,7 @@ static std::string status_code_value(xml::Node code) {
     if (!value.has_value() || value.value().empty()) {
         throw malformed_error(ErrorDetail::STATUS, "a status code has no Value");
     }
-    return value.value();
+    return expect_short_text(value.value(), ErrorDetail::STATUS);
 }
 
 Status Status::from_element(xml::Node status) {
@@ -741,7 +785,19 @@ Status Status::from_element(xml::Node status) {
         status.expect_at_most_one_child(xml::SAMLP.StatusMessage, ErrorDetail::STATUS);
     if (message.has_value()) {
         expect_attributes(message.value(), {}, ErrorDetail::STATUS);
-        result.message = message.value().expect_text();
+        // A long message is cut, and not refused: the caller must see the status.
+        std::string text = message.value().expect_text();
+        if (text.size() > MAX_PARAM_TEXT_BYTES) {
+            size_t end = MAX_PARAM_TEXT_BYTES;
+            // A byte 10xxxxxx is inside a UTF-8 character: the cut is before the character.
+            while (end > 0 && (static_cast<uint8_t>(text[end]) & 0xC0) == 0x80) {
+                end = end - 1;
+            }
+            text.resize(end);
+        }
+        if (!text.empty()) {
+            result.message = std::move(text);
+        }
     }
     std::optional<xml::Node> detail =
         status.expect_at_most_one_child(xml::SAMLP.StatusDetail, ErrorDetail::STATUS);
@@ -928,8 +984,9 @@ NameIdPolicy NameIdPolicy::from_element(xml::Node policy) {
     expect_attributes(policy, {"Format", "SPNameQualifier", "AllowCreate"},
                       ErrorDetail::NAME_ID_POLICY);
     NameIdPolicy result = {
-        .format = policy.attr("Format").transform(trim).transform(copy_text),
-        .sp_name_qualifier = policy.attr("SPNameQualifier").transform(trim).transform(copy_text),
+        .format = short_attribute(policy, "Format", ErrorDetail::NAME_ID_POLICY),
+        .sp_name_qualifier =
+            short_attribute(policy, "SPNameQualifier", ErrorDetail::NAME_ID_POLICY),
         .allow_create = policy.attr("AllowCreate").transform(expect_boolean),
     };
     return result;
@@ -956,8 +1013,10 @@ RequestedAuthnContext RequestedAuthnContext::from_element(xml::Node context) {
     }
     RequestedAuthnContext result = {
         .comparison = comparison,
-        .class_refs = context.expect_texts(xml::SAML.AuthnContextClassRef),
-        .decl_refs = context.expect_texts(xml::SAML.AuthnContextDeclRef),
+        .class_refs = expect_context_uris(context, xml::SAML.AuthnContextClassRef,
+                                          ErrorDetail::REQUESTED_AUTHN_CONTEXT),
+        .decl_refs = expect_context_uris(context, xml::SAML.AuthnContextDeclRef,
+                                         ErrorDetail::REQUESTED_AUTHN_CONTEXT),
     };
     return result;
 }
@@ -1008,7 +1067,7 @@ Scoping Scoping::from_element(xml::Node scoping) {
             }
             IdpEntry entry = {
                 .provider_id = provider_id.value(),
-                .name = provider.attr("Name").transform(trim).transform(copy_text),
+                .name = short_attribute(provider, "Name", ErrorDetail::IDP_ENTRY),
                 .loc = loc,
             };
             result.idp_list.push_back(entry);

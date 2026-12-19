@@ -575,7 +575,7 @@ class VerificationPolicy(Closed):
 
 
 class ResponsePolicy(Closed):
-    signing: Literal["both", "assertions", "response"]
+    signing: Literal["both", "assertions"]
     encryption: Literal["required", "if_supported", "never"]
     encryption_algorithm: Literal[
         "aes256-gcm", "aes128-gcm", "aes256-cbc", "aes128-cbc"

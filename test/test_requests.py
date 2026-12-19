@@ -166,6 +166,37 @@ class AuthnRequestPostTest(RequestTestCase):
             1,
         )
 
+    def test_bounds_of_the_texts_of_a_request(self):
+        policy = "<samlp:NameIDPolicy {}/>"
+        context = "<samlp:RequestedAuthnContext><saml:AuthnContextClassRef>{}</saml:AuthnContextClassRef></samlp:RequestedAuthnContext>"
+        entry = '<samlp:Scoping ProxyCount="999999999"><samlp:IDPList><samlp:IDPEntry ProviderID="https://up.example.org" Name="{}"/></samlp:IDPList></samlp:Scoping>'
+        # An empty optional attribute is absent in the result.
+        content = policy.format('Format=""')
+        result = self.result(
+            self.post(authn_request(content=content)), "authn_request.decode"
+        )
+        self.assertEqual(result["unsigned_request"]["name_id_policy"], {})
+        result = self.result(
+            self.post(authn_request(content=entry.format(""))), "authn_request.decode"
+        )
+        self.assertEqual(
+            result["unsigned_request"]["scoping"],
+            {
+                "proxy_count": 999999999,
+                "idp_list": [{"provider_id": "https://up.example.org"}],
+                "requester_ids": [],
+            },
+        )
+        for name, content, detail in [
+            ("format", policy.format(f'Format="{"a" * 2049}"'), "name_id_policy"),
+            ("empty class", context.format(""), "requested_authn_context"),
+            ("long class", context.format("a" * 2049), "requested_authn_context"),
+            ("entry name", entry.format("a" * 2049), "idp_entry"),
+        ]:
+            with self.subTest(name=name):
+                response = self.post(authn_request(content=content))
+                check_error(self, response, -32002, detail, 1)
+
     def test_request_with_no_signature(self):
         attributes = ' ForceAuthn="true" IsPassive="0" ProviderName="Example"'
         content = (
@@ -480,7 +511,11 @@ class AuthnRequestPostTest(RequestTestCase):
         for declaration, prefix, name in [
             (' xmlns:e="urn:example:other"', "e:", "{urn:example:other}Assertion"),
             # The prefix of a document has no meaning in the result.
-            (' xmlns:saml="urn:example:other"', "saml:", "{urn:example:other}Assertion"),
+            (
+                ' xmlns:saml="urn:example:other"',
+                "saml:",
+                "{urn:example:other}Assertion",
+            ),
             ("", "", "Assertion"),
         ]:
             with self.subTest(declaration=declaration):

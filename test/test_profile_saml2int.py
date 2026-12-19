@@ -355,7 +355,7 @@ class StartRulesTest(unittest.TestCase):
             "--descriptor", descriptor, "--active-keys", key_directory(self.idp.path), "--settings", path
         )
         self.assertEqual(status, 2, error)
-        self.assertIn("saml2int-SDP-IDP09", error)
+        self.assertIn("saml2int-SDP-IDP09: response.signing must be both", error)
 
     @rule("saml2int-SDP-IDP11")
     def test_idp11_start(self):
