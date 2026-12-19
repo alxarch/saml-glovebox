@@ -8,6 +8,7 @@ import base64
 import time
 import unittest
 import urllib.parse
+import zlib
 
 import saml
 import schema
@@ -919,6 +920,12 @@ class AuthnRequestRedirectTest(RequestTestCase):
             base64.b64encode(deflated[: len(deflated) // 2]).decode(), safe=""
         )
         check_error(self, self.redirect("SAMLRequest=" + cut), -32002, "deflate", 1)
+
+    def test_data_after_the_deflate_data_is_ignored(self):
+        # zlib data with no header: the checksum stays at the end.
+        data = zlib.compress(authn_request().encode())[2:]
+        message = urllib.parse.quote(base64.b64encode(data).decode(), safe="")
+        self.assertIn("result", self.redirect("SAMLRequest=" + message))
 
     def test_message_that_inflates_to_a_very_large_one(self):
         # 100 MB of one character are 100 KB of DEFLATE data.

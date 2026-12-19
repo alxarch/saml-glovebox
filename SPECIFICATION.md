@@ -686,7 +686,10 @@ decode it.
 
 The process decodes base64 and, for the redirect binding, inflates the data (raw DEFLATE,
 with zlib). The inflated data stops at 2 MiB: more refuses the message with `limit`. This
-stops a small message that inflates to a very large one.
+stops a small message that inflates to a very large one. The process ignores data after the
+end of the DEFLATE data. A sender that makes the data with zlib and removes only its header
+leaves the checksum there. The signature of the query string is for the parameter as it was
+sent, so it also covers those bytes.
 
 All other inputs of the checks are in the settings (section 13). The process uses its
 own clock.
