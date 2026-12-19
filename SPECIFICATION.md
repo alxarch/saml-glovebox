@@ -2663,8 +2663,9 @@ for the publication: the host does. A line of `skipped.jsonl` has:
 
 - `entity_id`: the `entityID` of the descriptor, or `null` if the descriptor has none or
   one of more than 1024 bytes.
-- `reason`: a stable word. `no_entity_id`, `entity_id_too_long`, `prefix` (the descriptor
-  cannot keep its namespace prefixes outside the feed) and `valid_until` (its own
+- `reason`: a stable word. `no_entity_id`, `entity_id_too_long`, `prefix` (the copy of
+  the descriptor does not have the same namespace and prefix for each name: a guard, because
+  the copy keeps each declaration in its place) and `valid_until` (its own
   `validUntil` is not a time in UTC) are words of this method. `no_role` says that the
   descriptor has no SAML 2.0 IdP or SP role: the entity is not one for the publication,
   and this is no fault. Each other word is the `detail` of the refusal that the metadata

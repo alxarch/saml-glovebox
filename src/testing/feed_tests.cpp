@@ -86,16 +86,6 @@ TEST_CASE("the reasons to skip a descriptor of a feed") {
          "entity_id_too_long",
          "null"},
         {"no role", {.action = Action::REMOVE, .xpath = {role}}, "no_role", entity_id},
-        // The two prefixes have one namespace, and their declarations are on the root of
-        // the feed: the copy of the descriptor can keep only one of them.
-        {"a prefix that must change",
-         {
-             .action = Action::APPEND_FRAGMENT,
-             .xpath = {entity + "/md:Extensions"},
-             .fragment = "<one:a><two:b/></one:a>",
-         },
-         "prefix",
-         entity_id},
         {"a validUntil that is not a time",
          {
              .action = Action::SET_ATTRIBUTE,
@@ -125,6 +115,48 @@ TEST_CASE("the reasons to skip a descriptor of a feed") {
             CHECK(run.skipped.find("\"reason\":\"" + row.reason + "\"") != std::string::npos);
             CHECK(run.skipped.find("\"entity_id\":" + row.entity_id) != std::string::npos);
             CHECK_EQ(run.skipped.find('\n'), run.skipped.size() - 1);
+        }
+    }
+    // The prefixes `one` and `two` have one namespace, and the root of the feed declares them.
+    struct NamespaceCase {
+        const char *name;
+        std::string fragment;
+    };
+    const std::vector<NamespaceCase> namespaces = {
+        {"two prefixes of one namespace", "<one:a><two:b two:c=\"1\"/></one:a>"},
+        {"a default namespace", "<a xmlns=\"urn:inner\"><b/></a>"},
+        {"a default namespace in a default namespace",
+         "<a xmlns=\"urn:inner\"><b xmlns=\"urn:deep\"/><c/></a>"},
+        {"no namespace in a default namespace", "<a xmlns=\"urn:inner\"><b xmlns=\"\"/></a>"},
+        {"a prefix with a second namespace",
+         "<one:a xmlns:one=\"urn:inner\"><one:b one:c=\"1\"/></one:a>"},
+        {"the prefix of the metadata with a second namespace",
+         "<md:a xmlns:md=\"urn:inner\"><md:b/></md:a>"},
+        {"a prefix of one attribute", "<one:a xmlns:x=\"urn:inner\" x:c=\"1\"/>"},
+    };
+    for (const NamespaceCase &row : namespaces) {
+        SUBCASE(row.name) {
+            const FeedRun run = verify_feed({{.action = Action::APPEND_FRAGMENT,
+                                              .xpath = {entity + "/md:Extensions"},
+                                              .fragment = row.fragment}});
+            INFO("skipped.jsonl: " << run.skipped);
+            CHECK_EQ(run.result.descriptor_count, 2);
+            CHECK_EQ(run.result.skipped_count, 0);
+            // The first line is the changed descriptor, and its XML has the fragment as it was.
+            const std::optional<std::string> lines =
+                read_store_file(store.value, run.result.out + "/descriptors.jsonl", 100000);
+            REQUIRE(lines.has_value());
+            const std::string member = "\"sha256\":\"";
+            const size_t hash = lines.value().find(member);
+            REQUIRE(hash != std::string::npos);
+            const std::optional<std::string> xml =
+                read_store_file(store.value,
+                                run.result.out + "/descriptors/" +
+                                    lines.value().substr(hash + member.size(), 64) + ".xml",
+                                100000);
+            REQUIRE(xml.has_value());
+            INFO("descriptor: " << xml.value());
+            CHECK(xml.value().find(row.fragment) != std::string::npos);
         }
     }
     SUBCASE("an entityID of the maximum length is not skipped") {
