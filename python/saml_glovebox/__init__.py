@@ -34,6 +34,7 @@ from .client import (
     Unsupported,
     UsageError,
 )
+from .errors import TransportError
 from .transport import NoReply, NoSlot, ProcessTransport, RpcError, RpcTransport
 
 __all__ = [
@@ -67,6 +68,7 @@ __all__ = [
     "SignatureRefused",
     "SpClient",
     "SUPPORTED_INTERFACES",
+    "TransportError",
     "UnexpectedResult",
     "Unsupported",
     "UsageError",

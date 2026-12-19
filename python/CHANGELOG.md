@@ -30,3 +30,7 @@ interface 1.
   match it.
 - The first call of a client reads the interface of the executable, if the host did not call
   `get_process_info()`, and raises `InterfaceMismatch` before it sends the request.
+- An `OSError` in a call raises the new `TransportError`, and not `UsageError`. `NoSlot` is
+  also a `GloveboxError`.
+- `ReplayGuard.lock` must return `None`. `ReplayProtectedClient` refuses the login for each
+  other value, for example `False` or the coroutine of an `async` method.

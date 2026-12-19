@@ -11,7 +11,7 @@ processes (for example the workers of one pod) exclude each other, and the kerne
 the lock when its holder stops. All configs that give one directory should give the same
 number of slots. A call has one time limit; it waits for a slot for at most `slot_timeout`
 seconds, and within that limit gives the rest to the process. When each slot stays taken,
-the call is not started (`NoReply`). The slot is held until the reply is parsed and its
+the call is not started (`NoSlot`). The slot is held until the reply is parsed and its
 validation callback has returned.
 
 The transport knows the envelope of JSON-RPC 2.0, but not the methods of saml-glovebox, their
@@ -45,6 +45,8 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, Protocol
+
+from .errors import GloveboxError
 
 # A stderr line longer than this is cut.
 MAX_LOG_LINE_BYTES = 64 * 1024
@@ -132,7 +134,8 @@ class RpcTransport(Protocol):
         releases its resources, for example a slot, and returns its value. If it raises,
         the transport releases its resources and propagates the exception.
         The result is the value that `json.loads` gives. An `error` reply raises
-        `RpcError`. Each other failure raises `NoReply`.
+        `RpcError`. `NoSlot` means that no process was started for the request. An `OSError`
+        is a failure of the operating system. Each other failure raises `NoReply`.
         """
         ...
 
@@ -187,8 +190,11 @@ def _result(line: bytes, request_id: str) -> Any:
     raise RpcError(error["code"], error["message"], error.get("data"))
 
 
-class NoSlot(NoReply):
-    """Each slot stayed taken: the call was not started."""
+class NoSlot(NoReply, GloveboxError):
+    """Each slot stayed taken: the call was not started.
+
+    The clients raise it as it is, so it is also a `GloveboxError`.
+    """
 
 
 @contextmanager
