@@ -29,7 +29,7 @@ from typing import Any, Generic, Optional, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from .errors import GloveboxError, UsageError
+from .errors import GloveboxError, TransportError, UsageError
 from .models import (
     AssertionInput,
     AuthnRequestCreateParams,
@@ -191,8 +191,10 @@ class ReplayGuard(Protocol):
         the persistence-layer timeout, for example PostgreSQL `statement_timeout`. Do not
         ignore it: the SDK cannot interrupt this call.
 
-        Raises `ReplayRefused` if an entry was already reserved, and
-        `ReplayUnavailable` if the guard cannot reserve them or the deadline passes.
+        Returns `None` only after it reserved every entry. Raises `ReplayRefused` if an entry
+        was already reserved, and `ReplayUnavailable` if the guard cannot reserve them or the
+        deadline passes. `ReplayProtectedClient` refuses the login for each exception, and for
+        each other return value: for example `False`, or the coroutine of an `async` method.
         """
         ...
 
@@ -409,7 +411,8 @@ class RoleClient(Generic[InfoModel]):
         `GloveboxRefusal`. No reply raises `GloveboxUnavailable`: the client does not send the
         request again, because a message that stops a process must not stop a second one.
         `NoSlot` means that the wait for a slot ended and no process was started.
-        A local serialization or transport failure raises `UsageError`.
+        A value that cannot be sent raises `UsageError`, and a failure of the operating system
+        raises `TransportError`.
 
         `validate` is passed to the transport, which calls it while it still holds its
         resources (for example a slot).
@@ -441,7 +444,9 @@ class RoleClient(Generic[InfoModel]):
             raise refusal(e) from e
         except NoReply as e:
             raise GloveboxUnavailable(f"{method}: no reply: {e}") from e
-        except (TypeError, ValueError, OSError) as e:
+        except OSError as e:
+            raise TransportError(f"{method}: {e}") from e
+        except (TypeError, ValueError) as e:
             raise UsageError(f"{method}: {e}") from e
         if deadline.expired():
             raise GloveboxUnavailable(
@@ -839,7 +844,14 @@ class ReplayProtectedClient:
         if verified.replay:
             if deadline.expired():
                 raise ReplayUnavailable("no time left to reserve replay entries")
-            self._replay_guard.lock(verified.replay_contract, verified.replay, deadline)
+            answer: Any = self._replay_guard.lock(
+                verified.replay_contract, verified.replay, deadline
+            )
+            if answer is not None:
+                raise ReplayUnavailable(
+                    "the replay guard did not return None but a value of the type"
+                    f" {type(answer).__name__}"
+                )
             if deadline.expired():
                 raise ReplayUnavailable("the replay guard returned after the deadline")
         # `verify_response` validated the fields; only the type changes here.

@@ -1,6 +1,7 @@
 """The role clients with a fake `RpcTransport` that gives prepared replies, and with saml-glovebox."""
 
 import copy
+import errno
 import hashlib
 import json
 import logging
@@ -44,6 +45,7 @@ from saml_glovebox.client import (
     UsageError,
     _problems,
 )
+from saml_glovebox.errors import TransportError
 from saml_glovebox.models import (
     Assertion,
     AssertionInput,
@@ -485,16 +487,18 @@ def client_with(*replies, role=SpClient, timeout=4.0):
 
 
 class FakeReplayGuard:
-    """A guard that records the calls and raises its prepared error, if any."""
+    """A guard that records the calls, and raises its error or returns its answer."""
 
-    def __init__(self, error: BaseException | None = None) -> None:
+    def __init__(self, error: BaseException | None = None, answer=None) -> None:
         self.error = error
+        self.answer = answer
         self.calls = []
 
     def lock(self, contract, entries, deadline):
         self.calls.append((contract, entries, deadline))
         if self.error is not None:
             raise self.error
+        return self.answer
 
 
 # `require` and `message` for the calls whose values do not matter for the test.
@@ -1030,8 +1034,37 @@ def test_the_protected_client_does_not_expose_verify_response():
 
 def test_no_slot_means_the_request_was_not_started():
     client, _ = client_with(NoSlot("no free slot"))
-    with pytest.raises(NoSlot):
+    with pytest.raises(NoSlot) as raised:
         client.get_process_info()
+    assert isinstance(raised.value, GloveboxError)
+    assert not isinstance(raised.value, GloveboxUnavailable)
+
+
+async def async_lock():
+    pass
+
+
+@pytest.mark.parametrize("answer", [False, True, 0, "reserved"])
+def test_a_guard_that_returns_a_value_gives_no_login(answer):
+    guard = FakeReplayGuard(answer=answer)
+    client = ReplayProtectedClient(
+        checked_sp_client(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        guard,
+    )
+    with pytest.raises(ReplayUnavailable, match=type(answer).__name__):
+        client.verify_login_response(message=POST, require=UNSOLICITED)
+    assert len(guard.calls) == 1
+
+
+def test_a_guard_with_an_async_method_gives_no_login():
+    answer = async_lock()
+    client = ReplayProtectedClient(
+        checked_sp_client(FakeTransport(verified_with_replay([REPLAY_ENTRY])), 4.0),
+        FakeReplayGuard(answer=answer),
+    )
+    with pytest.raises(ReplayUnavailable, match="coroutine"):
+        client.verify_login_response(message=POST, require=UNSOLICITED)
+    answer.close()
 
 
 def test_verify_logout_request_takes_no_issuer():
@@ -1420,15 +1453,29 @@ def test_invalid_sequences_are_usage_errors_before_the_call():
     [
         TypeError("the params are not JSON"),
         ValueError("a circular reference"),
-        OSError("the slots directory is not usable"),
     ],
 )
-def test_local_transport_errors_are_usage_errors(error):
+def test_a_value_that_cannot_be_sent_is_a_usage_error(error):
     client, _ = client_with(error)
     with pytest.raises(UsageError) as raised:
         client.get_process_info()
     assert raised.value.__cause__ is error
     assert isinstance(raised.value, GloveboxError)
+
+
+def test_a_failure_of_the_operating_system_is_a_transport_error(tmp_path):
+    error = OSError(errno.EMFILE, "too many open files")
+    client, _ = client_with(error)
+    with pytest.raises(TransportError) as raised:
+        client.get_process_info()
+    assert raised.value.__cause__ is error
+    assert isinstance(raised.value, GloveboxError)
+    assert not isinstance(raised.value, UsageError)
+    # The slot files of the transport of the SDK.
+    transport = ProcessTransport(["saml-glovebox"], str(tmp_path / "slots"))
+    os.rmdir(tmp_path / "slots")
+    with pytest.raises(TransportError):
+        SpClient(transport, 4.0).get_process_info()
 
 
 def test_usage_error_is_exported_from_the_package():

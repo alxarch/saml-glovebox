@@ -121,7 +121,9 @@ The SDK does not get metadata. The caller does this work
 `ReplayProtectedClient` takes an `SpClient` and a `ReplayGuard`. A guard has a
 `lock(contract, entries, deadline)` method: it reserves every entry in one transaction, if
 possible the one that accepts the login, raises `ReplayRefused` if an entry was already reserved, and raises
-`ReplayUnavailable` if it cannot reserve them. The `deadline` is the deadline of the login
+`ReplayUnavailable` if it cannot reserve them. It returns `None`: the client refuses the
+login for each other value, for example `False` or the coroutine of an `async` method. The
+`deadline` is the deadline of the login
 verification; `deadline.remaining()` gives the time left for the persistence-layer timeout,
 for example PostgreSQL `statement_timeout`. `verify_login_response` returns a
 `ReplayProtectedResponse` only after the guard reserves the response's entries, if it has
@@ -200,12 +202,16 @@ supplied it, the result model has been validated. A custom `RpcTransport` must c
 A call that gets no reply raises `GloveboxUnavailable`. The client does not send a request
 again: a message that stops a process must not stop a second one.
 
-Local caller errors raise `UsageError`, which is a `GloveboxError`: invalid parameters,
-a value that cannot be serialized as JSON, an invalid client timeout, or a local
-transport/operating-system failure. A parameter error is detected before the request is
-sent. The text of a `UsageError` for invalid parameters, and of an `UnexpectedResult`, has the
-place and the cause of each problem, and not the value: the value can be the decrypted content
-of a message. A `GloveboxRefusal` is different: it is an error reply from saml-glovebox.
+Local caller errors raise `UsageError`, which is a `GloveboxError`: invalid parameters, a
+value that cannot be serialized as JSON, or an invalid client timeout. A parameter error is
+detected before the request is sent. The text of a `UsageError` for invalid parameters, and
+of an `UnexpectedResult`, has the place and the cause of each problem, and not the value:
+the value can be the decrypted content of a message. A `GloveboxRefusal` is different: it is
+an error reply from saml-glovebox.
+
+A failure of the operating system, for example no free file descriptor for a slot, raises
+`TransportError`, with the `OSError` as its cause. The request may have been sent. `NoSlot` is
+also a `GloveboxError`, so `except GloveboxError` gets each error of a client.
 
 ## Host publish scripts
 
