@@ -2273,6 +2273,9 @@ and `_`:
 | `{"metadata": {"trust": "source"}}` | `--metadata-trust source` |
 | `{"process": {"max_requests": 10000}}` | `--process-max-requests 10000` |
 
+- The file gives a setting as a field in the object of its group. The path with a dot is
+  not a name of a field: `{"limits.elements": 10000}` is a start error, "the settings file
+  has the field limits.elements: write it as elements in the object limits".
 - A setting that is a list (`metadata.trust_certificate`) is an option that can be given
   more than one time.
 - The descriptor and the key directories are settings too: `--descriptor`,

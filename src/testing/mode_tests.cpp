@@ -404,26 +404,29 @@ TEST_CASE("the folders of the process") {
 }
 
 TEST_CASE("a setting of the settings file by its path with a dot") {
-    // The file can name a setting by its path in one field, as the options and the errors
-    // do. It is the same setting as the field in its group.
+    // The one form of a setting in the file is the field in its group, as in
+    // settings.schema.json. The path with a dot is not a name of a field.
     const std::string path = temporary_directory() + "/settings.json";
-    auto options_with = [&](const std::string &fields) {
-        write_file(path, "{\"mode\": \"peers\", " + fields + "}");
-        return std::vector<std::string>{"--metadata-trust", "source", "--settings", path};
+    auto error_of = [&](Mode mode, const std::string &fields) {
+        write_file(path, "{\"mode\": \"" + std::string(mode_text(mode)) + "\", " + fields + "}");
+        return settings_error(mode, {"--settings", path}).value_or("");
     };
-    SUBCASE("the two forms give one value") {
-        for (const char *fields :
-             {R"JSON("limits": {"elements": 250})JSON", R"JSON("limits.elements": 250)JSON"}) {
-            INFO("fields: " << std::string(fields));
-            CHECK_EQ(read_settings(Mode::PEERS, options_with(fields)).limits.elements, 250);
+    SUBCASE("each setting that has a group") {
+        size_t refused = 0;
+        for (const SettingDefinition &definition : setting_definitions()) {
+            const size_t dot = definition.path.find('.');
+            if (dot == std::string::npos || is_option_only(definition)) {
+                continue;
+            }
+            INFO("setting: " << definition.path);
+            const std::string message =
+                error_of(definition.modes.front(), "\"" + definition.path + "\": 1");
+            CHECK_EQ(message, "the settings file has the field " + definition.path +
+                                  ": write it as " + definition.path.substr(dot + 1) +
+                                  " in the object " + definition.path.substr(0, dot));
+            refused++;
         }
-    }
-    SUBCASE("a group and a path with different settings") {
-        const Settings settings = read_settings(
-            Mode::PEERS,
-            options_with(R"JSON("limits": {"elements": 250}, "limits.attributes": 260)JSON"));
-        CHECK_EQ(settings.limits.elements, 250);
-        CHECK_EQ(settings.limits.attributes, 260);
+        CHECK_GT(refused, 0);
     }
     struct RefusedCase {
         const char *name;
@@ -432,24 +435,23 @@ TEST_CASE("a setting of the settings file by its path with a dot") {
     };
     const std::vector<RefusedCase> cases = {
         {"the group and then the path",
-         R"JSON("limits": {"elements": 250}, "limits.elements": 260)JSON",
-         "the settings file has the field limits.elements two times"},
+         R"JSON("limits": {"elements": 250}, "limits.elements": 250)JSON",
+         "the settings file has the field limits.elements: write it as elements in the object "
+         "limits"},
         {"the path and then the group",
-         R"JSON("limits.elements": 260, "limits": {"elements": 250})JSON",
-         "the settings file has the field limits.elements two times"},
+         R"JSON("limits.elements": 250, "limits": {"elements": 250})JSON",
+         "the settings file has the field limits.elements: write it as elements in the object "
+         "limits"},
         {"the path in its group", R"JSON("limits": {"limits.elements": 250})JSON",
          "the settings file has a field that is not known: limits.limits.elements"},
         {"a path that is not known", R"JSON("limits.other": 250)JSON",
          "the settings file has a field that is not known: limits.other"},
-        {"a value of a different type", R"JSON("limits.elements": "250")JSON",
-         "the field limits.elements of the settings file must be a whole number"},
         {"a setting that is only an option", R"JSON("store.dir": "/s")JSON",
          "the field store.dir of the settings file is only a command line option: --store-dir"},
     };
     for (const RefusedCase &row : cases) {
         SUBCASE(row.name) {
-            CHECK_EQ(settings_error(Mode::PEERS, options_with(row.fields)).value_or(""),
-                     row.message);
+            CHECK_EQ(error_of(Mode::PEERS, row.fields), row.message);
         }
     }
 }
