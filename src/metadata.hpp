@@ -40,7 +40,7 @@ struct PeerMetadata {
     std::string valid_until;
     // The time from the last change of the file, in seconds.
     int64_t age_seconds = 0;
-    // The signing certificates over the limit, which the process does not use.
+    // The certificates over the limit for a use, which the process does not use for it.
     size_t certificates_ignored = 0;
 };
 

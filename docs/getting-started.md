@@ -27,7 +27,7 @@ named by the SHA-256 of its public key; the commands are after the descriptor ex
 
 The process refuses a key that does not match a certificate of the descriptor. An
 encryption certificate needs its key. A signing certificate without a key is
-permitted with a log line, but one signing certificate needs a key.
+permitted with the log line `certificate_without_key`, but one signing certificate needs a key.
 
 Example service provider descriptor (`sp.json`):
 

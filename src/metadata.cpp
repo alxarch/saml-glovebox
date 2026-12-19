@@ -5,6 +5,7 @@
 
 #include "files.hpp"
 #include "limits.hpp"
+#include "log.hpp"
 #include "metadata_file.hpp"
 #include "profiles/profile_rules.hpp"
 #include "refusal.hpp"
@@ -19,6 +20,35 @@ static std::string metadata_file_name(const std::string &entity_id) {
 
 std::string metadata_path(const std::filesystem::path &directory, const std::string &entity_id) {
     return (directory / metadata_file_name(entity_id)).string();
+}
+
+// Keeps the first `limit` certificates of `role` for each use, in document order. Each signing
+// certificate is one more try for a signature that does not verify. A certificate with the two
+// uses counts for each of them, and it can keep one use and lose the other.
+static void limit_certificates(RoleDescriptor &role, PeerMetadata &metadata, int64_t limit) {
+    std::vector<Certificate> used;
+    int64_t signing = 0;
+    int64_t encryption = 0;
+    for (Certificate certificate : role.certificates) {
+        bool ignored = false;
+        if (certificate.for_signing) {
+            certificate.for_signing = signing < limit;
+            ignored = ignored || !certificate.for_signing;
+            signing = signing + 1;
+        }
+        if (certificate.for_encryption) {
+            certificate.for_encryption = encryption < limit;
+            ignored = ignored || !certificate.for_encryption;
+            encryption = encryption + 1;
+        }
+        if (ignored) {
+            metadata.certificates_ignored = metadata.certificates_ignored + 1;
+        }
+        if (certificate.for_signing || certificate.for_encryption) {
+            used.push_back(certificate);
+        }
+    }
+    role.certificates = used;
 }
 
 // The coverage of the value prefixes of the metadata document: unrestricted in source mode,
@@ -184,21 +214,15 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
         }
     }
 
-    // The process uses the first signing certificates, to the limit of the settings: each
-    // certificate is one more try for a signature that does not verify.
-    std::vector<Certificate> used;
-    int64_t signing = 0;
-    for (const Certificate &certificate : role.certificates) {
-        if (!certificate.for_signing) {
-            used.push_back(certificate);
-        } else if (signing < policy.limits.certificates) {
-            used.push_back(certificate);
-            signing = signing + 1;
-        } else {
-            metadata.certificates_ignored = metadata.certificates_ignored + 1;
-        }
+    limit_certificates(role, metadata, policy.limits.certificates);
+    if (metadata.certificates_ignored > 0) {
+        log_event("warning", "certificates_ignored",
+                  {
+                      {.name = "entity", .text = entity_id},
+                      {.name = "certificates",
+                       .number = static_cast<int64_t>(metadata.certificates_ignored)},
+                  });
     }
-    role.certificates = used;
 
     metadata.role = role;
     return result;

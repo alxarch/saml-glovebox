@@ -3,6 +3,7 @@
 SPECIFICATION.md, section 13.
 """
 
+import base64
 import copy
 import hashlib
 import json
@@ -670,6 +671,37 @@ class KeyPairingTest(unittest.TestCase):
             [certificate["has_key"] for certificate in signing], [True, False]
         )
         self.assertEqual(len(result["entity"]["decryption"]), 1)
+
+    def test_signing_certificate_with_no_key_has_a_log_line(self):
+        keys = [
+            signing_and_encryption_key(self.main.certificate),
+            signing_key(self.second.certificate),
+        ]
+        second = hashlib.sha256(base64.b64decode(self.second.certificate)).hexdigest()
+        for name, names, active in [
+            ("no key", [second], 1),
+            ("each key", [], 2),
+        ]:
+            with self.subTest(name=name):
+                paths = [self.main.path, self.second.path][:active]
+                process = Process(
+                    "--descriptor",
+                    self.descriptor("rotation-log.json", keys),
+                    "--active-keys",
+                    key_directory(*paths),
+                    "--metadata-dir",
+                    metadata_dir(),
+                    entity=False,
+                )
+                process.request("process.describe")
+                lines = process.log_lines()
+                events = [line["event"] for line in lines]
+                found = [
+                    line for line in lines if line["event"] == "certificate_without_key"
+                ]
+                self.assertEqual([line["certificate"] for line in found], names)
+                self.assertEqual({line["level"] for line in found} - {"info"}, set())
+                self.assertEqual(events[len(found)], "start")
 
     def test_pss_needs_an_rsa_signing_key(self):
         for name, algorithm in [("ec-pss", "ec:P-256"), ("rsa-2048-pss", "rsa:2048")]:

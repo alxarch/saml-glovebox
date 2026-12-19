@@ -153,7 +153,8 @@ const std::vector<SettingDefinition> &setting_definitions() {
          1,
          32,
          {},
-         "The signing certificates that the process uses from the metadata file of one peer.",
+         "The certificates that the process uses from the metadata file of one peer, for each "
+         "use: signing and encryption.",
          ONLINE_MODES},
         {"process.max_requests",
          SettingType::INTEGER,

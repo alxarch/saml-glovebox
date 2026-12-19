@@ -619,7 +619,7 @@
         "default": 8
       },
       "limits.certificates": {
-        "description": "The signing certificates that the process uses from the metadata file of one peer.",
+        "description": "The certificates that the process uses from the metadata file of one peer, for each use: signing and encryption.",
         "type": "integer",
         "minimum": 1,
         "maximum": 32,
