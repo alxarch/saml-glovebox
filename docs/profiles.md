@@ -51,8 +51,9 @@ the local descriptor rules. The XML claim is the element `sg:ConformsTo` in the 
 one or two `sg:Profile` children in canonical order. A discovery service can filter on the
 claim; a runtime still enforces its own profile rules.
 
-The setting `restrictions` makes the permitted algorithms of a peer shorter, in addition to
-its profile. It never permits what the profile refuses, and it is not a claim of conformance.
+The setting `restrictions` makes the rules for the messages of a peer stricter, in addition to
+its profile: the algorithms, the signatures, the encryption of assertions and the unsolicited
+responses. It never permits what the profile refuses, and it is not a claim of conformance.
 See `SPECIFICATION.md`, section 10.5.
 
 ## What the process enforces

@@ -33,6 +33,34 @@ std::optional<KeyEncryption> key_encryption_from_word(std::string_view word) {
     return std::nullopt;
 }
 
+const std::vector<RequiredProperty> ALL_REQUIRED_PROPERTIES = {
+    RequiredProperty::ENCRYPTED_ASSERTIONS,
+    RequiredProperty::SOLICITED_RESPONSES,
+    RequiredProperty::SIGNED_AUTHN_REQUESTS,
+};
+
+std::string_view required_property_word(RequiredProperty value) {
+    // The compiler stops if a value has no `case` here.
+    switch (value) {
+    case RequiredProperty::ENCRYPTED_ASSERTIONS:
+        return "encrypted_assertions";
+    case RequiredProperty::SOLICITED_RESPONSES:
+        return "solicited_responses";
+    case RequiredProperty::SIGNED_AUTHN_REQUESTS:
+        return "signed_authn_requests";
+    }
+    return "";
+}
+
+std::optional<RequiredProperty> required_property_from_word(std::string_view word) {
+    for (RequiredProperty value : ALL_REQUIRED_PROPERTIES) {
+        if (word == required_property_word(value)) {
+            return value;
+        }
+    }
+    return std::nullopt;
+}
+
 static KeyEncryption key_encryption_of_transport(KeyTransportMethod method) {
     switch (method) {
     case KeyTransportMethod::RSA_OAEP_MGF1P:
@@ -81,6 +109,71 @@ bool restrictions_permit_key_transport(const Restrictions &restrictions,
 
 bool restrictions_permit_key_agreement(const Restrictions &restrictions) {
     return permits_key_encryption(restrictions, KeyEncryption::ECDH_ES);
+}
+
+bool restrictions_require(const Restrictions &restrictions, RequiredProperty property) {
+    return std::ranges::contains(restrictions.require, property);
+}
+
+static bool needs_root_signature(SignaturePolicy policy) {
+    return policy == SignaturePolicy::RESPONSE || policy == SignaturePolicy::BOTH;
+}
+
+static bool needs_assertion_signatures(SignaturePolicy policy) {
+    return policy == SignaturePolicy::ASSERTIONS || policy == SignaturePolicy::BOTH;
+}
+
+SignaturePolicy joined_signature_policy(SignaturePolicy first, SignaturePolicy second) {
+    const bool root = needs_root_signature(first) || needs_root_signature(second);
+    const bool assertions = needs_assertion_signatures(first) || needs_assertion_signatures(second);
+    if (root && assertions) {
+        return SignaturePolicy::BOTH;
+    }
+    if (root) {
+        return SignaturePolicy::RESPONSE;
+    }
+    if (assertions) {
+        return SignaturePolicy::ASSERTIONS;
+    }
+    if (first == SignaturePolicy::OPTIONAL) {
+        return second;
+    }
+    return first;
+}
+
+SignaturePolicy restricted_signature_policy(const Restrictions &restrictions,
+                                            const xml::Name &root_name, SignaturePolicy policy) {
+    if (root_name == xml::SAMLP.Response && restrictions.signature_policy.has_value()) {
+        return joined_signature_policy(policy, restrictions.signature_policy.value());
+    }
+    if (root_name == xml::SAMLP.AuthnRequest &&
+        restrictions_require(restrictions, RequiredProperty::SIGNED_AUTHN_REQUESTS)) {
+        return joined_signature_policy(policy, SignaturePolicy::RESPONSE);
+    }
+    return policy;
+}
+
+static Mode mode_of_property(RequiredProperty property) {
+    switch (property) {
+    case RequiredProperty::ENCRYPTED_ASSERTIONS:
+    case RequiredProperty::SOLICITED_RESPONSES:
+        return Mode::SP;
+    case RequiredProperty::SIGNED_AUTHN_REQUESTS:
+        return Mode::IDP;
+    }
+    return Mode::SP;
+}
+
+std::optional<std::string_view> rule_of_another_mode(const Restrictions &restrictions, Mode mode) {
+    if (mode != Mode::SP && restrictions.signature_policy.has_value()) {
+        return "signature_policy";
+    }
+    for (RequiredProperty property : restrictions.require) {
+        if (mode_of_property(property) != mode) {
+            return required_property_word(property);
+        }
+    }
+    return std::nullopt;
 }
 
 // True if the two sets of rules permit the data algorithm.

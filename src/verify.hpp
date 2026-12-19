@@ -35,6 +35,9 @@ struct VerifiedMessage {
     PeerMetadata metadata;
     std::vector<VerifiedSignature> signatures;
     std::vector<RemovedElement> removed;
+    // True if the restrictions of the issuer removed an assertion with no signature that the
+    // policy without them accepts.
+    bool restrictions_removed_assertion = false;
     // True if the root has a verified signature.
     bool root_signed = false;
     // The number of encrypted elements that are still encrypted, and the number that the

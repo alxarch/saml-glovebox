@@ -30,8 +30,11 @@ that each named test is in the sources.
 | `openrpc.json` and the process agree on the version, the limits and the words | `test_protocol.py`, `ContractTest`; `test_response.py`, `test_bounds_of_a_name_id`, `test_bounds_of_an_attribute`, `test_bounds_of_the_status_texts`; `test_requests.py`, `test_bounds_of_the_texts_of_a_request` |
 | Descriptor, role, endpoints, settings file, `process.describe` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
 | Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py`; `test_metadata_self.py`; `src/testing/mode_tests.cpp` |
-| The setting `restrictions` (section 10.5): its form, a contradiction refuses the start, no option, its report in `process.describe` | `test_restrictions.py`, `StartTest`, `DescribeTest`; `src/testing/restriction_tests.cpp`, `the lists that permit nothing with a profile` |
+| The setting `restrictions` (section 10.5): its form, a contradiction refuses the start, no option, its report in `process.describe` | `test_restrictions.py`, `StartTest`, `DescribeTest`; `src/testing/restriction_tests.cpp`, `the lists that permit nothing with a profile`, `the rules of another mode` |
 | The lists of `restrictions` for signatures, query signatures and encrypted elements; an entry of a peer replaces the default | `test_restrictions.py`, `SignatureTest`, `DecryptionTest`; `src/testing/restriction_tests.cpp`, `the restrictions of a peer` |
+| `signature_policy` of `restrictions` adds to the policy of the descriptor and of the process, and only for a response | `test_restrictions.py`, `SignaturePolicyTest`; `src/testing/restriction_tests.cpp`, `the restrictions add to the signature policy of a message` |
+| `encrypted_assertions` of `restrictions`: a plain assertion is refused, and a failed decryption keeps its one answer (section 6.7) | `test_restrictions.py`, `EncryptedAssertionTest` |
+| `solicited_responses` and `signed_authn_requests` of `restrictions` for the default and for one peer | `test_restrictions.py`, `UnsolicitedTest`, `SignedAuthnRequestTest` |
 | The smallest key of a peer under each profile, the warning `certificate_key_too_small`, a trust certificate with a small key | `test_restrictions.py`, `SmallKeyTest` |
 | The algorithms of the metadata signature (section 9.5) | `test_restrictions.py`, `MetadataSignatureTest` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |

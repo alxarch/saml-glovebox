@@ -247,6 +247,11 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
         throw condition_error(ConditionCheck::IN_RESPONSE_TO,
                               "a response with no request is not permitted");
     }
+    if (requirement_is_unsolicited(requirement) &&
+        restrictions_require(message.restrictions, RequiredProperty::SOLICITED_RESPONSES)) {
+        throw condition_error(ConditionCheck::IN_RESPONSE_TO, ErrorRule::RESTRICTIONS_RESP_01,
+                              "the settings do not permit a response of the peer with no request");
+    }
     check_in_response_to(root, request_id);
 
     // The rules of the profile of the issuer, including the optional authentication-context
@@ -275,7 +280,11 @@ std::vector<CheckedAssertion> check_response(const VerifiedMessage &message,
     std::vector<xml::Node> assertions = top_assertions(message);
     if (assertions.empty()) {
         // Each assertion was removed, or the response has none.
-        throw signature_error(ErrorDetail::NO_ASSERTION,
+        std::optional<ErrorRule> rule;
+        if (message.restrictions_removed_assertion) {
+            rule = ErrorRule::RESTRICTIONS_SIG_01;
+        }
+        throw signature_error(ErrorDetail::NO_ASSERTION, rule,
                               "the response has no assertion that a verified signature covers");
     }
     bool authn_statement = false;

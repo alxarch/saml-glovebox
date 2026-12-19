@@ -51,9 +51,9 @@ static void add_profile_rules(std::vector<ProfileRulesInfo> &rules, profiles::Pr
     rules.push_back({name, std::move(rule_ids)});
 }
 
-// The lists of `restrictions` as the words of the settings.
-static RestrictionListsInfo restriction_lists(const Restrictions &restrictions) {
-    RestrictionListsInfo info;
+// The rules of `restrictions` as the words of the settings.
+static RestrictionRulesInfo restriction_rules(const Restrictions &restrictions) {
+    RestrictionRulesInfo info;
     if (restrictions.signature_algorithms.has_value()) {
         std::vector<std::string> words;
         for (SignatureMethod method : restrictions.signature_algorithms.value()) {
@@ -81,6 +81,17 @@ static RestrictionListsInfo restriction_lists(const Restrictions &restrictions) 
             words.emplace_back(key_encryption_word(value));
         }
         info.key_transport_algorithms = words;
+    }
+    if (restrictions.signature_policy.has_value()) {
+        info.signature_policy =
+            std::string(signature_policy_text(restrictions.signature_policy.value()));
+    }
+    if (!restrictions.require.empty()) {
+        std::vector<std::string> words;
+        for (RequiredProperty property : restrictions.require) {
+            words.emplace_back(required_property_word(property));
+        }
+        info.require = words;
     }
     return info;
 }
@@ -201,7 +212,7 @@ ProcessInfo process_info() {
     info.metadata_max_age_seconds = state.settings.metadata_max_age_seconds;
     info.metadata_trust = std::string(metadata_trust_text(state.settings.metadata_trust));
     info.metadata_trust_certificates = state.metadata_trust.size();
-    info.metadata_algorithms = restriction_lists(state.settings.metadata_restrictions);
+    info.metadata_algorithms = restriction_rules(state.settings.metadata_restrictions);
     if (state.settings.verification_signature_policy.has_value()) {
         info.verification_signature_policy = std::string(
             signature_policy_text(state.settings.verification_signature_policy.value()));
@@ -231,10 +242,10 @@ ProcessInfo process_info() {
         (void)entity_id;
         add_profile_rules(info.profile.rules, profile);
     }
-    info.restrictions.default_lists =
-        restriction_lists(state.settings.restrictions.default_restrictions);
+    info.restrictions.default_rules =
+        restriction_rules(state.settings.restrictions.default_restrictions);
     for (const auto &[entity_id, entry] : state.settings.restrictions.peers) {
-        info.restrictions.peers.push_back({entity_id, restriction_lists(entry)});
+        info.restrictions.peers.push_back({entity_id, restriction_rules(entry)});
     }
     return info;
 }
@@ -242,17 +253,14 @@ ProcessInfo process_info() {
 VerifiedResponse response_verify(const ResponseVerifyParams &params) {
     const ProcessState &state = process_state();
 
-    // The signature policy: that of the descriptor, and the setting can make it stricter.
+    // The signature policy: that of the descriptor, and the setting can make it stricter. The
+    // restrictions of the issuer can add to it (verify.cpp).
     SignaturePolicy policy = SignaturePolicy::EITHER;
     if (state.settings.verification_signature_policy.has_value()) {
         policy = state.settings.verification_signature_policy.value();
     }
     if (state.entity.want_assertions_signed) {
-        if (policy == SignaturePolicy::RESPONSE) {
-            policy = SignaturePolicy::BOTH;
-        } else if (policy == SignaturePolicy::EITHER) {
-            policy = SignaturePolicy::ASSERTIONS;
-        }
+        policy = joined_signature_policy(policy, SignaturePolicy::ASSERTIONS);
     }
     // The caller says which ACS received the response. It must be an ACS of the local
     // entity; the assertion's Recipient must name exactly it.

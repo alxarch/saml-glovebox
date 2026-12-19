@@ -711,22 +711,24 @@ struct ProfileInfo {
     std::vector<ProfileRulesInfo> rules;
 };
 
-// The lists of `restrictions` of the default or of one peer, as words. Nothing for a list that
-// the settings do not have.
-struct RestrictionListsInfo {
+// The rules of `restrictions` of the default or of one peer, as words. Nothing for a
+// rule that the settings do not have.
+struct RestrictionRulesInfo {
     std::optional<std::vector<std::string>> signature_algorithms;
     std::optional<std::vector<std::string>> digest_algorithms;
     std::optional<std::vector<std::string>> encryption_algorithms;
     std::optional<std::vector<std::string>> key_transport_algorithms;
+    std::optional<std::string> signature_policy;
+    std::optional<std::vector<std::string>> require;
 };
 
 struct RestrictionPeerInfo {
     std::string entity_id;
-    RestrictionListsInfo lists;
+    RestrictionRulesInfo rules;
 };
 
 struct RestrictionsInfo {
-    RestrictionListsInfo default_lists;
+    RestrictionRulesInfo default_rules;
     std::vector<RestrictionPeerInfo> peers;
 };
 
@@ -784,7 +786,7 @@ struct ProcessInfo {
     std::string metadata_trust;
     size_t metadata_trust_certificates = 0;
     // The algorithms of the signature of a metadata file: only those two lists.
-    RestrictionListsInfo metadata_algorithms;
+    RestrictionRulesInfo metadata_algorithms;
 
     // The effective policy. The names match the settings; "descriptor" means that the
     // verification policy is the one of the peer descriptor.

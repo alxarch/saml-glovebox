@@ -714,6 +714,7 @@ own clock.
 4. Check the structure limits on the tree. Register IDs.
 5. Check that the root is a permitted message type, with `Version="2.0"`.
 6. Find the issuer (section 6.5). Read its certificates from its metadata file (section 9).
+   Before that, apply the rule `encrypted_assertions` of `restrictions` (section 10.5).
    If the directory has no usable file, refuse with `metadata` and the path of the file.
 7. For the redirect binding: if the query string has a signature, verify it (section 6.8).
    It covers the whole message, so it comes before the first decryption (section 6.7).
@@ -870,7 +871,8 @@ a local `sp`: `WantAssertionsSigned="true"` gives `assertions`, and if not, the 
 `either`. `verification.signature_policy` in the settings can select a stricter policy (`response`, or
 `assertions`), and cannot select a weaker one. For a local `idp`:
 `WantAuthnRequestsSigned="true"` gives `response` for an `AuthnRequest`, and if not,
-`optional`.
+`optional`. The setting `restrictions` can add to the policy for each peer (section 10.5): the
+message must obey the two policies.
 
 | Policy | Rule |
 | --- | --- |
@@ -878,10 +880,12 @@ a local `sp`: `WantAssertionsSigned="true"` gives `assertions`, and if not, the 
 | `assertions` | Each assertion that is in no other assertion must have a verified signature of its own |
 | `either` | The root has a verified signature, or each such assertion has one |
 | `optional` | No signature is necessary. Only for `AuthnRequest`. A `Response` and a logout message always need a signature |
-| `both` | The root and each assertion that is in no other assertion must have a signature. This is the combination of `WantAssertionsSigned` in the descriptor and the setting `verification.signature_policy=response`; the setting cannot select it alone |
+| `both` | The root and each assertion that is in no other assertion must have a signature. This is the combination of `WantAssertionsSigned` in the descriptor and the setting `verification.signature_policy=response`; that setting cannot select it alone. `signature_policy` of `restrictions` can |
 
 - For an `AuthnRequest`, the metadata of the requester also counts: if it has
-  `AuthnRequestsSigned`, a request with no signature is refused.
+  `AuthnRequestsSigned`, a request with no signature is refused. The rule
+  `signed_authn_requests` of `restrictions` does this for a requester whose metadata
+  does not have it.
 - A missing root signature that the policy needs refuses the message.
 - An assertion with no signature that the policy needs is removed with the reason
   `not_signed`. The process does not verify or decrypt the elements in it. The result does
@@ -938,7 +942,7 @@ exception that is data of one login: `require` (section 5).
 | Message type | The root is the type of the method. A different root is refused with `unsupported` and the detail `message_type` | The method |
 | Version | `Version` is `2.0` on the root and on each assertion. A different root is refused with `unsupported` and the detail `version`, a different assertion with `condition` and the check `version` | |
 | Destination | If the root has `Destination`, it must be equal to the location of an endpoint of the local entity of the correct kind (assertion consumer, single sign-on, single logout). A `LogoutResponse` can also have the `ResponseLocation` of a single logout endpoint; each other message must have the `Location`. If the root has a signature, or the query string has one, `Destination` must be present | The endpoints of the descriptor |
-| InResponseTo | With the mode `solicited`: the `InResponseTo` of a `Response` or `LogoutResponse` must be equal to `request_id`, and a `LogoutRequest` is refused. With the mode `unsolicited`: a `LogoutResponse` is refused, and a `Response` must have no `InResponseTo` and needs `checks.allow_unsolicited` | `require` of the request |
+| InResponseTo | With the mode `solicited`: the `InResponseTo` of a `Response` or `LogoutResponse` must be equal to `request_id`, and a `LogoutRequest` is refused. With the mode `unsolicited`: a `LogoutResponse` is refused, and a `Response` must have no `InResponseTo` and needs `checks.allow_unsolicited`. `solicited_responses` of `restrictions` refuses it for one peer (section 10.5) | `require` of the request |
 | Status | The last check of a `Response`, after the checks of this table for the root. A status that is not `Success` is the error `status` (-32008), and not a result: a result is a login. The error has the status only if a verified signature covers the root | A caller cannot take a failed login for a login. An attacker can write the status of a root with no signature |
 | Message age | The `IssueInstant` of the root of each incoming message (`Response`, `AuthnRequest`, `LogoutRequest`, `LogoutResponse`) is not older than `checks.max_message_age_seconds` plus the clock skew. A signed message in a URL, a log or the history of a browser cannot be sent again later | The setting, default 300 |
 | Assertion version, ID, issue time | Present and correct. The issue time is not more than the clock skew in the future | |
@@ -1097,7 +1101,9 @@ between "bad padding" and "bad content" can decrypt data.
   the requester's identity constraint would otherwise disappear from the result.
 - AES-GCM has authentication and no padding oracle. The setting `restrictions` (section 10.5)
   can remove AES-CBC and RSA PKCS #1 v1.5 for each peer. The process examines its lists
-  before the first private key operation, and the answer is that of each other failure.
+  before the first private key operation, and the answer is that of each other failure. Its
+  rule `encrypted_assertions` reads only the message as it was sent, also before the
+  first private key operation, so its answer does not tell the result of a decryption.
 - An `xmlenc#rsa-oaep-mgf1p` key transport can have one `xenc:OAEPparams` and one
   `ds:DigestMethod`, in each order, with a digest of the permitted list. No digest means
   SHA-1. OpenSAML always names the digest. The mask is always MGF1 with SHA-1: an
@@ -1839,9 +1845,10 @@ of the metadata and a pinned certificate of a feed with such a key refuse the st
 
 ### 10.5 Restrictions of the settings
 
-The setting `restrictions` makes the lists of section 10.3 shorter for the incoming messages
-of each peer, in the modes `sp` and `idp`. It is for a deployment that must refuse SHA-1 or
-AES-CBC and that does not use a strict profile, or that needs more than its profile.
+The setting `restrictions` makes the rules for the incoming messages of each peer stricter, in
+the modes `sp` and `idp`: shorter lists than those of section 10.3, and more rules for a
+message. It is for a deployment that must refuse SHA-1 or AES-CBC, or that needs signed or
+encrypted messages, and that does not use a strict profile or needs more than its profile.
 
 ```json
 {"restrictions": {
@@ -1854,19 +1861,33 @@ AES-CBC and that does not use a strict profile, or that needs more than its prof
   "peers": {
     "https://old-idp.example.org/metadata": {
       "signature_algorithms": ["rsa-sha1", "rsa-sha256"],
-      "digest_algorithms": ["sha1", "sha256"]
+      "digest_algorithms": ["sha1", "sha256"],
+      "signature_policy": "both",
+      "require": ["encrypted_assertions"]
     }
   }
 }}
 ```
 
+The four lists of algorithms are for the two modes. `signature_policy` is only for the `sp`
+mode. `require` is a list of the properties that each message of the peer must have, and each of
+its words is for one mode:
+
+| Rule | Mode | Meaning | Refusal |
+| --- | --- | --- | --- |
+| `signature_policy`: `response`, `assertions` or `both` | `sp` | A `Response` must obey this policy of section 6.4.4 and the policy of the descriptor and of `verification.signature_policy`. `response` for the peer and `assertions` for the process are `both` together | `signature` with `not_signed` or `no_assertion`, rule `restrictions-SIG-01` |
+| `encrypted_assertions` in `require` | `sp` | A `Response` has no `saml:Assertion` as a child of its root: each assertion is in a `saml:EncryptedAssertion` | `condition` with the check `restrictions`, rule `restrictions-ENC-01` |
+| `solicited_responses` in `require` | `sp` | The peer cannot send an unsolicited `Response`, also when `checks.allow_unsolicited` is true | `condition` with the check `in_response_to`, rule `restrictions-RESP-01` |
+| `signed_authn_requests` in `require` | `idp` | An `AuthnRequest` must have a signature of its root or of the query string, also when the metadata of the peer does not have `AuthnRequestsSigned` | `signature` with `not_signed`, rule `restrictions-REQ-01` |
+
 - A message must obey the lists of section 10.3, the rules of the profile of the peer and the
   restrictions of the peer. A list never permits an algorithm that one of the others refuses.
-- Each list is optional, and an absent list does not restrict. The words are those of
+- Each list and each rule is optional, and an absent one does not restrict. The words are those of
   `settings.schema.json`. `ecdh-es` is the key agreement of section 6.7.
 - `peers` has exact entity IDs. An entry replaces all of `default`: in the example, the old
-  peer can use each encryption algorithm. The issuer of the message selects the entry, as it
-  selects the profile (section 6.5).
+  peer can use each encryption algorithm. With `solicited_responses` in `default` and an entry
+  without it, only the named peer can send an unsolicited response. The issuer of the message
+  selects the entry, as it selects the profile (section 6.5).
 - `signature_algorithms` is also for the `SigAlg` of a query string (section 6.8).
 - The setting has lists and not a switch "no legacy algorithms": the meaning of a list does not change
   with a new version.
@@ -1874,13 +1895,26 @@ AES-CBC and that does not use a strict profile, or that needs more than its prof
   (section 4.1.1). A caller that forgets a parameter would otherwise get the weaker rule, and
   the issuer of a logout request is not known before the verification.
 - A contradiction refuses the start: an empty list, a word that is not known or is there two
-  times, and lists that permit nothing with the profile of the peer.
+  times, lists that permit nothing with the profile of the peer, and
+  `encrypted_assertions` for an entity with no decryption key.
+- A rule that does nothing refuses the start: a rule of the other mode, and
+  `solicited_responses` when `checks.allow_unsolicited` is false.
+- The rules are words and not fields that are `true` or `false`: a `false` would look as if it
+  turns off a rule of the profile.
 - A signature with a refused algorithm is not valid, with the detail `not_permitted` and the
   rule `restrictions-ALG-01`. An encrypted element with a refused algorithm stays encrypted,
   and the answer does not tell the cause (section 6.7).
+- The rule ID of a signature rule is there only if the policy without the restrictions accepts
+  the message: the restriction is then the cause. An assertion that `signature_policy` refuses
+  is removed with the reason `not_signed`, as for the policy of the process (section 6.4.4).
+- `encrypted_assertions` is examined on the message as it was sent, before a
+  signature, the metadata and the first private key operation. Its answer is thus the same for
+  each result of a decryption. An encrypted assertion that the process does not decrypt has
+  the answer of section 6.7, with no rule ID: a second answer would be a decryption oracle.
 - The restrictions do not change the messages and the metadata that the process makes.
   `algorithm_support` of the descriptor tells the peers what they can use.
-- `process.describe` gives the lists in `restrictions`.
+- `process.describe` gives the lists and the rules in `restrictions`. A rule that is not in
+  force has no member.
 
 ## 11. Limits
 
@@ -1949,7 +1983,7 @@ English text for the operator and can change. The caller must use the code and `
 
 | Member | Errors | Meaning |
 | --- | --- | --- |
-| `rule` | Each error that a rule with an ID causes | The ID of the rule of a profile (`saml2int-SDP-IDP10`) of the descriptor (`descriptor-CERT-03`) or of the setting `restrictions` (`restrictions-ALG-01`). `process.describe` lists the rules of the profiles in use. With no such rule, the member is absent |
+| `rule` | Each error that a rule with an ID causes | The ID of the rule of a profile (`saml2int-SDP-IDP10`) of the descriptor (`descriptor-CERT-03`) or of the setting `restrictions` (`restrictions-ALG-01`, section 10.5). `process.describe` lists the rules of the profiles in use. With no such rule, the member is absent |
 | `cause` | `metadata` | The cause of section 9.7 |
 | `check` | `condition` | The name of the check |
 | `entity` | `metadata`, `issuer` | The entity ID of the peer. An `issuer` error for a message with no issuer does not have it |
@@ -2434,7 +2468,7 @@ and `_`:
   the profile name in the error. `process.describe` gives the default, the peer map and the
   rule IDs of each profile in use.
 - The setting `restrictions` is an object in the file and has no command line option. Section
-  10.5 has its form and its rules.
+  10.5 has its form, its rules and the mode of each rule.
 
 A full file of the `sp` mode:
 

@@ -108,8 +108,9 @@ def schema_settings_of_mode(schema, mode):
     schema of each setting from definitions/settings."""
 
     def resolve(field):
-        prefix = "#/definitions/settings/"
-        return schema["definitions"]["settings"][field["$ref"].removeprefix(prefix)]
+        # A setting has one schema, or one for each mode: #/definitions/restrictions/sp.
+        group, name = field["$ref"].removeprefix("#/definitions/").split("/", 1)
+        return schema["definitions"][group][name]
 
     found = {}
     for name, field in schema["definitions"]["modes"][mode]["properties"].items():

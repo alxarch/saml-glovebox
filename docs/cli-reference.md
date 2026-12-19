@@ -253,7 +253,7 @@ Grouped setting names and their CLI forms:
 | none | `--active-keys` | Option only. Directory of the active private keys |
 | none | `--retired-keys` | Option only. Directory of the retired decryption keys. Optional |
 | `profile` | none | File only. Default profile and exact peer map |
-| `restrictions` | none | File only. `sp` and `idp`. The permitted algorithms of incoming messages: default lists and an exact peer map. See `SPECIFICATION.md`, section 10.5 |
+| `restrictions` | none | File only. `sp` and `idp`. The permitted algorithms and the stricter rules of incoming messages: a default and an exact peer map. Each mode refuses the rules of the other mode. See `SPECIFICATION.md`, section 10.5 |
 | `limits.*` | `--limits-...` | Request and parser limits. See `SPECIFICATION.md`, section 11 |
 | `process.max_requests` | `--process-max-requests` | Stop after N requests. 0 is no limit |
 | none | `--sandbox` | Option only. `full` (default): the system call filters and the Landlock file restrictions, from before the process reads the settings file. `syscalls`: the filters only, for a kernel with no Landlock. `off`: no restriction. The process does not start if the kernel refuses a restriction of the value. See `SPECIFICATION.md`, section 4.7 |
