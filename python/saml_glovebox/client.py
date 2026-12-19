@@ -175,8 +175,8 @@ class ReplayUnavailable(GloveboxError):
 class ReplayGuard(Protocol):
     """Reserves the replay entries of a verified response, or refuses the login.
 
-    The SDK does not provide an implementation: the caller supplies one for its persistence
-    layer, for example a PostgreSQL transaction.
+    `saml_glovebox.postgres.PostgresReplayGuard` is the implementation for PostgreSQL. A caller
+    with another persistence layer supplies its own.
     """
 
     def lock(
