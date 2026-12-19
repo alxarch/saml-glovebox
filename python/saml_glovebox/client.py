@@ -92,11 +92,33 @@ def _positive_timeout(value: Any, name: str) -> float:
     return float(value)
 
 
+def _problems(error: ValidationError) -> str:
+    """Returns the place and the cause of each problem of `error`, with no input value.
+
+    The text of a `ValidationError` has the values that it refuses. They can be the decrypted
+    content of a message, and a host writes the text of an exception to its log.
+    """
+    texts = []
+    for problem in error.errors(
+        include_url=False, include_context=False, include_input=False
+    ):
+        place = ".".join(str(part) for part in problem["loc"])
+        cause = problem["msg"]
+        if problem["type"] == "union_tag_invalid":
+            # This message has the tag of the input.
+            cause = "the tag is not one of the expected tags"
+        texts.append(f"{place}: {cause}" if place else cause)
+    return "; ".join(texts)
+
+
 def _params(model: type[ParamsModel], /, **values: Any) -> ParamsModel:
     try:
         return model(**values)
     except ValidationError as error:
-        raise UsageError(f"{model.__name__}: {error}") from error
+        problems = _problems(error)
+    # Not in the `except` block: a traceback also has the text of the exception in
+    # `__cause__` or `__context__`.
+    raise UsageError(f"{model.__name__}: {problems}")
 
 
 def _sequence(name: str, values: Any) -> list[Any] | None:
@@ -416,10 +438,15 @@ class RoleClient(Generic[InfoModel]):
         deadline: Deadline,
     ) -> ResultModel:
         def validate(result: Any) -> ResultModel:
+            typed = None
+            problems = ""
             try:
                 typed = model.model_validate(result)
             except ValidationError as e:
-                raise UnexpectedResult(method, str(e)) from e
+                problems = _problems(e)
+            if typed is None:
+                # Not in the `except` block, as in `_params`.
+                raise UnexpectedResult(method, problems)
             if deadline.expired():
                 raise GloveboxUnavailable(
                     f"{method}: the time limit is over after validation"
