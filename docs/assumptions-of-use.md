@@ -33,9 +33,13 @@ against the message. It does not defend against a hostile caller.
 These rules apply to the `jsonrpc` subcommand of every mode.
 
 - The recommended mode is one process for one request. The process starts in
-  about 10 ms, uses about 25 MB, and keeps no state between messages.
-- A process that stays is also supported. It handles one request at a time;
-  `process.max_requests` can bound its memory growth.
+  about 10 ms and uses about 25 MB, and no state of one message is there for the next.
+- A process that stays keeps no data of a message for the next request. It does keep the
+  index of the decryption key that worked last, which it tries first, and the state of the
+  libraries. The index changes the order in which the process tries the keys: the time of a
+  decryption depends on it and, with many keys, if the limit of key operations is reached.
+- A process that stays handles one request at a time; `process.max_requests` can bound its
+  memory growth.
 - The caller kills a process that does not answer in its own time limit. The
   process does not stop itself at a deadline. Do not parse stdout for a
   response that is not there; start a new process for the next request.
