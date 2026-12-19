@@ -44,7 +44,7 @@ from saml_glovebox.publication import (
     now_utc,
     parse_logos_jsonl,
     parse_utc,
-    public_host,
+    pinned_request,
     read_json,
     require_int,
     sha256_hex,
@@ -279,19 +279,23 @@ async def fetch_logo_url(
     max_bytes: int,
     max_redirects: int = 5,
 ) -> tuple[int, bytes | None, dict[str, str]]:
-    headers = {"Accept": "image/*", "User-Agent": "saml-glovebox-poc-images"}
+    headers = {"Accept": "image/*", "User-Agent": "saml-glovebox-images"}
     if etag:
         headers["If-None-Match"] = etag
     if last_modified:
         headers["If-Modified-Since"] = last_modified
     current = url
     for redirects in range(max_redirects + 1):
-        parsed = urllib.parse.urlparse(current)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise HostError(f"the logo source is not an http or https URL: {current}")
-        public_host(parsed.hostname)
+        # The name is resolved and checked here, and the client connects to that
+        # address: it resolves no name by itself.
+        pinned = pinned_request(current)
         try:
-            async with client.stream("GET", current, headers=headers) as response:
+            async with client.stream(
+                "GET",
+                pinned.url,
+                headers={**headers, **pinned.headers},
+                extensions=pinned.extensions,
+            ) as response:
                 if response.status_code in (301, 302, 303, 307, 308):
                     location = response.headers.get("location")
                     if not location:

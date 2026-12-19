@@ -6,7 +6,11 @@ import asyncio
 import base64
 import importlib.util
 import json
+import os
+import signal
+import socket
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -98,11 +102,42 @@ cas = "cas"
     assert settings.cas == (tmp_path / "cas").resolve()
 
 
+def public_dns(monkeypatch, answers=None):
+    """Gives each host name the public address 93.184.216.34, or the ones of `answers`:
+    a list of address lists, one for each lookup. Returns the names that were looked up.
+    """
+    lookups = []
+
+    def getaddrinfo(host, port, *arguments, **named):
+        lookups.append(host)
+        addresses = ["93.184.216.34"]
+        if answers is not None:
+            addresses = answers[min(len(lookups), len(answers)) - 1]
+        return [
+            (
+                socket.AF_INET6 if ":" in address else socket.AF_INET,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                (address, 0),
+            )
+            for address in addresses
+        ]
+
+    monkeypatch.setattr(pub.socket, "getaddrinfo", getaddrinfo)
+    return lookups
+
+
 def test_prepare_fetch_conditional_and_redirects(tmp_path, monkeypatch):
-    monkeypatch.setattr(prepare, "public_host", lambda hostname: None)
+    lookups = public_dns(monkeypatch)
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        # The client gets the checked address, with the name for HTTP and for TLS.
+        assert request.url.host == "93.184.216.34"
+        assert request.headers["host"] == "example.org"
+        assert request.extensions["sni_hostname"] == "example.org"
+        assert request.headers["user-agent"] == "saml-glovebox-prepare"
         seen.append((str(request.url), request.headers.get("if-none-match")))
         if request.headers.get("if-none-match") == '"a"':
             return httpx.Response(304, headers={"etag": '"a"'}, request=request)
@@ -129,8 +164,10 @@ def test_prepare_fetch_conditional_and_redirects(tmp_path, monkeypatch):
     )
     assert status == 200 and data == b"body"
     assert headers["etag"] == '"b"'
-    assert seen[0][0] == "https://example.org/redirect"
-    assert seen[1][0] == "https://example.org/body.xml"
+    assert seen[0][0] == "https://93.184.216.34/redirect"
+    assert seen[1][0] == "https://93.184.216.34/body.xml"
+    # One lookup for each request: the name is not resolved a second time.
+    assert lookups == ["example.org", "example.org"]
     status, data, headers = asyncio.run(
         prepare.fetch_http(
             client, settings, "https://example.org/body.xml", '"a"', None
@@ -899,3 +936,414 @@ def test_the_processes_of_a_pool_do_not_get_the_secrets_of_the_host(
         environment = pool.call("environment", {})
     assert environment["ONLY"] == "this"
     assert "PATH" not in environment
+
+
+STANDIN = [sys.executable, str(Path(__file__).with_name("saml_glovebox_standin.py"))]
+
+
+def test_host_errors_are_errors_of_the_sdk():
+    from saml_glovebox import GloveboxError
+
+    assert issubclass(pub.HostError, GloveboxError)
+    assert issubclass(pub.PublishError, GloveboxError)
+
+
+def test_a_client_keeps_one_process_for_its_calls():
+    with pub.RpcClient(STANDIN) as client:
+        first = client.call("pid_object", {})
+        assert client.call("echo", {"a": 1}) == {"a": 1}
+        assert client.call("pid_object", {}) == first
+        assert client.starts == 1
+
+
+def test_an_error_reply_is_a_publish_error_and_the_process_stays():
+    with pub.RpcClient(STANDIN) as client:
+        pid = client.call("pid_object", {})
+        with pytest.raises(pub.PublishError) as refused:
+            client.call("error", {"code": -32010, "data": {"reason": "signature"}})
+        assert refused.value.code == -32010
+        assert refused.value.data == {"reason": "signature"}
+        assert client.call("pid_object", {}) == pid
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.parametrize(
+    "method, params, cause",
+    [
+        ("sleep", {"seconds": 30}, "no reply in"),
+        ("partial", {}, "no reply in"),
+        ("wrong_id", {}, "not a JSON-RPC reply to this request"),
+        ("numeric_id", {}, "not a JSON-RPC reply to this request"),
+        ("bad_version", {}, "not a JSON-RPC reply to this request"),
+        ("both", {}, "not a JSON-RPC reply to this request"),
+        ("neither", {}, "not a JSON-RPC reply to this request"),
+        ("error_null", {}, "not a JSON-RPC error"),
+        ("not_json", {}, "not JSON"),
+        ("null", {}, "the result is not an object"),
+        ("pid", {}, "the result is not an object"),
+        ("twice_object", {}, "bytes after the reply"),
+        ("crash", {"status": 7}, "stopped with status 7"),
+        ("exit", {}, "stopped with status 0"),
+    ],
+)
+def test_a_reply_that_is_not_the_reply_stops_the_process(method, params, cause, capsys):
+    with pub.RpcClient(STANDIN, timeout=0.5) as client:
+        pid = client.call("pid_object", {})["pid"]
+        with pytest.raises(pub.HostError, match=cause):
+            client.call(method, params)
+        # The process is stopped, and not left to answer a later call.
+        assert not alive(pid)
+        assert client.process is None
+        stopped = events(capsys, "glovebox_stopped")
+        assert stopped[0]["method"] == method and stopped[0]["level"] == "error"
+        # The call is not sent again. The next call has a new process.
+        assert client.call("pid_object", {})["pid"] != pid
+        assert client.starts == 2
+        assert events(capsys, "glovebox_restarted")
+
+
+def test_the_time_limit_of_a_call(capsys):
+    with pub.RpcClient(STANDIN, timeout=30) as client:
+        start = time.monotonic()
+        with pytest.raises(pub.HostError, match="no reply in 0.3 s"):
+            client.call("sleep", {"seconds": 30}, timeout=0.3)
+        assert time.monotonic() - start < 5
+        for bad in (0, -1, float("inf"), float("nan")):
+            with pytest.raises(ValueError):
+                client.call("echo", {}, timeout=bad)
+    with pytest.raises(ValueError):
+        pub.RpcClient(STANDIN, timeout=0)
+
+
+def test_a_reply_larger_than_the_limit(monkeypatch):
+    monkeypatch.setattr(pub, "MAX_REPLY_BYTES", 4096)
+    with pub.RpcClient(STANDIN, timeout=5) as client:
+        assert client.call("echo", {"a": "x" * 1000}) == {"a": "x" * 1000}
+        pid = client.call("pid_object", {})["pid"]
+        with pytest.raises(pub.HostError, match="the reply is too large"):
+            client.call("echo", {"a": "x" * 5000})
+        assert not alive(pid)
+
+
+def test_a_second_reply_line_after_the_call_is_not_the_reply_of_the_next_call(capsys):
+    with pub.RpcClient(STANDIN, timeout=5) as client:
+        pid = client.call("pid_object", {})["pid"]
+        assert client.call("late_second", {"seconds": 0.1}) == {}
+        time.sleep(0.5)
+        # The stale line is seen before the request is written: the request goes to a
+        # new process, and its reply is its own.
+        assert client.call("echo", {"mine": True}) == {"mine": True}
+        assert not alive(pid)
+        assert client.starts == 2
+        stopped = events(capsys, "glovebox_stopped")
+        assert stopped[0]["cause"] == "bytes after the reply of the call before"
+
+
+def test_a_stopped_process_takes_its_descendants_with_it():
+    with pub.RpcClient(STANDIN, timeout=0.5) as client:
+        pids = client.call("child", {})
+        assert alive(pids["child"])
+        with pytest.raises(pub.HostError):
+            client.call("sleep", {"seconds": 30})
+        # The process group is killed, and not only the process.
+        deadline = time.monotonic() + 5
+        while alive(pids["child"]) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not alive(pids["child"])
+
+
+def test_a_closed_client_takes_no_call():
+    client = pub.RpcClient(STANDIN)
+    client.close()
+    with pytest.raises(pub.HostError, match="closed"):
+        client.call("echo", {})
+    client.close()
+
+
+def test_a_command_that_does_not_start():
+    with pytest.raises(pub.HostError, match="does not start"):
+        pub.RpcClient(["/no/such/saml-glovebox"])
+
+
+def test_a_pool_goes_on_after_a_process_that_failed(capsys):
+    with pub.RpcPool(STANDIN, 2, timeout=0.5) as pool:
+        with pytest.raises(pub.HostError):
+            pool.call("wrong_id", {})
+        with pytest.raises(pub.HostError):
+            pool.call("sleep", {"seconds": 30})
+        # Each later call of each slot has a reply.
+        for number in range(6):
+            assert pool.call("echo", {"n": number}) == {"n": number}
+        assert sorted(client.starts for client in pool.clients) == [2, 2]
+
+
+@pytest.mark.parametrize(
+    "url, pinned, host, sni",
+    [
+        (
+            "https://feed.example.org/a/b.xml?x=1",
+            "https://93.184.216.34/a/b.xml?x=1",
+            "feed.example.org",
+            {"sni_hostname": "feed.example.org"},
+        ),
+        (
+            "https://feed.example.org:8443/a",
+            "https://93.184.216.34:8443/a",
+            "feed.example.org:8443",
+            {"sni_hostname": "feed.example.org"},
+        ),
+        ("http://feed.example.org/a", "http://93.184.216.34/a", "feed.example.org", {}),
+    ],
+)
+def test_a_pinned_request_has_the_checked_address(monkeypatch, url, pinned, host, sni):
+    lookups = public_dns(monkeypatch)
+    request = pub.pinned_request(url)
+    assert request.url == pinned
+    assert request.headers == {"Host": host}
+    assert request.extensions == sni
+    assert lookups == ["feed.example.org"]
+
+
+def test_a_pinned_request_to_an_ipv6_address(monkeypatch):
+    public_dns(monkeypatch, [["2606:2800:220:1:248:1893:25c8:1946"]])
+    request = pub.pinned_request("https://feed.example.org/a")
+    assert request.url == "https://[2606:2800:220:1:248:1893:25c8:1946]/a"
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["127.0.0.1"],
+        ["10.0.0.5"],
+        ["192.168.1.10"],
+        ["169.254.169.254"],
+        ["::1"],
+        ["::ffff:10.0.0.5"],
+        ["fd00::1"],
+        # One private address among public ones is refused: the client could get it.
+        ["93.184.216.34", "10.0.0.5"],
+    ],
+)
+def test_a_host_with_an_address_that_is_not_public_is_refused(monkeypatch, addresses):
+    public_dns(monkeypatch, [addresses])
+    with pytest.raises(pub.HostError, match="non-public address"):
+        pub.pinned_request("https://feed.example.org/a")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://feed.example.org/a",
+        "file:///etc/passwd",
+        "https:///a",
+        "https://user:secret@feed.example.org/a",
+        "https://feed.example.org:port/a",
+    ],
+)
+def test_a_url_that_is_not_a_plain_web_url_is_refused(monkeypatch, url):
+    lookups = public_dns(monkeypatch)
+    with pytest.raises(pub.HostError):
+        pub.pinned_request(url)
+    assert lookups == []
+
+
+def test_a_second_answer_of_the_dns_is_not_used(tmp_path, monkeypatch):
+    """DNS rebinding: the first answer is public and passes the check, and a second
+    lookup would give a private address. The HTTP client gets the first address and
+    never a name, so it cannot do the second lookup."""
+    lookups = public_dns(monkeypatch, [["93.184.216.34"], ["10.0.0.5"]])
+    hosts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(200, content=b"body", request=request)
+
+    settings = prepare.Settings(
+        base=tmp_path,
+        channels_path=tmp_path / "channels.toml",
+        downloads=tmp_path / "downloads",
+        cas=tmp_path / "cas",
+        workers=1,
+        glovebox=["saml-glovebox"],
+        http=prepare.HttpSettings(),
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    status, data, _ = asyncio.run(
+        prepare.fetch_http(client, settings, "https://rebind.example.org/a", None, None)
+    )
+    asyncio.run(client.aclose())
+    assert status == 200 and data == b"body"
+    assert hosts == ["93.184.216.34"]
+    assert lookups == ["rebind.example.org"]
+
+
+def test_a_redirect_to_a_private_address_is_refused(tmp_path, monkeypatch):
+    public_dns(monkeypatch, [["93.184.216.34"], ["10.0.0.5"]])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            302, headers={"location": "https://internal.example.org/x"}, request=request
+        )
+
+    settings = prepare.Settings(
+        base=tmp_path,
+        channels_path=tmp_path / "channels.toml",
+        downloads=tmp_path / "downloads",
+        cas=tmp_path / "cas",
+        workers=1,
+        glovebox=["saml-glovebox"],
+        http=prepare.HttpSettings(),
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with pytest.raises(pub.HostError, match="non-public address"):
+        asyncio.run(
+            prepare.fetch_http(
+                client, settings, "https://feed.example.org/a", None, None
+            )
+        )
+    asyncio.run(client.aclose())
+
+
+def test_the_logo_download_has_the_checked_address(monkeypatch):
+    lookups = public_dns(monkeypatch)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "93.184.216.34"
+        assert request.headers["host"] == "logo.example.org"
+        assert request.extensions["sni_hostname"] == "logo.example.org"
+        assert request.headers["user-agent"] == "saml-glovebox-images"
+        return httpx.Response(200, content=b"png", request=request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    status, data, _ = asyncio.run(
+        images_script.fetch_logo_url(
+            client, "https://logo.example.org/a.png", None, None, 1000
+        )
+    )
+    asyncio.run(client.aclose())
+    assert status == 200 and data == b"png"
+    assert lookups == ["logo.example.org"]
+
+
+def prepare_config(tmp_path, urls):
+    sources = ", ".join(f'{{ url = "{url}", trust = "configured" }}' for url in urls)
+    (tmp_path / "channels.toml").write_text(f"[default]\nsources = [{sources}]\n")
+    return write_config(
+        tmp_path / "prepare.toml",
+        '[settings]\nchannels = "channels.toml"\ndownloads = "downloads"\ncas = "cas"\n',
+    )
+
+
+def test_prepare_fetch_has_the_status_1_if_a_source_is_not_downloaded(tmp_path, capsys):
+    present = tmp_path / "present.xml"
+    present.write_text("<xml/>")
+    good = f"file://{present}"
+    missing = f"file://{tmp_path}/missing.xml"
+    config = prepare_config(tmp_path, [good])
+    assert prepare.main(["fetch", "--config", str(config)]) == 0
+    assert not events(capsys, "prepare_incomplete")
+    # One source of two fails: the other is downloaded, and the status is 1.
+    config = prepare_config(tmp_path, [good, missing])
+    assert prepare.main(["fetch", "--config", str(config)]) == 1
+    lines = log_lines(capsys)
+    failed = [line for line in lines if line["event"] == "feed_download_failed"]
+    assert [line["url"] for line in failed] == [missing]
+    summary = [line for line in lines if line["event"] == "prepare_incomplete"][0]
+    assert summary["not_fetched"] == 1 and summary["level"] == "error"
+    # Each source fails.
+    config = prepare_config(tmp_path, [missing])
+    assert prepare.main(["fetch", "--config", str(config)]) == 1
+    # A config that is wrong keeps the status 2.
+    assert prepare.main(["fetch", "--config", str(tmp_path / "none.toml")]) == 2
+
+
+def test_prepare_verify_has_the_status_1_if_a_source_is_not_verified(
+    tmp_path, monkeypatch, capsys
+):
+    present = tmp_path / "present.xml"
+    present.write_text("<xml/>")
+    good = f"file://{present}"
+    other = f"file://{tmp_path}/other.xml"
+    (tmp_path / "other.xml").write_text("<xml/>")
+    config = prepare_config(tmp_path, [good, other])
+    verified = {good: object(), other: object()}
+    monkeypatch.setattr(prepare, "verify_all", lambda *arguments: dict(verified))
+    assert prepare.main(["verify", "--config", str(config)]) == 0
+    del verified[other]
+    assert prepare.main(["verify", "--config", str(config)]) == 1
+    assert events(capsys, "prepare_incomplete")[0]["not_verified"] == 1
+    verified.clear()
+    assert prepare.main(["prepare", "--config", str(config)]) == 1
+
+
+def test_prepare_goes_on_after_a_process_that_gives_no_reply(
+    tmp_path, monkeypatch, capsys
+):
+    """A source whose verification stops its process is the failure of that source only."""
+    first = tmp_path / "first.xml"
+    second = tmp_path / "second.xml"
+    first.write_text("<a/>")
+    second.write_text("<b/>")
+    urls = [f"file://{first}", f"file://{second}"]
+    config = prepare_config(tmp_path, urls)
+    assert prepare.main(["fetch", "--config", str(config)]) == 0
+    seen = []
+
+    def verify_source(settings, source, moment, pool):
+        seen.append(source.url)
+        if source.url == urls[0]:
+            # The stand-in sleeps: the call ends at its time limit.
+            pool.call("sleep", {"seconds": 30}, timeout=0.3)
+        return pool.call("echo", {"url": source.url})
+
+    monkeypatch.setattr(prepare, "verify_source", verify_source)
+    monkeypatch.setattr(prepare, "feed_command", lambda *arguments: STANDIN)
+    settings, channels = prepare.load_config(config)
+    results = prepare.verify_all(settings, channels, now())
+    assert sorted(seen) == sorted(urls)
+    assert results == {urls[1]: {"url": urls[1]}}
+    failed = events(capsys, "feed_verify_failed")
+    assert failed[0]["url"] == urls[0] and "no reply in 0.3 s" in failed[0]["error"]
+
+
+def test_a_bundle_file_with_a_wrong_form_is_an_invalid_bundle(tmp_path, capsys):
+    settings, channels = skipped_setup(tmp_path, "")
+    source = channels.channels[0].sources[0]
+    write_body_bundle(settings, source, OLD, timedelta(days=1), [A, B], [])
+    bundle = write_body_bundle(settings, source, NEW, timedelta(hours=1), [A], [])
+    for name, text in [
+        ("verified.json", json.dumps({"version": 1, "unknown": True})),
+        ("descriptors.jsonl", json.dumps({"entity_id": 7}) + "\n"),
+    ]:
+        saved = (bundle / name).read_text()
+        (bundle / name).write_text(text)
+        # No ValidationError leaves the function: the host goes on with the older bundle.
+        with pytest.raises(pub.HostError, match="wrong form"):
+            pub.load_verified_bundle(settings.cas, source, NEW, now())
+        body = publish.load_verified_all(settings, channels, now())[source.url]
+        assert body.body_sha256 == OLD
+        assert events(capsys, "verified_bundle_invalid")
+        (bundle / name).write_text(saved)
+    body = publish.load_verified_all(settings, channels, now())[source.url]
+    assert body.body_sha256 == NEW
+
+
+def test_a_process_that_stopped_between_two_calls_is_replaced(capsys):
+    """For example a process with `process.max_requests`: it answers, and then stops."""
+    with pub.RpcClient(STANDIN, timeout=5) as client:
+        assert client.call("reply_then_stop", {"value": {"a": 1}, "status": 0}) == {
+            "a": 1
+        }
+        time.sleep(0.3)
+        # The request is not written to the pipe of the process that stopped.
+        assert client.call("echo", {"mine": True}) == {"mine": True}
+        assert client.starts == 2
+        stopped = events(capsys, "glovebox_stopped")
+        assert stopped[0]["cause"] == "it stopped after the call before"

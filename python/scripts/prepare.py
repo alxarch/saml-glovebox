@@ -48,7 +48,7 @@ from saml_glovebox.publication import (
     log_event,
     now_utc,
     parse_utc,
-    public_host,
+    pinned_request,
     read_json,
     report_skipped,
     require_int,
@@ -62,6 +62,8 @@ from saml_glovebox.publication import (
 )
 
 EXIT_OK = 0
+# One source at least was not downloaded or not verified. The other sources are prepared.
+EXIT_FAILED = 1
 EXIT_INPUT = 2
 MAX_BODY_BYTES = 160 * 1024 * 1024
 
@@ -174,21 +176,28 @@ async def fetch_http(
     etag: str | None,
     last_modified: str | None,
 ) -> tuple[int, bytes | None, dict[str, str]]:
-    headers = {"Accept": "application/samlmetadata+xml, application/xml;q=0.9"}
+    headers = {
+        "Accept": "application/samlmetadata+xml, application/xml;q=0.9",
+        "User-Agent": "saml-glovebox-prepare",
+    }
     if etag:
         headers["If-None-Match"] = etag
     if last_modified:
         headers["If-Modified-Since"] = last_modified
     current = url
     for redirects in range(settings.http.max_redirects + 1):
-        parsed = urllib.parse.urlparse(current)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise HostError(f"the URL is not http or https: {current}")
-        public_host(parsed.hostname)
         retry = 0
         while True:
+            # The name is resolved and checked here, one time for each try, and the
+            # client connects to that address: it resolves no name by itself.
+            pinned = pinned_request(current)
             try:
-                async with client.stream("GET", current, headers=headers) as response:
+                async with client.stream(
+                    "GET",
+                    pinned.url,
+                    headers={**headers, **pinned.headers},
+                    extensions=pinned.extensions,
+                ) as response:
                     if response.status_code in (301, 302, 303, 307, 308):
                         location = response.headers.get("location")
                         if not location:
@@ -236,7 +245,8 @@ async def fetch_source(
     source: Source,
     now: datetime,
     client: httpx.AsyncClient,
-) -> None:
+) -> bool:
+    """Downloads one source. Returns False, with a log line, if it was not downloaded."""
     directory = source_directory(settings.downloads, source.url)
     bodies = directory / "bodies"
     bodies.mkdir(parents=True, exist_ok=True)
@@ -295,11 +305,16 @@ async def fetch_source(
             },
         )
         log_event("feed_fetched", url=source.url, outcome=outcome, body=body_hash)
+        return True
     except HostError as error:
-        log_event("feed_download_failed", url=source.url, error=str(error))
+        log_event(
+            "feed_download_failed", level="error", url=source.url, error=str(error)
+        )
+        return False
 
 
-async def fetch_all(settings: Settings, channels: ChannelConfig, now: datetime) -> None:
+async def fetch_all(settings: Settings, channels: ChannelConfig, now: datetime) -> int:
+    """Downloads each source. Returns the number of sources that were not downloaded."""
     settings.downloads.mkdir(parents=True, exist_ok=True)
     timeout = httpx.Timeout(
         connect=settings.http.connect_timeout,
@@ -316,11 +331,12 @@ async def fetch_all(settings: Settings, channels: ChannelConfig, now: datetime) 
         timeout=timeout, limits=limits, follow_redirects=False
     ) as client:
 
-        async def one(source: Source) -> None:
+        async def one(source: Source) -> bool:
             async with semaphore:
-                await fetch_source(settings, source, now, client)
+                return await fetch_source(settings, source, now, client)
 
-        await asyncio.gather(*(one(source) for source in channels.sources()))
+        done = await asyncio.gather(*(one(source) for source in channels.sources()))
+    return sum(1 for ok in done if not ok)
 
 
 def write_feed_settings(
@@ -459,7 +475,7 @@ def verify_source(
         # The publisher decides what it does for a skipped entity: the log has each one.
         report_skipped(loaded)
         return loaded
-    log_event("feed_not_verified", url=source.url)
+    log_event("feed_not_verified", level="error", url=source.url)
     return None
 
 
@@ -478,7 +494,18 @@ def verify_all(
         with RpcPool(feed_command(settings, settings_file), size) as pool:
 
             def one(source: Source) -> tuple[str, VerifiedBody | None]:
-                return source.url, verify_source(settings, source, now, pool)
+                # A process that stops, or that gives no reply in time, is the failure
+                # of this source only. The pool starts a new process for the next call.
+                try:
+                    return source.url, verify_source(settings, source, now, pool)
+                except HostError as error:
+                    log_event(
+                        "feed_verify_failed",
+                        level="error",
+                        url=source.url,
+                        error=str(error),
+                    )
+                    return source.url, None
 
             with ThreadPoolExecutor(max_workers=size) as executor:
                 for url, body in executor.map(one, sources):
@@ -501,10 +528,23 @@ def main(arguments: list[str] | None = None) -> int:
                 raise HostError("workers must be from 1 to 64")
             settings.workers = args.workers
         now = parse_utc(args.now) if args.now else now_utc()
+        not_fetched = 0
+        not_verified = 0
         if args.command in ("fetch", "prepare"):
-            asyncio.run(fetch_all(settings, channels, now))
+            not_fetched = asyncio.run(fetch_all(settings, channels, now))
         if args.command in ("verify", "prepare"):
-            verify_all(settings, channels, now)
+            verified = verify_all(settings, channels, now)
+            not_verified = len(channels.sources()) - len(verified)
+        if not_fetched or not_verified:
+            # The sources that are prepared stay usable. The status says that the run is
+            # not complete: a feed that is down must not look like a success.
+            log_event(
+                "prepare_incomplete",
+                level="error",
+                not_fetched=not_fetched,
+                not_verified=not_verified,
+            )
+            return EXIT_FAILED
         return EXIT_OK
     except HostError as error:
         print(f"prepare: {error}", file=sys.stderr)

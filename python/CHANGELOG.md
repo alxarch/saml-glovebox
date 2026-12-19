@@ -8,6 +8,18 @@ interface 1.
 
 ### Breaking changes
 
+- `scripts/prepare.py` exits with status 1, and not 0, if a source was not downloaded or
+  not verified. The other sources are still prepared.
+- `publication.public_host` returns the checked addresses. `publication.pinned_request`
+  gives the URL, the `Host` header and the TLS name for a request to the first of them,
+  and `prepare.py` and `images.py` use it: the HTTP client resolves no name, so a second
+  answer of the DNS cannot pass the check of the address.
+- `publication.RpcClient` and `RpcPool` have a time limit for each call (`timeout`, 300
+  seconds by default), the byte limit of a reply, and the check that a reply is JSON-RPC
+  2.0 with the `id` of the request. A process that fails one is killed with its process
+  group, the call raises `HostError`, and the next call starts a new process.
+- `publication.HostError` and `PublishError` are `GloveboxError`.
+- `transport._result` is `transport.reply_result`.
 - The SDK provides one client for each role mode: `SpClient`, `IdpClient`,
   `PeersClient`, `FeedClient` and `PublishClient`.
 - The former `GloveboxClient` entry point is removed.

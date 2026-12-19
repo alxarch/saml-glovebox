@@ -60,6 +60,30 @@ def main():
             write(reply)
             write(reply)
             continue
+        if method == "twice_object":
+            # Two reply lines in one write.
+            reply["result"] = {}
+            text = json.dumps(reply) + "\n"
+            sys.stdout.write(text + text)
+            sys.stdout.flush()
+            continue
+        if method == "late_second":
+            # One correct reply, and a second line after the caller has it.
+            reply["result"] = {}
+            write(reply)
+            time.sleep(params.get("seconds", 0.2))
+            write(reply)
+            continue
+        if method == "child":
+            # A descendant in the process group, as a wrapper has. It lives on its own.
+            import subprocess
+
+            child = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(60)"]
+            )
+            reply["result"] = {"pid": os.getpid(), "child": child.pid}
+            write(reply)
+            continue
         if method == "wrong_id":
             reply["id"] = request["id"] + "x"
         if method == "numeric_id":
@@ -85,6 +109,8 @@ def main():
             reply["result"] = dict(os.environ)
         elif method == "pid":
             reply["result"] = os.getpid()
+        elif method == "pid_object":
+            reply["result"] = {"pid": os.getpid()}
         else:
             reply["result"] = params
         write(reply)
