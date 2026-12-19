@@ -24,10 +24,10 @@ process:
 - No mode uses the network.
 - Each mode reads and writes only the folders and files of its context (section 4.1.1):
   - `sp` and `idp` read their descriptor, their keys and the peer metadata folder. They
-    write no file; if the settings name no metadata folder, the start makes the default
+    write no file; if no option names the metadata folder, the start makes the default
     folder `saml-glovebox-UID/metadata` in the temporary directory (section 9.1).
-  - `peers` reads the peer metadata folder, with the same default folder, and writes no
-    file.
+  - `peers` reads the peer metadata folder and writes no file. The start makes the same
+    default folder.
   - `feed` reads the certificates of its feed sources and the feed input folder, and
     writes only fixed content-addressed paths in the store.
   - `publish` reads the publisher key and certificate and the store, and writes only fixed
@@ -700,17 +700,18 @@ own clock.
 5. Check that the root is a permitted message type, with `Version="2.0"`.
 6. Find the issuer (section 6.5). Read its certificates from its metadata file (section 9).
    If the directory has no usable file, refuse with `metadata` and the path of the file.
-7. Go through the elements in document order. For each signed element: examine the
+7. For the redirect binding: if the query string has a signature, verify it (section 6.8).
+   It covers the whole message, so it comes before the first decryption (section 6.7).
+8. Go through the elements in document order. For each signed element: examine the
    signature, then verify it (section 6.4). For each encrypted element: examine it, then
-   decrypt it, then apply steps 4 and 7 to the decrypted content (section 6.7). The
+   decrypt it, then apply steps 4 and 8 to the decrypted content (section 6.7). The
    signature of an element is verified before the decryption of the elements in it.
-8. Apply the signature policy (section 6.4.4).
-9. For the redirect binding: verify the signature of the query string (section 6.8).
+9. Apply the signature policy (section 6.4.4).
 10. Remove comments and processing instructions.
 11. Do the SAML checks (section 6.6).
 12. Change the verified tree to JSON (section 7).
 
-A failure in steps 1 to 6 and 9 to 11 refuses the message.
+A failure in steps 1 to 7 and 9 to 11 refuses the message.
 
 ### 6.3 Rules for the XML
 
@@ -914,14 +915,14 @@ The issuer of each assertion must be the entity whose certificates verified it.
 
 ### 6.6 SAML checks
 
-The checks move from Python into the process. The inputs are in the settings, with two
+The checks move from Python into the process. The inputs are in the settings, with one
 exception that is data of one login: `require` (section 5).
 
 | Check | Rule | Input |
 | --- | --- | --- |
 | Message type | The root is the type of the method. A different root is refused with `unsupported` and the detail `message_type` | The method |
 | Version | `Version` is `2.0` on the root and on each assertion. A different root is refused with `unsupported` and the detail `version`, a different assertion with `condition` and the check `version` | |
-| Destination | If the root has `Destination`, it must be equal to the location of an endpoint of the local entity of the correct kind (assertion consumer, single sign-on, single logout). If the root has a signature, or the query string has one, `Destination` must be present | The endpoints of the descriptor |
+| Destination | If the root has `Destination`, it must be equal to the location of an endpoint of the local entity of the correct kind (assertion consumer, single sign-on, single logout). A `LogoutResponse` can also have the `ResponseLocation` of a single logout endpoint; each other message must have the `Location`. If the root has a signature, or the query string has one, `Destination` must be present | The endpoints of the descriptor |
 | InResponseTo | With the mode `solicited`: the `InResponseTo` of a `Response` or `LogoutResponse` must be equal to `request_id`, and a `LogoutRequest` is refused. With the mode `unsolicited`: a `LogoutResponse` is refused, and a `Response` must have no `InResponseTo` and needs `checks.allow_unsolicited` | `require` of the request |
 | Status | The last check of a `Response`, after the checks of this table for the root. A status that is not `Success` is the error `status` (-32008), and not a result: a result is a login. The error has the status only if a verified signature covers the root | A caller cannot take a failed login for a login. An attacker can write the status of a root with no signature |
 | Message age | The `IssueInstant` of the root of each incoming message (`Response`, `AuthnRequest`, `LogoutRequest`, `LogoutResponse`) is not older than `checks.max_message_age_seconds` plus the clock skew. A signed message in a URL, a log or the history of a browser cannot be sent again later | The setting, default 300 |
@@ -930,7 +931,7 @@ exception that is data of one login: `require` (section 5).
 | Subject confirmation | At least one confirmation with the bearer method whose data has: `Recipient` equal to `require.recipient`, the assertion consumer service that received the response, `NotOnOrAfter` in the future (with the clock skew), no `NotBefore`, and `InResponseTo` by the rule above | `recipient` of the request |
 | Authentication statement | For a `Response` with status `Success`: at least one assertion has an `AuthnStatement`. `SessionNotOnOrAfter` is not in the past | |
 | Logout request | `NotOnOrAfter`, if present, is in the future. A session participant (SP) has at least one `SessionIndex`; a session authority (IdP) may omit it | The local role and the profile of the peer |
-| Assertion consumer service | For an `AuthnRequest`: the URL or the index of the request must select an assertion consumer service of the metadata of the requester. The result has that endpoint as `response_endpoint`. With no URL and no index it is the default endpoint | The metadata of the requester |
+| Assertion consumer service | For an `AuthnRequest`: the URL or the index of the request must select an assertion consumer service of the metadata of the requester. The result has that endpoint as `response_endpoint`. With no URL and no index it is the default endpoint. Only an endpoint with the HTTP-POST binding can be selected. A `ProtocolBinding` that is not HTTP-POST, and a request with a URL and an index, are refused with the check `assertion_consumer_service` | The metadata of the requester |
 | Name ID policy | For an `AuthnRequest`: the `SPNameQualifier` of `NameIDPolicy`, if present, is the issuer of the request | The issuer |
 | AuthnRequest subject | The `Subject` of an `AuthnRequest` has no `SubjectConfirmation`; one is refused as `malformed` with the detail `subject_confirmation` | |
 | AuthnRequest subject identifier | The `Subject` of an `AuthnRequest` has at most one identifier; more refuses the request as `malformed` with the detail `subject`. A `BaseID` is refused as `malformed` with the detail `subject`, also in an unsigned request. A `Subject` with neither an identifier nor a `SubjectConfirmation` is refused as `malformed` with the detail `subject`. The result has the `NameID` of a signed request, also when it was the content of an `EncryptedID` that the process decrypted. A signed request refuses an encrypted identifier that no key decrypts, rather than return no subject. An unsigned request has no identity field | The identifier, and the keys |
@@ -1010,7 +1011,7 @@ The elements that can be decrypted are `EncryptedAssertion`, `EncryptedID`,
 
 | Rule | Stops |
 | --- | --- |
-| The element has only the XML Encryption and XML Signature element names of an allow-list (`EncryptedData`, `EncryptedKey`, `EncryptionMethod`, `CipherData`, `CipherValue`, `KeyInfo` and the names in it, `ReferenceList`, `DataReference`, `KeyReference`, `RetrievalMethod`, `MGF`, `DigestMethod`, `OAEPparams`, `KeySize`, `CarriedKeyName`) | `xenc:CipherReference` with XPointer: 19 s. Transforms |
+| The element has only the XML Encryption and XML Signature element names of an allow-list (`EncryptedData`, `EncryptedKey`, `EncryptionMethod`, `CipherData`, `CipherValue`, `ReferenceList`, `DataReference`, `KeyReference`, `MGF`, `DigestMethod`, `OAEPparams`, `KeySize`, `CarriedKeyName`; `KeyInfo` with `KeyName`, `RetrievalMethod`, `X509Data`, `X509Certificate`, `X509SubjectName`, `X509IssuerSerial`, `X509IssuerName`, `X509SerialNumber`, `X509SKI`, `KeyValue`, `RSAKeyValue`, `Modulus` and `Exponent`; for ECDH-ES `AgreementMethod`, `KeyDerivationMethod`, `ConcatKDFParams`, `OriginatorKeyInfo`, `RecipientKeyInfo`, `ECKeyValue`, `NamedCurve` and `PublicKey`) | `xenc:CipherReference` with XPointer: 19 s. Transforms |
 | `RetrievalMethod`, `DataReference` and `KeyReference` have a URI that is `#` and an ID of letters, digits, `_`, `-`, `.`, and no children. The ID must be the ID of an `EncryptedKey` (for `DataReference`: of the `EncryptedData`) in the same encrypted element. The process then puts each encrypted key in the `KeyInfo` of the encrypted data and removes the `RetrievalMethod`, so xmlsec follows no reference | References that make xmlsec look in other parts of the document or outside it |
 | The `KeyInfo` of the `EncryptedData` has only `EncryptedKey` elements or one `RetrievalMethod` to one. The encrypted element has one `EncryptedData`, encrypted keys, and no other child: a direct `ds:Signature` is not part of the SAML shape. Encrypted data with no encrypted key is not decrypted. The content of the `KeyInfo` of an `EncryptedKey` is not used to select a key. An `EncryptedKey` is not in an `EncryptedKey` | This closes the gap "KeyInfo of encrypted data is not restricted to an encrypted key for our key", and content beside the encrypted data is not read |
 | Not more than 8 `EncryptedKey` elements in one encrypted element | 56 encrypted elements with 8 encrypted keys each and 8 keys: 6.3 s |
@@ -2001,11 +2002,11 @@ column **Level** gives the place in the XML.
 | `keys` | role | `md:KeyDescriptor` with one `ds:X509Certificate` | `use` is `signing`, `encryption` or `signing_and_encryption` (no `use` attribute). One key at least can sign |
 | `certificate` of a key | role | The certificate | `{"source": "file", "path"}` or `{"source": "inline", "der_base64"}`. Exactly one certificate (`descriptor-CERT-01`) |
 | `content_encryption_methods`, `key_transport_methods` of a key that encrypts | role | `md:EncryptionMethod` | The preferred algorithm first. The XML has the data methods first |
-| `assertion_consumer_services` (sp) | role | `md:AssertionConsumerService` | `default_index` and `endpoints`. The binding is `post`. The indexes are different and the default is one of them (`descriptor-INDEX-01`, `-02`) |
+| `assertion_consumer_services` (sp) | role | `md:AssertionConsumerService` | `default_index` and `endpoints`. The binding is `post`. The indexes are different (`descriptor-INDEX-01`) and the default is one of them (`descriptor-INDEX-02`) |
 | `single_sign_on_services` (idp) | role | `md:SingleSignOnService` | `binding` is `post` or `redirect` |
-| `single_logout_services` | role | `md:SingleLogoutService` | `response_location` is optional |
+| `single_logout_services` | role | `md:SingleLogoutService` | `response_location` is optional. In each list of endpoints, a binding with a location is there one time (`descriptor-ENDPOINT-01`) |
 | `name_id_formats` | role | `md:NameIDFormat` | |
-| `attribute_consuming_services` (sp) | role | `md:AttributeConsumingService` | `default_index` and `services` |
+| `attribute_consuming_services` (sp) | role | `md:AttributeConsumingService` | `default_index` and `services`, with the same two rules for the indexes |
 | `attributes` (idp) | role | `saml:Attribute` of the role | |
 | `scopes` (idp) | role | `shibmd:Scope` | `{"match": "literal", "value"}` or `{"match": "regexp", "pattern"}` |
 | `ui_info` | role | `mdui:UIInfo` | One item at most for a language in a list (`descriptor-LANG-01`) |
@@ -2015,8 +2016,8 @@ column **Level** gives the place in the XML.
 | `role_extensions` | role | Other elements of `md:Extensions` of the role | Section 13.1.4 |
 | `organization`, `contacts` | entity | `md:Organization`, `md:ContactPerson` | An e-mail address is a `mailto:` URI |
 | `registration` | entity | `mdrpi:RegistrationInfo` | A registrar writes it |
-| `entity_attributes` | entity | `mdattr:EntityAttributes` | A value is `{"type": "text", "text"}` or `{"type": "typed_text", "xsi_type", "text"}` |
-| `algorithm_support` | entity | `alg:DigestMethod`, `alg:SigningMethod` | |
+| `entity_attributes` | entity | `mdattr:EntityAttributes` | A value is `{"type": "text", "text"}` or `{"type": "typed_text", "xsi_type", "text"}`. A name with its name format is there one time (`descriptor-ATTR-01`) |
+| `algorithm_support` | entity | `alg:DigestMethod`, `alg:SigningMethod` | `max_key_bits` is not less than `min_key_bits` (`descriptor-ALG-02`) |
 | `entity_extensions` | entity | Other elements of `md:Extensions` of the entity | Section 13.1.4 |
 
 A plain name is the entity level where SAML has a construct at the two levels
@@ -2130,7 +2131,9 @@ no profile, as for each other method.
   the method, and `process.describe` does not list it. `validUntil` is not after the end of a
   certificate of the descriptor: the earlier time is used. If a certificate is not valid
   at the time of the call, the method refuses (`descriptor-CERT-03`): metadata must not
-  publish a key whose certificate is not valid.
+  publish a key whose certificate is not valid. If the time is not after the present time,
+  for example in the last second of a certificate, the method refuses
+  (`descriptor-ISSUE-01`).
 - **The signature** is enveloped, the first child of the root, with one reference with an
   empty URI, exclusive canonicalization, SHA-256, and the signing certificate in
   `ds:KeyInfo`. The `PrefixList` has `xs`, the prefix that the type of an attribute value
@@ -2922,7 +2925,7 @@ executable.
 - A sandbox for the process by namespace (no network namespace, a read-only file
   system). The process restricts its own system calls, and its files where the kernel
   has Landlock (section 4.7). No mode needs network access. `sp`,
-  `idp` and `peers` write no file, `feed` and `publish` write only their fixed CAS paths
+  `idp` and `peers` write no file and make only the default metadata directory, `feed` and `publish` write only their fixed CAS paths
   in the store, and `sign-metadata` writes only stdout, so a strict mode-specific sandbox
   is possible. It is a good addition, in the deployment.
 - OCI packaging, registry state, tags and push. The host writes artifact directories under
