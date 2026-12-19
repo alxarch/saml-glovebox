@@ -452,7 +452,10 @@ RUN --network=none test ! -e /opt/filc
 
 # Each group is its own stage, so a failure names the group and the groups that do not
 # measure time can run at the same time. The limits wait for the other groups below.
+# The specification is only in the stages that start its examples of a settings file, so a
+# change of it does not run the other groups again.
 FROM test-runtime AS test-core
+COPY SPECIFICATION.md /test/
 RUN --network=none python3 -I /test/run_tests.py core && touch /test-core-passed
 
 FROM test-runtime AS test-saml
@@ -499,6 +502,7 @@ COPY --from=build /project/build/saml-glovebox /usr/bin/saml-glovebox
 COPY test /test
 COPY sql /test/sql
 COPY openrpc.json settings.schema.json descriptor.schema.json feed-methods.schema.json publish-methods.schema.json entity.schema.json /test/
+COPY SPECIFICATION.md /test/
 ARG VERSION=0.0.0
 RUN --network=none test ! -e /opt/filc \
     && SAML_GLOVEBOX_VERSION="${VERSION}" python3 -I -m unittest discover --start-directory /test --pattern "test_protocol.py" --verbose \

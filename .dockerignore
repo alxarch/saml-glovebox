@@ -6,6 +6,7 @@ build
 dist
 docs
 *.md
+!SPECIFICATION.md
 tools/*
 !tools/lint-file.sh
 !tools/check-symbols.sh
