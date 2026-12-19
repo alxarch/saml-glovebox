@@ -57,7 +57,10 @@ bool is_lang(std::string_view text);
 // The definition `utc_time`: "2026-12-06T10:00:00Z".
 bool is_utc_time(std::string_view text);
 
-// The URL of a logo: an http or https URL, or a data URL of a PNG, JPEG, GIF or WebP image.
+// The URL of a logo in a descriptor and in a result: an http or https URL, or a data URL of a
+// PNG, JPEG, GIF or WebP image. It is the pattern of descriptor.schema.json, for a caller that
+// shows the URL as it is. The logos that a publication converts have a different rule:
+// logo_path_text.
 bool is_logo_url(std::string_view text);
 
 // A keyword of mdui:Keywords in the JSON: parts with no white space and no "+", with one

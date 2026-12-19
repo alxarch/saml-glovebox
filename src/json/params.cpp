@@ -124,15 +124,11 @@ int64_t expect_integer(yyjson_val *value, std::string_view name, int64_t minimum
     if (!yyjson_is_int(value)) {
         throw wrong_type("an integer", name);
     }
-    // A number that is too large for int64_t is an unsigned integer in yyjson.
-    if (yyjson_is_uint(value) && yyjson_get_uint(value) > static_cast<uint64_t>(maximum)) {
+    std::optional<int64_t> number = integer_of(value);
+    if (!number.has_value() || number.value() < minimum || number.value() > maximum) {
         throw wrong_number(name);
     }
-    int64_t number = yyjson_get_sint(value);
-    if (number < minimum || number > maximum) {
-        throw wrong_number(name);
-    }
-    return number;
+    return number.value();
 }
 
 std::vector<yyjson_val *> expect_items(yyjson_val *value, std::string_view name) {

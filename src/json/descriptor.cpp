@@ -124,8 +124,7 @@ static void expect_root_words(yyjson_val *root) {
     if (!yyjson_is_int(version)) {
         throw form_error("/version", "the value is not an integer");
     }
-    if (!yyjson_is_uint(version) ||
-        yyjson_get_uint(version) != static_cast<uint64_t>(DESCRIPTOR_VERSION)) {
+    if (integer_of(version) != DESCRIPTOR_VERSION) {
         throw DescriptorError{{.code = CODE_VERSION,
                                .pointer = "/version",
                                .message = "this executable reads the version 1 of the descriptor"}};

@@ -7,9 +7,6 @@
 #include "limits.hpp"
 #include "text.hpp"
 
-static const char DISCOVERY_BINDING[] =
-    "urn:oasis:names:tc:SAML:profiles:SSO:idp-discovery-protocol";
-
 // The limits of the texts of an extension element: SPECIFICATION.md, section 13.1.4. The
 // other limits of extension elements are in limits.hpp.
 static const size_t MAX_EXTENSION_VALUE_CHARACTERS = 4096;
@@ -391,7 +388,7 @@ RoleExtensions read_role_extensions(xml::Node element, Role role) {
         } else if (name == xml::IDPDISC.DiscoveryResponse && role == Role::SP) {
             Marked response = marked_parts(child);
             std::string binding = take_collapsed(response, {"Binding"});
-            if (binding != DISCOVERY_BINDING) {
+            if (binding != xml::NS_IDPDISC) {
                 throw xml_error(response.element, "04",
                                 "an idpdisc:DiscoveryResponse has the binding " + binding);
             }

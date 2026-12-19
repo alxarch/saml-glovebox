@@ -3,9 +3,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,8 +22,11 @@
 #include "../descriptor_rules.hpp"
 #include "../descriptor_xml.hpp"
 #include "../json/descriptor.hpp"
+#include "../json/yy.hpp"
 #include "../process.hpp"
 #include "../profiles/profiles.hpp"
+#include "../publish_common.hpp"
+#include "../text.hpp"
 #include "descriptor_test_support.hpp"
 
 namespace {
@@ -279,6 +284,27 @@ TEST_CASE("descriptor JSON and XML") {
         CHECK(std::ranges::find(codes, "descriptor-INDEX-02") != codes.end());
     }
 
+    SUBCASE("descriptor JSON refuses a number above the integers of 64 bits") {
+        const std::vector<PatchOperation> patch = {
+            {.action = PatchAction::REPLACE,
+             .path = "/assertion_consumer_services/default_index",
+             .value = 987654321},
+        };
+        std::string text = apply_test_patch(valid_sp_web_sso_json, patch);
+        const size_t position = text.find("987654321");
+        REQUIRE(position != std::string::npos);
+        text.replace(position, 9, "18446744073709551615");
+        std::string message;
+        try {
+            (void)json::decode_descriptor(text);
+        } catch (const DescriptorError &error) {
+            CHECK_EQ(error.problem.code, "descriptor-JSON-02");
+            message = error.problem.message;
+        }
+        // Not a negative number, which yyjson gives for it.
+        CHECK(message.contains("the number is out of range"));
+    }
+
     SUBCASE("descriptor JSON error pointer names the array item and the field") {
         const std::vector<PatchOperation> patch = {
             {.action = PatchAction::REPLACE,
@@ -407,5 +433,83 @@ TEST_CASE("descriptor JSON and XML") {
             CHECK(!descriptor_self_problem(xml, resolved, issuance).has_value());
             CHECK_EQ(written_xml(resolved, issuance), xml);
         }
+    }
+}
+
+TEST_CASE("the value of an xs:boolean") {
+    struct Row {
+        const char *text;
+        std::optional<bool> value;
+    };
+    for (const Row &row : std::vector<Row>{{"true", true},
+                                           {"1", true},
+                                           {" \t\r\ntrue\n", true},
+                                           {"false", false},
+                                           {" 0 ", false},
+                                           {"", std::nullopt},
+                                           {"TRUE", std::nullopt},
+                                           {"01", std::nullopt},
+                                           {"true false", std::nullopt}}) {
+        CAPTURE(row.text);
+        CHECK(boolean_of(row.text) == row.value);
+    }
+}
+
+TEST_CASE("a JSON integer") {
+    struct Row {
+        const char *text;
+        std::optional<int64_t> value;
+    };
+    for (const Row &row : std::vector<Row>{{"0", 0},
+                                           {"-1", -1},
+                                           {"9223372036854775807", INT64_MAX},
+                                           {"-9223372036854775808", INT64_MIN},
+                                           {"9223372036854775808", std::nullopt},
+                                           {"18446744073709551615", std::nullopt},
+                                           {"1.0", std::nullopt},
+                                           {"\"1\"", std::nullopt}}) {
+        CAPTURE(row.text);
+        json::Doc document = json::read_document(row.text);
+        CHECK(json::integer_of(yyjson_doc_get_root(document.get())) == row.value);
+    }
+}
+
+TEST_CASE("the entity ID that a profile permits") {
+    const std::string longest = "https://" + std::string(248, 'a');
+    struct Row {
+        std::string entity_id;
+        bool saml2int;
+        bool eidas;
+    };
+    for (const Row &row : std::vector<Row>{{"https://sp.example.org/sp", true, true},
+                                           {longest, true, true},
+                                           {longest + "a", false, true},
+                                           {"urn:example:sp", true, false},
+                                           {"http://sp.example.org/sp", true, false},
+                                           {"sp.example.org", false, false}}) {
+        CAPTURE(row.entity_id);
+        CHECK(profiles::permits_entity_id(profiles::WEB_SSO, row.entity_id));
+        CHECK_EQ(profiles::permits_entity_id(profiles::SAML2INT, row.entity_id), row.saml2int);
+        CHECK_EQ(profiles::permits_entity_id(profiles::EIDAS, row.entity_id), row.eidas);
+    }
+}
+
+// The two rules of a logo are different: is_logo_url is the pattern of the descriptor, and
+// logo_path_text is for the image that the host of a publication converts.
+TEST_CASE("the logo of a descriptor and the logo of a publication") {
+    struct Row {
+        const char *text;
+        bool descriptor;
+        bool publication;
+    };
+    for (const Row &row : std::vector<Row>{{"https://example.org/logo.svg", true, true},
+                                           {"data:image/png;base64,QUJD", true, true},
+                                           {"data:image/svg+xml;base64,QUJD", false, true},
+                                           {"data:image/png;base64,QU JD", false, true},
+                                           {"data:image/png,QUJD", true, false},
+                                           {"ftp://example.org/logo.png", false, false}}) {
+        CAPTURE(row.text);
+        CHECK_EQ(is_logo_url(row.text), row.descriptor);
+        CHECK_EQ(logo_path_text(row.text).has_value(), row.publication);
     }
 }

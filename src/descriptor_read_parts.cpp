@@ -159,15 +159,12 @@ static std::string collapsed_value(const PlacedText &value) {
 }
 
 static bool boolean_value(const PlacedText &value) {
-    std::string_view text = trim(value.text);
-    if (text == "true" || text == "1") {
-        return true;
+    std::optional<bool> flag = boolean_of(value.text);
+    if (!flag.has_value()) {
+        throw xml_error(value.element, "07",
+                        "the value of " + value.where + " is not true, false, 1 or 0");
     }
-    if (text == "false" || text == "0") {
-        return false;
-    }
-    throw xml_error(value.element, "07",
-                    "the value of " + value.where + " is not true, false, 1 or 0");
+    return flag.value();
 }
 
 static int64_t number_value(const PlacedText &value) {

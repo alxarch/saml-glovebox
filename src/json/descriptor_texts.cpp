@@ -5,10 +5,9 @@
 #include <optional>
 
 #include "../descriptor_forms.hpp"
+#include "../xml/names.hpp"
 
 namespace json {
-
-static const char NS_XML_SCHEMA[] = "http://www.w3.org/2001/XMLSchema";
 
 // ---- Texts and URLs with a language ----
 
@@ -267,7 +266,7 @@ yyjson_mut_val *registration_value(yyjson_mut_doc *doc, const Registration &regi
 
 // The namespace of an xsi:type: one word, so the read has no list to compare with.
 static XsiNamespace read_xsi_namespace(yyjson_val *value, const Context &context) {
-    if (read_string(value, context) != NS_XML_SCHEMA) {
+    if (read_string(value, context) != xml::NS_XS) {
         throw problem_at(context, "the namespace is not http://www.w3.org/2001/XMLSchema");
     }
     return XsiNamespace::XML_SCHEMA;
@@ -276,7 +275,7 @@ static XsiNamespace read_xsi_namespace(yyjson_val *value, const Context &context
 static std::string_view xsi_namespace_text(XsiNamespace namespace_uri) {
     switch (namespace_uri) {
     case XsiNamespace::XML_SCHEMA:
-        return NS_XML_SCHEMA;
+        return xml::NS_XS;
     }
 }
 

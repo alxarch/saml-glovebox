@@ -113,13 +113,15 @@ int64_t read_number(yyjson_val *value, int64_t minimum, int64_t maximum, const C
     if (!yyjson_is_int(value)) {
         throw problem_at(context, "Could not cast to int.");
     }
-    // yyjson gives a whole number above INT64_MAX as a negative number here: it is out of
-    // each range of the descriptor, and the message has the negative number.
-    int64_t number = yyjson_get_sint(value);
-    if (number < minimum || number > maximum) {
-        throw problem_at(context, "the number " + std::to_string(number) + " is out of range");
+    std::optional<int64_t> number = integer_of(value);
+    if (!number.has_value()) {
+        throw problem_at(context, "the number is out of range");
     }
-    return number;
+    if (number.value() < minimum || number.value() > maximum) {
+        throw problem_at(context,
+                         "the number " + std::to_string(number.value()) + " is out of range");
+    }
+    return number.value();
 }
 
 FormProblem wrong_form(const Context &context, std::string_view text, std::string_view form) {

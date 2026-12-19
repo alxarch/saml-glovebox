@@ -65,6 +65,17 @@ std::string bool_text(bool value) {
     return "false";
 }
 
+std::optional<bool> boolean_of(std::string_view text) {
+    std::string_view value = trim(text);
+    if (value == "true" || value == "1") {
+        return true;
+    }
+    if (value == "false" || value == "0") {
+        return false;
+    }
+    return std::nullopt;
+}
+
 std::string number_text(int64_t number) {
     return std::to_string(number);
 }

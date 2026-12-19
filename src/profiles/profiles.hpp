@@ -51,8 +51,12 @@ struct Selection {
 // profile: the selection cannot be empty.
 const Profile &for_peer(const Selection &selection, const std::string &entity_id);
 
-// The permitted algorithms of an incoming message. The base lists are already checked;
-// these are the stricter profile lists.
+// True if the profile permits the entity ID of the local entity: saml2int-SDP-G04 and
+// eidas-MD-04.
+bool permits_entity_id(Profile profile, std::string_view entity_id);
+
+// The algorithms that the profile permits in an incoming message and in a descriptor. The base
+// lists are already checked; these are the stricter profile lists.
 bool permits_signature_method(Profile profile, SignatureMethod method);
 bool permits_digest(Profile profile, DigestMethod method);
 bool permits_encryption_method(Profile profile, EncryptionMethod method);

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,6 +34,11 @@ std::string hex_text(std::span<const uint8_t> bytes);
 
 // "true" or "false": the text of an xs:boolean.
 std::string bool_text(bool value);
+
+// The value of an xs:boolean: "true" and "1", or "false" and "0", with or without white space
+// around the value. Nothing for another text: the caller refuses it or ignores it, and it is
+// never silently false.
+std::optional<bool> boolean_of(std::string_view text);
 
 // The decimal text of a whole number. std::to_string has more than one form, so
 // `.transform()` cannot call it.
