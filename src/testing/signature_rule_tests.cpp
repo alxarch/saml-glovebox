@@ -550,6 +550,42 @@ TEST_CASE_FIXTURE(SignatureFixture, "canonicalization removes no elements") {
     }
 }
 
+TEST_CASE_FIXTURE(SignatureFixture, "a reference with no canonicalization transform") {
+    // The reference has only the enveloped signature transform. XML Signature then uses
+    // inclusive canonicalization for the bytes of the digest. xmlsec1 made the signature.
+    static const char signed_no_canonicalization[] = {
+#embed "fixtures/signed_response_no_canonicalization.xml" suffix(, '\0')
+    };
+    start_signature_fixture();
+    SUBCASE("the signature covers the document and no prefix of a value") {
+        const VerifiedMessage message =
+            verify_post_message(encode_base64(signed_no_canonicalization), response_expectation());
+        CHECK(message.root_signed);
+        CHECK(message.removed.empty());
+        const VerifiedSignature &signature = single_signature(message);
+        CHECK_EQ(signature.coverage.target, SignatureTarget::ELEMENT);
+        CHECK_FALSE(signature.coverage.canonicalization.has_value());
+        CHECK(signature.coverage.value_prefixes.empty());
+        CHECK_FALSE(
+            signature_covers_value_prefix(message, xml::root_of(message.document.get()), "saml"));
+    }
+    SUBCASE("a changed value is refused") {
+        const XmlMutation changed = {
+            .action = XmlMutation::Action::SET_TEXT,
+            .xpath = {"//saml:AttributeValue"},
+            .value = "admin@example.org",
+        };
+        expect_verify_refused(encode_base64(mutate_test_xml(signed_no_canonicalization, {changed})),
+                              CODE_SIGNATURE, "not_verified");
+    }
+    SUBCASE("a changed namespace declaration is refused") {
+        // Inclusive canonicalization has each declaration in scope, also an unused one.
+        std::string changed = signed_no_canonicalization;
+        changed.insert(changed.find(" ID=\"_r1\""), " xmlns:x=\"urn:x\"");
+        expect_verify_refused(encode_base64(changed), CODE_SIGNATURE, "not_verified");
+    }
+}
+
 TEST_CASE_FIXTURE(SignatureFixture, "canonicalization refusals") {
     static const char signature_canonical_comments_double_comment_bytes[] = {
 #embed "fixtures/signature/signed_response_canonical_comments_double_comment.xml" suffix(, '\0')
