@@ -39,8 +39,8 @@ make check
 - Use one pull request for one subject. The title and each commit have the form
   `<type>: <imperative summary>`, with a type such as `feat`, `fix`, `refactor`, `docs`,
   `test`, `ci` or `build`.
-- Say what changes, and which commands you ran. No workflow runs for a pull request: a
-  maintainer runs the tests before the merge.
+- Say what changes, and which commands you ran. The workflow `pull-request` runs only
+  the checks that need no build: a maintainer runs the other tests before the merge.
 - Put a branch on the newest `main` with a rebase, not with a merge commit.
 
 A contribution is under the [Apache License, Version 2.0](LICENSE), as section 5 of the
