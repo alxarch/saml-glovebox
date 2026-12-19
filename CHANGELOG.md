@@ -52,6 +52,10 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 
 ### Features
 
+- Each release has a signed build provenance for its executables, and a CycloneDX bill of
+  materials with a signed attestation for each executable. `gh attestation verify` checks
+  them.
+
 - `peers` mode for keyless peer metadata lookup (`metadata.describe`).
 - `feed` mode for verified metadata feed processing (`feed.verify`).
 - `publish` mode and host scripts for descriptor signing and content-addressed publication.

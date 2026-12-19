@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # saml-glovebox compiled with Fil-C, the memory-safe implementation of C
 # and C++, as one static executable that needs no other file.
 #
@@ -20,7 +20,12 @@
 # target. The compiler runs on the build machine, so only the `test` stage of the other
 # architecture needs emulation.
 
-ARG DEBIAN_IMAGE=debian:trixie-slim
+# Each image has its digest, so a build gets the same image until a pull request changes
+# the digest. `tools/update-library.py debian`, `python` and `dockerfile` write the digest
+# that the tag has now, and the workflow `update` opens the pull request. The packages that
+# apt-get and pip install in the stages are the newest ones of the build day.
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+ARG PYTHON_IMAGE=python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
 # The standalone Fil-C toolchain (filc-<version>): the C and C++ compilers of the build machine, with
 # the static Fil-C runtime and the Fil-C musl libc (pizfix) of the target. Thus an x86_64
@@ -513,7 +518,7 @@ RUN --network=none test ! -e /opt/filc \
 # real executable, and the PostgresReplayGuard tests. The PostgresReplayGuard tests need
 # PostgreSQL and run when PGUSER and PGPASSWORD are set; PGHOST and PGPORT default to
 # localhost and 5432.
-FROM python:3.13-slim AS test-python-base
+FROM ${PYTHON_IMAGE} AS test-python-base
 RUN apt-get update \
     && apt-get install --assume-yes --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*

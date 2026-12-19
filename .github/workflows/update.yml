@@ -1,8 +1,8 @@
 name: update
 
-# Opens a pull request for each new release of a library of tools/update-library.py.
-# A person reads and merges it. The workflow `release` runs the checks and makes the
-# release when the Dockerfile's library versions change.
+# Opens a pull request for each new release of a library of tools/update-library.py, and
+# for each new digest of a base image of the Dockerfile. A person reads and merges it. The
+# merge makes no release: a person starts the workflow `release`.
 #
 # The setting "Allow GitHub Actions to create and approve pull requests" of the repository
 # (Settings, Actions, General) must be on.
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        library: [openssl, libxml2, xmlsec1, zlib, yyjson, filc]
+        library: [openssl, libxml2, xmlsec1, zlib, yyjson, filc, debian, python, dockerfile]
     runs-on: [self-hosted, apple-container]
     timeout-minutes: 15
     permissions:
@@ -32,7 +32,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       LIBRARY: ${{ matrix.library }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
       - name: Update the Dockerfile

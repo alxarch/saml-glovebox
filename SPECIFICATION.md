@@ -2945,11 +2945,11 @@ The workflows are in `.github/workflows/`.
 | `test`, `notices` | By hand | `tools/check-notices.py`: the third-party notices have the versions of the Dockerfile |
 | `test`, `assurance` | By hand | `tools/check-assurance.py`: the tests and the symbols that `docs/assurance/` names are in the sources |
 | `fuzz`, `fuzz` | Each week, or by hand | The `test` stage with 100000 request mutations and 20000 message mutations |
-| `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none) |
-| `release`, `tag` | A push to `main` that changes the `Dockerfile`, or by hand | The version to release: the next patch version if a library version is not the one of the last release, or the version of a manual run. With no version, the other jobs do not run |
+| `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none), and for each new digest of a base image of the `Dockerfile` |
+| `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release |
 | `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices`, `assurance` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
 | `release`, `lint` | After the job `tag` | The `lint` stage: section 15.4 |
-| `release`, `release` | After all the other jobs pass | The tag, and the GitHub release with the executable for amd64 and arm64, the notices and a SHA-256 file |
+| `release`, `release` | After all the other jobs pass | A CycloneDX bill of materials for each executable (`tools/make-sbom.py`), a signed attestation of the build provenance and of each bill of materials, then the tag, and the GitHub release with the executable for amd64 and arm64, the bills of materials, the attestations, the notices and a SHA-256 file. With no attestation there is no tag |
 
 No workflow runs for a pull request or for a push to `main` that does not change the
 `Dockerfile`. A person runs `make test` and `make check`, or the workflow `test`, before a
