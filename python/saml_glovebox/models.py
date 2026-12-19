@@ -645,8 +645,9 @@ class ProcessSandbox(Closed):
     """True if a seccomp filter is on the process: no socket, no new process, and only the
     system calls of the mode."""
     files: bool
-    """True if a Landlock restriction is on the process: it can open only the files beneath
-    the folders of its mode. False on a kernel with no Landlock."""
+    """True if the two Landlock restrictions are on the process: of the start, before a
+    private key is read, and of the requests, where it can open only the files beneath the
+    folders of its mode. False on a kernel with no Landlock."""
 
 
 class EntityProcessInfo(Closed):

@@ -38,8 +38,8 @@ caller.
 - **Restricts itself.** Before it reads a key file the process puts a seccomp filter on
   itself: no socket and no new process. Before the first request a second filter leaves
   only the system calls that the requests of its mode need. Where the
-  kernel has Landlock, the process can also open only the files beneath the folders of
-  its mode. `process.describe` reports the two.
+  kernel has Landlock, the process can also open only the files that its settings name
+  while it reads its keys, and after that only the files beneath the folders of its mode. `process.describe` reports the two.
 - **Strict output.** A verified response contains only data that a signature covers. The
   rest is left out or refused.
 
