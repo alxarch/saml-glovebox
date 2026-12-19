@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0
+## 0.2.0 (unreleased)
 
 The first public release. This release is not compatible with the 0.1.x command line,
 settings or JSON-RPC interface. The Python SDK is versioned independently; see
