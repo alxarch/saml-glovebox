@@ -188,9 +188,15 @@ SQL with `saml-glovebox sql migrations` and call
 and refuse the login on `P0001`, on a version mismatch, or when the database is
 unavailable. `process.describe` reports the replay contract and schema version.
 
+A gate that cannot use one transaction for both must commit the entries first, and
+accept the login only after that. If the login then fails, the assertion is used and the
+user must log in again. Never accept the login before the entries are committed.
+
 The Python SDK has an optional PostgreSQL guard:
 `ReplayProtectedClient.verify_login_response` with `PostgresReplayGuard` from the
-`postgres` extra. A caller with another store implements the `ReplayGuard`
+`postgres` extra. The guard uses the connection of the caller, or opens its own and
+commits the entries first. `PostgresReplayGuard.check` examines the schema version and the
+privileges at start. A caller with another store implements the `ReplayGuard`
 interface. See `python/README.md`.
 
 ## Metadata details for presentation

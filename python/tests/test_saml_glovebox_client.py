@@ -64,6 +64,7 @@ from saml_glovebox.models import (
     PeersProcessInfo,
     PostMessage,
     ProcessInfo,
+    ProcessReplay,
     PublishProcessInfo,
     RedirectMessage,
     ReplayContract,
@@ -1742,3 +1743,202 @@ def test_the_postgres_guard_reserves_a_login_through_the_client(
     with pytest.raises(ReplayRefused):
         client.verify_login_response(message=POST, require=UNSOLICITED)
     assert count_replay_rows(connection, namespace) == 1
+
+
+def postgres_connection(**options):
+    import psycopg
+
+    return psycopg.connect(
+        host=os.environ.get("PGHOST") or "localhost", password=PGPASSWORD, **options
+    )
+
+
+@pytest.fixture
+def login_table(postgres_guard_factory):
+    """The table of a caller, for the write that accepts a login."""
+    _, connection = postgres_guard_factory
+    connection.execute("CREATE TABLE saml_glovebox.test_login (name text)")
+    yield connection
+    connection.execute("DROP TABLE saml_glovebox.test_login")
+
+
+def accept_login(connection, guard, entry):
+    connection.execute("INSERT INTO saml_glovebox.test_login VALUES ('user')")
+    guard.lock(POSTGRES_CONTRACT, [entry], Deadline.after(5.0))
+
+
+def count_logins(connection):
+    return connection.execute(
+        "SELECT count(*) FROM saml_glovebox.test_login"
+    ).fetchone()[0]
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_postgres_guard_reserves_in_the_transaction_of_the_caller(login_table):
+    from psycopg.rows import dict_row
+
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    namespace = postgres_namespace()
+    entry = postgres_entry()
+    # The rows of the connection of a caller can have another type.
+    with postgres_connection(row_factory=dict_row) as connection:
+        guard = PostgresReplayGuard(namespace, connection=connection)
+        connection.execute("SET LOCAL statement_timeout = '7s'")
+        accept_login(connection, guard, entry)
+        # Nothing is committed, and the timeout of the caller is as before.
+        assert count_replay_rows(login_table, namespace) == 0
+        row = connection.execute("SHOW statement_timeout").fetchone()
+        assert row == {"statement_timeout": "7s"}
+        # The login fails after the reservation: the entry is free again.
+        connection.rollback()
+        assert count_logins(login_table) == 0
+        accept_login(connection, guard, entry)
+        connection.commit()
+    assert count_replay_rows(login_table, namespace) == 1
+    assert count_logins(login_table) == 1
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_a_refused_entry_aborts_the_transaction_of_the_caller(login_table):
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    namespace = postgres_namespace()
+    entry = postgres_entry()
+    with postgres_connection() as connection:
+        guard = PostgresReplayGuard(namespace, connection=connection)
+        guard.lock(POSTGRES_CONTRACT, [entry], Deadline.after(5.0))
+        connection.commit()
+        with pytest.raises(ReplayRefused):
+            accept_login(connection, guard, entry)
+        # A caller that ignores the exception cannot commit the login.
+        connection.commit()
+    assert count_logins(login_table) == 0
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_an_autocommit_connection_needs_an_open_transaction(login_table):
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    namespace = postgres_namespace()
+    with postgres_connection(autocommit=True) as connection:
+        guard = PostgresReplayGuard(namespace, connection=connection)
+        with pytest.raises(UsageError):
+            guard.lock(POSTGRES_CONTRACT, [postgres_entry()], Deadline.after(5.0))
+        with pytest.raises(RuntimeError):
+            with connection.transaction():
+                accept_login(connection, guard, postgres_entry())
+                raise RuntimeError("the login fails")
+        assert count_replay_rows(login_table, namespace) == 0
+        with connection.transaction():
+            accept_login(connection, guard, postgres_entry())
+    assert count_replay_rows(login_table, namespace) == 1
+    assert count_logins(login_table) == 1
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_postgres_guard_connects_with_a_conninfo(
+    postgres_guard_factory, monkeypatch
+):
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    _, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    # libpq reads PGPASSWORD. The other values must come from the conninfo.
+    host = os.environ.get("PGHOST") or "localhost"
+    port = os.environ.get("PGPORT") or "5432"
+    monkeypatch.setenv("PGHOST", "host.invalid")
+    monkeypatch.setenv("PGPORT", "1")
+    conninfo = f"host={host} port={port} user={PGUSER} dbname={connection.info.dbname}"
+    PostgresReplayGuard(namespace, conninfo=conninfo).lock(
+        POSTGRES_CONTRACT, [postgres_entry()], Deadline.after(5.0)
+    )
+    assert count_replay_rows(connection, namespace) == 1
+    strict = f"{conninfo} sslmode=verify-full sslrootcert=/missing/ca.pem"
+    with pytest.raises(ReplayUnavailable):
+        PostgresReplayGuard(namespace, conninfo=strict).lock(
+            POSTGRES_CONTRACT, [postgres_entry()], Deadline.after(5.0)
+        )
+    assert count_replay_rows(connection, namespace) == 1
+
+
+def test_the_settings_of_the_postgres_guard_are_examined():
+    psycopg = pytest.importorskip("psycopg")
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    for settings in [
+        {"conninfo": "host=db", "host": "db"},
+        {"conninfo": "host=db", "connection": object()},
+        {"connection": object()},
+        {"conninfo": ""},
+    ]:
+        with pytest.raises(UsageError):
+            PostgresReplayGuard("gate", **settings)
+    conninfo = "host=db password=secret value"
+    with pytest.raises(psycopg.ProgrammingError):
+        psycopg.conninfo.conninfo_to_dict(conninfo)
+    with pytest.raises(UsageError) as raised:
+        PostgresReplayGuard("gate", conninfo=conninfo)
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
+POSTGRES_PROCESS_REPLAY = ProcessReplay(mode="report", **POSTGRES_CONTRACT.model_dump())
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_start_check_finds_a_missing_or_other_schema(postgres_guard_factory):
+    make_guard, connection = postgres_guard_factory
+    namespace = postgres_namespace()
+    guard = make_guard(namespace)
+    guard.check(POSTGRES_PROCESS_REPLAY)
+    assert count_replay_rows(connection, namespace) == 0
+    with pytest.raises(ReplayUnavailable):
+        guard.check(POSTGRES_PROCESS_REPLAY.model_copy(update={"schema_version": 2}))
+    connection.execute("UPDATE saml_glovebox.schema_version SET version = 2")
+    try:
+        with pytest.raises(ReplayUnavailable):
+            guard.check(POSTGRES_PROCESS_REPLAY)
+    finally:
+        connection.execute("UPDATE saml_glovebox.schema_version SET version = 1")
+    connection.execute("ALTER SCHEMA saml_glovebox RENAME TO saml_glovebox_away")
+    try:
+        with pytest.raises(ReplayUnavailable):
+            guard.check(POSTGRES_PROCESS_REPLAY)
+    finally:
+        connection.execute("ALTER SCHEMA saml_glovebox_away RENAME TO saml_glovebox")
+
+
+@pytest.mark.postgres
+@needs_postgres
+def test_the_documented_privileges_are_sufficient(postgres_guard_factory):
+    """The grants of the head of the SQL file, and the start check without one of them."""
+    from saml_glovebox.postgres import PostgresReplayGuard
+
+    _, connection = postgres_guard_factory
+    with open(POSTGRES_SQL, encoding="utf-8") as file:
+        grants = [line[5:] for line in file if line.startswith("--   GRANT ")]
+    assert len(grants) == 4
+    role = "saml_glovebox_test_" + os.urandom(4).hex()
+    connection.execute(f"CREATE ROLE {role}")
+    try:
+        for grant in grants:
+            connection.execute(grant.replace("<role>", role))
+        with postgres_connection() as limited:
+            limited.execute(f"SET ROLE {role}")
+            limited.commit()
+            guard = PostgresReplayGuard(postgres_namespace(), connection=limited)
+            guard.check(POSTGRES_PROCESS_REPLAY)
+            guard.lock(POSTGRES_CONTRACT, [postgres_entry()], Deadline.after(5.0))
+            limited.commit()
+            connection.execute(f"REVOKE INSERT ON saml_glovebox.replay FROM {role}")
+            with pytest.raises(ReplayUnavailable):
+                guard.check(POSTGRES_PROCESS_REPLAY)
+    finally:
+        connection.execute(f"DROP OWNED BY {role}")
+        connection.execute(f"DROP ROLE {role}")

@@ -991,7 +991,9 @@ Replay detection: the process reports, the gate reserves.
   inserted is smaller than the array: an assertion was used. The gate refuses the login and
   rolls the transaction back. A partial set is never committed, also when two logins race,
   because the primary key and the transaction decide. If the database is unavailable the
-  gate fails closed; it does not fall back to no replay control.
+  gate fails closed; it does not fall back to no replay control. A gate that cannot use one
+  transaction for both commits the entries first and accepts the login only after that: a
+  failure between the two costs a login and permits no replay.
 - The function validates the namespace, the array size, each key's exact 64-character
   lowercase form, each integer future time, exactly two fields per entry and duplicate
   keys within the array. Malformed data raises SQLSTATE `22023`; more than 256 entries

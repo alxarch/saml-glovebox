@@ -10,7 +10,7 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 | --- | --- |
 | `saml_glovebox.client` | `SpClient`, `IdpClient`, `PeersClient`, `FeedClient` and `PublishClient`: one client for each role mode; `ReplayProtectedClient`: login verification that reserves replay entries; one exception class for each error code |
 | `saml_glovebox.models` | The parameters and the results of the methods as pydantic models. A test compares them with `openrpc.json` |
-| `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in a PostgreSQL transaction |
+| `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in the transaction of the caller or in its own |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
 | `saml_glovebox.publication` | The artifact contract, content-addressed paths, atomic JSON/JSONL writes, channel config and publication process pool |
 | `scripts/prepare.py`, `scripts/publish.py`, `scripts/images.py` | Three separate `uv` host scripts with separate capabilities |
@@ -114,20 +114,59 @@ except MetadataUnusable as error:
 The SDK does not get metadata. The caller does this work
 ([docs/assumptions-of-use.md](../docs/assumptions-of-use.md)). Replay protection is opt-in:
 `ReplayProtectedClient` takes an `SpClient` and a `ReplayGuard`. A guard has a
-`lock(contract, entries, deadline)` method: it reserves every entry in the transaction that
-accepts the login, raises `ReplayRefused` if an entry was already reserved, and raises
+`lock(contract, entries, deadline)` method: it reserves every entry in one transaction, if
+possible the one that accepts the login, raises `ReplayRefused` if an entry was already reserved, and raises
 `ReplayUnavailable` if it cannot reserve them. The `deadline` is the deadline of the login
 verification; `deadline.remaining()` gives the time left for the persistence-layer timeout,
 for example PostgreSQL `statement_timeout`. `verify_login_response` returns a
 `ReplayProtectedResponse` only after the guard reserves the response's entries, if it has
 any, and only if the deadline has not passed. The base SDK has no persistence layer of its
 own.
-`PostgresReplayGuard` is the SDK's optional guard for PostgreSQL: it sets
-`statement_timeout` from the deadline, calls `saml_glovebox.lock_replay_v1` in one
-transaction, and refuses a login on `P0001`, on a database error, and on a contract that is
-not PostgreSQL version 1. Its connection settings come from its arguments or from `PGHOST`
-(default `localhost`), `PGPORT` (default `5432`), `PGUSER`, `PGPASSWORD` and `PGDATABASE`.
 Use the wrapped `SpClient` for the other methods.
+
+### Replay protection with PostgreSQL
+
+`PostgresReplayGuard` is the SDK's optional guard for PostgreSQL: it sets
+`statement_timeout` from the deadline, calls `saml_glovebox.lock_replay_v1`, and refuses a
+login on `P0001`, on a database error, and on a contract that is not PostgreSQL version 1.
+
+Give it the connection on which the caller writes the login, with one guard for each login.
+The entries and the login are then committed together:
+
+```python
+with psycopg.connect(conninfo) as connection:
+    # A transaction that an exception ends is rolled back, with the entries.
+    with connection.transaction():
+        guard = PostgresReplayGuard("my-gate", connection=connection)
+        verified = ReplayProtectedClient(client, guard).verify_login_response(
+            message=message, require=require
+        )
+        create_session(connection, verified)
+```
+
+The guard never commits or rolls back this connection: the caller must roll back after each
+exception. The connection is a `psycopg.Connection`, and one in autocommit mode needs an
+open transaction.
+
+Without `connection`, the guard opens its own connection for each call and commits before
+`verify_login_response` returns. That also prevents a replay. If the caller then fails to
+write the login, the assertion is used and the user must log in again. The settings are one
+of these:
+
+- `conninfo`: a libpq connection string or URI, with each setting of libpq. Over a network,
+  use `sslmode=verify-full` and `sslrootcert`: the default of libpq does not examine the
+  certificate of the server, and can use no TLS.
+- `host`, `port`, `user`, `password` and `dbname`, or `PGHOST` (default `localhost`),
+  `PGPORT` (default `5432`), `PGUSER`, `PGPASSWORD` and `PGDATABASE`. libpq also reads
+  `PGSSLMODE` and `PGSSLROOTCERT`.
+
+Examine the database when the host starts, so that a missing migration or privilege is not
+found at the first login. For example:
+
+```python
+guard = PostgresReplayGuard("my-gate", conninfo=conninfo)
+guard.check(client.get_process_info().replay)
+```
 
 The `timeout` of a client is a best-effort deadline for the whole Python call. It covers
 the wait for a slot, the process, validation, and for `ReplayProtectedClient` the replay
