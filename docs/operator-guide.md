@@ -79,6 +79,8 @@ Log events:
 | `start` | `info` | `version`, `metadata_trust`, `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error response | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
+| `certificate_without_key` | `info` | `certificate` (its SHA-256), `message`; emitted before `start` for each signing certificate of the descriptor with no key |
+| `certificates_ignored` | `warning` | `entity`, `certificates`; the metadata of the peer has more certificates for signing or for encryption than `limits.certificates`, and this number is ignored |
 | `stop` | `info`, or `error` for an exception | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id`, `method` and `message`: an exception that no code catches, before exit status 133 |
 | `max_requests` | `info` | `requests`; emitted before exit with status 0 |
 | `metadata_sign` | `info` | `sha256`, `conforms_to`, `valid_until` |

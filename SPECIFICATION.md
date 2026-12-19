@@ -1531,9 +1531,10 @@ entity does not have (`IDPSSODescriptor` for a local `sp`, `SPSSODescriptor` for
   descriptors, UI information, the organization, contacts, entity attributes, scopes and
   other extensions. A caller that needs it (for a consent page, or for attribute release)
   gets it with `metadata.describe` (section 9.8).
-- The process uses the first 8 different certificates for each use. More are ignored, and
-  the log says so. (Many certificates multiply the cost of each
-  signature that does not verify.)
+- The process uses the first 8 different certificates for each use (`limits.certificates`).
+  A certificate with the two uses counts for each of them. More are ignored for that use,
+  and the log has the event `certificates_ignored`. (Many certificates multiply the cost of
+  each signature that does not verify.)
 - Only `X509Certificate` is read. `KeyValue`, `KeyName` and `RetrievalMethod` are not.
 - A certificate that OpenSSL cannot read makes the metadata invalid.
 
@@ -1882,6 +1883,8 @@ line is strict UTF-8 JSON.
 | `start` | `info` | The process reads requests | `version`, `metadata_trust`, `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error | One response is written | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
+| `certificate_without_key` | `info` | A signing certificate of the descriptor has no key (section 13.2). It is before `start`, one line for each certificate | `certificate`: its SHA-256, `message` |
+| `certificates_ignored` | `warning` | The metadata of a peer has more certificates for a use than `limits.certificates` (section 9.6). It is before the `request` line of the request that read the file | `entity`: the entity ID of the peer, `certificates`: the number of certificates that are ignored for one use at least |
 | `stop` | `info`, or `error` for an exception | The end of stdin, a stdin read error, or stdout is closed. Also an exception that no code catches in a request, before the process stops with status 133 (section 4.4) | `cause`: `end of stdin`, `stdin error`, `stdout is closed` or `exception`. With `exception` also `id` and `method` of the request (`""` if they were not read) and `message`, the text of the exception with 256 bytes at most |
 | `max_requests` | `info` | The process wrote the response of its last request (section 4.5) and stops with status 0 | `requests` |
 | `metadata_sign` | `info` | `sp|idp sign-metadata` wrote signed XML to stdout | `sha256`, `conforms_to`, `valid_until`; no output path and no key material |
@@ -2162,7 +2165,7 @@ call.
 | --- | --- |
 | An active key whose public key is in no certificate of the descriptor | Error. The process would use a key that the peers do not know |
 | An encryption certificate (the use `encryption`, or no use) with no key | Error. A peer would encrypt for a key that the process does not have |
-| A signing certificate with no key | Permitted, with a log line. It is the usual state for the new certificate at the start of a rotation, before the key is deployed. One signing certificate at least must have a key |
+| A signing certificate with no key | Permitted, with the log line `certificate_without_key`. It is the usual state for the new certificate at the start of a rotation, before the key is deployed. One signing certificate at least must have a key |
 | `signature.rsa_padding=pss` and a signing key that is not RSA, or an RSA key of less than 3072 bits | Error. PSS describes an RSA signature; an ECDSA key cannot make one. An RSA-PSS key has 3072 bits at least (section 10.3) |
 | A retired key whose public key is in a certificate of the descriptor | Error. A retired key is one that the descriptor does not have |
 | A retired key that is also an active key | Error. A key has one role: rotation moves its file from one directory to the other |

@@ -432,7 +432,9 @@ class AuthnRequestCreateTest(unittest.TestCase):
         for word in ("maximum", "better", "Exact"):
             with self.subTest(word=word):
                 context = {"comparison": word, "class_refs": ["urn:a"]}
-                response = self.create({"options": {"requested_authn_context": context}})
+                response = self.create(
+                    {"options": {"requested_authn_context": context}}
+                )
                 check_error(self, response, -32602, "comparison", 1)
         for word in ("exact", "minimum"):
             with self.subTest(word=word):
@@ -1500,6 +1502,57 @@ class ResponseCreateTest(IdpTestCase):
             "aes128-gcm",
         )
         self.assertEqual(response["error"]["data"]["cause"], "no_certificate")
+
+    def test_encryption_certificates_over_the_limit_are_ignored(self):
+        # Only the second encryption certificate has an EC key. With the limit 1 the process
+        # does not use it.
+        encryption = key("sp-ecdh-limit", "ec:P-256")
+        self.write_sp_metadata(
+            keys=key_descriptor(self.sp.certificate, "encryption")
+            + key_descriptor(encryption.certificate, "encryption")
+        )
+        options = [
+            "--response-key-transport",
+            "ecdh-es",
+            "--response-encryption-algorithm",
+            "aes128-gcm",
+        ]
+        for limit, ignored in [("2", []), ("1", [1])]:
+            with self.subTest(limit=limit):
+                process = Process(
+                    *self.idp_options,
+                    *options,
+                    "--limits-certificates",
+                    limit,
+                    entity=False,
+                )
+                response = process.request(
+                    "response.create",
+                    {"sp": SP, "in_response_to": "_r1", "assertions": [ASSERTION]},
+                )
+                if ignored:
+                    self.assertEqual(
+                        response["error"]["data"]["cause"], "no_certificate"
+                    )
+                else:
+                    self.assertTrue(response["result"]["encrypted"])
+                lines = [
+                    line
+                    for line in process.log_lines()
+                    if line["event"] == "certificates_ignored"
+                ]
+                self.assertEqual([line["certificates"] for line in lines], ignored)
+                self.assertEqual({line["entity"] for line in lines} - {SP}, set())
+
+    def test_a_certificate_can_lose_one_of_its_two_uses(self):
+        # The second certificate is over the limit for signing, and not for encryption.
+        self.write_sp_metadata(
+            keys=key_descriptor(self.main.certificate, "signing")
+            + key_descriptor(self.sp.certificate)
+        )
+        result = self.result({"assertions": [ASSERTION]}, "--limits-certificates", "1")
+        self.assertTrue(result["encrypted"])
+        self.assertIn("result", self.verify(result))
 
     def test_destination_must_be_in_the_metadata(self):
         self.assertEqual(

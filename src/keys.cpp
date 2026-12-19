@@ -436,6 +436,18 @@ KeyPlan plan_keys(RoleDescriptor &entity, const PrivateKeySet &private_keys) {
     if (!signing.has_value()) {
         throw StartError{"descriptor-PAIR-03: no signing certificate of the descriptor has a key"};
     }
+    // The state at the start of a key rotation: the new certificate is in the metadata, and
+    // its key is not yet deployed. An operator who forgets the key sees the line.
+    for (const Certificate &certificate : entity.certificates) {
+        if (certificate.for_signing && !certificate.has_key) {
+            log_event("info", "certificate_without_key",
+                      {
+                          {.name = "certificate", .text = certificate.sha256},
+                          {.name = "message",
+                           .text = "a signing certificate of the descriptor has no key"},
+                      });
+        }
+    }
     KeyPlan plan = {.signing = signing.value()};
     for (size_t i = 0; i < private_keys.keys.size(); i++) {
         if (encryption_key[i]) {

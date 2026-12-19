@@ -136,5 +136,6 @@ std::vector<Certificate> load_certificate_files(const std::vector<std::filesyste
 // - descriptor-PAIR-02: an encryption certificate with no key,
 // - descriptor-PAIR-03: no signing certificate with a key,
 // - descriptor-PAIR-04: a retired key that a certificate of the descriptor has.
-// It also refuses a retired key that is an active key.
+// It also refuses a retired key that is an active key. Writes the log line
+// certificate_without_key for each signing certificate that has no key.
 KeyPlan plan_keys(RoleDescriptor &entity, const PrivateKeySet &private_keys);

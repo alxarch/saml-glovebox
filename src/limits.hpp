@@ -69,7 +69,8 @@ struct Limits {
     int64_t nested_levels = DEFAULT_NESTED_LEVELS;
     // The encrypted elements in one child of the root.
     int64_t encrypted_in_child = DEFAULT_ENCRYPTED_IN_CHILD;
-    // The signing certificates that the process uses from one metadata file.
+    // The certificates for each use, signing and encryption, that the process uses from one
+    // metadata file.
     int64_t certificates = DEFAULT_CERTIFICATES;
 };
 
