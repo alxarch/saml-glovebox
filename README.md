@@ -249,7 +249,8 @@ replay function.
 ## Development
 
 [DEVELOPMENT.md](DEVELOPMENT.md) has the development environment, build, test, source-check,
-editor, CI and release instructions.
+editor, CI and release instructions. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report a
+problem and what a pull request needs.
 
 ## License
 
