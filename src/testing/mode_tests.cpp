@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <sys/stat.h>
 #include <vector>
@@ -709,4 +710,10 @@ TEST_CASE("the name of a file beneath a folder") {
     // The folder can be a link: the files beneath its target are beneath it.
     CHECK_EQ(name_beneath(root + "/folder-link", "a.pem").value_or(""), "a.pem");
     CHECK_FALSE(name_beneath(root + "/no-such-folder", "a.pem").has_value());
+}
+
+TEST_CASE("a value that is not a mode has no methods") {
+    const Mode unknown = static_cast<Mode>(255);
+    CHECK_THROWS_AS((void)mode_has_method(unknown, "rpc.discover", false), std::logic_error);
+    CHECK_THROWS_AS((void)mode_method_names(unknown, false), std::logic_error);
 }
