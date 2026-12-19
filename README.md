@@ -107,7 +107,8 @@ Each GitHub release contains:
   `saml_glovebox_<version>_linux_<arch>.cdx.sigstore.json`: the signed attestations;
 - `SHA256SUMS`: SHA-256 hashes of the files above;
 - `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES` and `licenses.tar.gz`: the project and
-  third-party license notices.
+  third-party license notices. The container image of the `Dockerfile` has the same files
+  in `/usr/share/doc/saml-glovebox`.
 
 Each executable has two signed attestations. The provenance says that the workflow
 `release` of this repository built the file from a commit of `main`. The second one binds
@@ -201,6 +202,7 @@ with neither the process refuses to start. `process.describe` gives the effectiv
 | [docs/assurance/conformance-saml2int.md](docs/assurance/conformance-saml2int.md) | The `saml2int` profile rules and their tests |
 | [docs/assurance/conformance-eidas.md](docs/assurance/conformance-eidas.md) | The `eidas` profile rules, the reduced profile and their tests |
 | [docs/assurance/advisories.md](docs/assurance/advisories.md) | The published security advisories that the tests reproduce, and the test for each one |
+| [docs/assurance/dependencies.md](docs/assurance/dependencies.md) | The published advisories for the libraries of the executable, and why they do not affect it |
 | [docs/assurance/traceability.md](docs/assurance/traceability.md) | Each rule and limit of the specification, and the tests that exercise it |
 
 ### Design and development
