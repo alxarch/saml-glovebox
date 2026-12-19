@@ -6,6 +6,7 @@ process with the other role verifies it as an incoming message.
 """
 
 import base64
+import copy
 import json
 import os
 import re
@@ -1576,6 +1577,53 @@ class ResponseCreateTest(IdpTestCase):
                 (response["error"]["code"], response["error"]["data"]["cause"]),
                 (-32004, "no_endpoint"),
             )
+
+    def test_assertion_is_for_the_service_provider(self):
+        other = "https://other.example.org/sp"
+        acs2 = "https://sp.example.org/acs2"
+
+        def addressed(audiences=None, recipient=None):
+            assertion = copy.deepcopy(ASSERTION)
+            if audiences is not None:
+                assertion.setdefault("conditions", {})["audiences"] = audiences
+            if recipient is not None:
+                confirmation = assertion["subject"].setdefault("confirmation", {})
+                confirmation["recipient"] = recipient
+            return assertion
+
+        for name, assertion, detail in [
+            ("a different audience", addressed(audiences=[[other]]), "audiences"),
+            (
+                "a second restriction without the service provider",
+                addressed(audiences=[[SP, other], [other]]),
+                "audiences",
+            ),
+            (
+                "a recipient of a different entity",
+                addressed(recipient="https://other.example.org/acs"),
+                "recipient",
+            ),
+            (
+                "an endpoint that is not an assertion consumer service",
+                addressed(recipient="https://sp.example.org/slo"),
+                "recipient",
+            ),
+        ]:
+            with self.subTest(name=name):
+                response = self.create({"assertions": [assertion]})
+                check_error(self, response, -32602, detail, 1)
+        # The rule is for each assertion, and not only for the first one.
+        response = self.create(
+            {"assertions": [ASSERTION, addressed(audiences=[[other]])]}
+        )
+        check_error(self, response, -32602, "audiences", 1)
+        result = self.result(
+            {"assertions": [addressed([[SP, other], [SP]], acs2)]},
+            "--response-encryption",
+            "never",
+        )
+        document = base64.b64decode(result["encoded"])
+        self.assertIn(f'Recipient="{acs2}"'.encode(), document)
 
     def test_error_response_is_signed_with_the_assertions_setting(self):
         status = {"code": "urn:oasis:names:tc:SAML:2.0:status:Responder"}

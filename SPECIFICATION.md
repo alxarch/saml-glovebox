@@ -1328,9 +1328,13 @@ Deliberately not representable:
   different status has none. A different combination is refused with `invalid_params`.
   The assertions of a success response have at least one `AuthnStatement` together;
   otherwise the response is refused with `invalid_params` and the detail
-  `authn_statement`. A caller that supplies `audiences` can omit the local entity; the
-  default audience is the service provider, and the strict profiles (`saml2int`, `eidas`)
-  enforce the service provider audience.
+  `authn_statement`.
+- Each assertion is for the service provider `sp`, under each profile. Each list of
+  `audiences` has `sp`, and can have more entities. The default is one list with `sp`. A
+  list without it is refused with `invalid_params` and the detail `audiences`. The
+  `recipient` of the subject confirmation is the location of an HTTP-POST assertion
+  consumer service in the metadata of the service provider. The default is the destination.
+  A different value is refused with `invalid_params` and the detail `recipient`.
 - An assertion authentication context has at most one of `class_ref` and `decl_ref`;
   both is refused with `invalid_params` and the detail `authn_context`.
 - `destination` must be the location of an assertion consumer service in the metadata of

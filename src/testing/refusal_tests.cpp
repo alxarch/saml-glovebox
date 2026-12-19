@@ -224,6 +224,7 @@ TEST_CASE("refusal contract") {
         {ErrorDetail::ATTRIBUTE, "attribute"},
         {ErrorDetail::ATTRIBUTE_STATEMENT, "attribute_statement"},
         {ErrorDetail::ATTRIBUTE_VALUE, "attribute_value"},
+        {ErrorDetail::AUDIENCES, "audiences"},
         {ErrorDetail::AUTHN_CONTEXT, "authn_context"},
         {ErrorDetail::AUTHN_REQUEST, "authn_request"},
         {ErrorDetail::AUTHN_STATEMENT, "authn_statement"},

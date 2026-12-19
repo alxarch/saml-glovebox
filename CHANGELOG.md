@@ -39,6 +39,9 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 - The option `--sandbox full|syscalls|off` gives the restrictions that a process puts on
   itself. The default `full` needs a kernel with Landlock, and the process does not start
   without it: give `--sandbox syscalls` on a kernel with no Landlock.
+- `response.create` refuses an assertion that is not for the service provider of the
+  response: an item of `audiences` without the entity ID `sp`, and a `recipient` that is not
+  an HTTP-POST assertion consumer service in its metadata.
 
 ### Features
 

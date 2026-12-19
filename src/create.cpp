@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 
 #include "create.hpp"
@@ -623,11 +624,8 @@ static xml::Element assertion_element(const AssertionInput &input, const std::st
     return assertion;
 }
 
-// The assertion consumer service with HTTP-POST in the metadata of the service provider
-// that gets the response: the one with the location `params.destination`, or the default
-// one if that is "".
-static std::string peer_consumer_service(const PeerMetadata &metadata,
-                                         const ResponseCreateParams &params) {
+// The assertion consumer services with HTTP-POST in the metadata of the service provider.
+static std::vector<Endpoint> post_consumer_services(const PeerMetadata &metadata) {
     std::vector<Endpoint> services;
     for (const Endpoint &endpoint : metadata.role.endpoints) {
         if (endpoint.kind == EndpointKind::ASSERTION_CONSUMER_SERVICE &&
@@ -635,6 +633,14 @@ static std::string peer_consumer_service(const PeerMetadata &metadata,
             services.push_back(endpoint);
         }
     }
+    return services;
+}
+
+// The assertion consumer service that gets the response: the one with the location
+// `params.destination`, or the default one if that is "".
+static std::string peer_consumer_service(const PeerMetadata &metadata,
+                                         const ResponseCreateParams &params) {
+    std::vector<Endpoint> services = post_consumer_services(metadata);
     std::string location;
     if (params.destination.empty()) {
         std::optional<Endpoint> service = default_endpoint(services);
@@ -654,6 +660,36 @@ static std::string peer_consumer_service(const PeerMetadata &metadata,
             "the destination is not an assertion consumer service of the entity");
     }
     return location;
+}
+
+// Each assertion is for the service provider that gets the response (Web SSO, 4.1.4.2): each
+// audience restriction names it, and the recipient is one of its assertion consumer
+// services. A signed assertion with other values is one that a different service provider
+// could accept.
+static void check_assertion_address(const ResponseCreateParams &params,
+                                    const PeerMetadata &metadata) {
+    std::vector<Endpoint> services = post_consumer_services(metadata);
+    for (const AssertionInput &input : params.assertions) {
+        for (const std::vector<std::string> &audiences : input.conditions.audiences) {
+            if (std::find(audiences.begin(), audiences.end(), params.sp) == audiences.end()) {
+                throw invalid_params(ErrorDetail::AUDIENCES,
+                                     "an item of audiences does not have the service provider");
+            }
+        }
+        // "" is the destination, which is one of the services.
+        const std::string &recipient = input.subject.confirmation.recipient;
+        bool is_service = recipient.empty();
+        for (const Endpoint &service : services) {
+            if (service.location == recipient) {
+                is_service = true;
+            }
+        }
+        if (!is_service) {
+            throw invalid_params(ErrorDetail::RECIPIENT,
+                                 "the recipient is not an assertion consumer service of the "
+                                 "service provider");
+        }
+    }
 }
 
 // True if the public key of `certificate` can transport a key for `transport`. The eIDAS
@@ -707,6 +743,7 @@ EncodedMessage response_create(const ResponseCreateParams &params, const Creatio
     // provider: the caller cannot send a response to a different URL.
     PeerMetadata metadata = load_peer_metadata(params.sp, context.metadata);
     std::string location = peer_consumer_service(metadata, params);
+    check_assertion_address(params, metadata);
 
     // What to sign and if to encrypt, from the settings and the metadata.
     // A response with no assertion has no assertion to sign: sign the root with each
