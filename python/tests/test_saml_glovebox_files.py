@@ -62,6 +62,25 @@ def test_restrictions_of_the_settings():
         }
     )
     assert json.loads(json_text(read_settings(text))) == json.loads(text)
+    sp_rules = {
+        "signature_policy": "both",
+        "require": ["encrypted_assertions", "solicited_responses"],
+    }
+    idp_rules = {"require": ["signed_authn_requests"]}
+    for mode, rules, others in [
+        ("sp", sp_rules, idp_rules),
+        ("idp", idp_rules, sp_rules),
+    ]:
+        value = {"mode": mode, "restrictions": {"peers": {"https://peer": rules}}}
+        assert json.loads(json_text(read_settings(json.dumps(value)))) == value
+        # A rule of the other mode, and values that are not a list of words.
+        wrong = [
+            ("require", item) for item in (True, "encrypted_assertions", ["other"])
+        ]
+        for name, item in [*others.items(), *wrong]:
+            value = {"mode": mode, "restrictions": {"default": {name: item}}}
+            with pytest.raises(UsageError):
+                read_settings(json.dumps(value))
     # The peers mode verifies no message, so it has no restrictions.
     with pytest.raises(UsageError):
         read_settings('{"mode": "peers", "restrictions": {}}')

@@ -1,4 +1,4 @@
-"""Tests of the settings that restrict the algorithms, and of the smallest keys.
+"""Tests of the settings that restrict the messages of a peer, and of the smallest keys.
 
 SPECIFICATION.md, section 10.5. The restrictions apply in addition to the rules of the
 process and to the profile of the peer.
@@ -9,6 +9,7 @@ import json
 import subprocess
 import unittest
 
+import harness
 import saml
 import schema
 from harness import (
@@ -16,16 +17,25 @@ from harness import (
     Process,
     check_error,
     default_options,
+    descriptor_file,
     entity_descriptor,
+    idp_descriptor,
     idp_role,
     key,
     key_descriptor,
+    key_directory,
     metadata_dir,
+    signing_and_encryption_key,
+    signing_key,
+    sp_descriptor,
+    sp_role,
     write_file,
 )
 from saml import (
     ACS,
     IDP,
+    SP,
+    authn_request,
     encode,
     encrypt,
     encrypted,
@@ -55,6 +65,25 @@ def default(**lists):
     return {"default": lists}
 
 
+def entity_options(name, content):
+    """The options of a start with the descriptor `content` in the place of the default one."""
+    return [
+        "--descriptor",
+        descriptor_file(name, content),
+        "--active-keys",
+        key_directory(key("main").path),
+        "--metadata-dir",
+        metadata_dir(),
+    ]
+
+
+def local_idp(**members):
+    """The options of a start of the idp mode."""
+    keys = [signing_and_encryption_key(key("main").certificate)]
+    content = idp_descriptor(keys, entity_id=IDP, **members)
+    return entity_options("restrictions-idp.json", content)
+
+
 class RestrictionsTestCase(unittest.TestCase):
     def setUp(self):
         self.main = key("main")
@@ -67,17 +96,18 @@ class RestrictionsTestCase(unittest.TestCase):
         document = login_response(login_assertion(signature=signature))
         return sign(document, signer or self.idp, "_a1")
 
-    def verify(self, document, *options):
+    def verify(self, document, *options, require=None, entity=True):
         params = {
             "message": {"binding": "post", "encoded": encode(document)},
-            "require": {
+            "require": require
+            or {
                 "mode": "solicited",
                 "request_id": "_request1",
                 "issuer": IDP,
                 "recipient": ACS,
             },
         }
-        with Process(*options) as process:
+        with Process(*options, entity=entity) as process:
             answer = process.request("response.verify", params)
             self.events = process.log_lines()
         return answer
@@ -209,6 +239,236 @@ class DecryptionTest(RestrictionsTestCase):
         failed = self.verify(other, "--settings", path)
         self.assertEqual(refused["error"], failed["error"])
         self.assertNotIn("rule", refused["error"]["data"])
+
+
+class MessageRuleTestCase(RestrictionsTestCase):
+    def rows(self, rule, peer):
+        """Each way that the settings give `rule` or not, and whether it is for `peer`."""
+        other = {peer + "/other": rule}
+        return [
+            ("no rule", {"default": {}}, False),
+            ("the default", {"default": rule}, True),
+            ("the entry of the peer", {"peers": {peer: rule}}, True),
+            (
+                "the entry of the peer replaces the default",
+                {"default": rule, "peers": {peer: {}}},
+                False,
+            ),
+            ("the entry of another peer", {"peers": other}, False),
+        ]
+
+    def assert_refused(self, answer, code, detail, rule):
+        check_error(self, answer, code, detail, 1)
+        self.assertEqual(answer["error"]["data"].get("rule"), rule)
+
+
+class SignaturePolicyTest(MessageRuleTestCase):
+    SIG = "restrictions-SIG-01"
+
+    def messages(self):
+        """A response with a signature of the response, of the assertion, and of the two."""
+        response = signature_template("_r1")
+        own = login_assertion(signature=signature_template("_a1"))
+        return {
+            "response": sign(
+                login_response(login_assertion(), signature=response), self.idp, "_r1"
+            ),
+            "assertions": self.signed(),
+            "both": sign(
+                sign(login_response(own, signature=response), self.idp, "_a1"),
+                self.idp,
+                "_r1",
+            ),
+        }
+
+    def check_policy(self, answer, signed, needed, rule):
+        """`needed` is the set of the signatures that the policies need together."""
+        have = {"response", "assertions"} if signed == "both" else {signed}
+        if needed <= have:
+            self.assert_accepted(answer)
+        elif "response" in needed - have:
+            self.assert_refused(answer, -32003, "not_signed", rule)
+        else:
+            self.assert_refused(answer, -32003, "no_assertion", rule)
+
+    def test_each_policy(self):
+        messages = self.messages()
+        for policy, needed in [
+            ("response", {"response"}),
+            ("assertions", {"assertions"}),
+            ("both", {"response", "assertions"}),
+        ]:
+            path = settings(default(signature_policy=policy))
+            for signed, document in messages.items():
+                with self.subTest(policy, signed=signed):
+                    answer = self.verify(document, "--settings", path)
+                    self.check_policy(answer, signed, needed, self.SIG)
+
+    def test_the_default_and_the_entry_of_a_peer(self):
+        document = self.messages()["response"]
+        for name, value, refused in self.rows({"signature_policy": "assertions"}, IDP):
+            with self.subTest(name):
+                answer = self.verify(document, "--settings", settings(value))
+                if refused:
+                    self.assert_refused(answer, -32003, "no_assertion", self.SIG)
+                else:
+                    self.assert_accepted(answer)
+
+    def test_the_policy_of_the_process_stays(self):
+        """The rule of a peer adds to verification.signature_policy: the two are in force."""
+        messages = self.messages()
+        for process, peer in [("response", "assertions"), ("assertions", "response")]:
+            path = settings(
+                {"peers": {IDP: {"signature_policy": peer}}},
+                verification={"signature_policy": process},
+            )
+            for signed, document in messages.items():
+                with self.subTest(process=process, peer=peer, signed=signed):
+                    answer = self.verify(document, "--settings", path)
+                    # The rule ID is there only if the policy of the process accepts.
+                    rule = self.SIG if signed == process else None
+                    self.check_policy(
+                        answer, signed, {"response", "assertions"}, rule
+                    )
+
+    def test_the_policy_of_the_descriptor_stays(self):
+        keys = [signing_and_encryption_key(self.main.certificate)]
+        content = sp_descriptor(keys, want_assertions_signed=True)
+        options = entity_options("restrictions-want.json", content)
+        path = settings(default(signature_policy="response"))
+        for signed, document in self.messages().items():
+            with self.subTest(signed):
+                answer = self.verify(document, *options, "--settings", path, entity=False)
+                rule = self.SIG if signed == "assertions" else None
+                self.check_policy(answer, signed, {"response", "assertions"}, rule)
+
+    def test_the_policy_is_not_for_a_logout_message(self):
+        document = logout_request(signature=signature_template("_l1"))
+        message = {"binding": "post", "encoded": encode(sign(document, self.idp, "_l1"))}
+        path = settings(
+            default(signature_policy="both", require=["encrypted_assertions"])
+        )
+        with Process("--settings", path) as process:
+            answer = process.request("logout_request.verify", {"message": message})
+        self.assert_accepted(answer)
+
+
+class EncryptedAssertionTest(MessageRuleTestCase):
+    ENC = "restrictions-ENC-01"
+    RULE = {"require": ["encrypted_assertions"]}
+
+    def encrypted(self, recipient=None, more="", signer=None):
+        signature = signature_template("_a1")
+        content = encrypted(login_assertion(signature=signature)) + more
+        document = sign(login_response(content), signer or self.idp, "_a1")
+        return encrypt(document, recipient or self.main, "_a1")
+
+    def test_the_default_and_the_entry_of_a_peer(self):
+        plain = self.signed()
+        secret = self.encrypted()
+        for name, value, refused in self.rows(self.RULE, IDP):
+            with self.subTest(name):
+                path = settings(value)
+                self.assert_accepted(self.verify(secret, "--settings", path))
+                answer = self.verify(plain, "--settings", path)
+                if refused:
+                    self.assert_refused(answer, -32005, "restrictions", self.ENC)
+                else:
+                    self.assert_accepted(answer)
+
+    def test_a_failed_decryption_keeps_its_answer(self):
+        """Section 6.7: the rule gives no second answer for an encrypted assertion."""
+        path = settings({"default": self.RULE})
+        for name, document in [
+            ("the key of another entity", self.encrypted(key("other"))),
+            ("a wrong signature in the data", self.encrypted(signer=key("other"))),
+        ]:
+            with self.subTest(name):
+                with_rule = self.verify(document, "--settings", path)
+                self.assertIn("error", with_rule)
+                self.assertNotIn("rule", with_rule["error"]["data"])
+                self.assertEqual(with_rule["error"], self.verify(document)["error"])
+
+    def test_a_plain_assertion_beside_an_encrypted_one(self):
+        """The answer is the same if the decryption succeeds and if it fails."""
+        path = settings({"default": self.RULE})
+        plain = login_assertion("_a2")
+        answers = [
+            self.verify(self.encrypted(recipient, plain), "--settings", path)
+            for recipient in (self.main, key("other"))
+        ]
+        for answer in answers:
+            self.assert_refused(answer, -32005, "restrictions", self.ENC)
+        self.assertEqual(answers[0]["error"], answers[1]["error"])
+
+
+class UnsolicitedTest(MessageRuleTestCase):
+    RESP = "restrictions-RESP-01"
+    ALLOW = {"checks": {"allow_unsolicited": True}}
+
+    def test_the_default_and_the_entry_of_a_peer(self):
+        signature = signature_template("_a1")
+        content = login_assertion(signature=signature, request_id=None)
+        unsolicited = sign(login_response(content, request_id=None), self.idp, "_a1")
+        require = {"mode": "unsolicited", "recipient": ACS}
+        for name, value, refused in self.rows({"require": ["solicited_responses"]}, IDP):
+            with self.subTest(name):
+                path = settings(value, **self.ALLOW)
+                # A response that answers a request is not changed by the rule.
+                self.assert_accepted(self.verify(self.signed(), "--settings", path))
+                answer = self.verify(unsolicited, "--settings", path, require=require)
+                if refused:
+                    self.assert_refused(answer, -32005, "in_response_to", self.RESP)
+                else:
+                    self.assert_accepted(answer)
+
+
+class SignedAuthnRequestTest(MessageRuleTestCase):
+    REQ = "restrictions-REQ-01"
+    RULE = {"require": ["signed_authn_requests"]}
+
+    def setUp(self):
+        super().setUp()
+        self.sp = key("sp")
+        self.write(attributes="")
+        self.options = local_idp()
+
+    def write(self, attributes):
+        role = sp_role(key_descriptor(self.sp.certificate), attributes)
+        saml.write_metadata([], entity_id=SP, role=role)
+
+    def decode(self, message, value):
+        path = settings(value, mode="idp")
+        with Process(*self.options, "--settings", path, entity=False) as process:
+            return process.request("authn_request.decode", {"message": message})
+
+    def test_the_default_and_the_entry_of_a_peer(self):
+        signature = signature_template("_q1")
+        signed = sign(authn_request(signature=signature), self.sp, "_q1")
+        messages = [
+            (True, {"binding": "post", "encoded": encode(signed)}),
+            (True, {"binding": "redirect", "query": redirect_query(authn_request(), self.sp)}),
+            (False, {"binding": "post", "encoded": encode(authn_request())}),
+            (False, {"binding": "redirect", "query": redirect_query(authn_request(), None)}),
+        ]
+        for name, value, refused in self.rows(self.RULE, SP):
+            for is_signed, message in messages:
+                with self.subTest(name, signed=is_signed, binding=message["binding"]):
+                    answer = self.decode(message, value)
+                    if refused and not is_signed:
+                        self.assert_refused(answer, -32003, "not_signed", self.REQ)
+                    else:
+                        self.assert_accepted(answer)
+
+    def test_the_metadata_of_the_peer_has_its_own_rule(self):
+        """An entry with no rule does not remove the rule of the metadata."""
+        self.write(attributes=' AuthnRequestsSigned="true"')
+        message = {"binding": "post", "encoded": encode(authn_request())}
+        for value in ({"default": self.RULE}, {"peers": {SP: {}}}):
+            with self.subTest(value):
+                self.assert_refused(
+                    self.decode(message, value), -32003, "not_signed", None
+                )
 
 
 class SmallKeyTest(RestrictionsTestCase):
@@ -369,10 +629,11 @@ class MetadataSignatureTest(RestrictionsTestCase):
                 self.assert_accepted(self.describe_as_peers(profile))
 
 
-def check(*options):
-    """The status and the error text of `sp check`."""
+def check(*options, entity=None):
+    """The status and the error text of `sp check`, with the options `entity` of the local
+    entity or the default ones."""
     result = subprocess.run(
-        [EXECUTABLE, "sp", "check", *default_options(), *options],
+        [EXECUTABLE, "sp", "check", *(entity or default_options()), *options],
         capture_output=True,
         text=True,
         timeout=10,
@@ -424,6 +685,57 @@ class StartTest(unittest.TestCase):
                 f"restrictions of the peer {IDP} permits nothing",
             ),
             (
+                "unknown policy",
+                default(signature_policy="either"),
+                {},
+                "signature_policy must be one of: response, assertions, both",
+            ),
+            (
+                "policy that is not text",
+                default(signature_policy=True),
+                {},
+                "signature_policy must be one of: response, assertions, both",
+            ),
+            (
+                "unknown property",
+                default(require=["encryption"]),
+                {},
+                "default.require has a word that is not known: encryption",
+            ),
+            (
+                "property two times",
+                default(require=["encrypted_assertions", "encrypted_assertions"]),
+                {},
+                "default.require has the word two times: encrypted_assertions",
+            ),
+            (
+                "no property",
+                {"peers": {IDP: {"require": []}}},
+                {},
+                "require is an empty list",
+            ),
+            ("property that is text", default(require="x"), {}, "must be a list of text"),
+            ("property that is true", default(require=True), {}, "must be a list of text"),
+            (
+                "a rule of the idp mode",
+                default(require=["encrypted_assertions", "signed_authn_requests"]),
+                {},
+                "the rule signed_authn_requests of the restrictions of the default "
+                "is not for the sp mode",
+            ),
+            (
+                "a rule of the idp mode for a peer",
+                {"peers": {IDP: {"require": ["signed_authn_requests"]}}},
+                {},
+                f"of the peer {IDP} is not for the sp mode",
+            ),
+            (
+                "no peer can send an unsolicited response",
+                {"peers": {IDP: {"require": ["solicited_responses"]}}},
+                {},
+                f"of the peer {IDP} does nothing: checks.allow_unsolicited is false",
+            ),
+            (
                 "ecdh-es is only with AES-GCM",
                 default(
                     encryption_algorithms=["aes256-cbc"],
@@ -440,11 +752,86 @@ class StartTest(unittest.TestCase):
                 self.assertEqual(status, 2, error)
                 self.assertIn(text, error)
 
+    def test_a_rule_of_the_sp_mode_refuses_the_start_of_the_idp_mode(self):
+        options = [*local_idp(), "--metadata-trust", "source"]
+        for name, rule in [
+            ("signature_policy", {"signature_policy": "response"}),
+            ("encrypted_assertions", {"require": ["encrypted_assertions"]}),
+            ("solicited_responses", {"require": ["solicited_responses"]}),
+            ("signed_authn_requests", {"require": ["signed_authn_requests"]}),
+        ]:
+            for restrictions in ({"default": rule}, {"peers": {SP: rule}}):
+                with self.subTest(name, restrictions=restrictions):
+                    path = settings(restrictions, mode="idp")
+                    result = subprocess.run(
+                        [EXECUTABLE, "idp", "check", *options, "--settings", path],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=False,
+                        stdin=subprocess.DEVNULL,
+                    )
+                    if name == "signed_authn_requests":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertIn(f"the rule {name} of", result.stderr)
+                        self.assertIn("is not for the idp mode", result.stderr)
+
+    def test_required_encryption_needs_a_decryption_key(self):
+        content = sp_descriptor([signing_key(key("main").certificate)])
+        entity = entity_options("restrictions-no-decryption.json", content)
+        rule = {"require": ["encrypted_assertions"]}
+        for restrictions, expected in [
+            ({"default": rule}, 2),
+            ({"peers": {IDP: rule}}, 2),
+            ({}, 0),
+        ]:
+            with self.subTest(restrictions):
+                status, error = check(
+                    "--metadata-trust",
+                    "source",
+                    "--settings",
+                    settings(restrictions),
+                    entity=entity,
+                )
+                self.assertEqual(status, expected, error)
+                if expected == 2:
+                    self.assertIn("needs a decryption key", error)
+
+    def test_the_schema_has_the_rules_of_each_mode(self):
+        """settings.schema.json refuses the rule of another mode, as the process does."""
+        with open(harness.schema_path("settings.schema.json")) as file:
+            document = json.load(file)
+        sp = {
+            "signature_policy": "both",
+            "require": ["encrypted_assertions", "solicited_responses"],
+        }
+        idp = {"require": ["signed_authn_requests"]}
+        for mode, rules, accepted in [
+            ("sp", sp, True),
+            ("sp", idp, False),
+            ("sp", {"require": []}, False),
+            ("sp", {"require": True}, False),
+            ("sp", {"signature_policy": "either"}, False),
+            ("idp", idp, True),
+            *[("idp", {name: value}, False) for name, value in sp.items()],
+        ]:
+            for value in ({"default": rules}, {"peers": {IDP: rules}}):
+                with self.subTest(mode, value=value):
+                    found = schema.problems(
+                        {"mode": mode, "restrictions": value},
+                        document["definitions"]["modes"][mode],
+                        document=document,
+                    )
+                    self.assertEqual(found == [], accepted, found)
+
     def test_a_field_two_times_refuses_the_start(self):
         for text in [
             '"default": {}, "default": {}',
             f'"peers": {{"{IDP}": {{}}, "{IDP}": {{}}}}',
             '"default": {"digest_algorithms": ["sha256"], "digest_algorithms": ["sha1"]}',
+            '"default": {"signature_policy": "both", "signature_policy": "response"}',
         ]:
             with self.subTest(text):
                 path = write_file(
@@ -501,8 +888,8 @@ class StartTest(unittest.TestCase):
 
 
 class DescribeTest(unittest.TestCase):
-    def describe(self, *options):
-        with Process(*options) as process:
+    def describe(self, *options, entity=True):
+        with Process(*options, entity=entity) as process:
             result = process.request("process.describe")["result"]
         found = schema.problems(result, schema.result_schema("process.describe"))
         self.assertEqual(found, [])
@@ -515,10 +902,27 @@ class DescribeTest(unittest.TestCase):
             "encryption_algorithms": ["aes256-gcm"],
             "key_transport_algorithms": ["rsa-oaep-mgf1p", "ecdh-es"],
         }
-        value = {"default": lists, "peers": {IDP: {"digest_algorithms": ["sha1"]}}}
-        result = self.describe("--settings", settings(value))
+        rules = {
+            "signature_policy": "both",
+            "require": ["encrypted_assertions", "solicited_responses"],
+        }
+        value = {
+            "default": {**lists, **rules},
+            "peers": {
+                IDP: {"digest_algorithms": ["sha1"]},
+                IDP + "/other": {"signature_policy": "assertions"},
+            },
+        }
+        path = settings(value, checks={"allow_unsolicited": True})
+        result = self.describe("--settings", path)
         self.assertEqual(result["restrictions"], value)
         self.assertNotIn("metadata_signature_algorithms", result)
+
+    def test_the_rule_of_the_idp_mode(self):
+        value = {"default": {"require": ["signed_authn_requests"]}, "peers": {SP: {}}}
+        path = settings(value, mode="idp")
+        result = self.describe(*local_idp(), "--settings", path, entity=False)
+        self.assertEqual(result["restrictions"], value)
 
     def test_no_setting(self):
         result = self.describe()

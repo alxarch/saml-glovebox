@@ -46,8 +46,9 @@ interface 1.
   also a `GloveboxError`.
 - `ReplayGuard.lock` must return `None`. `ReplayProtectedClient` refuses the login for each
   other value, for example `False` or the coroutine of an `async` method.
-- The process information of `SpClient` and `IdpClient` has `restrictions`: the lists of
-  algorithms of the setting with that name. The process information of these two clients and
+- The process information of `SpClient` and `IdpClient` has `restrictions`
+  (`SpRestrictionsInfo` and `IdpRestrictionsInfo`): the algorithms and the message rules of the
+  setting with that name. The process information of these two clients and
   of `PeersClient` has `metadata_signature_algorithms` and `metadata_digest_algorithms`, if
   the settings have them.
 - The models are strict and frozen. A value must have the JSON type of its member: `"12"`
@@ -71,5 +72,6 @@ interface 1.
   `read_entity`.
 - `saml_glovebox.commands` has `CommandLine`, for the commands `check`, `self-test`,
   `sign-metadata`, `version`, `schema` and `sql`. A failed command raises `CommandFailed`.
-- The settings file models have `restrictions` (`RestrictionSettings`), and
+- The settings file models have `restrictions` (`SpRestrictionSettings` and
+  `IdpRestrictionSettings`, each with the rules of its mode), and
   `MetadataSettings` has `signature_algorithms` and `digest_algorithms`.

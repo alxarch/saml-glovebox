@@ -84,7 +84,8 @@ of the local descriptor.
 
 An unsolicited requirement has `mode: "unsolicited"`, an optional `issuer` and a
 necessary `recipient`. The process accepts it only when
-`checks.allow_unsolicited` is true.
+`checks.allow_unsolicited` is true and the setting `restrictions` does not require
+`solicited_responses` of the identity provider.
 
 Both modes accept the optional strict-profile members `force_authn_since`,
 `authn_context` and `required_attributes`. Absence means no check. See

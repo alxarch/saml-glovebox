@@ -151,8 +151,8 @@ struct Settings {
     // The interoperability profile of each peer, and the default profile. The caller
     // never selects a profile.
     profiles::Selection profile;
-    // The algorithms that the incoming messages of each peer can have, in addition to the
-    // rules of its profile. The caller never selects them.
+    // The rules for the incoming messages of each peer, in addition to the rules of its
+    // profile. The caller never selects them.
     RestrictionSelection restrictions;
     // Nothing: the descriptor decides. RESPONSE or ASSERTIONS: a stricter policy than that
     // of the descriptor.

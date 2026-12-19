@@ -173,24 +173,27 @@ static void put_list_if_present(yyjson_mut_doc *doc, yyjson_mut_val *object, con
     }
 }
 
-static yyjson_mut_val *restriction_lists_value(yyjson_mut_doc *doc,
-                                               const RestrictionListsInfo &lists) {
+// A rule that is not in force has no member, as in the settings file.
+static yyjson_mut_val *restriction_rules_value(yyjson_mut_doc *doc,
+                                               const RestrictionRulesInfo &rules) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_list_if_present(doc, object, "signature_algorithms", lists.signature_algorithms);
-    put_list_if_present(doc, object, "digest_algorithms", lists.digest_algorithms);
-    put_list_if_present(doc, object, "encryption_algorithms", lists.encryption_algorithms);
-    put_list_if_present(doc, object, "key_transport_algorithms", lists.key_transport_algorithms);
+    put_list_if_present(doc, object, "signature_algorithms", rules.signature_algorithms);
+    put_list_if_present(doc, object, "digest_algorithms", rules.digest_algorithms);
+    put_list_if_present(doc, object, "encryption_algorithms", rules.encryption_algorithms);
+    put_list_if_present(doc, object, "key_transport_algorithms", rules.key_transport_algorithms);
+    put_optional_text(doc, object, "signature_policy", rules.signature_policy);
+    put_list_if_present(doc, object, "require", rules.require);
     return object;
 }
 
 static yyjson_mut_val *restrictions_value(yyjson_mut_doc *doc,
                                           const RestrictionsInfo &restrictions) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
-    put_value(doc, object, "default", restriction_lists_value(doc, restrictions.default_lists));
-    // One member for each peer: its entity ID, with its lists as the value.
+    put_value(doc, object, "default", restriction_rules_value(doc, restrictions.default_rules));
+    // One member for each peer: its entity ID, with its rules as the value.
     yyjson_mut_val *peers = yyjson_mut_obj(doc);
     for (const RestrictionPeerInfo &peer : restrictions.peers) {
-        put_named(doc, peers, peer.entity_id, restriction_lists_value(doc, peer.lists));
+        put_named(doc, peers, peer.entity_id, restriction_rules_value(doc, peer.rules));
     }
     put_value(doc, object, "peers", peers);
     return object;
