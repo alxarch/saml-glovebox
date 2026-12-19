@@ -101,6 +101,15 @@ emulation. The default target runs the tests and copies the executable from the 
 stage; `--target untested` builds the executable without the tests. The `test` stage runs
 the executable, so the tests of another architecture need emulation.
 
+The tests of the Docker build need a kernel with Landlock, and the build fails on a builder
+with none. For such a local or self-hosted builder, run the tests with `--sandbox syscalls`:
+
+```sh
+docker build --build-arg REQUIRE_LANDLOCK=0 .
+```
+
+That build does not test the file restrictions. No workflow gives the argument.
+
 The Dockerfile `test` target has the group stages `test-core`, `test-saml`, `test-metadata`,
 `test-mutation` and `test-limits`, and the C++ unit-test stage `test-unit`. The stages
 without limits run at the same time when BuildKit has the CPUs for them; `test-limits`
