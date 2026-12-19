@@ -349,7 +349,7 @@ static bool same_prefixes(const xmlNode *source, const xmlNode *copy) {
 // elements in it that has no declaration in the copy. Only a value uses that prefix, so
 // xmlDocCopyNode does not see it. `source` is the element that `root` is a copy of: the copy
 // has each declaration in the descriptor, so the missing one is around `source`.
-static void declare_type_prefixes(xmlNode *root, xmlNode *source, xmlNode *element) {
+static void declare_type_prefixes(xmlNode *root, const Node &source, xmlNode *element) {
     std::optional<std::string_view> type = Node(element).attr(XSI.type).transform(trim);
     if (type.has_value()) {
         std::string prefix;
@@ -358,7 +358,7 @@ static void declare_type_prefixes(xmlNode *root, xmlNode *source, xmlNode *eleme
             prefix = type.value().substr(0, colon);
         }
         if (!prefix_namespace(Node(element), prefix).has_value()) {
-            const std::optional<std::string> uri = prefix_namespace(Node(source), prefix);
+            const std::optional<std::string> uri = prefix_namespace(source, prefix);
             const xmlChar *name = prefix.empty() ? nullptr : BAD_CAST prefix.c_str();
             if (uri.has_value() && xmlNewNs(root, BAD_CAST uri.value().c_str(), name) == nullptr) {
                 throw internal_error(ErrorDetail::COPY, "libxml2 cannot declare a namespace");
@@ -420,7 +420,7 @@ static FeedEntity make_entity(const FeedReader &feed, xmlNode *source) {
     if (!same_prefixes(source, copy)) {
         entity.prefix_changed = true;
     }
-    declare_type_prefixes(copy, source, copy);
+    declare_type_prefixes(copy, Node(source), copy);
     entity.entity_id =
         Node(copy).attr("entityID").transform(trim).transform(copy_text).value_or("");
     for (const GroupFrame &frame : feed.groups) {
