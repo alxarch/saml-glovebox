@@ -53,6 +53,8 @@ interface 1.
   It also refuses a `slots_dir` that is a symbolic link, that belongs to a different user, or
   where the group or others can write. Use a folder with the mode `0700`: for example, a new
   folder in a shared volume, and not the volume itself.
+- `verify_key_for` has the rules version 3, as `feed.verify` of the executable of the same
+  change. `publish.py` does not use a bundle of an earlier version: run `prepare.py` again.
 
 ### Additions
 

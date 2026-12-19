@@ -54,6 +54,21 @@ TEST_CASE("the reasons to skip a descriptor of a feed") {
         return run;
     };
 
+    // The XML of the first descriptor of the bundle: the one that a row changes.
+    auto first_descriptor = [&](const FeedRun &run) {
+        const std::optional<std::string> lines =
+            read_store_file(store.value, run.result.out + "/descriptors.jsonl", 100000);
+        REQUIRE(lines.has_value());
+        const std::string member = "\"sha256\":\"";
+        const size_t hash = lines.value().find(member);
+        REQUIRE(hash != std::string::npos);
+        const std::string name = lines.value().substr(hash + member.size(), 64) + ".xml";
+        const std::optional<std::string> xml =
+            read_store_file(store.value, run.result.out + "/descriptors/" + name, 100000);
+        REQUIRE(xml.has_value());
+        return xml.value();
+    };
+
     SUBCASE("no fault") {
         const FeedRun run = verify_feed({});
         CHECK_EQ(run.result.descriptor_count, 2);
@@ -142,21 +157,49 @@ TEST_CASE("the reasons to skip a descriptor of a feed") {
             INFO("skipped.jsonl: " << run.skipped);
             CHECK_EQ(run.result.descriptor_count, 2);
             CHECK_EQ(run.result.skipped_count, 0);
-            // The first line is the changed descriptor, and its XML has the fragment as it was.
-            const std::optional<std::string> lines =
-                read_store_file(store.value, run.result.out + "/descriptors.jsonl", 100000);
-            REQUIRE(lines.has_value());
-            const std::string member = "\"sha256\":\"";
-            const size_t hash = lines.value().find(member);
-            REQUIRE(hash != std::string::npos);
-            const std::optional<std::string> xml =
-                read_store_file(store.value,
-                                run.result.out + "/descriptors/" +
-                                    lines.value().substr(hash + member.size(), 64) + ".xml",
-                                100000);
-            REQUIRE(xml.has_value());
-            INFO("descriptor: " << xml.value());
-            CHECK(xml.value().find(row.fragment) != std::string::npos);
+            // The XML has the fragment as it was.
+            const std::string xml = first_descriptor(run);
+            INFO("descriptor: " << xml);
+            CHECK(xml.find(row.fragment) != std::string::npos);
+        }
+    }
+    // The root of the feed declares `one` as urn:example:feed, and only a value uses it.
+    struct TypeCase {
+        const char *name;
+        std::string fragment;
+        // True if the root of the descriptor gets the declaration of the feed.
+        bool declared;
+    };
+    const std::string xsi = " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
+    const std::string added = " xmlns:one=\"urn:example:feed\"";
+    const std::vector<TypeCase> types = {
+        {"the prefix of a type", "<x:a xmlns:x=\"urn:x\"" + xsi + " xsi:type=\"one:b\"/>", true},
+        {"the prefix of a type with white space",
+         "<x:a xmlns:x=\"urn:x\"" + xsi + " xsi:type=\" one:b \"/>", true},
+        {"the prefix of a type that the element declares",
+         "<x:a xmlns:x=\"urn:x\" xmlns:one=\"urn:inner\"" + xsi + " xsi:type=\"one:b\"/>", false},
+        {"an inner declaration and a use after it",
+         "<x:a xmlns:x=\"urn:x\"" + xsi + "><x:b xmlns:one=\"urn:inner\" xsi:type=\"one:c\"/>" +
+             "<x:d xsi:type=\"one:c\"/></x:a>",
+         true},
+        {"a prefix with no declaration", "<x:a xmlns:x=\"urn:x\"" + xsi + " xsi:type=\"none:b\"/>",
+         false},
+        {"a type with no prefix", "<x:a xmlns:x=\"urn:x\"" + xsi + " xsi:type=\"b\"/>", false},
+        {"a prefix in other text", "<x:a xmlns:x=\"urn:x\" type=\"one:b\">one:b</x:a>", false},
+    };
+    for (const TypeCase &row : types) {
+        SUBCASE(row.name) {
+            const FeedRun run = verify_feed({{.action = Action::APPEND_FRAGMENT,
+                                              .xpath = {entity + "/md:Extensions"},
+                                              .fragment = row.fragment}});
+            CHECK_EQ(run.result.descriptor_count, 2);
+            const std::string xml = first_descriptor(run);
+            INFO("descriptor: " << xml);
+            CHECK(xml.find(row.fragment) != std::string::npos);
+            const size_t start = xml.find("<md:EntityDescriptor");
+            REQUIRE(start != std::string::npos);
+            const std::string tag = xml.substr(start, xml.find('>', start) - start);
+            CHECK_EQ(tag.find(added) != std::string::npos, row.declared);
         }
     }
     SUBCASE("an entityID of the maximum length is not skipped") {

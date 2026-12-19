@@ -48,8 +48,9 @@ from .transport import (
 # there so that a process that gives no reply does not stop the host program for ever.
 CALL_TIMEOUT_SECONDS = 300.0
 
-# The rules version of the verify key. Version 2: a bundle has skipped.jsonl.
-RULES_VERSION = 2
+# The rules version of the verify key: that of `canonical_verify_key` of the executable.
+# Version 3: a descriptor of a bundle keeps the namespace declarations that it uses.
+RULES_VERSION = 3
 # What a host does for an entity that feed.verify skipped for a fault (`on_skipped` of a
 # source): publish its signed descriptor of the previous release again, or not publish it.
 SKIPPED_POLICIES = ("fallback", "drop")
