@@ -4,8 +4,10 @@ This file maps the rules of `SPECIFICATION.md` to the tests that exercise them. 
 the replacement for compiler coverage: coverage from a normal build does not speak for
 the Fil-C artifact, and it does not answer "which rule has no test?"
 
-A row names the test module and, where the name is not obvious, the test. A rule that
-has no named test is a gap; when a rule is added, its row is added here.
+A row names the test module and, where the name is not obvious, the test. For a C++ test,
+the name is the name of the test case or of the case in it. A rule that has no named test
+is a gap; when a rule is added, its row is added here. `tools/check-assurance.py` checks
+that each named test is in the sources.
 
 ## Process, transport, and start
 
@@ -22,7 +24,9 @@ has no named test is a gap; when a rule is added, its row is added here.
 | A kernel with no Landlock refuses the start with `--sandbox full`, and the message names `--sandbox syscalls` | `src/testing/sandbox_tests.cpp`, `a kernel with no Landlock refuses the file restrictions`; `test_sandbox.py`, `test_full_has_the_filters_and_the_file_restrictions` |
 | A pinned certificate of `feed.sources`: the two forms of the fingerprint, the file beneath `--feed-certificates-dir`, the fingerprint of the file, no check of its dates, its end date in `process.describe` | `src/testing/mode_tests.cpp`, `the form of a SHA-256 fingerprint`, `the name of a file beneath a folder`; `test_publication_methods.py`, `FeedModeTest` |
 | A certificate file of the descriptor is beneath the directory of the descriptor (`descriptor-CERT-01`) | `test_start.py`, `test_a_certificate_file_outside_the_directory_of_the_descriptor_is_refused` |
-| An exception that is not a `Refusal` stops with status 133 | `test_protocol.py`, `UnexpectedExceptionTest` |
+| An exception that is not a `Refusal` stops with status 133 | `src/testing/rpc_tests.cpp`, `an unexpected exception stops with the unexpected status` |
+| The events of the log, `certificates_ignored` and `certificate_without_key` | `test_protocol.py`, `LogTest`; `test_start.py`; `test_create.py` |
+| `openrpc.json` and the process agree on the version, the limits and the words | `test_protocol.py`, `ContractTest`; `test_response.py`, `test_bounds_of_a_name_id`, `test_bounds_of_an_attribute`, `test_bounds_of_the_status_texts`; `test_requests.py`, `test_bounds_of_the_texts_of_a_request` |
 | Descriptor, role, endpoints, settings file, `process.describe` | `test_start.py`, `StartTest`, `SettingsTest`, `RoleTest` |
 | Role modes, subcommands, mode allowlists and mode-filtered discovery | `test_modes.py`; `test_publication_methods.py`; `test_metadata_self.py`; `src/testing/mode_tests.cpp` |
 | Key and certificate pairing, key sizes, retired keys | `test_start.py`, `KeyPairingTest` |
@@ -63,10 +67,10 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Message size after decoding | `test_response.py`, `test_requests.py`, `test_worst.py` |
 | No document type declaration, no entities, no external subset | `test_advisories.py`, `ParserTest`; `test_worst.py` |
 | Text starts with `<`, no NUL, UTF-16/32 refused | `test_advisories.py`, `ParserTest` |
-| `<` and `=` counts before the parser | `test_worst.py`, `test_500000_elements_refused_before_the_parser`, `test_27000_attributes_refused_before_the_parser` |
+| `<` and `=` counts before the parser | `test_worst.py`, `test_elements_within_and_over_the_limit`, `test_attributes_within_and_over_the_limit`; `src/testing/worst_tests.cpp`, `parser elements`, `parser attributes` |
 | Element and attribute counts, element depth, attributes of one element | `test_worst.py`; `test_response.py` |
-| Namespace declarations, URI and prefix lengths, `PrefixList` | `test_worst.py`; `test_signatures.py` |
-| Duplicate ID values, `xml:id` refused | `test_signatures.py`, `WrappingTest`; `test_advisories.py`, `SignatureWrappingTest` |
+| Namespace declarations, URI and prefix lengths, `PrefixList` | `test_worst.py`; `src/testing/signature_tests.cpp`, `signature namespace limit settings`, `signature inclusive prefix limit settings` |
+| Duplicate ID values, `xml:id` refused | `src/testing/signature_tests.cpp`, `duplicate assertion ID`, `xml:id attribute`; `test_advisories.py`, `SignatureWrappingTest` |
 | Comments and processing instructions not in the result | `test_response.py`, `test_requests.py` |
 | An element with text has no child element | `test_response.py`, `test_requests.py` |
 | Duplicate singleton elements refused | `test_response.py`, `test_two_extensions_are_refused`; `test_requests.py`, `test_two_name_id_policies_are_refused` |
@@ -75,16 +79,16 @@ has no named test is a gap; when a rule is added, its row is added here.
 
 | Rule | Test |
 | --- | --- |
-| One `SignedInfo`, one `Reference`, the URI is `#ID` or empty for the root | `test_signatures.py`, `test_advisories.py` |
+| One `SignedInfo`, one `Reference`, the URI is `#ID` or empty for the root | `src/testing/signature_tests.cpp`, `signature examination before xmlsec`; `src/testing/signature_rule_tests.cpp`, `empty reference URI`; `test_advisories.py` |
 | Only enveloped signature and exclusive canonicalization; no XSLT/XPath; `InclusiveNamespaces` belongs only to canonicalization | `test_advisories.py`, `TransformTest`; `src/testing/signature_rule_tests.cpp`, `InclusiveNamespaces belongs only to canonicalization` |
 | Only the effective exclusive canonicalization `PrefixList` covers a value prefix; a child of the enveloped transform is refused | `test_response.py`, `ContentTest.test_prefix_list_on_the_enveloped_transform_is_refused`; `test_metadata_describe.py`, `SignedMetadataTypeTest.test_inclusive_namespaces_on_the_enveloped_transform_is_refused`; `src/testing/signature_rule_tests.cpp`, `InclusiveNamespaces belongs only to canonicalization` |
 | Signature coverage: a whole-document root signature without ID, a redirect query signature, and signed depth through decryption | `src/testing/signature_rule_tests.cpp`, `whole document signature without an ID covers a prefix`; `test_requests.py`, `LogoutTest.test_signed_query_covers_decryption`; `test_decrypt.py`, `DecryptTest.test_signed_depth_through_an_encrypted_assertion` |
-| Permitted signature and digest algorithms; HMAC/MD5 refused | `test_signatures.py`; `test_advisories.py`, `AlgorithmTest` |
-| `KeyInfo` from the message is not used | `test_advisories.py`, `KeyTest`; `test_signatures.py` |
-| The signed ID is an NCName and resolves to the signed element | `test_signatures.py`, `test_signed_id_must_be_an_ncname`; `test_advisories.py` |
+| Permitted signature and digest algorithms; HMAC/MD5 refused | `src/testing/signature_tests.cpp`, `HMAC signature method`, `MD5 digest method`; `src/testing/signature_rule_tests.cpp`, `signature algorithms and references`; `test_advisories.py`, `AlgorithmTest` |
+| `KeyInfo` from the message is not used | `test_advisories.py`, `KeyTest`; `src/testing/signature_rule_tests.cpp`, `other signer` |
+| The signed ID is an NCName and resolves to the signed element | `src/testing/signature_rule_tests.cpp`, `ID that is not an NCName`, `signature for another ID`; `test_advisories.py` |
 | Signature wrapping: all positions, duplicate IDs, two signatures, comment in text | `test_advisories.py`, `SignatureWrappingTest` |
-| An invalid signature on the root or a top assertion refuses | `test_response.py`; `test_signatures.py` |
-| An invalid signature on another element removes it | `test_signatures.py`; `test_response.py` |
+| An invalid signature on the root or a top assertion refuses | `test_response.py`; `src/testing/signature_tests.cpp`, `signed message verification` |
+| An invalid signature on another element removes it | `src/testing/signature_rule_tests.cpp`, `signed element cases`, `many signed elements are removed`; `test_response.py` |
 
 ## Encryption
 
@@ -96,7 +100,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | MGF allow-list | `test_decrypt.py`, `test_mgf_that_is_not_permitted` |
 | Encrypted keys, key-operation limit, nested encrypted elements | `test_decrypt.py`; `test_worst.py` |
 | Uniform answer for each decryption failure | `test_decrypt.py`, `test_each_cause_of_a_failed_decryption_has_one_answer` |
-| Encrypted element with no `EncryptedData` is not read | `test_signatures.py`, `test_encrypted_element_with_no_encrypted_data` |
+| Encrypted element with no `EncryptedData` is not read | `src/testing/signature_rule_tests.cpp`, `encrypted assertion without data` |
 | Encrypted element has one `EncryptedData` and encrypted keys; a direct `ds:Signature` is not part of the shape | `test_decrypt.py`, `EncryptedShapeTest.test_signed_encrypted_wrapper_is_not_decrypted`, `EncryptedShapeTest.test_plain_assertion_beside_encrypted_data_is_never_read` |
 | Unauthenticated encrypted data: an assertion with no verified signature of its own has the answer of data that is not XML | `test_decrypt.py`, `DecryptTest.test_assertion_with_a_bad_signature_in_encrypted_data`, `DecryptTest.test_unauthenticated_data_beside_a_signed_assertion_has_one_answer`; `test_worst.py`, `test_unauthenticated_data_counts_the_operations_of_each_key` |
 | CBC data with no verified signature around it is not decrypted | `test_decrypt.py`, `DecryptTest.test_cbc_data_with_no_signature_around_it_is_not_decrypted`, `DecryptTest.test_algorithms`; `test_advisories.py`, `EncryptionTest.test_padding_of_aes_cbc_that_is_not_correct` |
@@ -113,7 +117,7 @@ has no named test is a gap; when a rule is added, its row is added here.
 | A non-success status is the error `status`, with the status only under a root signature | `test_response.py`; `test_create.py` |
 | Replay key and expiry in each accepted assertion; the contract of the gate function | `test_replay.py`, `ReplayResultTest`; `test_response.py`, `ContentTest.test_result_has_the_replay_key_and_expiry` |
 | The embedded DDL, its SHA-256, `saml-glovebox sql migrations`, `saml-glovebox sql schema-version`, and the SQL validation text | `test_replay.py`, `MigrationsTest` |
-| The DDL and function on a real PostgreSQL 16, 17 and 18: atomicity, `P0001`, `22023`/`54000`, exact expiry, namespace isolation, privileges, and concurrent separate processes | `test/postgres/test_replay_postgres.py`, `MigrationsTest`/`ReplayPostgresTest`; CI job `postgres` |
+| The DDL and function on a real PostgreSQL 16, 17 and 18: atomicity, `P0001`, `22023`/`54000`, exact expiry, namespace isolation, privileges, and concurrent separate processes | `test/postgres/test_replay_postgres.py`, `ReplayPostgresTest`; CI job `postgres` |
 | The gate executes the fixed function in the login transaction and fails closed when the database is unavailable; that connection/transaction integration is an acceptance gate of the gate | `docs/assumptions-of-use.md` |
 | Message age, issue time, conditions, clock skew | `test_response.py`; `test_requests.py`; `test_advisories.py`, `ConditionTest` |
 | Audience, subject confirmation, bearer method, recipient | `test_response.py`; `test_advisories.py`, `ConditionTest` |
@@ -132,10 +136,10 @@ has no named test is a gap; when a rule is added, its row is added here.
 | Rule | Test |
 | --- | --- |
 | File name SHA-1, no path text, 1 MiB, no aggregate | `test_start.py`; `test_metadata_describe.py` |
-| Entity ID, age, `validUntil`, role, endpoints, certificates | `test_start.py`; `test_metadata_describe.py`; `test_signatures.py`, `MetadataSignatureTest` |
-| Missing/stale/expired/invalid/signature/role/certificate/endpoint errors | `test_signatures.py`, `MetadataSignatureTest`; `test_advisories.py` |
+| Entity ID, age, `validUntil`, role, endpoints, certificates | `test_start.py`; `test_metadata_describe.py`; `src/testing/signature_metadata_tests.cpp`, `metadata file rules` |
+| Missing/stale/expired/invalid/signature/role/certificate/endpoint errors | `src/testing/signature_metadata_tests.cpp`, `signed metadata`, `metadata file rules`; `test_advisories.py` |
 | One open file for type, age and bytes; a Kubernetes link inside the directory is used; a link outside, an unreadable file and a read error are `invalid` | `test_metadata_describe.py`, `MetadataFileTest`, `MetadataFilePermissionTest` |
-| Signed metadata with `trust_certificate`, including a whole-document signature without ID | `test_signatures.py`, `MetadataSignatureTest.test_signed_metadata_without_id`, `test_signed_metadata` |
+| Signed metadata with `trust_certificate`, including a whole-document signature without ID | `src/testing/signature_metadata_tests.cpp`, `signed metadata is accepted`, `signed metadata without an ID is accepted`; `test_response.py`, `test_signed_metadata_is_trusted`, `test_signed_metadata_without_id_is_trusted` |
 | Signed metadata `xsi:type`: only the effective `PrefixList` of the verified root signature covers a prefix, otherwise the value is text; `#default`; source trust unchanged; `InclusiveNamespaces` on the enveloped transform is refused | `test_metadata_describe.py`, `SignedMetadataTypeTest`; `test_metadata_self.py`, `MetadataSelfTest.test_metadata_self_is_described_with_the_types_its_signature_covers` |
 | Explicit trust decision: no implicit mode, signed needs a certificate, source refuses one, `process.describe` and the start log report it | `test_start.py`, `MetadataTrustTest`; `test_protocol.py`, `LogTest` |
 | `metadata.describe` facts and extension selection | `test_metadata_describe.py` |
@@ -150,9 +154,10 @@ scripts, incremental image state, local-filesystem imgproxy, release reuse and p
 
 | Rule | Test |
 | --- | --- |
-| 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py`; per-mode settings, refusals and help: `test_publication_methods.py`, `test_start.py`, `StartTest.test_the_help_of_each_mode_names_only_its_settings`, `src/testing/mode_tests.cpp` |
+| 13.1.5 read of the descriptor XML: the codes `descriptor-XML-01` to `-16` | `src/testing/descriptor_xml_tests.cpp`, `descriptor XML cases`; `test_descriptor_xml.py` |
+| 4.1 modes, subcommands, role checks and removed commands | `test_modes.py`, `test_publication_methods.py`, `test_metadata_sign.py`; per-mode settings, refusals and help: `test_publication_methods.py`, `test_start.py`, `SettingsTest.test_the_help_of_each_mode_names_only_its_settings`, `src/testing/mode_tests.cpp` |
 | 4.1.1 locked folders, the time rule and one secret for each mode | `src/testing/mode_tests.cpp` (folder names, `..`, absolute names, symbolic links, a writable store, `mode_reads_clock`); `test_publication_methods.py`, `FeedModeTest`, `PublishModeTest` |
-| 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_discover`, `test_methods_of_other_modes_fail_before_parameter_decoding`; `test_metadata_self.py`; mode tags against the mode table: `src/testing/mode_tests.cpp`; SDK clients against the mode tags: `python/tests/test_saml_glovebox_models.py` |
+| 5 mode method allowlists and mode-filtered `rpc.discover` | `test_modes.py`; `test_publication_methods.py`, `test_mode_methods_and_describe`, `test_methods_of_other_modes_fail_before_parameter_decoding`; `test_metadata_self.py`; mode tags against the mode table: `src/testing/mode_tests.cpp`; SDK clients against the mode tags: `python/tests/test_saml_glovebox_models.py` |
 | 9.8 `metadata.describe` in `peers` mode | `test_publication_methods.py`, `PeersModeTest` |
 | 13.3 the settings column, `feed.sources` and the publisher policy settings | `src/testing/mode_tests.cpp`; `test_start.py`; `test_publication_methods.py` |
 | 13.4.3 the signature method table of the three descriptor signers | `src/testing/mode_tests.cpp`; `test_metadata_self.py`; `test_publication_methods.py`, `PublishModeTest` |
@@ -160,6 +165,7 @@ scripts, incremental image state, local-filesystem imgproxy, release reuse and p
 | 13.5.2 `descriptor.sign` parameters, the publisher policy members, effective `validUntil`, MDRPI, logos and sidecar | `test_publication_methods.py`, `PublishModeTest` |
 | 5 per-mode `process.describe` shapes | `test_publication_methods.py`; `test_start.py`; `python/tests/test_saml_glovebox_client.py` |
 | 13.5.2 conformance claim `sg:ConformsTo` and facts JSON `conforms_to` | `test_publication_methods.py`, `test_descriptor_sign_writes_bundle_and_result`; `test_start.py`, `StartTest.test_service_provider`; `test_metadata_describe.py`, `FieldsTest.test_service_provider` |
+| 13.5.2 the facts JSON agrees with `entity.schema.json` | `test_publication_methods.py`, `test_the_facts_of_each_member_agree_with_the_schema` |
 | 13.5.3 schemas, closed parameters, absolute paths, null policy objects and create-once reuse | `test_publication_methods.py`, `test_same_inputs_reuse_the_bundle`, `test_descriptor_sign_refusals_write_no_bundle`; `test_modes.py`; `python/tests/test_saml_glovebox_models.py` |
 | Host artifact module, fetch, keyless verify, release writes, channel locks, indexes and pruning | `python/tests/test_saml_glovebox_publication.py` |
 | Image normalization, command and local-filesystem imgproxy, incremental state and logos index | `python/tests/test_saml_glovebox_publication.py` |
@@ -194,11 +200,11 @@ Each limit has a test at the limit and one over it; the default rows are in
 | --- | --- |
 | Request line, response line, time | `test_protocol.py`; `test_time_limit.py` |
 | Message bytes, elements, attributes, attributes of one element | `test_worst.py` |
-| Element depth, namespace declarations, URI/prefix length, `PrefixList` | `test_worst.py`; `test_signatures.py` |
+| Element depth, namespace declarations, URI/prefix length, `PrefixList` | `test_worst.py`; `src/testing/signature_tests.cpp` |
 | Signatures and encrypted elements, nested levels, encrypted in child | `test_worst.py`; `test_decrypt.py` |
 | Encrypted keys, key operations | `test_decrypt.py`; `test_worst.py` |
-| Transforms, signed ID length | `test_signatures.py`; `test_worst.py` |
-| Metadata bytes, certificates, entity ID | `test_start.py`; `test_signatures.py` |
+| Transforms, signed ID length | `src/testing/signature_rule_tests.cpp`, `signed element ID limits`; `test_worst.py` |
+| Metadata bytes, certificates, entity ID | `test_start.py`; `src/testing/signature_metadata_tests.cpp`, `metadata file rules`; `src/testing/signature_tests.cpp`, `certificate count` |
 | Relay state, extension names, JSON depth | `test_create.py`; `test_metadata_describe.py`; `test_protocol.py` |
 
 ## Mutation and external checks

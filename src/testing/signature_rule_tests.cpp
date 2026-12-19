@@ -449,29 +449,29 @@ TEST_CASE_FIXTURE(SignatureFixture, "signed element ID limits") {
     using Action = XmlMutation::Action;
     start_signature_fixture();
 
-    struct LongIdCase {
+    struct IdCase {
         const char *name;
-        int length;
+        std::string id;
         SignatureReason reason;
     };
-    const std::vector<LongIdCase> cases = {
-        {"256-character ID", 256, SignatureReason::NOT_VERIFIED},
-        {"257-character ID", 257, SignatureReason::NOT_PERMITTED},
+    const std::vector<IdCase> cases = {
+        {"256-character ID", std::string(256, 'i'), SignatureReason::NOT_VERIFIED},
+        {"257-character ID", std::string(257, 'i'), SignatureReason::NOT_PERMITTED},
+        {"ID that is not an NCName", "1 a", SignatureReason::NOT_PERMITTED},
     };
-    for (const LongIdCase &row : cases) {
+    for (const IdCase &row : cases) {
         SUBCASE(row.name) {
-            const std::string long_id(static_cast<size_t>(row.length), 'i');
             const XmlMutation set_id = {
                 .action = Action::SET_ATTRIBUTE,
                 .xpath = {"//Signed"},
                 .name = "ID",
-                .value = long_id,
+                .value = row.id,
             };
             const XmlMutation set_uri = {
                 .action = Action::SET_ATTRIBUTE,
                 .xpath = {"//Signed/ds:Signature/ds:SignedInfo/ds:Reference"},
                 .name = "URI",
-                .value = "#" + long_id,
+                .value = "#" + row.id,
             };
             const std::string document = mutate_test_xml(signed_extension, {set_id, set_uri});
             VerifiedMessage result =

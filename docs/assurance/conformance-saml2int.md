@@ -16,7 +16,7 @@ are enforced on outgoing messages only.
 | `saml2int-SDP-G04` | interop | `check_start` absolute entityID ≤ 256 bytes | `StartRulesTest.test_g04_entity_id` |
 | `saml2int-SDP-MD02` | security | `metadata.trust` (source or signed) | `ResponseRulesTest.test_md02_source_trust_is_accepted`, `test_selection_peer_not_in_the_map` |
 | `saml2int-SDP-MD03` | security | `check_start` and `check_peer_metadata` (`validUntil`) | `StartRulesTest.test_md03_start`, `ResponseRulesTest.test_md03_peer_metadata_needs_valid_until` |
-| `saml2int-SDP-MD05` | security | `check_start` and `check_peer_metadata` (X.509 only) | `StartRulesTest.test_md05_start`, `ResponseRulesTest.test_md05_key_descriptor_needs_x509` |
+| `saml2int-SDP-MD05` | security | `check_peer_metadata` (X.509 only). The schema of the descriptor refuses a local key with no certificate (`descriptor-JSON-02`) before `check_start` | `StartRulesTest.test_md05_local_key_needs_a_certificate`, `ResponseRulesTest.test_md05_key_descriptor_needs_x509` |
 | `saml2int-SDP-MD06` | security | key size, RSA ≥ 2048 | `StartRulesTest.test_md06_start`, `ResponseRulesTest.test_md06_peer_signing_key_size` |
 | `saml2int-SDP-MD07` | security | key size, EC ≥ 256 | `StartRulesTest.test_md07_start` |
 | `saml2int-SDP-MD08` | security | role key presence | `StartRulesTest.test_md08_start`, `ResponseRulesTest.test_md08_peer_idp_needs_signing_key` |

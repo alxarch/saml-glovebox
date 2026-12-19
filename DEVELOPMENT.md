@@ -265,6 +265,7 @@ Git ignores `compile_commands.json`. An editor with clangd finds it by itself.
 | `test`, `schema` | By hand | `docs/check-schema.py` |
 | `test`, `dependencies` | By hand | `tools/check-dependencies.py` |
 | `test`, `notices` | By hand | `tools/check-notices.py` |
+| `test`, `assurance` | By hand | `tools/check-assurance.py` |
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C |
