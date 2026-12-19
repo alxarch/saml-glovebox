@@ -1,5 +1,6 @@
 """The role clients with a fake `RpcTransport` that gives prepared replies, and with saml-glovebox."""
 
+import copy
 import hashlib
 import json
 import logging
@@ -7,8 +8,10 @@ import os
 import shutil
 import subprocess
 import time
+import traceback
 
 import pytest
+from pydantic import ValidationError
 
 from saml_glovebox import client as saml_glovebox_client
 from saml_glovebox.client import (
@@ -39,6 +42,7 @@ from saml_glovebox.client import (
     UnexpectedResult,
     Unsupported,
     UsageError,
+    _problems,
 )
 from saml_glovebox.models import (
     Assertion,
@@ -59,6 +63,7 @@ from saml_glovebox.models import (
     NameIdPolicy,
     PeersProcessInfo,
     PostMessage,
+    ProcessInfo,
     PublishProcessInfo,
     RedirectMessage,
     ReplayContract,
@@ -1284,6 +1289,49 @@ def test_unexpected_result(result):
     client, _ = client_with(result)
     with pytest.raises(UnexpectedResult):
         client.create_authn_request(idp="https://idp")
+
+
+def exception_texts(error):
+    """The text of an exception, and its traceback as a log has it."""
+    return str(error) + "".join(traceback.format_exception(error))
+
+
+def test_an_unexpected_result_does_not_show_the_values():
+    result = copy.deepcopy(VERIFIED_RESPONSE)
+    result["assertions"][0]["subject"]["name_id"]["value"] = ["secret-value"]
+    result["new"] = "secret-value"
+    client, _ = client_with(result)
+    with pytest.raises(UnexpectedResult) as raised:
+        client.verify_response(message=POST, require=UNSOLICITED)
+    assert "secret-value" not in exception_texts(raised.value)
+    # The place and the cause stay, for the operator.
+    assert str(raised.value) == (
+        "response.verify: the result does not have the expected shape: "
+        "assertions.0.subject.name_id.value: Input should be a valid string; "
+        "new: Extra inputs are not permitted"
+    )
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
+def test_an_unexpected_union_tag_does_not_show_the_tag():
+    with pytest.raises(ValidationError) as raised:
+        ProcessInfo.model_validate({**PROCESS_INFO, "mode": "secret-value"})
+    assert "secret-value" in str(raised.value)
+    assert _problems(raised.value) == "the tag is not one of the expected tags"
+
+
+def test_a_usage_error_does_not_show_the_values():
+    # A traceback has the source line of the call, so the value is not in that line.
+    binding = "secret-value"
+    client, transport = client_with()
+    with pytest.raises(UsageError) as raised:
+        client.create_authn_request(idp="https://idp", binding=binding)
+    assert binding not in exception_texts(raised.value)
+    assert "binding: Input should be" in str(raised.value)
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+    assert transport.calls == []
 
 
 def test_rpc_discover_needs_an_object():
