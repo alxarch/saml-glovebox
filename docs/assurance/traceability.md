@@ -100,6 +100,7 @@ that each named test is in the sources.
 | Encrypted element allow-list, `CipherReference`/XPointer refused | `test_decrypt.py`; `test_advisories.py`, `EncryptionTest`; `src/testing/decrypt_tests.cpp`, `refused shapes of an encrypted element` |
 | References to an ID in the same encrypted element only | `test_decrypt.py`; `test_worst.py`; `src/testing/decrypt_tests.cpp`, `references of an encrypted element` |
 | KeyInfo of EncryptedData restricted; KeyInfo of EncryptedKey not used | `test_decrypt.py`, `test_encrypted_key_key_info_is_not_used`; `src/testing/decrypt_tests.cpp`, `permitted shapes of an encrypted element` |
+| The digest and the label of `rsa-oaep-mgf1p` | `test_decrypt.py`, `test_digest_of_rsa_oaep_mgf1p`; `src/testing/decrypt_tests.cpp`, `the parameters of the rsa-oaep-mgf1p key transport` |
 | MGF allow-list | `test_decrypt.py`, `test_mgf_that_is_not_permitted`; `src/testing/decrypt_tests.cpp`, `the xmlenc11 RSA-OAEP key transport` |
 | ECDH-ES: one ConcatKDF, the named curves, the originator and recipient key information, no nonce | `src/testing/decrypt_tests.cpp`, `the ECDH-ES key agreement`; `test_profile_eidas.py` |
 | Encryption algorithms of each profile | `src/testing/decrypt_tests.cpp`, `the encryption algorithms of each profile` |

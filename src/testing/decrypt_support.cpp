@@ -143,8 +143,29 @@ static const EVP_MD *digest_in(xml::Node element) {
     return digest_of(digest.value());
 }
 
-// `content_key` encrypted with the RSA key transport that `method` names. The two hashes of
-// xmlenc11#rsa-oaep are the one of its ds:DigestMethod.
+// Sets the parameters of RSA-OAEP that `method` has. The two hashes of xmlenc11#rsa-oaep are
+// the one of its ds:DigestMethod. The mask of rsa-oaep-mgf1p is always MGF1 with SHA-1, and
+// its digest is SHA-1 if it has no ds:DigestMethod.
+static void set_oaep(EVP_PKEY_CTX *context, xml::Node method, bool mgf1p) {
+    const bool named = !mgf1p || method.count(xml::DSIG.DigestMethod) > 0;
+    const EVP_MD *digest = named ? digest_in(method) : EVP_sha1();
+    require_openssl(EVP_PKEY_CTX_set_rsa_padding(context, RSA_PKCS1_OAEP_PADDING) == 1 &&
+                        EVP_PKEY_CTX_set_rsa_oaep_md(context, digest) == 1 &&
+                        EVP_PKEY_CTX_set_rsa_mgf1_md(context, mgf1p ? EVP_sha1() : digest) == 1,
+                    "OAEP padding");
+    if (method.count(xml::XENC.OAEPparams) == 0) {
+        return;
+    }
+    const std::string label =
+        decode_base64(child_of(method, xml::XENC.OAEPparams).expect_text()).value_or("");
+    // The context owns the copy of the label after the call.
+    void *copy = OPENSSL_memdup(label.data(), label.size());
+    require_openssl(copy != nullptr && EVP_PKEY_CTX_set0_rsa_oaep_label(
+                                           context, copy, static_cast<int>(label.size())) == 1,
+                    "OAEP label");
+}
+
+// `content_key` encrypted with the RSA key transport that `method` names.
 static std::string transport_key(xml::Node method, const std::string &content_key,
                                  const Pkey &recipient) {
     PkeyContext context(EVP_PKEY_CTX_new(recipient.get(), nullptr));
@@ -156,12 +177,7 @@ static std::string transport_key(xml::Node method, const std::string &content_ke
         require_openssl(EVP_PKEY_CTX_set_rsa_padding(context.get(), RSA_PKCS1_PADDING) == 1,
                         "PKCS #1 v1.5 padding");
     } else {
-        const EVP_MD *digest =
-            transport == KeyTransportMethod::RSA_OAEP ? digest_in(method) : EVP_sha1();
-        require_openssl(EVP_PKEY_CTX_set_rsa_padding(context.get(), RSA_PKCS1_OAEP_PADDING) == 1 &&
-                            EVP_PKEY_CTX_set_rsa_oaep_md(context.get(), digest) == 1 &&
-                            EVP_PKEY_CTX_set_rsa_mgf1_md(context.get(), digest) == 1,
-                        "OAEP padding");
+        set_oaep(context.get(), method, transport == KeyTransportMethod::RSA_OAEP_MGF1P);
     }
     size_t size = 0;
     require_openssl(EVP_PKEY_encrypt(context.get(), nullptr, &size,

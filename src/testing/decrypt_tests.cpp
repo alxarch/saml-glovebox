@@ -572,6 +572,94 @@ TEST_CASE("references of an encrypted element") {
     }
 }
 
+TEST_CASE("the parameters of the rsa-oaep-mgf1p key transport") {
+    const DecryptionTestKeys &test_keys = decryption_test_keys();
+    const DecryptionKeys keys = decryption_keys_of({&test_keys.rsa_2048});
+    const std::string key_method = KEY + "/xenc:EncryptionMethod";
+    const std::string digest = key_method + "/ds:DigestMethod";
+    const std::string label = "<xenc:OAEPparams>9lWu3Q==</xenc:OAEPparams>";
+    const std::string mgf = "<xenc11:MGF Algorithm=\"http://www.w3.org/2009/xmlenc11#mgf1sha1\"/>";
+    const auto digest_element = [](const std::string &uri) {
+        return "<ds:DigestMethod Algorithm=\"" + uri + "\"/>";
+    };
+    const std::string sha1 = digest_element(std::string(digest_method_uri(DigestMethod::SHA1)));
+    const std::string sha256 = digest_element(std::string(digest_method_uri(DigestMethod::SHA256)));
+
+    for (DigestMethod method : ALL_DIGEST_METHODS) {
+        const std::string uri(digest_method_uri(method));
+        SUBCASE(uri.c_str()) {
+            const std::string message =
+                encrypt_template(TEMPLATE_RSA_OAEP, test_keys.rsa_2048, ASSERTION,
+                                 {append(key_method, digest_element(uri))});
+            for (profiles::Profile profile : {profiles::WEB_SSO, profiles::SAML2INT}) {
+                const DecryptionRun run = run_decryption(message, keys, profile);
+                expect_decrypted(run);
+                CHECK_EQ(run.key_operations, 1);
+            }
+            expect_refused_before_key(message, keys, profiles::EIDAS);
+        }
+    }
+    struct PermittedCase {
+        const char *name;
+        std::string children;
+    };
+    const std::vector<PermittedCase> permitted = {
+        {"a label", label},
+        {"a label before the digest", label + sha1},
+        {"a label after the digest", sha256 + label},
+    };
+    for (const PermittedCase &row : permitted) {
+        SUBCASE(row.name) {
+            expect_decrypted(
+                run_decryption(encrypt_template(TEMPLATE_RSA_OAEP, test_keys.rsa_2048, ASSERTION,
+                                                {append(key_method, row.children)}),
+                               keys));
+        }
+    }
+    SUBCASE("SHA-1 named after the encryption is the default digest") {
+        expect_decrypted(run_decryption(
+            mutate_test_xml(encrypt_template(TEMPLATE_RSA_OAEP, test_keys.rsa_2048, ASSERTION),
+                            {append(key_method, sha1)}),
+            keys));
+    }
+    SUBCASE("a digest that is not the one of the encryption") {
+        // The form is permitted, so the key is tried.
+        const DecryptionRun run = run_decryption(
+            mutate_test_xml(encrypt_template(TEMPLATE_RSA_OAEP, test_keys.rsa_2048, ASSERTION),
+                            {append(key_method, sha256)}),
+            keys);
+        CHECK_FALSE(run.decrypted);
+        CHECK_EQ(run.key_operations, 1);
+        CHECK_EQ(run.after, run.before);
+    }
+    const std::vector<ChangeCase> refused = {
+        {"two digests", duplicate(digest)},
+        {"two labels", append(key_method, label + label)},
+        {"a digest with a child", append(digest, "<ds:KeyName>a</ds:KeyName>")},
+        {"a label with a child",
+         append(key_method, "<xenc:OAEPparams><ds:KeyName>a</ds:KeyName></xenc:OAEPparams>")},
+        {"a digest that is not known", set_algorithm(digest, "urn:unknown")},
+        {"MD5", set_algorithm(digest, "http://www.w3.org/2001/04/xmldsig-more#md5")},
+        {"a digest with no algorithm",
+         {
+             .action = XmlMutation::Action::REMOVE_ATTRIBUTE,
+             .xpath = {digest},
+             .name = "Algorithm",
+         }},
+        {"a digest and an MGF", append(key_method, mgf)},
+        {"a key size", append(key_method, "<xenc:KeySize>128</xenc:KeySize>")},
+    };
+    for (const ChangeCase &row : refused) {
+        SUBCASE(row.name) {
+            expect_refused_before_key(
+                mutate_test_xml(encrypt_template(TEMPLATE_RSA_OAEP, test_keys.rsa_2048, ASSERTION,
+                                                 {append(key_method, sha1)}),
+                                {row.mutation}),
+                keys);
+        }
+    }
+}
+
 TEST_CASE("the xmlenc11 RSA-OAEP key transport") {
     const DecryptionTestKeys &test_keys = decryption_test_keys();
     const DecryptionKeys keys = decryption_keys_of({&test_keys.rsa_3072});
