@@ -66,8 +66,9 @@ the message string as XML and must not parse it.
   A kernel with no Landlock refuses the start. With `--sandbox syscalls` the process has
   the filter only: `sandbox.files` of `process.describe` is `false`, and the deployment
   restricts the files that the user of the process can read.
-- No file writes in `sp` and `idp` JSON-RPC modes, except creating the default metadata
-  directory. The `peers` mode writes no file. The `feed` and `publish` JSON-RPC modes
+- No file writes in the `sp`, `idp` and `peers` modes. If no option names the metadata
+  directory, the start makes the default one, and that is the only change. The `feed` and
+  `publish` JSON-RPC modes
   write only their fixed content-addressed paths in the store folder that they open at
   start. `sign-metadata` writes only stdout.
 
