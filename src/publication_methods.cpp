@@ -337,6 +337,7 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
             throw malformed_error(ErrorDetail::BODY_CHANGED,
                                   "the body changed between the two passes");
         }
+        sync_store_directory(stage.descriptors.value, "descriptors");
         std::string descriptors_sha256 = sha256_hex(stage.descriptors_lines);
         write_store_file_atomically(
             stage.directory.value, {.name = "descriptors.jsonl", .bytes = stage.descriptors_lines});
@@ -361,6 +362,8 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
                                     {.name = "verified.json", .bytes = verified_text});
         FileDescriptor body_directory = make_store_directory(context.store, "feeds/" + body_hash);
         if (store_entry_exists(body_directory.value, verify_key)) {
+            // The process that made the bundle can have stopped before its sync.
+            sync_store_directory(body_directory.value, verify_key);
             remove_store_tree(context.store, stage_name);
         } else {
             rename_store_entry({.directory = context.store, .name = stage_name},
@@ -372,7 +375,9 @@ FeedVerifyResult feed_verify_method(const FeedVerifyParams &params, const FeedCo
         }
         for (const auto &[path, text] : stage.logo_sources) {
             if (!store_entry_exists(logos.value, path + ".source")) {
-                write_new_store_file(logos.value, {.name = path + ".source", .bytes = text});
+                // Not write_new_store_file: the name must not have a part of the text after a
+                // stop, because a file that exists is not written again.
+                write_store_file_atomically(logos.value, {.name = path + ".source", .bytes = text});
             }
         }
         return {
@@ -620,6 +625,8 @@ DescriptorSignResult descriptor_sign_method(const DescriptorSignParams &params,
     std::optional<std::string> existing_result =
         read_store_file(out.value, "result.json", MAX_BUNDLE_JSON_BYTES);
     if (existing_signed.has_value() && existing_result.has_value()) {
+        // The process that made the bundle can have stopped before its sync.
+        sync_store_directory(out.value, relative_out);
         result.signed_sha256 = sha256_hex(existing_signed.value());
         result.result_sha256 = sha256_hex(existing_result.value());
         return result;

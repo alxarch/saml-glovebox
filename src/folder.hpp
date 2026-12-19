@@ -32,7 +32,7 @@ bool is_folder_name(std::string_view name);
 FileDescriptor open_start_folder(const std::string &path, const std::string &what);
 
 // Opens the store at `path` at start, for the life of the process. Throws StartError also if
-// other users can write to the store.
+// other users can write to the store, or if its owner is not the user of the process or root.
 FileDescriptor open_start_store(const std::string &path);
 
 // Opens the regular file `name` beneath `folder` for reading, with O_NONBLOCK, so the open of
@@ -51,8 +51,12 @@ FolderOpen open_file_beneath(int32_t folder, const std::string &name, FileDescri
 // "io" when the system refuses.
 
 // Opens the directory `name` (components with slashes) beneath `folder`, and makes each
-// component that does not exist.
+// component that does not exist. Syncs the directory of each component.
 FileDescriptor make_store_directory(int32_t folder, const std::string &name);
+
+// Syncs the entries of `directory`, so that a new name stays after a stop of the system. `name`
+// is the entry that the error names.
+void sync_store_directory(int32_t directory, const std::string &name);
 
 // True if `directory` has an entry `name` of any type. A symbolic link is not followed.
 bool store_entry_exists(int32_t directory, const std::string &name);
@@ -68,10 +72,11 @@ struct StoreFile {
     std::string_view bytes;
 };
 
-// Writes a new file in `directory` and syncs it. Refuses an entry that exists.
+// Writes a new file in `directory` and syncs it. Refuses an entry that exists. An error leaves
+// no partial file. The caller syncs the directory after its last file (sync_store_directory).
 void write_new_store_file(int32_t directory, const StoreFile &file);
 
-// Writes a file in `directory` with a temporary file and a rename.
+// Writes a file in `directory` with a temporary file and a rename, and syncs the directory.
 void write_store_file_atomically(int32_t directory, const StoreFile &file);
 
 // Makes a new directory in `directory` with a name that starts with `prefix`, and returns
@@ -87,5 +92,6 @@ struct StoreEntry {
     std::string name;
 };
 
-// Renames the entry `from` to `to`, which can be in a different directory.
+// Renames the entry `from` to `to`, which can be in a different directory, and syncs the two
+// directories.
 void rename_store_entry(const StoreEntry &from, const StoreEntry &to);
