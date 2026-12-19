@@ -1,6 +1,7 @@
 #include "mode.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 std::string_view mode_text(Mode mode) {
     switch (mode) {
@@ -88,7 +89,7 @@ static const std::vector<std::string> &methods_of(Mode mode) {
     case Mode::PUBLISH:
         return publish_methods();
     }
-    return sp_methods();
+    throw std::logic_error("a Mode with no methods");
 }
 
 bool mode_has_method(Mode mode, std::string_view method, bool self_metadata) {
