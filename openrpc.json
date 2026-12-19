@@ -3112,7 +3112,7 @@
           },
           "rule": {
             "type": "string",
-            "description": "The stable rule ID of the profile that refused the message, for example `saml2int-SDP-IDP10`. Nothing when no profile rule is responsible."
+            "description": "The stable ID of the rule that caused the error: a rule of a profile, for example `saml2int-SDP-IDP10`, or of the descriptor, for example `descriptor-CERT-03`. Absent when no such rule is responsible."
           },
           "cause": {
             "type": "string",
@@ -3124,15 +3124,13 @@
               "signature",
               "no_role",
               "no_certificate",
-              "no_endpoint",
-              "no_issuer"
+              "no_endpoint"
             ],
-            "description": "For `metadata`: why the process cannot use the metadata of the peer. `missing`: the directory has no file. `stale`: the file is older than the maximum age. `expired`: `validUntil` is in the past. For these three the caller writes a new file to `path` and sends the request again. `invalid`: the file is not the metadata of the entity, breaks a rule or a limit, or cannot be read. `signature`: the settings need a metadata signature and it is not valid. `no_role`: the file has no role descriptor for the role of the method. A message can cause it, because the message names the entity: the caller must not remove the file. `no_certificate`, `no_endpoint`: the metadata does not have what the method needs. `no_issuer`: the message names no entity."
+            "description": "For `metadata`: why the process cannot use the metadata of the peer. `missing`: the directory has no file. `stale`: the file is older than the maximum age. `expired`: `validUntil` is in the past. For these three the caller writes a new file to `path` and sends the request again. `invalid`: the file is not the metadata of the entity, breaks a rule or a limit, or cannot be read. `signature`: the settings need a metadata signature and it is not valid. `no_role`: the file has no role descriptor for the role of the method. A message can cause it, because the message names the entity: the caller must not remove the file. `no_certificate`, `no_endpoint`: the metadata does not have what the method needs."
           },
           "check": {
             "type": "string",
             "enum": [
-              "type",
               "version",
               "destination",
               "in_response_to",
@@ -3162,7 +3160,7 @@
           },
           "path": {
             "type": "string",
-            "description": "For `metadata`, if the entity is known: the absolute path of the metadata file of the entity. The caller gets the `EntityDescriptor` of `entity`, writes its bytes to a temporary name in the same directory, and renames it to this path. The name is the SHA-1 of the entity ID, so the path has no text of the message."
+            "description": "For `metadata`: the absolute path of the metadata file of the entity. The caller gets the `EntityDescriptor` of `entity`, writes its bytes to a temporary name in the same directory, and renames it to this path. The name is the SHA-1 of the entity ID, so the path has no text of the message."
           },
           "signed": {
             "type": "boolean",

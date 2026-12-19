@@ -114,14 +114,13 @@ not look up sessions.
 ## Metadata reconciliation
 
 When a method needs the metadata of a peer and the directory has no usable file, the
-result is the error `metadata` (-32004). `error.data` has `cause`, `entity` and, in
-most cases, `path`.
+result is the error `metadata` (-32004). `error.data` has `cause`, `entity` and `path`.
 
 | Cause | Caller action |
 | --- | --- |
 | `missing`, `stale`, `expired` | Fetch the `md:EntityDescriptor` of `error.data.entity` as bytes. Write it to a temporary file in the directory of `error.data.path`, rename it to `error.data.path`, and send the same request again one time |
 | `invalid`, `signature` | Refuse the request. Report the bad document to the operator |
-| `no_role`, `no_certificate`, `no_endpoint`, `no_issuer` | Refuse the request. Do not delete the metadata file |
+| `no_role`, `no_certificate`, `no_endpoint` | Refuse the request. Do not delete the metadata file |
 
 The file name is the SHA-1 of the entity ID as 40 lowercase hexadecimal digits plus
 `.xml`. The path depends only on the entity ID and the metadata directory. A caller

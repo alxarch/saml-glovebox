@@ -514,6 +514,12 @@ def check_response(test, response):
         test.assertEqual(error["data"]["reason"], REASONS[error["code"]])
         test.assertIsInstance(error["data"]["detail"], str)
         test.assertIsInstance(error["message"], str)
+        # The words of `cause` and `check` and the other members are those of openrpc.json.
+        # schema.py imports this module.
+        import schema
+
+        reference = {"$ref": "#/components/schemas/ErrorData"}
+        test.assertEqual(schema.problems(error["data"], reference, "error.data"), [])
 
 
 def check_error(test, response, code, detail, request_id=None):

@@ -250,9 +250,8 @@ class MetadataUnusable(GloveboxRefusal):
     """The process cannot use the metadata of the peer (-32004).
 
     `cause` tells why: only `missing`, `stale` and `expired` are corrected by a new file.
-    `no_issuer` and `no_role` are faults of the message, `invalid` and `signature` faults
-    of the source, `no_certificate` and `no_endpoint` facts of the metadata. `entity` is
-    the peer, and `path` is where the caller writes the file.
+    `no_role` is a fault of the message, `invalid` and `signature` faults of the source,
+    `no_certificate` and `no_endpoint` facts of the metadata. `entity` is the peer, and `path` is where the caller writes the file.
     """
 
 

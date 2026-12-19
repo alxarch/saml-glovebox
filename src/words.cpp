@@ -411,8 +411,6 @@ std::string_view metadata_cause_text(MetadataCause value) {
         return "no_certificate";
     case MetadataCause::NO_ENDPOINT:
         return "no_endpoint";
-    case MetadataCause::NO_ISSUER:
-        return "no_issuer";
     case MetadataCause::NO_ROLE:
         return "no_role";
     case MetadataCause::SIGNATURE:
@@ -452,8 +450,6 @@ std::string_view condition_check_text(ConditionCheck value) {
         return "subject_confirmation";
     case ConditionCheck::TIME:
         return "time";
-    case ConditionCheck::TYPE:
-        return "type";
     case ConditionCheck::UNKNOWN_CONDITION:
         return "unknown_condition";
     case ConditionCheck::VALID_UNTIL:
