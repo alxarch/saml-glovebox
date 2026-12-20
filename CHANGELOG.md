@@ -72,12 +72,6 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
   have, in addition to its profile: a deployment can refuse SHA-1, AES-CBC and RSA
   PKCS #1 v1.5. `metadata.signature_algorithms` and `metadata.digest_algorithms` do this for
   the signature of the metadata. `process.describe` gives the lists.
-- `restrictions` also has rules for the messages of each peer. In the `sp` mode:
-  `signature_policy` (`response`, `assertions` or `both`), and the list `require` with
-  `encrypted_assertions` and `solicited_responses`. In the `idp` mode: `require` with
-  `signed_authn_requests`. The errors have the new rule IDs `restrictions-SIG-01`,
-  `restrictions-ENC-01`, `restrictions-RESP-01` and `restrictions-REQ-01`, and the
-  new check `restrictions`.
 - Each release has a signed build provenance for its executables, and a CycloneDX bill of
   materials with a signed attestation for each executable. `gh attestation verify` checks
   them.

@@ -100,20 +100,14 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          0,
          {},
-         "Rules for the incoming messages of each peer, in addition to the rules of its profile. "
-         "The algorithms that a message can have: {\"default\": {\"signature_algorithms\": "
-         "[\"rsa-sha256\"], "
+         "The algorithms that the incoming messages of each peer can have, in addition to the "
+         "rules of its profile: {\"default\": {\"signature_algorithms\": [\"rsa-sha256\"], "
          "\"digest_algorithms\": [\"sha256\"], \"encryption_algorithms\": [\"aes256-gcm\"], "
          "\"key_transport_algorithms\": [\"rsa-oaep-mgf1p\"]}, \"peers\": "
-         "{\"https://idp.example.org/metadata\": {}}}. For the sp mode: `signature_policy` "
-         "(`response`, `assertions` or `both`), and `require` with `encrypted_assertions` and "
-         "`solicited_responses`. For the idp mode: `require` with `signed_authn_requests`. Each "
-         "rule is "
-         "optional, and an absent rule does not restrict. An entry of the exact peer map replaces "
-         "all of the default. A "
-         "restriction never permits what the process or the profile refuses. A list that permits "
-         "nothing and a rule that does nothing in the mode refuse the start. The caller never "
-         "selects a "
+         "{\"https://idp.example.org/metadata\": {}}}. Each list is optional, and an absent list "
+         "does not restrict. An entry of the exact peer map replaces all of the default. A "
+         "restriction never permits an algorithm that the process or the profile refuses. A "
+         "list that permits nothing refuses the start. The caller never selects a "
          "restriction. The setting is only in the settings file; it has no command line "
          "option.",
          ENTITY_MODES},
@@ -743,23 +737,6 @@ static void check_profile_selection(const profiles::Selection &selection) {
     }
 }
 
-// Refuses a rule of the restrictions that does nothing: a rule of the other mode, and
-// solicited_responses when no peer can send an unsolicited response. `who` names the peer in the
-// message.
-static void check_restrictions_apply(const Restrictions &restrictions, Mode mode,
-                                     bool allow_unsolicited, const std::string &who) {
-    std::optional<std::string_view> rule = rule_of_another_mode(restrictions, mode);
-    if (rule.has_value()) {
-        throw StartError{"the rule " + std::string(rule.value()) + " of the restrictions of " +
-                         who + " is not for the " + std::string(mode_text(mode)) + " mode"};
-    }
-    if (!allow_unsolicited &&
-        restrictions_require(restrictions, RequiredProperty::SOLICITED_RESPONSES)) {
-        throw StartError{"the rule solicited_responses of the restrictions of " + who +
-                         " does nothing: checks.allow_unsolicited is false"};
-    }
-}
-
 // Refuses restrictions that no message of a peer can obey with the profile of the peer. `who`
 // names the peer in the message.
 static void check_restrictions_of(const Restrictions &restrictions, profiles::Profile profile,
@@ -774,14 +751,8 @@ static void check_restrictions_of(const Restrictions &restrictions, profiles::Pr
 
 // Checks the restrictions of the default and of each peer that a map names. A peer can be in
 // one map only: the other map then gives its default.
-static void check_restrictions(const Settings &settings, Mode mode) {
-    const RestrictionSelection &restrictions = settings.restrictions;
-    const profiles::Selection &selection = settings.profile;
-    check_restrictions_apply(restrictions.default_restrictions, mode, settings.allow_unsolicited,
-                             "the default");
-    for (const auto &[entity_id, entry] : restrictions.peers) {
-        check_restrictions_apply(entry, mode, settings.allow_unsolicited, "the peer " + entity_id);
-    }
+static void check_restrictions(const RestrictionSelection &restrictions,
+                               const profiles::Selection &selection) {
     check_restrictions_of(restrictions.default_restrictions, selection.default_profile,
                           "the default");
     for (const auto &[entity_id, profile] : selection.peers) {
@@ -1187,7 +1158,7 @@ Settings read_settings(Mode mode, const StartOptions &options) {
     check_profile_selection(settings.profile);
     if (given.objects.restrictions.has_value()) {
         settings.restrictions = given.objects.restrictions.value();
-        check_restrictions(settings, mode);
+        check_restrictions(settings.restrictions, settings.profile);
     }
     settings.given_settings = paths;
     check_required(mode, settings);

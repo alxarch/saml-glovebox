@@ -444,8 +444,6 @@ std::string_view condition_check_text(ConditionCheck value) {
         return "profile";
     case ConditionCheck::REQUIRED_ATTRIBUTE:
         return "required_attribute";
-    case ConditionCheck::RESTRICTIONS:
-        return "restrictions";
     case ConditionCheck::SESSION_INDEX:
         return "session_index";
     case ConditionCheck::SUBJECT_CONFIRMATION:
@@ -541,14 +539,6 @@ std::string_view error_rule_text(ErrorRule value) {
         return "eidas-SIG-03";
     case ErrorRule::RESTRICTIONS_ALG_01:
         return "restrictions-ALG-01";
-    case ErrorRule::RESTRICTIONS_ENC_01:
-        return "restrictions-ENC-01";
-    case ErrorRule::RESTRICTIONS_REQ_01:
-        return "restrictions-REQ-01";
-    case ErrorRule::RESTRICTIONS_RESP_01:
-        return "restrictions-RESP-01";
-    case ErrorRule::RESTRICTIONS_SIG_01:
-        return "restrictions-SIG-01";
     case ErrorRule::SAML2INT_REQ_AUTHN_CONTEXT:
         return "saml2int-REQ-AUTHN-CONTEXT";
     case ErrorRule::SAML2INT_SDP_ALG01:

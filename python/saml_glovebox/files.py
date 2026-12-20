@@ -41,10 +41,9 @@ from .models import (
     DescriptorUiInfo,
     DigestMethod,
     EndpointKind,
-    IdpRestrictions,
     ProfileName,
+    RestrictionLists,
     SigningMethodName,
-    SpRestrictions,
     problems_of,
 )
 
@@ -227,20 +226,12 @@ class ProfileSettings(Closed):
     peers: Optional[dict[str, ProfileChoice]] = None
 
 
-class SpRestrictionSettings(Closed):
-    """The default restrictions of the sp mode, and those of each peer by its entity ID.
-    The rules of a peer replace all of the default."""
+class RestrictionSettings(Closed):
+    """The default restrictions, and those of each peer by its entity ID. The lists of a peer
+    replace all of the default."""
 
-    default: Optional[SpRestrictions] = None
-    peers: Optional[dict[str, SpRestrictions]] = None
-
-
-class IdpRestrictionSettings(Closed):
-    """The default restrictions of the idp mode, and those of each peer by its entity ID.
-    The rules of a peer replace all of the default."""
-
-    default: Optional[IdpRestrictions] = None
-    peers: Optional[dict[str, IdpRestrictions]] = None
+    default: Optional[RestrictionLists] = None
+    peers: Optional[dict[str, RestrictionLists]] = None
 
 
 class FeedLimitSettings(Closed):
@@ -363,7 +354,7 @@ class SpModeSettings(Closed):
 
     mode: Literal["sp"] = "sp"
     profile: Optional[ProfileSettings] = None
-    restrictions: Optional[SpRestrictionSettings] = None
+    restrictions: Optional[RestrictionSettings] = None
     limits: Optional[EntityLimitSettings] = None
     process: Optional[ProcessSettings] = None
     metadata: Optional[MetadataSettings] = None
@@ -379,7 +370,7 @@ class IdpModeSettings(Closed):
 
     mode: Literal["idp"] = "idp"
     profile: Optional[ProfileSettings] = None
-    restrictions: Optional[IdpRestrictionSettings] = None
+    restrictions: Optional[RestrictionSettings] = None
     limits: Optional[EntityLimitSettings] = None
     process: Optional[ProcessSettings] = None
     metadata: Optional[MetadataSettings] = None
@@ -507,7 +498,6 @@ __all__ = [
     "IdpCheckSettings",
     "IdpDescriptor",
     "IdpModeSettings",
-    "IdpRestrictionSettings",
     "KeyTransportMethod",
     "MdrpiSettings",
     "MetadataSettings",
@@ -522,6 +512,7 @@ __all__ = [
     "PublishModeSettings",
     "PublishValiditySettings",
     "ResponseSettings",
+    "RestrictionSettings",
     "SelfMetadataSettings",
     "Settings",
     "SignatureFeedSource",
@@ -529,7 +520,6 @@ __all__ = [
     "SpCheckSettings",
     "SpDescriptor",
     "SpModeSettings",
-    "SpRestrictionSettings",
     "VerificationSettings",
     "json_text",
     "read_descriptor",

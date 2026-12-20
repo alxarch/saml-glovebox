@@ -176,13 +176,8 @@ It must return the process exit status and stop the process when the caller stop
   To refuse them, set `restrictions.default` in the settings file and name each old peer
   in `restrictions.peers`. An entry of a peer replaces the default. For signed metadata,
   set `metadata.signature_algorithms` and `metadata.digest_algorithms`. Check the lists in
-  `process.describe`. `SPECIFICATION.md`, section 10.5, has the rules.
-- **Messages of each peer**: `restrictions` also has rules that are not algorithms. For
-  `sp`: `signature_policy`, and the list `require` with `encrypted_assertions`, and with
-  `solicited_responses` for a peer that must not start a login when
-  `checks.allow_unsolicited` is true. For `idp`: `require` with `signed_authn_requests`. An
-  entry of a peer replaces all of the default: repeat in it each rule of the default that
-  stays.
+  `process.describe`. `SPECIFICATION.md`, section 10.5, has the rules. `restrictions` has
+  only algorithms: the application applies each other rule for one peer (section 1.1).
 - **Swap and process memory**: the process sets `PR_SET_DUMPABLE` to 0 before it
   reads a private key. This blocks core dumps and reads by other processes of the
   same user. The kernel can still swap process memory. Use no swap or encrypted

@@ -33,9 +33,6 @@ struct Walk {
     const VerificationPolicy &policy;
     SigningCertificates &certificates;
     xmlNode *root = nullptr;
-    // The signature policy without the restrictions of the issuer. `expectation` has the
-    // policy with them.
-    SignaturePolicy base_policy = SignaturePolicy::EITHER;
     // The signatures that were examined.
     int64_t signatures = 0;
     // The signed elements around the element of the present step.
@@ -189,14 +186,14 @@ static bool root_signature_required(SignaturePolicy policy) {
 
 // True if the signature policy needs a signature of each top assertion. The root is the
 // first element of the walk, so root_signed is set before each assertion.
-static bool assertion_signature_required(SignaturePolicy policy, bool root_signed) {
+static bool assertion_signature_required(const Walk &walk) {
     // The compiler stops if a policy has no `case` here.
-    switch (policy) {
+    switch (walk.expectation.policy) {
     case SignaturePolicy::ASSERTIONS:
     case SignaturePolicy::BOTH:
         return true;
     case SignaturePolicy::EITHER:
-        return !root_signed;
+        return !walk.message.root_signed;
     case SignaturePolicy::RESPONSE:
     case SignaturePolicy::OPTIONAL:
         return false;
@@ -329,21 +326,11 @@ static bool verify_tree(Walk &walk, xml::Node element, int64_t assertions_around
     // The signature policy. The signature of a query string also sets root_signed.
     if (is_root && !is_signed && !walk.message.root_signed &&
         root_signature_required(walk.expectation.policy)) {
-        std::optional<ErrorRule> rule;
-        if (!root_signature_required(walk.base_policy)) {
-            rule = walk.message.root_name == xml::SAMLP.AuthnRequest
-                       ? ErrorRule::RESTRICTIONS_REQ_01
-                       : ErrorRule::RESTRICTIONS_SIG_01;
-        }
-        throw signature_error(error_detail_from_signature_reason(SignatureReason::NOT_SIGNED), rule,
+        throw signature_error(error_detail_from_signature_reason(SignatureReason::NOT_SIGNED),
                               "the element " + xml::clark_name(element.name()) +
                                   " has no signature");
     }
-    if (top_assertion && !is_signed &&
-        assertion_signature_required(walk.expectation.policy, walk.message.root_signed)) {
-        if (!assertion_signature_required(walk.base_policy, walk.message.root_signed)) {
-            walk.message.restrictions_removed_assertion = true;
-        }
+    if (top_assertion && !is_signed && assertion_signature_required(walk)) {
         remove_element(walk, element, SignatureReason::NOT_SIGNED);
         return true;
     }
@@ -423,19 +410,6 @@ static std::string message_issuer(xml::Node root, const Expectation &expectation
     return issuer;
 }
 
-// The restriction `encrypted_assertions`: no child of the root is an assertion that is
-// not encrypted. The function reads the message as it was sent, before the first private key
-// operation: its answer is the same for each result of a decryption, so it does not tell if
-// changed encrypted data was decrypted (SPECIFICATION.md, section 6.7).
-static void check_assertions_are_encrypted(const VerifiedMessage &message, xml::Node root) {
-    if (message.root_name == xml::SAMLP.Response &&
-        restrictions_require(message.restrictions, RequiredProperty::ENCRYPTED_ASSERTIONS) &&
-        root.count(xml::SAML.Assertion) > 0) {
-        throw condition_error(ConditionCheck::RESTRICTIONS, ErrorRule::RESTRICTIONS_ENC_01,
-                              "the settings need each assertion of the peer to be encrypted");
-    }
-}
-
 // Verifies the signature of the query string of a redirect and adds its record to the
 // message. Throws a Refusal if no certificate verifies it.
 static void verify_query_signature(VerifiedMessage &message, const RedirectMessage &redirect,
@@ -503,8 +477,6 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
     message.profile = profiles::for_peer(verification.profiles, message.issuer);
     message.restrictions = restrictions_for_peer(verification.restrictions, message.issuer);
 
-    check_assertions_are_encrypted(message, root);
-
     // 5. The certificates of the issuer, from its metadata file.
     message.metadata = load_peer_metadata(message.issuer, verification.metadata);
     SigningCertificates certificates = prepare_certificates(message.metadata.role.certificates);
@@ -529,12 +501,8 @@ VerifiedMessage verify_message(const std::string &xml, const Expectation &expect
         message.metadata.role.authn_requests_signed) {
         policy.policy = SignaturePolicy::RESPONSE;
     }
-    const SignaturePolicy base_policy = policy.policy;
-    policy.policy =
-        restricted_signature_policy(message.restrictions, message.root_name, base_policy);
     Walk walk{message, policy, verification, certificates};
     walk.root = root.raw;
-    walk.base_policy = base_policy;
     walk.counts = counts;
     walk.query_signed = query_signed;
     verify_tree(walk, root, 0, false);
