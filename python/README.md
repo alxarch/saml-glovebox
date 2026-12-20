@@ -70,7 +70,7 @@ line.self_test("sp", ["--descriptor", "sp.json", "--active-key", "sp.key",
 | `saml_glovebox.commands` | `CommandLine`: the commands that are not JSON-RPC, for example `check` and `sign-metadata` |
 | `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in the transaction of the caller or in its own |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
-| `saml_glovebox.publication` | The artifact contract, content-addressed paths, atomic JSON/JSONL writes, channel config and publication process pool |
+| `saml_glovebox.publication` | The artifact contract, content-addressed paths, atomic JSON/JSONL writes, channel config and `RpcClient`, one process for a series of calls |
 
 ## Versioning and compatibility
 
@@ -312,15 +312,19 @@ own timeout.
 environment of the caller: the process parses hostile input, and must not have the secrets
 of the caller, for example the `PGPASSWORD` that `PostgresReplayGuard` reads. The argument
 `env` replaces this default with the whole environment of the process. `env=os.environ`
-passes all the variables of the caller, with its secrets. The processes of the publication
-pool (`RpcPool`) have the same default and the same argument.
+passes all the variables of the caller, with its secrets. The process of a
+`publication.RpcClient` has the same default and the same argument.
 
-The publication pool keeps its processes for many calls, and each call has the checks of
-`ProcessTransport`: a time limit (`timeout`, 300 seconds by default), the byte limit of
+`publication.RpcClient` keeps one process for a series of calls, for work that has a list of
+requests from the start. `publish.py` uses it to sign the descriptors of a channel in chunks
+of 100, with one process for each chunk: the start of a process takes about 9 ms and a
+signature about 4 ms, so one process for each signature takes about three times as long.
+`prepare.py` uses a new process for each feed body. A client is for one thread. Each call
+has the checks of `ProcessTransport`: a time limit (`timeout`, 300 seconds by default), the byte limit of
 the reply, and a reply that is JSON-RPC 2.0 with the `id` of the request. A process that
 is late, that writes too much, or that writes a reply that is not for the request, is
 killed with its process group and the call raises `HostError`. The call is not sent
-again. The next call starts a new process. `HostError` and `PublishError` are
+again, and the client takes no more calls. `HostError` and `PublishError` are
 `GloveboxError`.
 
 `ProcessTransport` holds its slot until the reply has been parsed and, when the client
@@ -372,20 +376,20 @@ certificate.
 `prepare.py` exits with status 0 only if each source was downloaded and verified. If one
 source at least fails, the other sources are still prepared, the log has an error line for
 the source and the line `prepare_incomplete`, and the status is 1. A wrong config is
-status 2. A process of the pool that stops or gives no reply is the failure of its source
-only.
+status 2. Each feed body has its own process: one that stops or gives no reply is the
+failure of its source only.
 
 `prepare.py` runs `fetch` and `verify`, or either subcommand. It writes the sources of
 its channels, with their pinned certificates, to the settings file of a keyless
-`feed jsonrpc` pool for `feed.verify` and has no publisher key settings.
+`feed jsonrpc` process for each `feed.verify` and has no publisher key settings.
 A source of a channel has the setting `on_skipped`: what the host does when
 `feed.verify` skipped an entity of the body for a fault (`skipped.jsonl` of the bundle).
 `fallback`, the default, copies its signed descriptor from the previous release of the
 channel, as it is: the entity stays published for the signed validity at most. `drop`
 does not publish the entity. The other entities are those of the new body.
 Each skipped entity is a log line (`entity_skipped`).
-`publish.py` starts only `publish jsonrpc` processes, one pool for each assets base URL
-of its channels, with the publisher key, the CAS and the publisher policy as settings.
+`publish.py` starts only `publish jsonrpc` processes, one for each 100 descriptors that it
+signs and not more than `workers` at the same time, with the publisher key, the CAS and the publisher policy as settings.
 The key type and the computed profiles give the signature method; a `signature_method`
 setting is refused. It reads verified bundles from the
 CAS and does not fetch or verify feeds. `images.py` is a separate phase after publish. It

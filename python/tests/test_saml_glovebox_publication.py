@@ -477,7 +477,7 @@ def fake_signer(settings, calls):
     """A stand-in for descriptor.sign: it writes result.json to the CAS as the process
     does, and the signed bytes name the time of the signature."""
 
-    def sign(cfg, channel, item, manifest_id, moment, pool):
+    def sign(cfg, channel, item, manifest_id, moment, client):
         calls.append(item.entity_id)
         signed = f"<signed at='{pub.utc_text(moment)}'>{item.entity_id}</signed>"
         sidecar = pub.SignatureSidecar(
@@ -500,12 +500,13 @@ def fake_signer(settings, calls):
 def release(settings, channels, moment, monkeypatch, calls):
     """One run of the publisher for the channel: the manifest of its current release."""
     monkeypatch.setattr(publish, "sign_selected", fake_signer(settings, calls))
+    monkeypatch.setattr(publish, "publish_command", lambda *arguments: STANDIN)
     channel = channels.channels[0]
     verified = publish.load_verified_all(settings, channels, moment)
     selected, skipped = publish.select_descriptors(channel, verified, moment)
     carried = publish.carry_over(settings, channel, selected, verified, moment)
     publish.write_release(
-        settings, channel, selected, carried, skipped, verified, moment, None
+        settings, channel, selected, carried, skipped, verified, moment
     )
     return publish.current_manifest(settings, channel)
 
@@ -714,7 +715,7 @@ keep_manifests = 1
     assert selected_items is not None and skipped == {}
     calls = []
 
-    def fake_sign(cfg, channel_value, item, manifest_id, moment, pool):
+    def fake_sign(cfg, channel_value, item, manifest_id, moment, client):
         calls.append(item.entity_id)
         return (
             pub.SignatureSidecar(
@@ -735,11 +736,12 @@ keep_manifests = 1
         )
 
     monkeypatch.setattr(publish, "sign_selected", fake_sign)
+    monkeypatch.setattr(publish, "publish_command", lambda *arguments: STANDIN)
     assert publish.write_release(
-        settings, channel, selected_items, {}, {"expired": 2}, verified, now(), None
+        settings, channel, selected_items, {}, {"expired": 2}, verified, now()
     )
     assert not publish.write_release(
-        settings, channel, selected_items, {}, {"expired": 2}, verified, now(), None
+        settings, channel, selected_items, {}, {"expired": 2}, verified, now()
     )
     assert len(calls) == 1
     manifests = list((settings.out / "default" / "manifests").iterdir())
@@ -940,7 +942,7 @@ def test_images_imgproxy_process_logo_uses_local_source_file(tmp_path):
     assert local == f"local:///sources/{logo_path}"
 
 
-def test_the_processes_of_a_pool_do_not_get_the_secrets_of_the_host(
+def test_the_process_of_a_client_does_not_get_the_secrets_of_the_host(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("PGPASSWORD", "secret")
@@ -949,12 +951,12 @@ def test_the_processes_of_a_pool_do_not_get_the_secrets_of_the_host(
         sys.executable,
         str(Path(__file__).with_name("saml_glovebox_standin.py")),
     ]
-    with pub.RpcPool(command, 1) as pool:
-        environment = pool.call("environment", {})
+    with pub.RpcClient(command) as client:
+        environment = client.call("environment", {})
     assert "secret" not in environment.values()
     assert "TMPDIR" not in environment
-    with pub.RpcPool(command, 1, env={"ONLY": "this"}) as pool:
-        environment = pool.call("environment", {})
+    with pub.RpcClient(command, env={"ONLY": "this"}) as client:
+        environment = client.call("environment", {})
     assert environment["ONLY"] == "this"
     assert "PATH" not in environment
 
@@ -974,7 +976,6 @@ def test_a_client_keeps_one_process_for_its_calls():
         first = client.call("pid_object", {})
         assert client.call("echo", {"a": 1}) == {"a": 1}
         assert client.call("pid_object", {}) == first
-        assert client.starts == 1
 
 
 def test_an_error_reply_is_a_publish_error_and_the_process_stays():
@@ -1024,10 +1025,9 @@ def test_a_reply_that_is_not_the_reply_stops_the_process(method, params, cause, 
         assert client.process is None
         stopped = events(capsys, "glovebox_stopped")
         assert stopped[0]["method"] == method and stopped[0]["level"] == "error"
-        # The call is not sent again. The next call has a new process.
-        assert client.call("pid_object", {})["pid"] != pid
-        assert client.starts == 2
-        assert events(capsys, "glovebox_restarted")
+        # No later call gets a reply: the caller does not go on with a process that failed.
+        with pytest.raises(pub.HostError, match="closed"):
+            client.call("echo", {})
 
 
 def test_the_time_limit_of_a_call(capsys):
@@ -1053,18 +1053,33 @@ def test_a_reply_larger_than_the_limit(monkeypatch):
         assert not alive(pid)
 
 
-def test_a_second_reply_line_after_the_call_is_not_the_reply_of_the_next_call(capsys):
+def test_a_second_reply_line_after_the_call_is_not_the_reply_of_the_next_call():
     with pub.RpcClient(STANDIN, timeout=5) as client:
         pid = client.call("pid_object", {})["pid"]
         assert client.call("late_second", {"seconds": 0.1}) == {}
         time.sleep(0.5)
-        # The stale line is seen before the request is written: the request goes to a
-        # new process, and its reply is its own.
-        assert client.call("echo", {"mine": True}) == {"mine": True}
+        with pytest.raises(pub.HostError):
+            client.call("echo", {"mine": True})
         assert not alive(pid)
-        assert client.starts == 2
-        stopped = events(capsys, "glovebox_stopped")
-        assert stopped[0]["cause"] == "bytes after the reply of the call before"
+
+
+def test_a_process_that_stopped_between_two_calls_fails_the_next_call():
+    with pub.RpcClient(STANDIN, timeout=5) as client:
+        client.call("reply_then_stop", {"value": {"a": 1}, "status": 0})
+        time.sleep(0.3)
+        with pytest.raises(pub.HostError):
+            client.call("echo", {})
+
+
+def test_an_exit_status_after_the_last_reply_is_an_error():
+    with pytest.raises(pub.HostError, match="stopped with status 7"):
+        with pub.RpcClient(STANDIN, timeout=5) as client:
+            client.call("reply_then_stop", {"value": {}, "status": 7})
+    # The exception of the block is not replaced.
+    with pytest.raises(KeyError):
+        with pub.RpcClient(STANDIN, timeout=5) as client:
+            client.call("reply_then_stop", {"value": {}, "status": 7})
+            raise KeyError("of the caller")
 
 
 def test_a_stopped_process_takes_its_descendants_with_it():
@@ -1091,18 +1106,6 @@ def test_a_closed_client_takes_no_call():
 def test_a_command_that_does_not_start():
     with pytest.raises(pub.HostError, match="does not start"):
         pub.RpcClient(["/no/such/saml-glovebox"])
-
-
-def test_a_pool_goes_on_after_a_process_that_failed(capsys):
-    with pub.RpcPool(STANDIN, 2, timeout=0.5) as pool:
-        with pytest.raises(pub.HostError):
-            pool.call("wrong_id", {})
-        with pytest.raises(pub.HostError):
-            pool.call("sleep", {"seconds": 30})
-        # Each later call of each slot has a reply.
-        for number in range(6):
-            assert pool.call("echo", {"n": number}) == {"n": number}
-        assert sorted(client.starts for client in pool.clients) == [2, 2]
 
 
 @pytest.mark.parametrize(
@@ -1317,12 +1320,13 @@ def test_prepare_goes_on_after_a_process_that_gives_no_reply(
     assert prepare.main(["fetch", "--config", str(config)]) == 0
     seen = []
 
-    def verify_source(settings, source, moment, pool):
+    def verify_source(settings, source, moment, command):
         seen.append(source.url)
-        if source.url == urls[0]:
-            # The stand-in sleeps: the call ends at its time limit.
-            pool.call("sleep", {"seconds": 30}, timeout=0.3)
-        return pool.call("echo", {"url": source.url})
+        with pub.RpcClient(command) as client:
+            if source.url == urls[0]:
+                # The stand-in sleeps: the call ends at its time limit.
+                client.call("sleep", {"seconds": 30}, timeout=0.3)
+            return client.call("echo", {"url": source.url})
 
     monkeypatch.setattr(prepare, "verify_source", verify_source)
     monkeypatch.setattr(prepare, "feed_command", lambda *arguments: STANDIN)
@@ -1356,15 +1360,67 @@ def test_a_bundle_file_with_a_wrong_form_is_an_invalid_bundle(tmp_path, capsys):
     assert body.body_sha256 == NEW
 
 
-def test_a_process_that_stopped_between_two_calls_is_replaced(capsys):
-    """For example a process with `process.max_requests`: it answers, and then stops."""
-    with pub.RpcClient(STANDIN, timeout=5) as client:
-        assert client.call("reply_then_stop", {"value": {"a": 1}, "status": 0}) == {
-            "a": 1
-        }
-        time.sleep(0.3)
-        # The request is not written to the pipe of the process that stopped.
-        assert client.call("echo", {"mine": True}) == {"mine": True}
-        assert client.starts == 2
-        stopped = events(capsys, "glovebox_stopped")
-        assert stopped[0]["cause"] == "it stopped after the call before"
+def test_each_feed_body_has_its_own_process(tmp_path, monkeypatch):
+    """The executable is a wrapper that writes a line for each start and each request."""
+    files = [tmp_path / name for name in ("first.xml", "second.xml", "third.xml")]
+    for file in files:
+        file.write_text(f"<{file.stem}/>")
+    config = prepare_config(tmp_path, [f"file://{file}" for file in files])
+    assert prepare.main(["fetch", "--config", str(config)]) == 0
+    starts = tmp_path / "starts"
+    refuse = tmp_path / "refuse.py"
+    refuse.write_text(f"""
+import json, os, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    with open({str(starts)!r}, "a") as file:
+        file.write(f"{{os.getpid()}} {{request['method']}}\\n")
+    error = {{"code": -32010, "message": "refused", "data": {{"reason": "signature"}}}}
+    reply = {{"jsonrpc": "2.0", "id": request["id"], "error": error}}
+    print(json.dumps(reply), flush=True)
+""")
+    monkeypatch.setattr(
+        prepare, "feed_command", lambda *arguments: [sys.executable, str(refuse)]
+    )
+    settings, channels = prepare.load_config(config)
+    assert prepare.verify_all(settings, channels, now()) == {}
+    calls = [line.split() for line in starts.read_text().splitlines()]
+    assert [method for _, method in calls] == ["feed.verify"] * 3
+    assert len({pid for pid, _ in calls}) == 3
+
+
+@pytest.mark.parametrize("failing", [False, True])
+def test_a_process_signs_one_chunk(tmp_path, monkeypatch, failing):
+    """The results keep the order of the entities, and a failure fails the release."""
+    settings, channels = skipped_setup(tmp_path, "")
+    source = channels.channels[0].sources[0]
+    entities = [f"https://idp{n}.example.org/idp" for n in range(7)]
+    write_body_bundle(settings, source, NEW, timedelta(hours=1), entities, [])
+    pids = {}
+    calls = []
+    sign = fake_signer(settings, calls)
+
+    def sign_in_process(cfg, channel, item, manifest_id, moment, client):
+        if failing and item.entity_id == entities[4]:
+            client.call("crash", {"status": 7})
+        pids[item.entity_id] = client.call("pid_object", {})["pid"]
+        return sign(cfg, channel, item, manifest_id, moment, client)
+
+    monkeypatch.setattr(publish, "SIGN_CHUNK", 3)
+    monkeypatch.setattr(publish, "publish_command", lambda *arguments: STANDIN)
+    monkeypatch.setattr(publish, "sign_selected", sign_in_process)
+    status = publish.publish_all(settings, channels, now())
+    if failing:
+        assert status == 1
+        assert publish.current_manifest(settings, channels.channels[0]) is None
+        return
+    assert status == 0
+    groups = [{pids[e] for e in entities[n : n + 3]} for n in (0, 3, 6)]
+    assert [len(group) for group in groups] == [1, 1, 1]
+    assert len(set.union(*groups)) == 3
+    for entity_id in entities:
+        assert entity_id.encode() in entity_file(settings, entity_id)
+    # A channel with no change starts no process.
+    pids.clear()
+    assert publish.publish_all(settings, channels, now()) == 0
+    assert pids == {}

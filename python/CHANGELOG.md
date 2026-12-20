@@ -2,10 +2,27 @@
 
 ## 0.3.0 (unreleased)
 
+### Breaking changes
+
+- `publication.RpcPool` is removed. Use one `publication.RpcClient` for each thread, with a
+  part of the work each.
+- `publication.RpcClient` does not start a new process after a failure: the client takes no
+  more calls, and each later call raises `HostError`. It has no `starts`, `lock` and
+  `closed`, and it is for one thread.
+- A `with` block of `RpcClient` raises `HostError` if the process stops with a status that is
+  not 0 at the end of the block.
+
 ### Features
 
 - `CommandLine.sign_metadata` has the argument `certificates_dir`, for the option
   `--certificates-dir` of saml-glovebox 0.3.0.
+
+### Changes
+
+- `scripts/prepare.py` verifies each feed body in a process of its own: no state of one feed
+  is there for the next, and the failure of a process has an effect on its body only.
+- `scripts/publish.py` signs the descriptors of a channel in chunks of 100, with one process
+  for each chunk, and starts no process for a channel that did not change.
 
 ### Fixes
 

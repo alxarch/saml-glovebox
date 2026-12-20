@@ -12,16 +12,16 @@ This script has the publisher key settings. It has no network client and it does
 fetch or verify feeds. It reads verified bundles from the CAS and writes release files
 under the configured out directory. The publisher key, the CAS and the publisher policy
 (mdrpi_publisher, the assets base URL of a channel and valid_for_seconds) are settings
-of the publish processes: one pool for each assets base URL. A request names a
-descriptor of the CAS by its content address and gives the time of the run; the key and
-the conformance claims give the signature method.
+of the publish processes, and each process signs one chunk of the descriptors of a
+channel. A request names a descriptor of the CAS by its content address and gives the time
+of the run; the key and the conformance claims give the signature method.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
 import fcntl
+import itertools
 import json
 import os
 import shutil
@@ -44,7 +44,7 @@ from saml_glovebox.publication import (
     ManifestLogos,
     ManifestSource,
     PublishedLogo,
-    RpcPool,
+    RpcClient,
     SignatureSidecar,
     Source,
     VerifiedBody,
@@ -73,6 +73,10 @@ from saml_glovebox.publication import (
 EXIT_OK = 0
 EXIT_INPUT = 2
 RULES_VERSION = 1
+# The descriptors that one publish process signs before a new process takes its place. The
+# start of a process takes about as long as two signatures, so a chunk of this size makes
+# the start a small part of the work, and also a small channel uses all the workers.
+SIGN_CHUNK = 100
 
 
 @dataclass
@@ -463,7 +467,7 @@ def sign_selected(
     selected: Selected,
     manifest_id: str,
     now: datetime,
-    pool: RpcPool,
+    client: RpcClient,
 ) -> tuple[SignatureSidecar, bytes, str]:
     descriptor_path = (
         selected.body.directory / "descriptors" / f"{selected.descriptor_hash}.xml"
@@ -482,7 +486,7 @@ def sign_selected(
     if settings.mdrpi_publisher is not None:
         params["publication_id"] = manifest_id
         params["creation_instant"] = utc_text(now)
-    summary = pool.call("descriptor.sign", params)
+    summary = client.call("descriptor.sign", params)
     out = summary.get("out")
     if not isinstance(out, str):
         raise HostError(
@@ -592,7 +596,6 @@ def write_release(
     skipped: dict[str, int],
     verified_bodies: dict[str, VerifiedBody],
     now: datetime,
-    pool: RpcPool,
 ) -> bool:
     key, signing_inputs = inputs_key(settings)
     digest = selection_digest(selected, carried)
@@ -647,13 +650,22 @@ def write_release(
     )
     entity_ids = sorted(selected)
 
-    def sign_one(entity_id: str) -> tuple[SignatureSidecar, bytes, str]:
-        return sign_selected(
-            settings, channel, selected[entity_id], manifest_id, now, pool
-        )
+    command = publish_command(settings, channel.assets_base_url)
+
+    def sign_chunk(
+        chunk: tuple[str, ...],
+    ) -> list[tuple[SignatureSidecar, bytes, str]]:
+        with RpcClient(command) as client:
+            return [
+                sign_selected(
+                    settings, channel, selected[entity_id], manifest_id, now, client
+                )
+                for entity_id in chunk
+            ]
 
     with ThreadPoolExecutor(max_workers=settings.workers) as executor:
-        results = list(executor.map(sign_one, entity_ids))
+        chunks = executor.map(sign_chunk, itertools.batched(entity_ids, SIGN_CHUNK))
+        results = list(itertools.chain.from_iterable(chunks))
     signatures: list[str] = []
     # A new signature for each selected descriptor, and the signed file of the previous
     # release, as it is, for each carried entity.
@@ -841,48 +853,35 @@ def prune_cas(settings: Settings, channels: list[Channel]) -> dict[str, int]:
 def publish_all(settings: Settings, channels: ChannelConfig, now: datetime) -> int:
     verified = load_verified_all(settings, channels, now)
     status = EXIT_OK
-    with contextlib.ExitStack() as stack:
-        # One pool for each publisher policy: the assets base URL is a setting of the
-        # process, and channels can have different ones.
-        pools: dict[str | None, RpcPool] = {}
-        for channel in channels.channels:
-            if channel.assets_base_url not in pools:
-                pools[channel.assets_base_url] = stack.enter_context(
-                    RpcPool(
-                        publish_command(settings, channel.assets_base_url),
-                        settings.workers,
-                    )
+    for channel in channels.channels:
+        selected, skipped = select_descriptors(channel, verified, now)
+        if selected is None:
+            status = 4
+            continue
+        carried = carry_over(settings, channel, selected, verified, now)
+        channel_dir = settings.out / channel.name
+        channel_dir.mkdir(parents=True, exist_ok=True)
+        with (channel_dir / ".lock").open("a+") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                write_release(
+                    settings,
+                    channel,
+                    selected,
+                    carried,
+                    skipped,
+                    verified,
+                    now,
                 )
-            pool = pools[channel.assets_base_url]
-            selected, skipped = select_descriptors(channel, verified, now)
-            if selected is None:
-                status = 4
-                continue
-            carried = carry_over(settings, channel, selected, verified, now)
-            channel_dir = settings.out / channel.name
-            channel_dir.mkdir(parents=True, exist_ok=True)
-            with (channel_dir / ".lock").open("a+") as lock_file:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-                try:
-                    write_release(
-                        settings,
-                        channel,
-                        selected,
-                        carried,
-                        skipped,
-                        verified,
-                        now,
-                        pool,
-                    )
-                except HostError as error:
-                    log_event(
-                        "channel_publish_failed",
-                        channel=channel.name,
-                        error=str(error),
-                    )
-                    status = 1
-                finally:
-                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            except HostError as error:
+                log_event(
+                    "channel_publish_failed",
+                    channel=channel.name,
+                    error=str(error),
+                )
+                status = 1
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     write_channels_index(settings, channels.channels, now)
     prune_cas(settings, channels.channels)
     return status

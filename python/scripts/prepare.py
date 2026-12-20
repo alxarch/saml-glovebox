@@ -10,8 +10,8 @@
 
 This script has no publisher key settings. It writes the download cache and the
 content-addressed feed bundles. It does not write releases or logos. The feed sources
-with their pinned certificates are settings of the feed processes: a request names a
-source by its URL and a body by its name inside the download cache, and has no trust
+with their pinned certificates are settings of the feed processes, and each feed body has
+its own process: no state of one feed is there for the next. A request names a source by its URL and a body by its name inside the download cache, and has no trust
 data.
 """
 
@@ -36,7 +36,7 @@ from saml_glovebox.publication import (
     ChannelConfig,
     HostError,
     PublishError,
-    RpcPool,
+    RpcClient,
     Source,
     VerifiedBody,
     atomic_write_bytes,
@@ -389,7 +389,7 @@ def verify_body(
     body_hash: str,
     body_path: Path,
     now: datetime,
-    pool: RpcPool,
+    command: list[str],
 ) -> tuple[bool, Path]:
     verify_key = verify_key_for(source)
     target = settings.cas / feed_bundle(body_hash, verify_key)
@@ -403,7 +403,8 @@ def verify_body(
         "input": body_path.resolve().relative_to(settings.downloads).as_posix(),
     }
     try:
-        result = pool.call("feed.verify", params)
+        with RpcClient(command) as client:
+            result = client.call("feed.verify", params)
     except PublishError as error:
         data = error.data if isinstance(error.data, dict) else {}
         log_event(
@@ -426,7 +427,7 @@ def verify_body(
 
 
 def verify_source(
-    settings: Settings, source: Source, now: datetime, pool: RpcPool
+    settings: Settings, source: Source, now: datetime, command: list[str]
 ) -> VerifiedBody | None:
     for index, candidate in enumerate(usable_bodies(settings.downloads, source, now)):
         verified, _ = verify_body(
@@ -435,7 +436,7 @@ def verify_source(
             candidate["sha256"],
             candidate["path"],
             now,
-            pool,
+            command,
         )
         if not verified:
             continue
@@ -491,26 +492,26 @@ def verify_all(
     results: dict[str, VerifiedBody] = {}
     with tempfile.TemporaryDirectory(prefix="prepare-") as directory:
         settings_file = write_feed_settings(settings, sources, Path(directory))
-        with RpcPool(feed_command(settings, settings_file), size) as pool:
+        command = feed_command(settings, settings_file)
 
-            def one(source: Source) -> tuple[str, VerifiedBody | None]:
-                # A process that stops, or that gives no reply in time, is the failure
-                # of this source only. The pool starts a new process for the next call.
-                try:
-                    return source.url, verify_source(settings, source, now, pool)
-                except HostError as error:
-                    log_event(
-                        "feed_verify_failed",
-                        level="error",
-                        url=source.url,
-                        error=str(error),
-                    )
-                    return source.url, None
+        def one(source: Source) -> tuple[str, VerifiedBody | None]:
+            # A process that stops, or that gives no reply in time, is the failure of
+            # this source only.
+            try:
+                return source.url, verify_source(settings, source, now, command)
+            except HostError as error:
+                log_event(
+                    "feed_verify_failed",
+                    level="error",
+                    url=source.url,
+                    error=str(error),
+                )
+                return source.url, None
 
-            with ThreadPoolExecutor(max_workers=size) as executor:
-                for url, body in executor.map(one, sources):
-                    if body is not None:
-                        results[url] = body
+        with ThreadPoolExecutor(max_workers=size) as executor:
+            for url, body in executor.map(one, sources):
+                if body is not None:
+                    results[url] = body
     return results
 
 
