@@ -138,6 +138,9 @@ rm -rf /var/lib/apt/lists/*
 python3 -m pip install --no-cache-dir --break-system-packages \
   "pydantic>=2.7,<3" "pytest>=8.4.1" "psycopg[binary]>=3.2,<4" "httpx>=0.28,<1"
 useradd --create-home --shell /bin/bash --uid 1000 vscode
+# make runs one job for each CPU. `devcontainer exec` and VS Code take the environment of a login
+# shell, so this also applies to their commands. `make -j4` gives another number.
+echo 'export MAKEFLAGS="-j$(nproc)"' >/etc/profile.d/make-jobs.sh
 install -d -o vscode -g vscode /project
 install -d -o vscode -g vscode -m 0700 /home/vscode/.ssh
 EOF

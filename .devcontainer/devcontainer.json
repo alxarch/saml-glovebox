@@ -7,6 +7,22 @@
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/project,type=bind",
   "workspaceFolder": "/project",
+  // make compiles through ccache. Its directory is on the host, so it outlives the container, and
+  // the containers of all the worktrees share it. It is not a named volume: Apple's
+  // container runtime gives a volume to root, and mounts its one disk in two containers at a
+  // time, which can damage it.
+  "initializeCommand": ["mkdir", "-p", "${localEnv:HOME}/.cache/saml-glovebox/ccache"],
+  "mounts": [
+    "source=${localEnv:HOME}/.cache/saml-glovebox/ccache,target=/var/cache/ccache,type=bind"
+  ],
+  "containerEnv": {
+    "COMPILER_LAUNCHER": "ccache",
+    "CCACHE_DIR": "/var/cache/ccache",
+    "CCACHE_MAXSIZE": "2G",
+    // The output of this command names the compiler: fil++ is a small script, and its date
+    // changes with each build of the image.
+    "CCACHE_COMPILERCHECK": "cat /opt/filc/version /usr/local/bin/fil++"
+  },
   "remoteUser": "vscode",
   "runArgs": [
     "--cap-add=SYS_PTRACE",
