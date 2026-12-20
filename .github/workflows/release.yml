@@ -5,14 +5,27 @@ name: release
 # the tag and creates the GitHub release. A failed check leaves no tag. The last job uploads the
 # same executables to PyPI, as the package saml-glovebox-bin.
 #
+# With the index `testpypi`, which is the default, the run is a rehearsal of that upload: it
+# builds and tests the executables and the wheels, and uploads the wheels to TestPyPI with a
+# development version. It has no tag, so the jobs that need one do not run.
+#
 # Each action has the SHA of its commit, and not a tag that its owner can move. Dependabot
 # opens a pull request for a new version (.github/dependabot.yml).
 on:
   # Run this workflow on main. With `version`, release that explicit MAJOR.MINOR.PATCH
   # version. Without `version`, release the executable version in VERSION. In both cases
-  # VERSION, the examples of openrpc.json and CHANGELOG.md must have the version.
+  # VERSION, the examples of openrpc.json and CHANGELOG.md must have the version. A rehearsal
+  # always has the version in VERSION, and needs no date in CHANGELOG.md.
   workflow_dispatch:
     inputs:
+      index:
+        description: "testpypi: a rehearsal of the PyPI package, with no release. pypi: the release"
+        required: true
+        type: choice
+        default: testpypi
+        options:
+          - testpypi
+          - pypi
       version:
         description: "Executable version to release as MAJOR.MINOR.PATCH; leave empty to use VERSION"
         required: false
@@ -34,7 +47,9 @@ concurrency:
 jobs:
   # The version to release: the input of the run, or the one in VERSION. The job stops if
   # the version is not newer than the last release, or if VERSION, the examples of
-  # openrpc.json and CHANGELOG.md do not have it.
+  # openrpc.json and CHANGELOG.md do not have it. The output `tag` is empty in a rehearsal.
+  # `package` is the version of the wheels: in a rehearsal it is X.Y.Z.devN, where N is the
+  # number of the run, because an index never takes a file again.
   tag:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -42,6 +57,7 @@ jobs:
     outputs:
       tag: ${{ steps.next.outputs.tag }}
       version: ${{ steps.next.outputs.version }}
+      package: ${{ steps.next.outputs.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,20 +66,30 @@ jobs:
         id: next
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          INDEX: ${{ inputs.index }}
         run: |
+          if [ "$INDEX" != pypi ]; then
+            version="$(python3 tools/set-version.py binary --current)"
+            echo "version=$version" >>"$GITHUB_OUTPUT"
+            echo "package=$version.dev$GITHUB_RUN_NUMBER" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           requested="$REQUESTED_VERSION"
           if [ -z "$requested" ]; then
             requested="$(python3 tools/set-version.py binary --current)"
           fi
           tag="$(tools/next-tag.sh "$requested")"
           python3 tools/set-version.py binary --check "${tag#v}"
-          echo "tag=$tag" >>"$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >>"$GITHUB_OUTPUT"
+          {
+            echo "tag=$tag"
+            echo "version=${tag#v}"
+            echo "package=${tag#v}"
+          } >>"$GITHUB_OUTPUT"
 
   # The default target runs the tests and copies the executable from the test stage.
   build:
     needs: tag
-    if: needs.tag.outputs.tag != ''
+    if: needs.tag.outputs.version != ''
     strategy:
       fail-fast: false
       matrix:
@@ -220,7 +246,7 @@ jobs:
   # name.
   wheel:
     needs: [tag, build]
-    if: needs.tag.outputs.tag != ''
+    if: needs.tag.outputs.version != ''
     strategy:
       fail-fast: false
       matrix:
@@ -233,6 +259,7 @@ jobs:
     timeout-minutes: 10
     env:
       VERSION: ${{ needs.tag.outputs.version }}
+      PACKAGE_VERSION: ${{ needs.tag.outputs.package }}
       ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -244,7 +271,7 @@ jobs:
           path: bin
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Build
-        run: python3 tools/make-executable-wheel.py "$VERSION" "$ARCH" "bin/saml_glovebox_${VERSION}_linux_${ARCH}" dist
+        run: python3 tools/make-executable-wheel.py "$PACKAGE_VERSION" "$ARCH" "bin/saml_glovebox_${VERSION}_linux_${ARCH}" dist
       - name: Test
         run: |
           uvx twine@7.0.0 check --strict dist/*.whl
@@ -350,4 +377,27 @@ jobs:
           path: dist
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
+          skip-existing: true
+
+  # The upload of a rehearsal. It is the job `publish` with the other index, and with no release
+  # before it.
+  rehearse:
+    needs: [tag, wheel]
+    if: inputs.index == 'testpypi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/saml-glovebox-bin/${{ needs.tag.outputs.package }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
           skip-existing: true

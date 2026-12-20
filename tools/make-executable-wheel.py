@@ -11,6 +11,9 @@ same wheel, because the times in it are constant.
 The tags of the wheel say that it runs with each glibc and each musl. That is correct only for a
 static executable, so the script refuses a file that needs a loader, or that is for another
 architecture.
+
+A wheel for a rehearsal has a development version, for example 0.2.0.dev3, and the executable and
+the bill of materials have the version 0.2.0.
 """
 
 import argparse
@@ -26,7 +29,9 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "python-bin"
 REPOSITORY = "https://github.com/alxarch/saml-glovebox"
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION = re.compile(
+    r"((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))(?:\.dev(?:0|[1-9][0-9]*))?"
+)
 
 # The name in the tags, and e_machine of the ELF header.
 ARCHITECTURES = {"amd64": ("x86_64", 62), "arm64": ("aarch64", 183)}
@@ -101,8 +106,9 @@ def make_wheel(
     ]
     name = f"saml_glovebox_bin-{version}"
     info = f"{name}.dist-info"
+    release = VERSION.fullmatch(version).group(1)
     sbom = subprocess.run(
-        [sys.executable, str(ROOT / "tools" / "make-sbom.py"), version, arch],
+        [sys.executable, str(ROOT / "tools" / "make-sbom.py"), release, arch],
         check=True,
         stdout=subprocess.PIPE,
     ).stdout
@@ -151,13 +157,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Writes the wheel of saml-glovebox-bin with an executable."
     )
-    parser.add_argument("version", help="the version of the executable")
+    parser.add_argument("version", help="the version of the package")
     parser.add_argument("arch", choices=sorted(ARCHITECTURES))
     parser.add_argument("executable", type=pathlib.Path)
     parser.add_argument("output", type=pathlib.Path, help="the directory of the wheel")
     arguments = parser.parse_args()
     if VERSION.fullmatch(arguments.version) is None:
-        sys.exit(f"the version must be MAJOR.MINOR.PATCH: {arguments.version}")
+        sys.exit(
+            f"the version must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.devN: {arguments.version}"
+        )
     executable = arguments.executable.read_bytes()
     check_executable(executable, arguments.arch)
     print(make_wheel(arguments.version, arguments.arch, executable, arguments.output))
