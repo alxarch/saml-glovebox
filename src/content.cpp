@@ -820,6 +820,7 @@ Verification Verification::from_message(const VerifiedMessage &message) {
         .removed = message.removed,
     };
     result.metadata.path = message.metadata.path;
+    result.metadata.sha256 = message.metadata.sha256;
     result.metadata.valid_until = message.metadata.valid_until;
     result.metadata.age_seconds = message.metadata.age_seconds;
     return result;

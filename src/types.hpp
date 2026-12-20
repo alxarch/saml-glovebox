@@ -390,6 +390,8 @@ struct RemovedElement {
 
 struct MetadataInfo {
     std::string path;
+    // The SHA-256 of the bytes of the file, 64 lowercase hexadecimal digits.
+    std::string sha256;
     // "" if the metadata has no validUntil.
     std::string valid_until;
     int64_t age_seconds = 0;
@@ -758,6 +760,8 @@ struct ProcessInfo {
     // "sp", "idp", "peers", "feed" or "publish".
     std::string mode;
     std::vector<LibraryInfo> libraries;
+    // The SHA-256 of the bytes of the settings file, or nothing without --settings.
+    std::optional<std::string> settings_sha256;
     // True if the system call filter of --sandbox is on the process.
     bool sandbox_system_calls = false;
     // True if the Landlock file restriction of --sandbox is on the process.

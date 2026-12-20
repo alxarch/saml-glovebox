@@ -127,7 +127,8 @@ static void write_log(const std::string &text) {
     }
 }
 
-void log_start(std::optional<std::string_view> metadata_trust, size_t metadata_trust_certificates) {
+void log_start(const std::optional<std::string> &settings_sha256,
+               std::optional<std::string_view> metadata_trust, size_t metadata_trust_certificates) {
     std::optional<std::string> trust;
     if (metadata_trust.has_value()) {
         trust = valid_utf8(std::string(metadata_trust.value()));
@@ -135,6 +136,7 @@ void log_start(std::optional<std::string_view> metadata_trust, size_t metadata_t
     write_log(json::start_log_line(head("info"),
                                    {
                                        .version = saml_glovebox_version(),
+                                       .settings_sha256 = settings_sha256,
                                        .metadata_trust = trust,
                                        .metadata_trust_certificates = metadata_trust_certificates,
                                    }));

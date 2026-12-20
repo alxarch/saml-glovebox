@@ -83,6 +83,7 @@
                 "encrypted_in_child": 8,
                 "certificates": 8
               },
+              "settings_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
               "sandbox": {
                 "system_calls": true,
                 "files": true
@@ -509,6 +510,7 @@
               "not_decrypted": 0,
               "metadata": {
                 "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
                 "valid_until": "2026-12-08T00:00:00Z",
                 "age_seconds": 420
               },
@@ -607,6 +609,7 @@
               "removed": [],
               "metadata": {
                 "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
                 "valid_until": "2026-12-08T00:00:00Z",
                 "age_seconds": 420
               },
@@ -656,6 +659,7 @@
               "removed": [],
               "metadata": {
                 "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
                 "valid_until": "2026-12-08T00:00:00Z",
                 "age_seconds": 420
               },
@@ -755,6 +759,7 @@
               "removed": [],
               "metadata": {
                 "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
                 "valid_until": "2026-12-08T00:00:00Z",
                 "age_seconds": 420
               },
@@ -891,6 +896,7 @@
               "removed": [],
               "metadata": {
                 "path": "/var/lib/saml-glovebox/metadata/5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a5b1c3f0d9a.xml",
+                "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
                 "valid_until": "2026-12-08T00:00:00Z",
                 "age_seconds": 420
               }
@@ -1488,6 +1494,7 @@
             "value": {
               "metadata": {
                 "path": "/var/lib/saml-glovebox/metadata/0f6a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2.xml",
+                "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
                 "age_seconds": 120
               },
               "role": "sp",
@@ -2860,6 +2867,11 @@
             "type": "string",
             "description": "The absolute path of the file."
           },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes of the file, 64 hexadecimal digits. A host that keeps the files that it wrote can find the exact metadata of a decision with it.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "valid_until": {
             "$ref": "#/components/schemas/Time"
           },
@@ -2871,6 +2883,7 @@
         },
         "required": [
           "path",
+          "sha256",
           "age_seconds"
         ]
       },
@@ -6446,6 +6459,11 @@
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsEntity"
           },
+          "settings_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes of the settings file, 64 hexadecimal digits. Absent if the process has no `--settings`. It does not cover the command line options, which override the file.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "sandbox": {
             "$ref": "#/components/schemas/ProcessSandbox"
           },
@@ -6629,6 +6647,11 @@
           },
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsEntity"
+          },
+          "settings_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes of the settings file, 64 hexadecimal digits. Absent if the process has no `--settings`. It does not cover the command line options, which override the file.",
+            "pattern": "^[0-9a-f]{64}$"
           },
           "sandbox": {
             "$ref": "#/components/schemas/ProcessSandbox"
@@ -6993,6 +7016,11 @@
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsPeers"
           },
+          "settings_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes of the settings file, 64 hexadecimal digits. Absent if the process has no `--settings`. It does not cover the command line options, which override the file.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "sandbox": {
             "$ref": "#/components/schemas/ProcessSandbox"
           },
@@ -7235,6 +7263,11 @@
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsFeed"
           },
+          "settings_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes of the settings file, 64 hexadecimal digits. Absent if the process has no `--settings`. It does not cover the command line options, which override the file.",
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "sandbox": {
             "$ref": "#/components/schemas/ProcessSandbox"
           },
@@ -7309,6 +7342,11 @@
           },
           "limits": {
             "$ref": "#/components/schemas/ProcessLimitsPublish"
+          },
+          "settings_sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the bytes of the settings file, 64 hexadecimal digits. Absent if the process has no `--settings`. It does not cover the command line options, which override the file.",
+            "pattern": "^[0-9a-f]{64}$"
           },
           "sandbox": {
             "$ref": "#/components/schemas/ProcessSandbox"

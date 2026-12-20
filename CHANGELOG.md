@@ -65,6 +65,10 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 
 ### Features
 
+- A decision can be traced to its metadata and its configuration: `metadata` of each result
+  has `sha256`, the SHA-256 of the metadata file that the process read. `process.describe`
+  and the `start` log line have `settings_sha256`, the SHA-256 of the settings file, if the
+  process has `--settings`.
 - The log has a `weak_setting` warning at start for each of `metadata.max_age_seconds`,
   `checks.clock_skew_seconds` and `checks.max_message_age_seconds` that is weaker than its
   default.

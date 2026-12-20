@@ -164,6 +164,7 @@ PeerDocument load_peer_document(const std::string &entity_id, Role peer,
             "the metadata file of the entity cannot be read to the end");
     }
 
+    metadata.sha256 = sha256_hex(file.bytes);
     metadata.age_seconds = policy.now - file.modified_seconds;
     if (metadata.age_seconds < 0) {
         metadata.age_seconds = 0;

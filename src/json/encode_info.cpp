@@ -240,6 +240,7 @@ std::string encode_process_info(const std::string &id, const ProcessInfo &info) 
     put_text(doc, result, "interface", info.interface);
     put_text(doc, result, "mode", info.mode);
     put_value(doc, result, "libraries", libraries_value(doc, info.libraries));
+    put_optional_text(doc, result, "settings_sha256", info.settings_sha256);
     put_value(doc, result, "limits", limits_value(doc, info));
     yyjson_mut_val *sandbox = yyjson_mut_obj(doc);
     put_bool(doc, sandbox, "system_calls", info.sandbox_system_calls);

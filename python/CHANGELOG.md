@@ -62,6 +62,9 @@ interface 1.
 
 ### Additions
 
+- `MetadataUse.sha256` is the SHA-256 of the metadata file of a result. `settings_sha256` of
+  the process information of each mode is the SHA-256 of the settings file, or `None`
+  without `--settings`.
 - `GloveboxRefusal` and `ErrorData` have `rule`: the stable ID of the rule that caused the
   error. `MetadataCause` and `ConditionCheck` are the known words of `cause` and `check`.
 - `version` of `verify_feed` and `sign_descriptor` has the default `1`.

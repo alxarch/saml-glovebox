@@ -19,6 +19,8 @@ struct LogHead {
 
 struct StartLog {
     std::string version;
+    // The SHA-256 of the settings file. Absent without --settings.
+    std::optional<std::string> settings_sha256;
     // Absent in a mode that reads no peer metadata.
     std::optional<std::string> metadata_trust;
     size_t metadata_trust_certificates = 0;

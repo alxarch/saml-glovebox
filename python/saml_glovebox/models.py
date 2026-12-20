@@ -322,6 +322,8 @@ class MetadataUse(Closed):
     """The metadata file that the process used."""
 
     path: str
+    # The SHA-256 of the bytes of the file that the process read.
+    sha256: str
     valid_until: Optional[str] = None
     age_seconds: int
 
@@ -771,6 +773,8 @@ class EntityProcessInfo(Closed):
     name: str
     version: str
     interface: str
+    # The SHA-256 of the settings file. None if the process has no `--settings`.
+    settings_sha256: Optional[str] = None
     libraries: dict[str, str]
     limits: Limits
     sandbox: ProcessSandbox
@@ -807,6 +811,8 @@ class PeersProcessInfo(Closed):
     name: str
     version: str
     interface: str
+    # The SHA-256 of the settings file. None if the process has no `--settings`.
+    settings_sha256: Optional[str] = None
     mode: Literal["peers"]
     libraries: dict[str, str]
     limits: PeersLimits
@@ -845,6 +851,8 @@ class FeedProcessInfo(Closed):
     name: str
     version: str
     interface: str
+    # The SHA-256 of the settings file. None if the process has no `--settings`.
+    settings_sha256: Optional[str] = None
     mode: Literal["feed"]
     libraries: dict[str, str]
     limits: FeedLimits
@@ -861,6 +869,8 @@ class PublishProcessInfo(Closed):
     name: str
     version: str
     interface: str
+    # The SHA-256 of the settings file. None if the process has no `--settings`.
+    settings_sha256: Optional[str] = None
     mode: Literal["publish"]
     libraries: dict[str, str]
     limits: PublishLimits

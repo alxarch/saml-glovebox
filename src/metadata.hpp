@@ -39,6 +39,8 @@ struct PeerMetadata {
     RoleDescriptor role;
     // The absolute path of the file.
     std::string path;
+    // The SHA-256 of the bytes of the file that the process read.
+    std::string sha256;
     // The validUntil attribute of the document, or "" if it has none.
     std::string valid_until;
     // The time from the last change of the file, in seconds.

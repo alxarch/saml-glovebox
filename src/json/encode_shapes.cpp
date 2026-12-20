@@ -135,6 +135,7 @@ yyjson_mut_val *status_value(yyjson_mut_doc *doc, const Status &status) {
 yyjson_mut_val *metadata_use_value(yyjson_mut_doc *doc, const MetadataInfo &metadata) {
     yyjson_mut_val *object = yyjson_mut_obj(doc);
     put_text(doc, object, "path", metadata.path);
+    put_text(doc, object, "sha256", metadata.sha256);
     if (!metadata.valid_until.empty()) {
         put_text(doc, object, "valid_until", metadata.valid_until);
     }

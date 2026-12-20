@@ -207,6 +207,7 @@ class StartTest(unittest.TestCase):
         )
         self.assertEqual(result["name"], "saml-glovebox")
         self.assertEqual(result["interface"], "1")
+        self.assertNotIn("settings_sha256", result)
         self.assertNotIn("request_ms", result["limits"])
         self.assertEqual(result["limits"]["request_bytes"], 4 * 1024 * 1024)
         self.assertEqual(result["limits"]["elements"], 10000)
@@ -1657,6 +1658,9 @@ class SettingsTest(unittest.TestCase):
         # The file names no path: the options give each file and folder.
         with Process("--settings", path) as process:
             result = process.request("process.describe")["result"]
+        with open(path, "rb") as file:
+            digest = hashlib.sha256(file.read()).hexdigest()
+        self.assertEqual(result["settings_sha256"], digest)
         self.assertEqual(result["limits"]["elements"], 300)
         self.assertEqual(result["metadata_max_age_seconds"], 60)
         self.assertEqual(result["metadata_dir"], os.path.realpath(metadata_dir()))

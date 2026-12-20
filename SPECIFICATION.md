@@ -219,7 +219,7 @@ In `peers` mode, `metadata.describe` requires the explicit `role` argument becau
 mode has no local entity role. `process.describe` has one shape for each mode, tagged by
 `mode`, with only the context of the mode and no member that the mode does not use:
 
-| Mode | Members besides `name`, `version`, `interface`, `libraries`, `limits` and `methods` |
+| Mode | Members besides `name`, `version`, `interface`, `libraries`, `settings_sha256`, `limits`, `sandbox` and `methods` |
 | --- | --- |
 | `sp` | `entity`, the peer metadata (`metadata_dir`, `metadata_max_age_seconds`, `metadata_trust`, `metadata_trust_certificates`, and `metadata_signature_algorithms` and `metadata_digest_algorithms` when set), `policy` with `verification`, `decryption` and the `checks` of `response.verify` and of the other incoming messages, `replay`, `profile`, `restrictions` |
 | `idp` | `entity`, the peer metadata, `policy` with `response`, `decryption` and the `checks` of the incoming requests (`enforce_destination_when_signed`, `clock_skew_seconds`, `max_message_age_seconds`), `replay`, `profile`, `restrictions` |
@@ -230,7 +230,10 @@ mode has no local entity role. `process.describe` has one shape for each mode, t
 `limits` has `request_bytes`, `response_bytes`, the limits of the documents
 that the methods of the mode read (`message_bytes` and `metadata_bytes` for `sp` and `idp`,
 `metadata_bytes` for `peers` and `publish`, `feed_bytes` for `feed`), and the limits
-settings of the column of the mode. `methods` comes from the mode table. The OpenRPC
+settings of the column of the mode. `settings_sha256` is the SHA-256 of the bytes of the
+settings file, and is absent without `--settings`. It does not cover the options, which
+override the file: the other members give the effective values. `methods` comes from the mode
+table. The OpenRPC
 result schema has one shape for each mode, and the Python `ProcessInfo` is the same tagged
 union.
 
@@ -1669,7 +1672,8 @@ sections 9.2 to 9.5 and gives the same errors. A file that does not have the rol
   `algorithm_support`. It does not have `keys`. It has `conforms_to`, the canonical peer
   metadata conformance list of the selected role, computed by `check_peer_metadata` rules
   (13.5.2). It also has `metadata`, the facts of the file (`MetadataUse`), which the
-  descriptor does not have.
+  descriptor does not have: its path, its `validUntil`, its age, and `sha256`, the SHA-256 of
+  the bytes that the process read. Each verified message has the same `metadata`.
 - An endpoint list has the endpoints with the bindings of the descriptor, in document
   order. An endpoint with another binding is not in it, and an assertion consumer service
   is in it only with the binding HTTP-POST and an `index`. `default_index` of an indexed
@@ -2030,7 +2034,7 @@ line is strict UTF-8 JSON.
 
 | Event | Level | When | Fields |
 | --- | --- | --- | --- |
-| `start` | `info` | The process reads requests | `version`. In the modes `sp`, `idp` and `peers` also `metadata_trust` and `metadata_trust_certificates` |
+| `start` | `info` | The process reads requests | `version`, and `settings_sha256` with `--settings`: the SHA-256 of the settings file. In the modes `sp`, `idp` and `peers` also `metadata_trust` and `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error | One response is written | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | The group or other users have a permission for a private key file (section 10.1). It is before `start` | `path`, `message` |
 | `certificate_without_key` | `info` | A signing certificate of the descriptor has no key (section 13.2). It is before `start`, one line for each certificate | `certificate`: its SHA-256, `message` |

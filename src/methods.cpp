@@ -122,6 +122,7 @@ ProcessInfo process_info() {
         info.fixed_limits.emplace_back("feed_bytes", MAX_FEED_BYTES);
         break;
     }
+    info.settings_sha256 = state.settings.file_sha256;
     const Limits &limits = state.settings.limits;
     const std::vector<std::pair<std::string, int64_t>> all_limits = {
         {"elements", limits.elements},

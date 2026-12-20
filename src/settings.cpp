@@ -696,9 +696,9 @@ static void check_file_mode(const json::SettingsFile &file, Mode mode,
 
 // Reads the settings file of `mode` into `given` and its objects into `objects`. Each value
 // of the file has the checks of the value of an option. The file names no path: a setting
-// that is only an option refuses the start.
-static void read_settings_file(const std::filesystem::path &path, Mode mode, GivenValues &given,
-                               FileObjects &objects) {
+// that is only an option refuses the start. Returns the SHA-256 of the bytes of the file.
+static std::string read_settings_file(const std::filesystem::path &path, Mode mode,
+                                      GivenValues &given, FileObjects &objects) {
     std::string bytes = read_file(path, MAX_SETTINGS_BYTES, "the settings file");
     json::SettingsFile file = json::read_settings_file(bytes, path.string());
     check_file_mode(file, mode, path);
@@ -720,6 +720,7 @@ static void read_settings_file(const std::filesystem::path &path, Mode mode, Giv
     objects.profile = file.profile;
     objects.restrictions = file.restrictions;
     objects.feed_sources = file.feed_sources;
+    return sha256_hex(bytes);
 }
 
 // Refuses a profile that this version does not enforce. A profile is never a silent no-op.
@@ -1137,13 +1138,15 @@ Settings read_settings(Mode mode, const std::vector<std::string> &options) {
 Settings read_settings(Mode mode, const StartOptions &options) {
     GivenSettings given;
     given.options = options.values;
+    std::optional<std::string> file_sha256;
     if (!options.settings_file.empty()) {
-        read_settings_file(options.settings_file, mode, given.file, given.objects);
+        file_sha256 = read_settings_file(options.settings_file, mode, given.file, given.objects);
     }
     std::vector<std::string> paths = given_paths(given);
     check_mode_settings(mode, paths);
 
     Settings settings = {
+        .file_sha256 = file_sha256,
         .descriptor = value_in(given, "descriptor"),
         .active_keys = value_in(given, "active_keys"),
         .retired_keys = value_in(given, "retired_keys"),
