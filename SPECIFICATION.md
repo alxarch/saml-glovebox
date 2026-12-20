@@ -3075,7 +3075,7 @@ The workflows are in `.github/workflows/`.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `pull-request`, `checks` | Each pull request | `docs/check-schema.py`, `tools/check-dependencies.py`, `tools/check-notices.py` and `tools/check-assurance.py` |
-| `pull-request`, `python` | Each pull request | The format of the Python SDK, and its tests that do not start the executable |
+| `pull-request`, `python` | Each pull request | The format of the Python SDK, its tests that do not start the executable, and its package (`tools/check-sdk-package.py`, `tools/test-sdk-wheel.sh`) |
 | `lint`, `lint` | Each pull request, and each push to `main` | `make lint`: section 15.4. It checks only the files that have no record of a pass in the cache of GitHub |
 | `test`, `test` | By hand | The default target of the Dockerfile, which runs the `test` stage, on amd64 and on arm64 |
 | `test`, `gcverify` | By hand | The `test-gcverify` stage, on amd64 and on arm64: the C++ unit tests and each group but `limits` with the GC-verifying runtime of Fil-C, and the same again with a collector that runs much more often |
@@ -3088,6 +3088,7 @@ The workflows are in `.github/workflows/`.
 | `fuzz`, `fuzz` | Each week, or by hand | The `test` stage with 100000 request mutations, 20000 message mutations and feeds of 10000 entities |
 | `fuzz`, `gcverify` | Each week, or by hand | The `test-gcverify` stage with the same numbers, on amd64 and on arm64 |
 | `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none), and for each new digest of a base image of the `Dockerfile`. For a library it changes `mk/filc.mk` or the file of `mk/deps/`, and updates `THIRD_PARTY_NOTICES` and `licenses/` |
+| `release-python` | By hand | The package of the Python SDK (`tools/check-sdk-package.py`), its tests with the built wheel and a released executable, the upload to PyPI with trusted publishing, and the tag `python-vX.Y.Z`. With the index `testpypi`, a rehearsal with a development version and no tag |
 | `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release |
 | `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices`, `assurance` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
 | `release`, `lint` | After the job `tag` | The `lint` stage, on all the files and with no cache: section 15.4 |

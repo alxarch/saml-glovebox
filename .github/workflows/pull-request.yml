@@ -57,3 +57,9 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: python
         run: uv run --locked pytest -q -rs
+      - name: Package
+        if: ${{ !cancelled() }}
+        run: |
+          (cd python && uv build --out-dir ../dist/python)
+          tools/check-sdk-package.py dist/python
+          tools/test-sdk-wheel.sh dist/python

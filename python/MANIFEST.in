@@ -1,0 +1,3 @@
+# The tests need files of the repository that are not in the source distribution.
+prune tests
+include CHANGELOG.md

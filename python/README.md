@@ -1,10 +1,49 @@
 # saml-glovebox Python SDK
 
-The client of the JSON-RPC interface of [saml-glovebox](../README.md). It needs the saml-glovebox
-executable and pydantic, and Linux or macOS (`flock`).
+The client of the JSON-RPC interface of [saml-glovebox](https://github.com/alxarch/saml-glovebox). The package has type information
+for mypy and pyright.
+
+## Install
+
+The SDK needs Python 3.13 or later, on Linux or macOS. It does not have the executable.
+
+```sh
+pip install saml-glovebox
+```
 
 The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psycopg 3 and
 `saml_glovebox.postgres.PostgresReplayGuard`, which reserves replay entries in PostgreSQL.
+
+The executable is for Linux on x86_64 (`amd64`) and arm64, so the calls of the SDK need Linux,
+for example a container. Download it from the
+[GitHub releases](https://github.com/alxarch/saml-glovebox/releases) and verify its
+attestation with the GitHub CLI before you use it:
+
+```sh
+gh release download --repo alxarch/saml-glovebox --pattern 'saml_glovebox_*_linux_amd64'
+gh attestation verify saml_glovebox_*_linux_amd64 --repo alxarch/saml-glovebox
+sudo install -m 0755 saml_glovebox_*_linux_amd64 /usr/local/bin/saml-glovebox
+saml-glovebox version
+```
+
+The SDK starts the command that you give it, so the executable can also be at an absolute path
+that is not in `PATH`. The SDK version and the executable version do not need to match: see
+[Versioning and compatibility](#versioning-and-compatibility).
+
+[Getting started](https://github.com/alxarch/saml-glovebox/blob/main/docs/getting-started.md)
+makes the descriptor, the keys and the metadata directory. Then examine them from Python with
+the options that the host gives to `jsonrpc`, before the first call:
+
+```python
+from saml_glovebox import CommandLine
+
+line = CommandLine(["/usr/local/bin/saml-glovebox"])
+line.self_test("sp", ["--descriptor", "sp.json", "--active-keys", "keys/active",
+                      "--metadata-dir", "/run/saml-glovebox/metadata",
+                      "--metadata-trust", "source"])
+```
+
+## Modules
 
 | Module | Content |
 | --- | --- |
@@ -15,7 +54,6 @@ The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psy
 | `saml_glovebox.postgres` | `PostgresReplayGuard`: the `ReplayGuard` of the optional `postgres` extra, with `saml_glovebox.lock_replay_v1` in the transaction of the caller or in its own |
 | `saml_glovebox.transport` | `ProcessTransport`: starts one saml-glovebox process for each call, with a time limit and a limit for the processes that run at the same time |
 | `saml_glovebox.publication` | The artifact contract, content-addressed paths, atomic JSON/JSONL writes, channel config and publication process pool |
-| `scripts/prepare.py`, `scripts/publish.py`, `scripts/images.py` | Three separate `uv` host scripts with separate capabilities |
 
 ## Versioning and compatibility
 
@@ -30,7 +68,7 @@ client for all calls: each new one makes this check again.
 
 The SDK refuses a result with a member that it does not know, because that member can be a
 condition that the caller must obey. A new member thus needs a new interface number.
-See [CHANGELOG.md](CHANGELOG.md) for the SDK release notes.
+See [CHANGELOG.md](https://github.com/alxarch/saml-glovebox/blob/main/python/CHANGELOG.md) for the SDK release notes.
 
 ## Methods
 
@@ -120,7 +158,7 @@ except MetadataUnusable as error:
 ```
 
 The SDK does not get metadata. The caller does this work
-([docs/assumptions-of-use.md](../docs/assumptions-of-use.md)). Replay protection is opt-in:
+([docs/assumptions-of-use.md](https://github.com/alxarch/saml-glovebox/blob/main/docs/assumptions-of-use.md)). Replay protection is opt-in:
 `ReplayProtectedClient` takes an `SpClient` and a `ReplayGuard`. A guard has a
 `lock(contract, entries, deadline)` method: it reserves every entry in one transaction, if
 possible the one that accepts the login, raises `ReplayRefused` if an entry was already reserved, and raises
@@ -227,6 +265,11 @@ of these:
   `PGPORT` (default `5432`), `PGUSER`, `PGPASSWORD` and `PGDATABASE`. libpq also reads
   `PGSSLMODE` and `PGSSLROOTCERT`.
 
+Make the schema with the migrations of the executable: `CommandLine.get_sql_migrations()`
+gives each one with its `version` and its `sql`, and `saml-glovebox sql migrations` writes them.
+The [operator guide](https://github.com/alxarch/saml-glovebox/blob/main/docs/operator-guide.md)
+says how to install them.
+
 Examine the database when the host starts, so that a missing migration or privilege is not
 found at the first login. Delete the expired entries at regular times, for example each hour:
 
@@ -283,8 +326,10 @@ also a `GloveboxError`, so `except GloveboxError` gets each error of a client.
 
 ## Host publish scripts
 
-`python/scripts/` has three separate `uv` scripts with three capability profiles. They
-share the artifact contract in `saml_glovebox.publication`.
+The directory [python/scripts/](https://github.com/alxarch/saml-glovebox/tree/main/python/scripts) of the
+repository has three separate `uv` scripts with three capability profiles. They share the
+artifact contract in `saml_glovebox.publication`. They are not in the package: run them from a
+clone of the repository.
 
 | Script | Network | Publisher key | Writes |
 | --- | --- | --- | --- |
@@ -356,6 +401,8 @@ unchanged. It writes input and state for the packaging process, not the publishe
 
 ## Tests
 
+The tests are in the repository, and not in the package. From `python/` of a clone:
+
 ```sh
 uv run pytest
 SAML_GLOVEBOX=/usr/bin/saml-glovebox uv run pytest
@@ -380,4 +427,5 @@ tests against PostgreSQL 16, 17 and 18 and the SQL replay tests.
 
 Copyright 2026 Alexandros Sigalas.
 
-The package is licensed under the [Apache License, Version 2.0](LICENSE) and [NOTICE](NOTICE).
+The package is licensed under the [Apache License, Version 2.0](https://github.com/alxarch/saml-glovebox/blob/main/python/LICENSE) and
+[NOTICE](https://github.com/alxarch/saml-glovebox/blob/main/python/NOTICE).

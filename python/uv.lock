@@ -441,9 +441,6 @@ dependencies = [
 postgres = [
     { name = "psycopg", extra = ["binary"] },
 ]
-publish = [
-    { name = "httpx" },
-]
 
 [package.dev-dependencies]
 dev = [
@@ -455,11 +452,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "httpx", marker = "extra == 'publish'", specifier = ">=0.28,<1" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.7,<3" },
 ]
-provides-extras = ["postgres", "publish"]
+provides-extras = ["postgres"]
 
 [package.metadata.requires-dev]
 dev = [
