@@ -207,19 +207,6 @@ ifeq ($(CHECK_SYMBOLS),)
 endif
 	OBJDUMP="$(OBJDUMP)" sh tools/check-symbols.sh $< "$(CXX)"
 
-# The dependency boundaries of src/: the XML layer, the process state, the JSON edge and
-# the low profile policy. It needs Python 3 and reads no compiled code.
-check-dependencies:
-	$(PYTHON) tools/check-dependencies.py
-
-# The third-party notices have the library versions of mk/filc.mk and mk/deps/.
-check-notices:
-	$(PYTHON) tools/check-notices.py
-
-# The tests and the symbols that docs/assurance/ names are in the sources.
-check-assurance:
-	$(PYTHON) tools/check-assurance.py
-
 binary-version sdk-version:
 	@if [ -n "$(RELEASE_VERSION)" ]; then \
 	  $(PYTHON) tools/set-version.py $(@:-version=) "$(RELEASE_VERSION)"; \
@@ -239,4 +226,4 @@ clean:
 FORCE:
 
 .PHONY: all build install dist test unit-tests test-integration test-sdk check-symbols \
-  check-dependencies check-notices check-assurance binary-version sdk-version clean FORCE
+  binary-version sdk-version clean FORCE

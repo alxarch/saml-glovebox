@@ -500,7 +500,7 @@ def update_licenses(
 ) -> list:
     """Writes licenses/ and THIRD_PARTY_NOTICES for the new version. Returns the lines of text
     for the summary. An error here changes neither of them and does not stop the update: a
-    security fix must not wait for a license file that moved, and `make check-notices` stops
+    security fix must not wait for a license file that moved, and `make check` stops
     the release until a person has corrected the files."""
     try:
         texts = {

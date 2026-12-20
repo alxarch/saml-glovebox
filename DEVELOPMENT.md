@@ -262,26 +262,20 @@ Fil-C compiler (`fil++ --analyze`), `clang-tidy` 22 with the checks of `.clang-t
 `cppcheck`. They read `src/` with the headers of the libraries and compile nothing that
 runs. A finding stops the build. Run them locally in the dev container.
 
-In `make lint` the analyzer does not go into the code of the templates, which takes about
-half of the time. The `analyze` stage (`docker build --target analyze .`, `make analyze`)
-runs the analyzer on all the files without this limit and with no records.
+The analyzer does not go into the code of the templates, which takes about half of the time.
 
 A file that passed the analyzer and `clang-tidy` is not checked again while nothing that
 they read has changed: the source, each header and `#embed` file that it includes, the
 options and the versions of the tools (`tools/lint-file.sh`). `--build-arg LINT_CACHE=`
-checks all the files. `--build-arg LINT_PART=1 --build-arg LINT_PARTS=4` checks a quarter of
-the files. These records and the compiler cache (ccache) are caches of BuildKit, on the
-persistent local buildx builder. BuildKit deletes such caches first when the disk has
+checks all the files. These records and the compiler cache (ccache) are caches of BuildKit,
+on the persistent local buildx builder. BuildKit deletes such caches first when the disk has
 little free space, and a build then compiles and checks all the files again.
 
-In the dev container, `make check` (the target `check`, the same as `lint-fast`) runs the
-analyzer and a lighter `clang-tidy` profile
-(`.clang-tidy-fast`) only for changed files. The lighter profile keeps the `bugprone` and
-`performance` families and drops the broad `cert` and `misc` families and the dataflow-heavy
-checks. The analyzer and `clang-tidy` check
-only the files that changed after their last pass, or that read a header that changed. A
-change of one `.cpp` file takes seconds, not minutes. `lint-full` is the other name for the
-full `lint` check. `make format` writes the layout of `.clang-format`.
+In the dev container, `make lint` runs the same checks, with its records in `build/lint`. A
+run after a change of one `.cpp` file takes seconds, not minutes. `make lint LINT_CACHE=`
+checks all the files. `make check` runs `make lint` and the scripts
+`tools/check-dependencies.py`, `tools/check-notices.py` and `tools/check-assurance.py`: run it
+before a push. `make format` writes the layout of `.clang-format`.
 
 Coverage is not measured: the Fil-C distribution has no profile runtime library, so an
 instrumented executable does not link (SPECIFICATION.md, section 15.5).
@@ -447,7 +441,7 @@ steps, and a release of `saml-glovebox` is a third step that a person starts:
 2. A person reads the release notes and checks the pull request locally, and merges. The
    pull request names each license whose text changed: the person reads the change and
    corrects the `License:` line of `THIRD_PARTY_NOTICES` if it is different. It also says if
-   the script could not write the license files. `make check-notices` checks the versions
+   the script could not write the license files. `make check` checks the versions
    and the file names, not the license texts. The workflow `release` makes no release if this
    check fails.
 3. For a release with the update, set the next version (`make binary-version

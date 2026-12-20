@@ -3041,7 +3041,7 @@ without the tests. The CI job `test` and the release build the default target, a
 
 `docs/assurance/traceability.md` maps each rule and limit to the tests that exercise it. This is the
 answer to "which rule has no test?"; a normal-build coverage report is not, because it
-does not speak for the Fil-C artifact. `tools/check-assurance.py` (`make check-assurance`)
+does not speak for the Fil-C artifact. `tools/check-assurance.py` (`make check`)
 checks that each test and each symbol that `docs/assurance/` names is in the sources.
 
 `test/test_mutation.py` is the black-box mutation test of the actual executable. The
@@ -3089,9 +3089,7 @@ The workflows are in `.github/workflows/`.
 No workflow builds the executable for a pull request, and none runs for a push to `main`. A
 person runs `make test` and `make check`, or the workflow `test`, before a merge. The pull
 requests of the workflow `update` get no checks: GitHub starts no workflow for a pull request
-that a workflow opens with its own token. No workflow runs the `analyze` stage, which is the static analyzer with the
-analysis of the code of the templates: run `docker build --target analyze .` by hand. The job
-`lint` runs the analyzer without it.
+that a workflow opens with its own token.
 
 ### 15.6 Checks that need a second build
 
