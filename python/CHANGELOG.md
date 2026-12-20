@@ -8,6 +8,8 @@ interface 1.
 
 ### Breaking changes
 
+- The extra `publish` is removed. Nothing in the package used it: the host scripts declare
+  `httpx` themselves.
 - `scripts/prepare.py` exits with status 1, and not 0, if a source was not downloaded or
   not verified. The other sources are still prepared.
 - `publication.public_host` returns the checked addresses. `publication.pinned_request`
@@ -62,6 +64,8 @@ interface 1.
 
 ### Additions
 
+- The package is on PyPI as `saml-glovebox`. It has type information (`py.typed`). The host
+  scripts and the tests are only in the repository.
 - `MetadataUse.sha256` is the SHA-256 of the metadata file of a result. `settings_sha256` of
   the process information of each mode is the SHA-256 of the settings file, or `None`
   without `--settings`.

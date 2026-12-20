@@ -239,9 +239,9 @@ namespace for each directory with its prefix at each use.
 
 ## Python SDK
 
-[python/](python/README.md) has the Python package `saml_glovebox`: a typed client for each
-role mode of the JSON-RPC interface, the publication artifact module, and three host scripts.
-The clients need only pydantic; the publication scripts also use `httpx`. The optional
+[python/](python/README.md) has the Python package `saml-glovebox` (`pip install saml-glovebox`):
+a typed client for each role mode of the JSON-RPC interface and the publication artifact module.
+The package does not have the executable. The directory also has three host scripts. The clients need only pydantic; the publication scripts also use `httpx`. The optional
 `postgres` extra adds the replay guard. `saml-glovebox sql migrations` writes the SQL for the
 replay function.
 

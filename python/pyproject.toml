@@ -1,12 +1,27 @@
 [project]
 name = "saml-glovebox"
 version = "0.2.0"
-description = "Python client for saml-glovebox, the executable that contains all SAML, XML and cryptography risk"
+description = "Typed Python client for the saml-glovebox executable: SAML 2.0 for service providers and identity providers"
 readme = "README.md"
 authors = [{ name = "Alexandros Sigalas" }]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
+keywords = ["saml", "saml2", "sso", "single-sign-on", "authentication"]
+# The transport uses `fcntl`, so there is no Windows. The executable is only for Linux.
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: System :: Systems Administration :: Authentication/Directory",
+    "Typing :: Typed",
+]
 dependencies = [
     "pydantic>=2.7,<3",
 ]
@@ -15,9 +30,12 @@ dependencies = [
 postgres = [
     "psycopg[binary]>=3.2,<4",
 ]
-publish = [
-    "httpx>=0.28,<1",
-]
+
+[project.urls]
+Repository = "https://github.com/alxarch/saml-glovebox"
+Documentation = "https://github.com/alxarch/saml-glovebox/blob/main/python/README.md"
+Changelog = "https://github.com/alxarch/saml-glovebox/blob/main/python/CHANGELOG.md"
+Issues = "https://github.com/alxarch/saml-glovebox/issues"
 
 [dependency-groups]
 dev = [
@@ -35,6 +53,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["saml_glovebox*"]
+
+[tool.setuptools.package-data]
+saml_glovebox = ["py.typed"]
 
 [tool.isort]
 profile = "black"

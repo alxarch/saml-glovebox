@@ -335,7 +335,7 @@ with the repository, and it stays.
 
 | Workflow, job | When | What |
 | --- | --- | --- |
-| `pull-request` | Each pull request | The four check scripts of the workflow `test`, the format of the Python SDK, and its tests that do not start the executable |
+| `pull-request` | Each pull request | The four check scripts of the workflow `test`, the format and the package of the Python SDK, and its tests that do not start the executable |
 | `lint` | Each pull request, and each push to `main` | `make lint` on the files that changed |
 | `test`, `test` | By hand | The default target, on amd64 and on arm64 |
 | `test`, `gcverify` | By hand | The C++ unit tests and each group but `limits` with the GC-verifying runtime of Fil-C, two times, on amd64 and on arm64 |
@@ -347,6 +347,7 @@ with the repository, and it stays.
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage, and the `test-gcverify` stage on amd64 and on arm64, with many more changed requests and messages and with larger feeds |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
+| `release-python` | By hand | The package of the Python SDK, its tests with the built wheel, and the upload to PyPI or TestPyPI |
 | `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
 
 Each job runs on a machine of GitHub (`ubuntu-24.04`, or `ubuntu-24.04-arm` for arm64) that
@@ -415,7 +416,42 @@ executable release.
    `python/uv.lock`. It does not change `VERSION`, `openrpc.json` or create a tag or a release.
 2. Add the matching section to `python/CHANGELOG.md`, with the date of the release in its
    heading: `## 0.2.0 (2026-01-31)`.
-3. Test and package the SDK from `python/`: `uv run --locked pytest` and `uv build`.
+3. Test the SDK with `uv run --locked pytest` from `python/`. Then build the package, examine
+   it, and run the tests with the built wheel:
+
+   ```sh
+   (cd python && uv build --clear --out-dir ../dist/python)
+   tools/check-sdk-package.py dist/python
+   tools/test-sdk-wheel.sh dist/python
+   ```
+
+4. Merge the release preparation to `main`.
+5. Run the workflow `release-python` on `main` with the index `testpypi`. This rehearsal uploads
+   the version `0.2.0.devN`, where `N` is the number of the run. It needs no date in the
+   changelog, and no executable: without one, the tests that start it do not run.
+6. Run it with the index `pypi` and the tag of an executable release, for example `v0.2.0`. The
+   executable must be released first: the tests use it, and the README tells users to download it.
+
+The workflow runs the tests with the wheel that it uploads. After the upload to PyPI it makes
+the tag `python-v0.2.0`, and no GitHub release: that would take the place of the executable as
+the latest release. PyPI never takes a version again, also after its deletion: a wrong package
+needs a new version, and the wrong one is yanked.
+
+The upload uses trusted publishing, so there is no token to keep. Set it up one time, on
+[PyPI](https://pypi.org/manage/account/publishing/) and on
+[TestPyPI](https://test.pypi.org/manage/account/publishing/), which have separate accounts. Add a
+pending publisher with these values. It does not reserve the name: the first upload does.
+
+| Field | PyPI | TestPyPI |
+| --- | --- | --- |
+| PyPI project name | `saml-glovebox` | `saml-glovebox` |
+| Owner | `alxarch` | `alxarch` |
+| Repository name | `saml-glovebox` | `saml-glovebox` |
+| Workflow name | `release-python.yml` | `release-python.yml` |
+| Environment name | `pypi` | `testpypi` |
+
+In the repository (Settings, Environments), make the environments `pypi` and `testpypi`. Permit
+only the branch `main` for each one, and add a required reviewer to `pypi`.
 
 The shared compatibility boundary is the JSON-RPC `interface` reported by `process.describe`.
 The SDK declares its supported interfaces in `SUPPORTED_INTERFACES`, and a client raises
