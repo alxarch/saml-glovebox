@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Sets the version of a library in the Dockerfile to the newest release of the library,
-or the digest of a base image to the digest that its tag has now.
+"""Sets the version of a library in its file of mk/ to the newest release of the library,
+or the digest of a base image in the Dockerfile to the digest that its tag has now.
 
     python3 tools/update-library.py openssl
     python3 tools/update-library.py libxml2
@@ -22,7 +22,8 @@ script:
    signature must be from the key whose fingerprint is in LIBRARIES. libxml2 has no
    signature, only the SHA-256 that GNOME publishes beside the archive. yyjson and Fil-C
    publish nothing to check: the SHA-256 only fixes the archive that the script got;
-3. writes the version and the SHA-256 to the Dockerfile;
+3. writes the version and the SHA-256 to the file of the library: mk/filc.mk for Fil-C,
+   and mk/deps/NAME.mk for the others;
 4. deletes each patches/NAME-*.patch that the new release already has;
 5. writes the license files of licenses/ again from the new release, and the version to
    THIRD_PARTY_NOTICES. The summary names each license whose text changed: a person reads it.
@@ -52,6 +53,7 @@ from typing import Optional
 
 PROJECT = Path(__file__).resolve().parent.parent
 DOCKERFILE = PROJECT / "Dockerfile"
+MK = PROJECT / "mk"
 PATCHES = PROJECT / "patches"
 NOTICES = PROJECT / "THIRD_PARTY_NOTICES"
 LICENSES = PROJECT / "licenses"
@@ -72,9 +74,9 @@ class Library:
     """Each URL has the places {version} and {series}."""
 
     title: str
-    # The build argument of the version is ARGUMENT_VERSION.
+    # The make variable of the version is ARGUMENT_VERSION (pins_file).
     argument: str
-    # The build argument of each SHA-256, and the URL of its archive.
+    # The make variable of each SHA-256, and the URL of its archive.
     archives: dict
     notes: str
     # Each file of licenses/, and the files of the sources that it has the text of. For a C
@@ -371,7 +373,7 @@ def check_signature(signer: Signer, archive: Path, signature: Path) -> None:
 
 
 def download(library: Library, version: str, directory: Path) -> dict:
-    """The archives in the directory by build argument, after the check of their origin."""
+    """The archives in the directory by make variable, after the check of their origin."""
     archives = {}
     for argument, url in library.archives.items():
         url = fill(library, url, version)
@@ -393,12 +395,23 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def set_argument(dockerfile: str, name: str, value: str) -> str:
-    text, count = re.subn(
-        rf"^ARG {name}=.*$", f"ARG {name}={value}", dockerfile, flags=re.MULTILINE
-    )
+def pins_file(name: str) -> Path:
+    """The file of mk/ with the version and the SHA-256 of the library NAME."""
+    return MK / "filc.mk" if name == "filc" else MK / "deps" / f"{name}.mk"
+
+
+def get_pin(text: str, name: str, path: Path) -> str:
+    """The value of the one line `NAME := VALUE` of a file of mk/."""
+    values = re.findall(rf"^{name} := (\S+)$", text, re.MULTILINE)
+    if len(values) != 1:
+        sys.exit(f"{path.relative_to(PROJECT)} has {len(values)} lines `{name} :=`, and not 1")
+    return values[0]
+
+
+def set_pin(text: str, name: str, value: str, path: Path) -> str:
+    text, count = re.subn(rf"^{name} := .*$", f"{name} := {value}", text, flags=re.MULTILINE)
     if count != 1:
-        sys.exit(f"the Dockerfile has {count} lines `ARG {name}=`, and not 1")
+        sys.exit(f"{path.relative_to(PROJECT)} has {count} lines `{name} :=`, and not 1")
     return text
 
 
@@ -526,7 +539,7 @@ def summary(library: Library, current: str, version: str, changes: list) -> str:
         origin = "The archive has the SHA-256 that the project publishes. No signature."
     else:
         origin = (
-            f"**{library.title} publishes no signature and no SHA-256.** The Dockerfile "
+            f"**{library.title} publishes no signature and no SHA-256.** The file of mk/ "
             "has the SHA-256 of the archive that the script got: examine the release."
         )
     lines = [
@@ -556,7 +569,7 @@ def summary(library: Library, current: str, version: str, changes: list) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Updates a library or a base image in the Dockerfile."
+        description="Updates a library in mk/ or a base image in the Dockerfile."
     )
     parser.add_argument("name", choices=[*LIBRARIES, *IMAGES])
     parser.add_argument("--version", help="this version, and not the newest one")
@@ -570,13 +583,9 @@ def main() -> None:
         return
 
     library = LIBRARIES[arguments.name]
-    dockerfile = DOCKERFILE.read_text()
-    match = re.search(
-        rf"^ARG {library.argument}_VERSION=(.+)$", dockerfile, re.MULTILINE
-    )
-    if match is None:
-        sys.exit(f"the Dockerfile has no line `ARG {library.argument}_VERSION=`")
-    current = match.group(1)
+    path = pins_file(arguments.name)
+    pins = path.read_text()
+    current = get_pin(pins, f"{library.argument}_VERSION", path)
     version = arguments.version or choose(library, current, stable_versions(library))
     if version is None or version == current:
         print(f"{library.title} {current} is the newest release", file=sys.stderr)
@@ -585,12 +594,12 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         archives = download(library, version, directory)
-        dockerfile = set_argument(dockerfile, f"{library.argument}_VERSION", version)
+        pins = set_pin(pins, f"{library.argument}_VERSION", version, path)
         for argument, archive in archives.items():
-            dockerfile = set_argument(dockerfile, argument, sha256(archive))
+            pins = set_pin(pins, argument, sha256(archive), path)
         changes = update_patches(arguments.name, archive, directory)
         changes += update_licenses(library, current, version, archive)
-    DOCKERFILE.write_text(dockerfile)
+    path.write_text(pins)
     if arguments.summary is not None:
         arguments.summary.write_text(summary(library, current, version, changes))
     print(version)

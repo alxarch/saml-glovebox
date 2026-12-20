@@ -1,12 +1,41 @@
-# Builds build/saml-glovebox from src/*.cpp and the .cpp files of each namespace directory.
-# It uses the Fil-C C++ compiler (CXX) and the static libraries that pkg-config finds.
+# Builds saml-glovebox from src/*.cpp and the .cpp files of each namespace directory, with
+# the Fil-C C++ compiler and the static libraries of DEPS_PREFIX (mk/deps.mk).
+#
+#   make                      the release build: build/release/saml-glovebox
+#   make CONFIG=gcverify test the tests with the checking Fil-C runtimes: build/gcverify/
+#   make CONFIG=profile       the build for profilers and debuggers: build/profile/
+#   make test                 the C++ unit tests, the integration tests and the SDK tests
+#
+# CONFIG names a file of mk/config/: the optimization, the debug information and the way
+# the executable is linked. Each CONFIG has its own directory BUILD_DIR/CONFIG, so the
+# builds do not replace the objects of each other. BUILD_DIR/CONFIG/compile-flags and
+# link-flags record the options, the toolchain and the libraries of the last build: a change
+# of them compiles or links again.
 VERSION ?= 0.0.0
-CXX ?= fil++
+CONFIG ?= release
+BUILD_DIR ?= build
+B := $(BUILD_DIR)/$(CONFIG)
+
+ifeq ($(origin CXX),default)
+CXX := fil++
+endif
 OBJCOPY ?= objcopy
 OBJDUMP ?= objdump
+STRIP ?= strip
 PKG_CONFIG ?= pkg-config
 PYTHON ?= python3
-PACKAGES := xmlsec1-openssl zlib
+FILC_PREFIX ?= /opt/filc
+DEPS_PREFIX ?= /static
+PKG_CONFIG_LIBDIR ?= $(DEPS_PREFIX)/lib/pkgconfig
+DESTDIR ?=
+bindir ?= /usr/bin
+# The program that runs each compile, for example `ccache`. It is empty by default.
+COMPILER_LAUNCHER ?=
+
+ifeq ($(wildcard mk/config/$(CONFIG).mk),)
+$(error CONFIG=$(CONFIG): there is no mk/config/$(CONFIG).mk)
+endif
+include mk/config/$(CONFIG).mk
 
 # -Werror: a warning in the sources of this project stops the build.
 WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
@@ -19,333 +48,195 @@ WARNINGS := -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -Wformat=2 \
 # #embed is in the C23 and C++26 standards, and clang has it for C++23 as an extension.
 # -Wno-missing-designated-field-initializers: a struct is made with its field names
 # (`Name value = {.field = ...}`), and a field that is not named gets its default.
-# The doctest header of the C++ tests. The production executable does not include it.
-DOCTEST_INCLUDE ?= /src/doctest/include
+
+PACKAGES := xmlsec1-openssl zlib
 # The headers of the libraries are system headers: a warning in them is not a warning in the
 # sources of this project, and -Werror does not stop the build. The analyzer and clang-tidy
 # do not examine the library headers. pkg-config gives its include options with -I.
-PACKAGE_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PACKAGES))
-PACKAGE_SYSTEM_CFLAGS := $(patsubst -I%,-isystem %,$(PACKAGE_CFLAGS))
-# -ffunction-sections, -fdata-sections and --gc-sections remove the code and data that the
-# executable does not use. -z pack-relative-relocs stores the static PIE relative relocations
-# in DT_RELR instead of one 24-byte entry for each pointer.
-# -Oz: optimize the project sources for size. The profile build replaces it with PROFILE_OPT.
-# Fil-C does not support the sigaltstack call of doctest's fatal-signal handler.
-OPT ?= -Oz
-CXXFLAGS := -std=c++23 $(OPT) -g0 -ffunction-sections -fdata-sections $(WARNINGS) \
-  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(DOCTEST_INCLUDE) \
-  -DDOCTEST_CONFIG_NO_POSIX_SIGNALS
-# -MMD -MP: the compiler writes build/X.d, the headers and the #embed files that build/X.o
-# reads. make reads these files, so a change of a header compiles only the files that read it.
-DEPENDENCY_FLAGS := -MMD -MP
-# The program that runs each compile, for example `ccache`. It is empty by default.
-COMPILER_LAUNCHER ?=
-LDFLAGS := -static -Wl,--gc-sections -Wl,-z,pack-relative-relocs
-# The unit-test executable is not shipped. Keep its symbols and skip the dead-code pass so
-# a test change links faster. It stays static so the test-unit image needs no Fil-C files.
-TEST_LDFLAGS := -static
-LIBS := -lyyjson $(shell $(PKG_CONFIG) --static --libs $(PACKAGES))
+# make before 4.4 does not give exported variables to $(shell), so the variable is on the
+# command line of pkg-config.
+PKG_CONFIG_RUN := PKG_CONFIG_LIBDIR="$(PKG_CONFIG_LIBDIR)" $(PKG_CONFIG)
+PACKAGE_CFLAGS := $(shell $(PKG_CONFIG_RUN) --cflags $(PACKAGES))
+PACKAGE_SYSTEM_CFLAGS := $(patsubst -I%,-isystem %,$(PACKAGE_CFLAGS)) \
+  -isystem $(DEPS_PREFIX)/include
+LIBS := -lyyjson $(shell $(PKG_CONFIG_RUN) --static --libs $(PACKAGES))
 # The unit-test executable uses a yyjson library that has JSON Pointer and JSON Patch.
 TEST_LIBS := -lyyjson_test $(filter-out -lyyjson,$(LIBS))
+
+# -ffunction-sections and -fdata-sections put each function and datum in its own section,
+# for the --gc-sections pass of a static CONFIG.
+# Fil-C does not support the sigaltstack call of doctest's fatal-signal handler.
+CXXFLAGS := -std=c++23 $(OPT) $(DEBUG_FLAGS) -ffunction-sections -fdata-sections $(WARNINGS) \
+  $(PACKAGE_SYSTEM_CFLAGS) -DDOCTEST_CONFIG_NO_POSIX_SIGNALS
+LDFLAGS := $(if $(filter static,$(LINK)),-static) $(CONFIG_LDFLAGS)
+# The unit-test executable is not shipped: it keeps its symbols. A static CONFIG links it
+# statically, so the test-unit image needs no Fil-C files.
+# mold links it in 0.2 s, and GNU ld in 5 s. The dev container has mold. Without it, as in the
+# stages of the Dockerfile, the linker is GNU ld, which always links the executable that ships.
+TEST_LINKER ?= $(shell command -v mold 2>/dev/null)
+TEST_LDFLAGS := $(if $(filter static,$(LINK)),-static) \
+  $(if $(TEST_LINKER),--ld-path=$(TEST_LINKER))
+# -MMD -MP: the compiler writes build/CONFIG/X.d, the headers and the #embed files that X.o
+# reads. make reads these files, so a change of a header compiles only the files that read
+# it.
+DEPENDENCY_FLAGS := -MMD -MP
 
 # Each directory of src/ with code of a namespace (docs/design/code-style.md, "Namespaces").
 NAMESPACES := xml json rpc profiles
 SOURCES := $(sort $(wildcard src/*.cpp $(NAMESPACES:%=src/%/*.cpp)))
-OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES))
 HEADERS := $(wildcard src/*.hpp src/testing/*.hpp $(NAMESPACES:%=src/%/*.hpp))
-BUILD_DIRECTORIES := build/testing $(NAMESPACES:%=build/%)
+TEST_SOURCES := $(filter-out src/testing/no_test_methods.cpp,$(sort $(wildcard src/testing/*.cpp)))
+ALL_SOURCES := $(SOURCES) $(sort $(wildcard src/testing/*.cpp))
 
-# build/saml-glovebox is the executable.
-all: build/saml-glovebox
+objects = $(patsubst src/%.cpp,$(B)/%.o,$1)
+OBJECTS := $(call objects,$(SOURCES))
+# The objects of the executable without its main: the C++ tests call these functions
+# directly, not through JSON-RPC.
+CORE_OBJECTS := $(filter-out $(B)/main.o,$(OBJECTS))
+TEST_OBJECTS := $(call objects,$(TEST_SOURCES))
 
-# build is the other name for the executable.
+all: $(B)/saml-glovebox
 build: all
 
-# The executable is linked without strip first, so that profiling tools and crash
-# reports can use its symbols. build/saml-glovebox is the stripped copy.
-build/saml-glovebox.unstripped: $(OBJECTS) build/testing/no_test_methods.o
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LIBS)
+# The executable is linked without strip first, so that profiling tools and crash reports
+# can use its symbols. $(B)/saml-glovebox is the copy that POST_LINK of the CONFIG makes.
+$(B)/saml-glovebox.unstripped: $(OBJECTS) $(B)/testing/no_test_methods.o $(B)/link-flags
+	$(CXX) $(LDFLAGS) -o $@ $(filter %.o,$^) $(LIBS)
 
-build/saml-glovebox: build/saml-glovebox.unstripped
-	cp $< $@
-	strip $@
+$(B)/saml-glovebox: $(B)/saml-glovebox.unstripped mk/config/$(CONFIG).mk
+	$(POST_LINK)
 
-# A separate build with debug information and frame pointers for profilers and debuggers.
-# It stays optimized and keeps its symbol table. The full debug information is in the
-# separate .debug file next to the executable. gdb reads that file through the
-# .gnu_debuglink section of the executable. The objects and the debug file live in
-# build/profile, so the release build and its cache stay small.
-PROFILE_DIR := build/profile
-PROFILE_OPT ?= $(OPT)
-PROFILE_BINARY := $(PROFILE_DIR)/saml-glovebox
-PROFILE_DEBUG := $(PROFILE_BINARY).debug
-PROFILE_CXXFLAGS := $(patsubst $(OPT),$(PROFILE_OPT),$(patsubst -g0,-g,$(CXXFLAGS))) \
-  -fno-omit-frame-pointer
-PROFILE_OBJECTS := $(patsubst src/%.cpp,$(PROFILE_DIR)/%.o,$(SOURCES))
-PROFILE_DIRECTORIES := $(PROFILE_DIR) $(PROFILE_DIR)/testing \
-  $(NAMESPACES:%=$(PROFILE_DIR)/%)
+# With debug information each link needs gigabytes of memory. For such a build the
+# link of the unit tests waits for the link of the executable.
+ifneq ($(filter -g,$(DEBUG_FLAGS)),)
+$(B)/saml-glovebox-unit-test: | $(B)/saml-glovebox.unstripped
+endif
+$(B)/saml-glovebox-unit-test: $(CORE_OBJECTS) $(TEST_OBJECTS) $(B)/link-flags
+	$(CXX) $(TEST_LDFLAGS) -o $@ $(filter %.o,$^) $(TEST_LIBS)
 
-$(PROFILE_BINARY) $(PROFILE_DEBUG) &: $(PROFILE_OBJECTS) $(PROFILE_DIR)/testing/no_test_methods.o
-	$(CXX) $(LDFLAGS) -o $(PROFILE_BINARY) $^ $(LIBS)
-	$(OBJCOPY) --only-keep-debug $(PROFILE_BINARY) $(PROFILE_DEBUG)
-	$(OBJCOPY) --strip-debug --add-gnu-debuglink=$(PROFILE_DEBUG) $(PROFILE_BINARY)
+$(B)/%.o: src/%.cpp $(B)/compile-flags
+	@mkdir -p $(@D)
+	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
 
-profile: $(PROFILE_BINARY) $(PROFILE_DEBUG)
+# Only version.o has the version, so a different VERSION compiles one file.
+$(B)/version.o: src/version.cpp $(B)/compile-flags $(B)/version
+	@mkdir -p $(@D)
+	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) -DSAML_GLOVEBOX_VERSION='"$(VERSION)"' \
+	  $(DEPENDENCY_FLAGS) -c $< -o $@
 
-$(PROFILE_DIR)/%.o: src/%.cpp | $(PROFILE_DIRECTORIES)
-	$(COMPILER_LAUNCHER) $(CXX) $(PROFILE_CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
+# ccache 4.11 does not read the files of #embed and can give an object with the old bytes,
+# so the sources with an #embed (src/embedded.cpp and the tests with fixtures) compile with no
+# launcher. Their dependency files name the embedded files. A header must not have an #embed:
+# each source that reads it could then get the old bytes.
+HASH := \#
+EMBED_SOURCES := $(shell grep -lE '^[[:space:]]*$(HASH)[[:space:]]*embed' $(ALL_SOURCES) $(HEADERS))
+ifneq ($(filter %.hpp,$(EMBED_SOURCES)),)
+$(error $(HASH)embed in a header: $(filter %.hpp,$(EMBED_SOURCES)))
+endif
+$(call objects,$(EMBED_SOURCES)): override COMPILER_LAUNCHER :=
 
-$(PROFILE_DIR)/embedded.o: override COMPILER_LAUNCHER :=
-$(PROFILE_DIR)/version.o: PROFILE_CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'
+# $(call record,FILE,TEXT): writes TEXT to FILE if it is different, so that FILE is newer
+# only after a change.
+record = @mkdir -p $(@D); printf '%s\n' '$2' | cmp -s - $1 || printf '%s\n' '$2' >$1
+# The dependency files of -MMD do not name the headers of the libraries, and no rule names the
+# library files. So the records have the Fil-C version (mk/filc.mk) and the SHA-256 of each
+# library recipe (mk/deps.mk).
+INSTALLED := $(shell cat $(FILC_PREFIX)/version $(DEPS_PREFIX)/.built/* 2>/dev/null)
+$(B)/compile-flags: FORCE
+	$(call record,$@,$(CXX) $(CXXFLAGS) $(INSTALLED))
+$(B)/link-flags: FORCE
+	$(call record,$@,$(CXX) $(LDFLAGS) $(TEST_LDFLAGS) $(LIBS) $(INSTALLED))
+$(B)/version: FORCE
+	$(call record,$@,$(VERSION))
 
--include $(wildcard $(PROFILE_DIR)/*.d $(PROFILE_DIR)/*/*.d $(PROFILE_DIR)/*/*/*.d)
+-include $(wildcard $(B)/*.d $(B)/*/*.d)
 
-# The C++ tests call the functions of the executable directly, not through JSON-RPC. The
-# unit-test executable defines its doctest main in src/testing/unit_tests.cpp.
-UNIT_TEST_OBJECTS := $(filter-out build/main.o,$(OBJECTS)) \
-  build/testing/unit_test_methods.o build/testing/unit_tests.o \
-  build/testing/signature_tests.o \
-  build/testing/signature_support.o build/testing/signature_metadata_tests.o \
-  build/testing/signature_rule_tests.o \
-  build/testing/content_tests.o \
-  build/testing/rpc_tests.o build/testing/mode_tests.o \
-  build/testing/descriptor_test_support.o build/testing/descriptor_json_tests.o \
-  build/testing/refusal_tests.o build/testing/restriction_tests.o build/testing/sandbox_tests.o \
-  build/testing/descriptor_xml_tests.o \
-  build/testing/decrypt_support.o build/testing/decrypt_tests.o build/testing/key_tests.o \
-  build/testing/redirect_tests.o build/testing/feed_tests.o \
-  build/testing/xml_test_support.o build/testing/worst_tests.o
-build/saml-glovebox-unit-test: $(UNIT_TEST_OBJECTS)
-	$(CXX) $(TEST_LDFLAGS) -o $@ $^ $(TEST_LIBS)
+install: $(B)/saml-glovebox
+	install -D -m 0755 $< $(DESTDIR)$(bindir)/saml-glovebox
 
-unit-tests: build/saml-glovebox-unit-test
-	./build/saml-glovebox-unit-test
+# The build of an image (Dockerfile): the executable, the checks of a static CONFIG (a
+# static-pie executable, check-symbols), and the install in DESTDIR.
+dist: all
+ifeq ($(LINK),static)
+	file $(B)/saml-glovebox.unstripped | grep --quiet 'static-pie linked'
+endif
+	$(if $(CHECK_SYMBOLS),$(MAKE) check-symbols)
+	$(MAKE) install
 
 # The tests in the dev container: the C++ unit tests, the integration tests of test/ and
 # the Python SDK tests. The Dockerfile test stages run the integration tests in sealed
 # images without Fil-C files, and CI runs the PostgreSQL tests.
+#
+# FILC_RUNTIME=test, gcverify or test_gcverify runs the tests with that libpizlo.so of the
+# pizfix, for a CONFIG that links the runtime dynamically. CONFIG=gcverify sets gcverify, and
+# FILC_RUNTIME= runs its tests with the normal runtime.
+FILC_RUNTIME ?=
+ifneq ($(FILC_RUNTIME),)
+ifneq ($(LINK),dynamic)
+$(error FILC_RUNTIME needs a dynamically linked CONFIG, and CONFIG=$(CONFIG) is $(LINK))
+endif
+RUNTIME_ENV := LD_LIBRARY_PATH=$(FILC_PREFIX)/pizfix/lib_$(FILC_RUNTIME)
+endif
+# SAML_GLOVEBOX_DYNAMIC=1: test_version.py does not require a static executable.
+TEST_ENV := $(RUNTIME_ENV) SAML_GLOVEBOX="$(abspath $(B)/saml-glovebox)" \
+  SAML_GLOVEBOX_VERSION="$(VERSION)" $(if $(filter dynamic,$(LINK)),SAML_GLOVEBOX_DYNAMIC=1)
+
 test: all
-	$(MAKE) check-symbols
+	$(if $(CHECK_SYMBOLS),$(MAKE) check-symbols)
 	$(MAKE) unit-tests
 	$(MAKE) test-integration
 	$(MAKE) test-sdk
 
+unit-tests: $(B)/saml-glovebox-unit-test
+	$(RUNTIME_ENV) $(abspath $<)
+
+# GROUP names a group of test/run_tests.py (core, saml, metadata, mutation, limits) or a
+# module. The default is all of them.
+GROUP ?=
 test-integration: all
-	SAML_GLOVEBOX="$(CURDIR)/build/saml-glovebox" \
-	  SAML_GLOVEBOX_VERSION="$(VERSION)" $(PYTHON) -I test/run_tests.py
+	$(TEST_ENV) $(PYTHON) -I test/run_tests.py $(GROUP)
 
 test-sdk: all
-	cd python && SAML_GLOVEBOX="$(CURDIR)/build/saml-glovebox" \
-	  SAML_GLOVEBOX_VERSION="$(VERSION)" $(PYTHON) -m pytest -q -rs
+	cd python && $(TEST_ENV) $(PYTHON) -m pytest -q -rs
 
-build/%.o: src/%.cpp | $(BUILD_DIRECTORIES)
-	$(COMPILER_LAUNCHER) $(CXX) $(CXXFLAGS) $(DEPENDENCY_FLAGS) -c $< -o $@
-
-# src/embedded.cpp has the bytes of openrpc.json, descriptor.schema.json,
-# settings.schema.json, entity.schema.json, sql/replay/0001_replay.sql, feed-methods.schema.json
-# and publish-methods.schema.json (#embed).
-# ccache 4.11 does not read the files of #embed and can give an object with the old bytes,
-# so this one small file compiles with no launcher.
-build/embedded.o: override COMPILER_LAUNCHER :=
-
-# The test files embed the fixtures under src/testing/fixtures/ with #embed. ccache 4.11
-# does not read the files of #embed and can give an object with the old bytes, so the test
-# objects compile with no launcher. The dependency files name the fixture files.
-build/testing/%.o: override COMPILER_LAUNCHER :=
-
-# Only build/version.o has the version, so a different VERSION compiles one file.
-build/version.o: CXXFLAGS += -DSAML_GLOVEBOX_VERSION='"$(VERSION)"'
-
-# The dependency files of the objects (build/, build/NAMESPACE/) and of `lint-changed`
-# (build/lint/, build/lint/NAMESPACE/).
--include $(wildcard build/*.d build/*/*.d build/*/*/*.d)
-
-$(BUILD_DIRECTORIES) $(PROFILE_DIRECTORIES):
-	mkdir -p $@
-
-# The checks of the sources: SPECIFICATION.md, section 15.4. They compile nothing that
-# runs. The dev container and the `lint` stage of the Dockerfile run them, with the headers
-# of the libraries.
-#   clang-format   the format of .clang-format
-#   $(CXX) --analyze   the static analyzer of the Fil-C compiler (clang)
-#   clang-tidy     the checks of .clang-tidy, with the include directories of the Fil-C compiler
-#   cppcheck       a second static analyzer
-ALL_SOURCES := $(SOURCES) $(sort $(wildcard src/testing/*.cpp))
-# The checks of each file run at the same time, one process for each CPU.
-JOBS ?= $(shell nproc)
-ANALYZE_FLAGS := -std=c++23 -Wno-c23-extensions -DSAML_GLOVEBOX_VERSION='"0.0.0"' \
-  $(PACKAGE_SYSTEM_CFLAGS) -isystem $(DOCTEST_INCLUDE) \
-  -DDOCTEST_CONFIG_NO_POSIX_SIGNALS
-# The options of the analyzer only. c++-template-inlining=false: the analyzer does not go
-# into the code of a template, for example of the standard library, when a function of this
-# project calls it. It examines the functions of this project in about half of the time. It
-# knows less about the result of such a call: it can report a problem that is not there.
-# `make analyze` runs the analyzer without this option.
-ANALYZER_CONFIG := -Xclang -analyzer-config -Xclang c++-template-inlining=false
-# The doctest assertion macros trigger a false positive of the analyzer checker
-# clang-analyzer-cplusplus.NewDeleteLeaks; the production sources keep that checker.
-TEST_ANALYZER_CONFIG := -Xclang -analyzer-disable-checker -Xclang cplusplus.NewDeleteLeaks
-# The include directories that the compiler prints, each one as an -isystem option.
-COMPILER_INCLUDES = $(shell $(CXX) -E -v -x c++ /dev/null 2>&1 \
-  | sed -n '/<...> search starts here/,/End of search list/p' | sed -n 's/^ /-isystem /p')
-# The clang-tidy program. From version 22 it does not run its checks on the declarations of
-# the system headers (the libraries, -isystem). The dev container and the `lint` stage of
-# the Dockerfile give clang-tidy-22.
-CLANG_TIDY ?= clang-tidy
-# The target triple of the compiler. The Dockerfile writes it to /etc/filc-triple; outside
-# the image it is empty. clang-tidy needs it to find the headers of the target.
-FILC_TRIPLE ?= $(shell cat /etc/filc-triple 2>/dev/null)
-TIDY_TARGET ?= $(if $(FILC_TRIPLE),--target=$(FILC_TRIPLE))
-# The compiler options of clang-tidy.
-TIDY_FLAGS = $(TIDY_TARGET) -nostdinc -nostdinc++ $(COMPILER_INCLUDES) $(ANALYZE_FLAGS)
-# cppcheck defines no macro of the compiler, and src/sandbox.cpp stops with #error if it does
-# not know the architecture. x86_64 on each machine: the result is the same on all of them,
-# and it is the architecture with more code in src/sandbox.cpp.
-CPPCHECK := cppcheck -j $(JOBS) --std=c++23 --check-level=exhaustive \
-  --enable=warning,performance,portability --inline-suppr --suppress=missingIncludeSystem \
-  --error-exitcode=1 --quiet -D__x86_64__ -DSAML_GLOVEBOX_VERSION='"0.0.0"'
-
-# The analyzer and clang-tidy take minutes, and the other two take seconds: these run first.
-# LINT_CACHE is a directory with a record of each file that passed the analyzer and clang-tidy
-# (tools/lint-file.sh). It is empty by default: all files are checked. A record that no run
-# used for 30 days is removed.
-# LINT_PART=N LINT_PARTS=M checks each M-th file, from file N. Part 1 also runs clang-format
-# and cppcheck, for all the files.
-LINT_CACHE ?=
-LINT_PART ?= 1
-LINT_PARTS ?= 1
-lint: export CXX := $(CXX)
-lint: export CLANG_TIDY := $(CLANG_TIDY)
-lint: export LINT_CACHE := $(LINT_CACHE)
-lint: export ANALYZE_FLAGS := $(ANALYZE_FLAGS)
-lint: export LINT_ANALYZER_CONFIG := $(ANALYZER_CONFIG)
-lint: export LINT_TIDY_FLAGS = $(TIDY_FLAGS)
-lint:
-ifeq ($(LINT_PART),1)
-	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
-	$(CPPCHECK) src
+# The executable has no code for sockets, name resolution or a second process. The check
+# reads the code that the --gc-sections pass kept, so it needs a CONFIG with that pass.
+check-symbols: $(B)/saml-glovebox.unstripped
+ifeq ($(CHECK_SYMBOLS),)
+	@echo "check-symbols: CONFIG=$(CONFIG) has no --gc-sections pass; use CONFIG=release" >&2; exit 2
 endif
-	printf '%s\n' $(ALL_SOURCES) | awk 'NR % $(LINT_PARTS) == $(LINT_PART) % $(LINT_PARTS)' \
-	  | xargs -P $(JOBS) -n 1 tools/lint-file.sh
-	if [ -n "$(LINT_CACHE)" ]; then find "$(LINT_CACHE)" -type f -mtime +30 -delete; fi
-
-# The checks of `lint` for the development loop. The analyzer and clang-tidy check only the
-# .cpp files that changed after their last pass, or that read a header that changed:
-#   make -j$(nproc) --output-sync lint-changed
-# For each file that passes, build/lint/X.stamp records the pass, and build/lint/X.d (from
-# the analyzer) has the headers that the file reads. A change of .clang-tidy or of the
-# Makefile checks all the files again. clang-format and cppcheck are fast, and they check
-# all the files.
-LINT_CONFIG ?= .clang-tidy
-LINT_DIR ?= build/lint
-LINT_STAMPS := $(patsubst src/%.cpp,$(LINT_DIR)/%.stamp,$(ALL_SOURCES))
-
-lint-changed: $(LINT_STAMPS)
-	clang-format --dry-run -Werror $(ALL_SOURCES) $(HEADERS)
-	$(CPPCHECK) src
-
-# Fast checks only the files that changed and uses the lighter .clang-tidy-fast profile.
-# Full checks every file with .clang-tidy. Keep `lint` and `lint-changed` for existing
-# callers.
-lint-fast:
-	$(MAKE) -j$(JOBS) --output-sync lint-changed \
-	  LINT_CONFIG=.clang-tidy-fast LINT_DIR=build/lint-fast
-lint-full: lint
-
-# The layout of .clang-format and the fast development check.
-format:
-	clang-format -i $(ALL_SOURCES) $(HEADERS)
-
-check: lint-fast
-
-$(LINT_DIR)/%.stamp: src/%.cpp $(LINT_CONFIG) Makefile
-	@mkdir -p $(@D)
-	$(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZER_CONFIG) \
-	  $(ANALYZE_FLAGS) \
-	  -MMD -MP -MF $(LINT_DIR)/$*.d -MT $@ $< -o /dev/null
-	$(CLANG_TIDY) --quiet --config-file=$(LINT_CONFIG) $< -- $(TIDY_FLAGS)
-	touch $@
-
-$(LINT_DIR)/testing/%.stamp: ANALYZER_CONFIG += $(TEST_ANALYZER_CONFIG)
-
-# The analyzer on all the files, with no records and with its default options: it goes into
-# the code of the templates (ANALYZER_CONFIG does not apply). It takes about two times the
-# time of the analyzer in `lint`, so it is separate from `lint`.
-TEST_ANALYZER_FLAGS := $(ANALYZE_FLAGS) $(TEST_ANALYZER_CONFIG)
-analyze:
-	printf '%s\n' $(filter-out src/testing/%,$(ALL_SOURCES)) | xargs -P $(JOBS) -I '{}' \
-	  $(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(ANALYZE_FLAGS) '{}' -o /dev/null
-	printf '%s\n' $(filter src/testing/%,$(ALL_SOURCES)) | xargs -P $(JOBS) -I '{}' \
-	  $(CXX) --analyze --analyzer-output text -Werror -Xclang -analyzer-werror $(TEST_ANALYZER_FLAGS) '{}' -o /dev/null
+	OBJDUMP="$(OBJDUMP)" sh tools/check-symbols.sh $< "$(CXX)"
 
 # The dependency boundaries of src/: the XML layer, the process state, the JSON edge and
 # the low profile policy. It needs Python 3 and reads no compiled code.
-# The executable has no code for sockets, name resolution or a second process.
-check-symbols: build/saml-glovebox.unstripped
-	OBJDUMP="$(OBJDUMP)" sh tools/check-symbols.sh $< "$(CXX)"
-
 check-dependencies:
 	$(PYTHON) tools/check-dependencies.py
 
-# The third-party notices have the library versions of the Dockerfile. It needs Python 3.
+# The third-party notices have the library versions of mk/filc.mk and mk/deps/.
 check-notices:
 	$(PYTHON) tools/check-notices.py
 
-# The tests and the symbols that docs/assurance/ names are in the sources. It needs Python 3.
+# The tests and the symbols that docs/assurance/ names are in the sources.
 check-assurance:
 	$(PYTHON) tools/check-assurance.py
 
-binary-version:
+binary-version sdk-version:
 	@if [ -n "$(RELEASE_VERSION)" ]; then \
-	  $(PYTHON) tools/set-version.py binary "$(RELEASE_VERSION)"; \
+	  $(PYTHON) tools/set-version.py $(@:-version=) "$(RELEASE_VERSION)"; \
 	elif [ -n "$(RELEASE_BUMP)" ]; then \
-	  $(PYTHON) tools/set-version.py binary --bump "$(RELEASE_BUMP)"; \
+	  $(PYTHON) tools/set-version.py $(@:-version=) --bump "$(RELEASE_BUMP)"; \
 	else \
-	  echo "usage: make binary-version RELEASE_VERSION=0.2.0 | RELEASE_BUMP=minor" >&2; \
+	  echo "usage: make $@ RELEASE_VERSION=0.2.0 | RELEASE_BUMP=minor" >&2; \
 	  exit 2; \
 	fi
 
-sdk-version:
-	@if [ -n "$(RELEASE_VERSION)" ]; then \
-	  $(PYTHON) tools/set-version.py sdk "$(RELEASE_VERSION)"; \
-	elif [ -n "$(RELEASE_BUMP)" ]; then \
-	  $(PYTHON) tools/set-version.py sdk --bump "$(RELEASE_BUMP)"; \
-	else \
-	  echo "usage: make sdk-version RELEASE_VERSION=0.2.0 | RELEASE_BUMP=minor" >&2; \
-	  exit 2; \
-	fi
-
-# The compiler options of `lint`, one on each line. `compile-commands` gives them to an
-# editor in the dev container, with the sources of `ALL_SOURCES`.
-editor-flags:
-	@printf '%s\n' $(TIDY_FLAGS)
-
-# Writes compile_commands.json for an editor with clangd. The dev container runs this after
-# it creates the container.
-compile-commands:
-	@set -eu; \
-	  flags=$$(mktemp); \
-	  trap 'rm -f "$$flags"' EXIT; \
-	  $(MAKE) --silent editor-flags > "$$flags"; \
-	  arguments=$$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/"/' "$$flags" | paste -sd, -); \
-	  { \
-	    printf '[\n'; \
-	    first=1; \
-	    for source in $(ALL_SOURCES); do \
-	      if [ "$$first" -eq 0 ]; then printf ',\n'; fi; \
-	      first=0; \
-	      printf '  {\n'; \
-	      printf '    "directory": "%s",\n' "$(CURDIR)"; \
-	      printf '    "file": "%s/%s",\n' "$(CURDIR)" "$$source"; \
-	      printf '    "arguments": ["clang++", %s, "-c", "%s/%s"]\n' "$$arguments" "$(CURDIR)" "$$source"; \
-	      printf '  }'; \
-	    done; \
-	    printf '\n]\n'; \
-	  } > compile_commands.json
+# The static checks, the format and the editor files.
+include mk/lint.mk
 
 clean:
-	rm -rf build
+	rm -rf $(BUILD_DIR)
 
-.PHONY: all analyze check-assurance check-dependencies check-notices check-symbols clean compile-commands editor-flags lint lint-changed \
-  lint-fast lint-full format check unit-tests test test-integration test-sdk build profile \
-  binary-version sdk-version
+FORCE:
+
+.PHONY: all build install dist test unit-tests test-integration test-sdk check-symbols \
+  check-dependencies check-notices check-assurance binary-version sdk-version clean FORCE

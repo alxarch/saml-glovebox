@@ -1,5 +1,5 @@
 // The C++ unit tests need one fault path of the request loop. This object is linked only
-// into build/saml-glovebox-unit-test, not into the production executable.
+// into build/CONFIG/saml-glovebox-unit-test, not into the production executable.
 #include "test_methods.hpp"
 
 #include <optional>

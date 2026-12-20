@@ -1,7 +1,7 @@
 # Advisories for the libraries of the executable
 
 The executable has the code of Fil-C and of five libraries. This file records the check of
-each version in the `Dockerfile` against the published security advisories. Do the check
+each version in `mk/filc.mk` and `mk/deps/` against the published security advisories. Do the check
 again before each release ([DEVELOPMENT.md](../../DEVELOPMENT.md), "Versioned executable
 releases"), and change the date, the versions and the tables.
 
@@ -60,8 +60,8 @@ the copy can have the defect.
 4. Search the [NVD](https://nvd.nist.gov/vuln/search) for the name of each component, and for
    `musl libc`. OSV and the projects do not have each advisory for musl.
 5. For an advisory with no fixed release, find if the executable has the code: the options of
-   the build in the `Dockerfile`, the calls in `src/`, and the names that `nm` gives for
-   `build/saml-glovebox.unstripped`.
+   the build in `mk/deps/`, the calls in `src/`, and the names that `nm` gives for
+   `build/release/saml-glovebox.unstripped`.
 
 The check finds only advisories that are published. Fil-C had no published advisory and no
 record in OSV or the NVD, so for Fil-C the result says little more than that the version is
