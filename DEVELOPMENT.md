@@ -332,7 +332,9 @@ with the repository, and it stays.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `pull-request` | Each pull request | The four check scripts of the workflow `test`, the format of the Python SDK, and its tests that do not start the executable |
+| `lint` | Each pull request, and each push to `main` | `make lint` on the files that changed |
 | `test`, `test` | By hand | The default target, on amd64 and on arm64 |
+| `test`, `gcverify` | By hand | The C++ unit tests and the `core` group with the GC-verifying runtime of Fil-C |
 | `test`, `postgres` | By hand | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | By hand | `docs/check-schema.py` |
 | `test`, `dependencies` | By hand | `tools/check-dependencies.py` |
@@ -344,7 +346,9 @@ with the repository, and it stays.
 | `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
 
 Each job runs on a machine of GitHub (`ubuntu-24.04`, or `ubuntu-24.04-arm` for arm64) that
-is new for the job, so no build has a cache of an earlier one. The two architectures run
+is new for the job, so no build of the executable has a cache of an earlier one. Only the
+workflow `lint` has caches: the image of its tools, and the records of the files that passed.
+The two architectures run
 without emulation. Do not add a self-hosted runner to the repository: it is public, and a
 pull request from a fork can have a workflow that runs its code on that machine.
 
