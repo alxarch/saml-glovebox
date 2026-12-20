@@ -2,7 +2,8 @@ name: release
 
 # A person starts each release: there is no other trigger. The workflow runs the full
 # checks and builds on both architectures. If all pass, it signs the attestations, creates
-# the tag and creates the GitHub release. A failed check leaves no tag.
+# the tag and creates the GitHub release. A failed check leaves no tag. The last job uploads the
+# same executables to PyPI, as the package saml-glovebox-bin.
 #
 # Each action has the SHA of its commit, and not a tag that its owner can move. Dependabot
 # opens a pull request for a new version (.github/dependabot.yml).
@@ -213,8 +214,49 @@ jobs:
   # refuses one, there is no tag and no release. Each attestation is signed with a
   # certificate of Sigstore for this workflow, and no key is kept. A private repository
   # gets attestations only with GitHub Enterprise Cloud, so this job fails there.
+  # The wheel of saml-glovebox-bin for each architecture, with the executable of the job `build`.
+  # The release needs this job, so an executable with a wrong wheel gets no tag. The name of the
+  # artifact does not start with saml-glovebox-: the job `release` takes each artifact with that
+  # name.
+  wheel:
+    needs: [tag, build]
+    if: needs.tag.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: saml-glovebox-${{ matrix.arch }}
+          path: bin
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Build
+        run: python3 tools/make-executable-wheel.py "$VERSION" "$ARCH" "bin/saml_glovebox_${VERSION}_linux_${ARCH}" dist
+      - name: Test
+        run: |
+          uvx twine@7.0.0 check --strict dist/*.whl
+          tools/test-executable-wheel.sh dist/*.whl "bin/saml_glovebox_${VERSION}_linux_${ARCH}" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.arch }}
+          path: dist/*.whl
+          if-no-files-found: error
+
   release:
-    needs: [tag, build, postgres, python, schema, dependencies, notices, assurance, lint]
+    needs: [tag, build, wheel, postgres, python, schema, dependencies, notices, assurance, lint]
     if: needs.tag.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -286,3 +328,26 @@ jobs:
         run: |
           (cd dist && sha256sum saml_glovebox_* >SHA256SUMS)
           gh release create "$TAG" dist/* --verify-tag --title "$TAG" --generate-notes
+
+  # The upload of the two wheels to PyPI with trusted publishing: there is no token. It is after
+  # the release, because PyPI never takes a version again. The environment `pypi` waits for the
+  # approval of a person. If the job fails, run it again: it skips a file that PyPI has. It runs
+  # no code of the repository. The action signs an attestation for each file (PEP 740).
+  publish:
+    needs: [tag, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/saml-glovebox-bin/${{ needs.tag.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true

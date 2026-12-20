@@ -6,6 +6,7 @@
 - `src/testing/`: C++ unit tests and fixtures in `src/testing/fixtures/`.
 - `test/`: Python CLI/JSON-RPC integration tests and descriptor fixtures.
 - `python/`: typed `saml_glovebox` SDK and pytest suite.
+- `python-bin/`: the module and the README of the PyPI package `saml-glovebox-bin`, which has the executable.
 - `openrpc.json`, `*.schema.json`: contracts kept in sync with C++ and Python models.
 - `docs/`, `tools/`, `patches/`: design notes, helper scripts, and upstream patches.
 

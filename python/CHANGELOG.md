@@ -64,6 +64,8 @@ interface 1.
 
 ### Additions
 
+- The extra `bin` installs the executable for Linux on x86_64 and arm64, as the package
+  `saml-glovebox-bin`. `saml_glovebox_bin.find_executable` gives its path.
 - The package is on PyPI as `saml-glovebox`. It has type information (`py.typed`). The host
   scripts and the tests are only in the repository.
 - `MetadataUse.sha256` is the SHA-256 of the metadata file of a result. `settings_sha256` of

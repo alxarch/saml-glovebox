@@ -3092,7 +3092,9 @@ The workflows are in `.github/workflows/`.
 | `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release |
 | `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices`, `assurance` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
 | `release`, `lint` | After the job `tag` | The `lint` stage, on all the files and with no cache: section 15.4 |
-| `release`, `release` | After all the other jobs pass | A CycloneDX bill of materials for each executable (`tools/make-sbom.py`), a signed attestation of the build provenance and of each bill of materials, then the tag, and the GitHub release with the executable for amd64 and arm64, the bills of materials, the attestations, the notices and a SHA-256 file. With no attestation there is no tag |
+| `release`, `wheel` | After the job `build` | The wheel of `saml-glovebox-bin` with each executable (`tools/make-executable-wheel.py`), and its installation with pip and uv |
+| `release`, `release` | After all the checks and the job `wheel` pass | A CycloneDX bill of materials for each executable (`tools/make-sbom.py`), a signed attestation of the build provenance and of each bill of materials, then the tag, and the GitHub release with the executable for amd64 and arm64, the bills of materials, the attestations, the notices and a SHA-256 file. With no attestation there is no tag |
+| `release`, `publish` | After the job `release`, and the approval of a person | The upload of the two wheels to PyPI with trusted publishing |
 
 No workflow builds the executable for a pull request or for a push to `main`. A
 person runs `make test` and `make check`, or the workflow `test`, before a merge. The pull

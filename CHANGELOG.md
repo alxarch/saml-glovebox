@@ -65,6 +65,8 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 
 ### Features
 
+- The executable is on PyPI too, as the package `saml-glovebox-bin` for Linux on x86_64 and
+  arm64. The extra `bin` of the Python SDK installs it.
 - A decision can be traced to its metadata and its configuration: `metadata` of each result
   has `sha256`, the SHA-256 of the metadata file that the process read. `process.describe`
   and the `start` log line have `settings_sha256`, the SHA-256 of the settings file, if the

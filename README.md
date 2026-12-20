@@ -96,6 +96,10 @@ real users.
 
 ## Releases
 
+The package [saml-glovebox-bin](https://pypi.org/project/saml-glovebox-bin/) on PyPI has the
+executable of each release for Python environments, with the same bytes as the file of the GitHub
+release (`pip install "saml-glovebox[bin]"`).
+
 Each GitHub release contains:
 
 - `saml_glovebox_<version>_linux_amd64` and `saml_glovebox_<version>_linux_arm64`:
@@ -239,9 +243,9 @@ namespace for each directory with its prefix at each use.
 
 ## Python SDK
 
-[python/](python/README.md) has the Python package `saml-glovebox` (`pip install saml-glovebox`):
+[python/](python/README.md) has the Python package `saml-glovebox` (`pip install "saml-glovebox[bin]"`):
 a typed client for each role mode of the JSON-RPC interface and the publication artifact module.
-The package does not have the executable. The directory also has three host scripts. The clients need only pydantic; the publication scripts also use `httpx`. The optional
+The extra `bin` installs the executable for Linux. The directory also has three host scripts. The clients need only pydantic; the publication scripts also use `httpx`. The optional
 `postgres` extra adds the replay guard. `saml-glovebox sql migrations` writes the SQL for the
 replay function.
 
