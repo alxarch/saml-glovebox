@@ -80,6 +80,15 @@ The `dev` stage of the Dockerfile is the image of the container.
 Pass variables to make as usual; for example
 `devcontainer exec --workspace-folder . make VERSION=1.2.3 build`.
 
+In the dev container, make runs one job for each CPU and compiles through ccache, with no
+option. The cache is the directory `~/.cache/saml-glovebox/ccache` of the host: it stays when the
+container is made again, and the containers of all the worktrees share it. Thus the first
+build of a new worktree compiles only the files that differ, and the sources with an
+`#embed`, which ccache does not support. `make -j4` gives another number of jobs, and
+`make COMPILER_LAUNCHER=` compiles with no cache. `ccache -s` shows the hits. A container from
+before a change of `.devcontainer/devcontainer.json` does not have the change:
+`devcontainer up --workspace-folder . --remove-existing-container` makes it again.
+
 In the dev container mold links the C++ unit tests, which takes 0.2 s and not 5 s;
 `TEST_LINKER=` selects GNU ld. GNU ld always links the executable.
 
@@ -126,19 +135,7 @@ The `build` stage compiles through ccache, with a BuildKit cache (id `saml-glove
 the builds of one builder share: a build compiles again only the files that changed. The
 `build-gcverify` stage has its own cache (id `saml-glovebox-ccache-gcverify`). The sources of both
 are a bind mount of the `sources` stage, which has only the files that the Makefile reads,
-so a change of another file does not compile again. The dev container also has ccache; in
-its shell, `make -j"$(nproc)" COMPILER_LAUNCHER=ccache` uses the cache in the home
-directory. To share one cache between containers, give each
-container the same named volume:
-
-```sh
-docker run -d --init -v saml-glovebox-ccache:/var/cache/ccache -e CCACHE_DIR=/var/cache/ccache \
-  -e CCACHE_COMPILERTYPE=clang IMAGE sleep infinity
-make -j"$(nproc)" COMPILER_LAUNCHER=ccache
-```
-
-ccache gives an object again only for the same compiler, flags, sources and paths, so give
-each container the libraries at the same paths.
+so a change of another file does not compile again.
 
 The compiler always runs on the build machine and compiles for `--platform`, without
 emulation. The default target runs the tests and copies the executable from the `test`
