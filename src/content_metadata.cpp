@@ -1000,6 +1000,7 @@ MetadataDescription metadata_description(const PeerDocument &peer,
         .metadata =
             {
                 .path = peer.metadata.path,
+                .sha256 = peer.metadata.sha256,
                 .valid_until = peer.metadata.valid_until,
                 .age_seconds = peer.metadata.age_seconds,
             },

@@ -85,6 +85,7 @@ from saml_glovebox.transport import NoReply, NoSlot, ProcessTransport, RpcError
 
 METADATA = {
     "path": "/m/5b1c.xml",
+    "sha256": "e" * 64,
     "valid_until": "2026-12-08T00:00:00Z",
     "age_seconds": 420,
 }
@@ -898,6 +899,7 @@ def test_result_types():
     assert verified.replay == []
     assert verified.replay_contract.dialect == "postgres"
     assert verified.metadata.age_seconds == 420
+    assert verified.metadata.sha256 == "e" * 64
 
 
 REPLAY_ENTRY = {

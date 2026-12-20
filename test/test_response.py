@@ -3,6 +3,7 @@
 SPECIFICATION.md, sections 6.6 and 7.
 """
 
+import hashlib
 import json
 import os
 import time
@@ -136,6 +137,9 @@ class ContentTest(ResponseTestCase):
         self.assertEqual(result["removed"], [])
         self.assertEqual(result["not_decrypted"], 0)
         self.assertEqual(result["metadata"]["path"], saml.metadata_file_path())
+        with open(saml.metadata_file_path(), "rb") as file:
+            digest = hashlib.sha256(file.read()).hexdigest()
+        self.assertEqual(result["metadata"]["sha256"], digest)
         self.assertEqual(
             [item["element"] for item in result["signatures"]],
             [saml.ASSERTION_NAME],

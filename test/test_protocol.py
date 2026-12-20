@@ -363,6 +363,7 @@ class LogTest(unittest.TestCase):
         self.assertEqual(
             [line["event"] for line in lines], ["start", "request", "request", "stop"]
         )
+        self.assertNotIn("settings_sha256", lines[0])
         self.assertEqual(lines[0]["metadata_trust"], "source")
         self.assertEqual(lines[0]["metadata_trust_certificates"], 0)
         self.assertEqual(lines[1]["id"], '"first"')

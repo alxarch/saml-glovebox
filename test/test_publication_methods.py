@@ -443,6 +443,8 @@ class FeedModeTest(unittest.TestCase):
         starts = [line for line in log if line.get("event") == "start"]
         self.assertEqual(len(starts), 1, log)
         self.assertNotIn("metadata_trust", starts[0])
+        self.assertRegex(info["settings_sha256"], "^[0-9a-f]{64}$")
+        self.assertEqual(starts[0]["settings_sha256"], info["settings_sha256"])
         self.assertNotIn("metadata_trust_certificates", starts[0])
         self.assertEqual(info["input_dir"], os.path.realpath(workspace.input))
         self.assertEqual(info["store_dir"], os.path.realpath(workspace.cas))

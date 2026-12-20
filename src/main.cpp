@@ -120,7 +120,7 @@ static int32_t serve(Mode mode) {
     if (mode != Mode::FEED && mode != Mode::PUBLISH) {
         trust = metadata_trust_text(process_state().settings.metadata_trust);
     }
-    log_start(trust, process_state().metadata_trust.size());
+    log_start(process_state().settings.file_sha256, trust, process_state().metadata_trust.size());
     log_weak_settings(mode);
 
     rpc::LineReader reader;

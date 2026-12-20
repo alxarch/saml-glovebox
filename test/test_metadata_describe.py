@@ -1,5 +1,6 @@
 """Tests of the method metadata.describe: SPECIFICATION.md, section 9.8."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -1240,6 +1241,15 @@ class MetadataFileTest(DescribeTestCase):
         self.write_kubernetes_version(PEER_SP, content, "..2026_12_16_010000")
         result = self.result(self.as_idp({"entity": PEER_SP}))
         self.assertLess(result["metadata"]["age_seconds"], 60)
+        self.assertEqual(
+            result["metadata"]["sha256"], hashlib.sha256(content).hexdigest()
+        )
+        changed = content + b"\n"
+        self.write_kubernetes_version(PEER_SP, changed, "..2026_12_16_020000")
+        result = self.result(self.as_idp({"entity": PEER_SP}))
+        self.assertEqual(
+            result["metadata"]["sha256"], hashlib.sha256(changed).hexdigest()
+        )
 
 
 class ErrorTest(DescribeTestCase):

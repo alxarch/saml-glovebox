@@ -76,7 +76,7 @@ Log events:
 
 | Event | Level | Fields |
 | --- | --- | --- |
-| `start` | `info` | `version`. In the modes `sp`, `idp` and `peers` also `metadata_trust` and `metadata_trust_certificates` |
+| `start` | `info` | `version`, and `settings_sha256` with `--settings`: the SHA-256 of the settings file. In the modes `sp`, `idp` and `peers` also `metadata_trust` and `metadata_trust_certificates` |
 | `request` | `info`, or `warning` for an error response | `id`, `method`, `code`, `ms` |
 | `key_permissions` | `warning` | `path`, `message`; emitted before `start` when group or other users have permission on a key file |
 | `certificate_without_key` | `info` | `certificate` (its SHA-256), `message`; emitted before `start` for each signing certificate of the descriptor with no key |
@@ -86,6 +86,12 @@ Log events:
 | `stop` | `info`, `warning` for a request that was cut, or `error` for an exception | `cause`: `end of stdin`, `stdin error`, `stdout is closed`, `incomplete request` or `exception`. `incomplete request`: stdin ended in a line with no line feed; the bytes are not run and the exit status is 1. With `exception` also `id`, `method` and `message`: an exception that no code catches, before exit status 133 |
 | `max_requests` | `info` | `requests`; emitted before exit with status 0 |
 | `metadata_sign` | `info` | `sha256`, `conforms_to`, `valid_until` |
+
+To trace a decision later, keep the `start` line of the process, the options of its command
+line, and `metadata.sha256` of the result. `sha256sum` of a settings file or of a metadata file
+gives the same values. `settings_sha256` does not cover the options, which override the
+file. `metadata.sha256` is of the file at the time of the request: keep the old files if you
+must show the metadata itself.
 
 Private key bytes, decrypted session keys and key file paths do not appear in
 results or in logs. An error at start and a `key_permissions` warning can show a

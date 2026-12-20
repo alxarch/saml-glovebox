@@ -107,6 +107,9 @@ struct FeedSourceSetting {
 
 // The values of all settings, after the defaults, the file and the options.
 struct Settings {
+    // The SHA-256 of the bytes of the settings file, or nothing without --settings. It does
+    // not cover the options, which override the file.
+    std::optional<std::string> file_sha256;
     std::string descriptor;
     // The key directories. "" for no retired key directory.
     std::string active_keys;
