@@ -155,15 +155,26 @@ WORKDIR /project
 #
 # `make dist` builds the executable, checks a release (static-pie, check-symbols) and
 # installs it in /out/usr/bin.
+#
+# CCACHE_COMPILERCHECK: fil++ is a small script, and its date changes with each build of the
+# stage `toolchain`. mk/filc.mk has the version and the SHA-256 of Fil-C and writes that
+# script, so its SHA-256 names the compiler. ccache reads the headers of the libraries itself.
 FROM libraries AS build-base
 ARG VERSION=0.0.0
 ENV CCACHE_DIR=/var/cache/ccache CCACHE_COMPILERTYPE=clang CCACHE_MAXSIZE=500M
 WORKDIR /project
 
+# The first content of the ccache directory. It is empty, and the local builder keeps the
+# directory. A machine of GitHub is new for each job, so the workflow `test` gives the saved
+# directory of an earlier run: `--build-context ccache-seed=DIR`. The stages `ccache` and
+# `ccache-gcverify` then give the directory back.
+FROM scratch AS ccache-seed
+
 FROM build-base AS build
 RUN --mount=type=bind,from=sources,target=/project \
-    --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,sharing=locked \
-    ccache --zero-stats \
+    --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,from=ccache-seed,sharing=locked \
+    export CCACHE_COMPILERCHECK="string:$(sha256sum mk/filc.mk)" \
+    && ccache --zero-stats \
     && make -j"$(nproc)" CONFIG=release BUILD_DIR=/work VERSION="${VERSION}" \
       COMPILER_LAUNCHER=ccache DESTDIR=/out dist \
     && ccache --show-stats
@@ -171,16 +182,35 @@ RUN --mount=type=bind,from=sources,target=/project \
 # The C++ tests call the functions of the executable directly, not through JSON-RPC.
 FROM build AS unit-test-build
 RUN --network=none --mount=type=bind,from=sources,target=/project \
+    --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,from=ccache-seed,sharing=locked \
+    CCACHE_COMPILERCHECK="string:$(sha256sum mk/filc.mk)" \
     make -j"$(nproc)" CONFIG=release BUILD_DIR=/work VERSION="${VERSION}" \
-      /work/release/saml-glovebox-unit-test
+      COMPILER_LAUNCHER=ccache /work/release/saml-glovebox-unit-test
 
 # The gcverify CONFIG (mk/config/gcverify.mk), linked dynamically with the Fil-C runtime, so its
 # tests (`test-gcverify`) can run with the runtimes of Fil-C that check more. Not for release.
 FROM build-base AS build-gcverify
 RUN --mount=type=bind,from=sources,target=/project \
-    --mount=type=cache,id=saml-glovebox-ccache-gcverify,target=/var/cache/ccache,sharing=locked \
-    make -j"$(nproc)" CONFIG=gcverify BUILD_DIR=/work VERSION="${VERSION}" \
-      COMPILER_LAUNCHER=ccache DESTDIR=/out dist /work/gcverify/saml-glovebox-unit-test
+    --mount=type=cache,id=saml-glovebox-ccache-gcverify,target=/var/cache/ccache,from=ccache-seed,sharing=locked \
+    export CCACHE_COMPILERCHECK="string:$(sha256sum mk/filc.mk)" \
+    && ccache --zero-stats \
+    && make -j"$(nproc)" CONFIG=gcverify BUILD_DIR=/work VERSION="${VERSION}" \
+      COMPILER_LAUNCHER=ccache DESTDIR=/out dist /work/gcverify/saml-glovebox-unit-test \
+    && ccache --show-stats
+
+# The ccache directory after a build, for `--output type=local,dest=DIR`. The copy has only
+# the results that this build used or made, so the saved directory does not grow.
+FROM unit-test-build AS ccache-copy
+RUN --mount=type=cache,id=saml-glovebox-ccache,target=/var/cache/ccache,from=ccache-seed,sharing=locked \
+    ccache --evict-older-than 3600s && cp -R /var/cache/ccache /ccache
+FROM scratch AS ccache
+COPY --from=ccache-copy /ccache /
+
+FROM build-gcverify AS ccache-gcverify-copy
+RUN --mount=type=cache,id=saml-glovebox-ccache-gcverify,target=/var/cache/ccache,from=ccache-seed,sharing=locked \
+    ccache --evict-older-than 3600s && cp -R /var/cache/ccache /ccache
+FROM scratch AS ccache-gcverify
+COPY --from=ccache-gcverify-copy /ccache /
 
 # The executable without the test stage, for a target that the build machine cannot run.
 FROM scratch AS untested

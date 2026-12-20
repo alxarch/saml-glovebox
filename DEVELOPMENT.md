@@ -346,9 +346,11 @@ with the repository, and it stays.
 | `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
 
 Each job runs on a machine of GitHub (`ubuntu-24.04`, or `ubuntu-24.04-arm` for arm64) that
-is new for the job, so no build of the executable has a cache of an earlier one. Only the
-workflow `lint` has caches: the image of its tools, and the records of the files that passed.
-The two architectures run
+is new for the job, so it has no files of an earlier one. Two workflows keep caches of GitHub:
+`lint` (the image of its tools, and the records of the files that passed) and `test` (the
+toolchain and the libraries, and the directory of ccache). The Dockerfile takes that
+directory with `--build-context ccache-seed=DIR`, and the targets `ccache` and
+`ccache-gcverify` give it back. The workflow `release` uses no cache. The two architectures run
 without emulation. Do not add a self-hosted runner to the repository: it is public, and a
 pull request from a fork can have a workflow that runs its code on that machine.
 

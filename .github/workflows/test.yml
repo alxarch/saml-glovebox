@@ -13,6 +13,10 @@ env:
 
 # Each job runs on a machine of GitHub that is new for the job. The build stops on a kernel
 # with no Landlock (Dockerfile, REQUIRE_LANDLOCK).
+#
+# The jobs `test` and `gcverify` keep two caches of GitHub: the layers of the toolchain and the
+# libraries, and the directory of ccache (Dockerfile, `ccache-seed`). A run reads the caches of
+# its own branch and of main. The release uses none of them: it compiles everything.
 jobs:
   # Builds the default target — the tests and the executable — on a native machine
   # of each architecture.
@@ -29,12 +33,45 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The caches need a builder with the docker-container driver.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build-cache
+          key: ccache-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ matrix.arch }}-
+      - run: mkdir -p .build-cache
+      # Each build step names the cache of the layers: without it, a step builds the layers
+      # again that an earlier step found in the cache and did not download.
+      - name: Build the toolchain and the libraries
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          target: libraries
+          provenance: false
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=libraries-${{ matrix.arch }}
+          cache-to: type=gha,scope=libraries-${{ matrix.arch }}
+      - name: Compile
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          target: ccache
+          provenance: false
+          build-contexts: ccache-seed=.build-cache
+          cache-from: type=gha,scope=libraries-${{ matrix.arch }}
+          outputs: type=local,dest=.build-cache-new
       # The default target runs the tests and copies the executable from the test stage.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
           provenance: false
+          build-contexts: ccache-seed=.build-cache
+          cache-from: type=gha,scope=libraries-${{ matrix.arch }}
           outputs: type=local,dest=out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -42,6 +79,22 @@ jobs:
           path: out/usr/bin/saml-glovebox
           if-no-files-found: error
           retention-days: 5
+      # Also after a failed test: the next run then compiles only the files that changed.
+      - name: Take the new compiler cache
+        id: ccache
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -d .build-cache-new ]; then
+            rm -rf .build-cache
+            mv .build-cache-new .build-cache
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save the compiler cache
+        if: ${{ !cancelled() && steps.ccache.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build-cache
+          key: ccache-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The C++ unit tests and the core group with the GC-verifying runtime of Fil-C
   # (mk/config/gcverify.mk). The executable of this build is not for release.
@@ -50,12 +103,58 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The caches need a builder with the docker-container driver.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build-cache
+          key: ccache-gcverify-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-gcverify-
+      - run: mkdir -p .build-cache
+      - name: Build the toolchain and the libraries
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          target: libraries
+          provenance: false
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=libraries-amd64
+      - name: Compile
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          target: ccache-gcverify
+          provenance: false
+          build-contexts: ccache-seed=.build-cache
+          cache-from: type=gha,scope=libraries-amd64
+          outputs: type=local,dest=.build-cache-new
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
           target: test-gcverify
           provenance: false
+          build-contexts: ccache-seed=.build-cache
+          cache-from: type=gha,scope=libraries-amd64
+      # Also after a failed test: the next run then compiles only the files that changed.
+      - name: Take the new compiler cache
+        id: ccache
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -d .build-cache-new ]; then
+            rm -rf .build-cache
+            mv .build-cache-new .build-cache
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save the compiler cache
+        if: ${{ !cancelled() && steps.ccache.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build-cache
+          key: ccache-gcverify-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The PostgreSQL replay tests. The test image and PostgreSQL run in containers on
   # one Docker network, as in the README. They test the arm64 executable of the job `test`.
