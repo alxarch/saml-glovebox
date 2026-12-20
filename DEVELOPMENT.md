@@ -154,11 +154,15 @@ docker build --build-arg REQUIRE_LANDLOCK=0 .
 That build does not test the file restrictions. No workflow gives the argument.
 
 `docker build --target test-gcverify .` builds the `gcverify` configuration and runs its C++ unit
-tests and the `core` group with the `gcverify` runtime, in an image with the shared Fil-C
-runtimes; `--build-arg FILC_RUNTIME=` runs them with the normal one.
+tests and each group but `limits` with the `gcverify` runtime, in an image with the shared Fil-C
+runtimes; `--build-arg FILC_RUNTIME=` runs them with the normal one. It runs them two times.
+The second time has `FUGC_RAGE_MODE=1`, so the collector runs much more often, and
+`FUGC_SCRIBBLE=1`, so it overwrites the memory that it frees. `FUGC_VERBOSE=1` writes a line to
+stderr for each collection. Do not set it for these tests: some of them count the lines of the
+log.
 
 The Dockerfile `test` target has the group stages `test-core`, `test-saml`, `test-metadata`,
-`test-mutation` and `test-limits`, and the C++ unit-test stage `test-unit`. The stages
+`test-mutation`, `test-load` and `test-limits`, and the C++ unit-test stage `test-unit`. The stages
 without limits run at the same time when BuildKit has the CPUs for them; `test-limits`
 waits for the others, because it measures time. BuildKit builds a single group with
 `docker build --target test-core .` and the other group names. The `test-runtime` stage
@@ -176,6 +180,7 @@ after the others; an argument names a group or a module. The tests are for:
 - the command line, each rule of the transport, the time limit, and the stop after
   `process.max_requests` responses;
 - 4000 changed requests and 1500 changed messages with a fixed seed;
+- large signed feeds and small ones in one process (`FEED_LOAD_ENTITIES`, 2000 by default);
 - each signature rule, each decryption rule and each SAML check;
 - the JSON of the content against the schema;
 - the role modes, fixed method allowlists, mode-filtered discovery and removed commands;
@@ -333,14 +338,14 @@ with the repository, and it stays.
 | `pull-request` | Each pull request | The four check scripts of the workflow `test`, the format of the Python SDK, and its tests that do not start the executable |
 | `lint` | Each pull request, and each push to `main` | `make lint` on the files that changed |
 | `test`, `test` | By hand | The default target, on amd64 and on arm64 |
-| `test`, `gcverify` | By hand | The C++ unit tests and the `core` group with the GC-verifying runtime of Fil-C |
+| `test`, `gcverify` | By hand | The C++ unit tests and each group but `limits` with the GC-verifying runtime of Fil-C, two times, on amd64 and on arm64 |
 | `test`, `postgres` | By hand | The replay tests against PostgreSQL 16, 17 and 18 |
 | `test`, `schema` | By hand | `docs/check-schema.py` |
 | `test`, `dependencies` | By hand | `tools/check-dependencies.py` |
 | `test`, `notices` | By hand | `tools/check-notices.py` |
 | `test`, `assurance` | By hand | `tools/check-assurance.py` |
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
-| `fuzz` | Each week, or by hand | The `test` stage with many more changed requests and messages |
+| `fuzz` | Each week, or by hand | The `test` stage, and the `test-gcverify` stage on amd64 and on arm64, with many more changed requests and messages and with larger feeds |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
 | `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
 

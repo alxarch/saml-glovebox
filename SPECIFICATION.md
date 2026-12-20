@@ -3038,6 +3038,7 @@ without the tests. The CI job `test` and the release build the default target, a
 | Time limit | The process does not stop itself at a time limit: `test/test_time_limit.py` uses the production executable for an idle process and for a blocked stdout write. `python/tests/test_saml_glovebox_transport.py` tests the caller timer that kills the process |
 | Schema | Each example of `openrpc.json` is a real request in the tests. Each result of the tests is checked against the result schema |
 | Mutation | A Python program changes test messages and requests at random with a fixed seed (bit changes, repeated parts, removed parts, swapped elements) and sends them for a fixed time. A process that stops (status 133, or SIGTRAP for a Fil-C safety error), a response that is not JSON, or a result that breaks an invariant is a failure. An invariant: each assertion in a result has `covered_by` |
+| Garbage collector | `test/test_feed_load.py`: one process verifies large signed feeds with logos, refuses a feed with a changed entity and a feed that is cut, and then verifies small feeds. The same feed gives the same hashes each time, also in a new process, and the peak memory does not grow with each large feed. The job `gcverify` runs the tests with the runtime of Fil-C that checks the collector. This is evidence for these messages, and not a proof that the collector has no defect |
 | Publication | `test/test_publication_methods.py` covers the mode allowlists, discovery, `feed.verify`, `descriptor.sign`, CAS layout, refusals, signing inputs and reuse. `python/tests/test_saml_glovebox_publication.py` covers the artifact module and the three host scripts: fetch, keyless verification, release reuse, pruning and image normalization |
 | PostgreSQL replay | `test/postgres/test_replay_postgres.py`: the canonical DDL against a real PostgreSQL 16 or later, idempotent install, `SECURITY INVOKER`, public revokes, exact millisecond expiry, conflict `P0001` with no partial set, rollback, concurrent one-winner, bad entries, namespace isolation, entry limit. It is outside the sealed `test` stage; the job `postgres` of the workflows `test` and `release` runs it |
 
@@ -3077,14 +3078,15 @@ The workflows are in `.github/workflows/`.
 | `pull-request`, `python` | Each pull request | The format of the Python SDK, and its tests that do not start the executable |
 | `lint`, `lint` | Each pull request, and each push to `main` | `make lint`: section 15.4. It checks only the files that have no record of a pass in the cache of GitHub |
 | `test`, `test` | By hand | The default target of the Dockerfile, which runs the `test` stage, on amd64 and on arm64 |
-| `test`, `gcverify` | By hand | The `test-gcverify` stage: the C++ unit tests and the `core` group with the GC-verifying runtime of Fil-C, on amd64 |
+| `test`, `gcverify` | By hand | The `test-gcverify` stage, on amd64 and on arm64: the C++ unit tests and each group but `limits` with the GC-verifying runtime of Fil-C, and the same again with a collector that runs much more often |
 | `test`, `postgres` | By hand | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `test`, `python` | By hand | The format and the tests of the Python SDK (`python/`), with the executable of the job `test` |
 | `test`, `schema` | By hand | `docs/check-schema.py` |
 | `test`, `dependencies` | By hand | `tools/check-dependencies.py`: the include boundaries of `src/` |
 | `test`, `notices` | By hand | `tools/check-notices.py`: the third-party notices have the versions of `mk/filc.mk` and `mk/deps/` |
 | `test`, `assurance` | By hand | `tools/check-assurance.py`: the tests and the symbols that `docs/assurance/` names are in the sources |
-| `fuzz`, `fuzz` | Each week, or by hand | The `test` stage with 100000 request mutations and 20000 message mutations |
+| `fuzz`, `fuzz` | Each week, or by hand | The `test` stage with 100000 request mutations, 20000 message mutations and feeds of 10000 entities |
+| `fuzz`, `gcverify` | Each week, or by hand | The `test-gcverify` stage with the same numbers, on amd64 and on arm64 |
 | `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none), and for each new digest of a base image of the `Dockerfile`. For a library it changes `mk/filc.mk` or the file of `mk/deps/`, and updates `THIRD_PARTY_NOTICES` and `licenses/` |
 | `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release |
 | `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices`, `assurance` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
