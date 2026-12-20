@@ -9,7 +9,7 @@
 #
 # The script does not compare the license texts with the texts of the libraries:
 # tools/update-library.py writes them when a version changes, and a person reads a change. The `notices` job of the release and test workflows and
-# `make check-notices` run it. It exits nonzero and prints each problem.
+# `make check` run it. It exits nonzero and prints each problem.
 
 import re
 import sys

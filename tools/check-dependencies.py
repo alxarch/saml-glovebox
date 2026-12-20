@@ -6,7 +6,7 @@
 # - The lower layers use only the low profile policy, not the profile rule checks.
 #
 # The script is run by the `dependencies` job of the test workflow and by
-# `make check-dependencies`. It exits nonzero and prints each offending include.
+# `make check`. It exits nonzero and prints each offending include.
 
 import os
 import sys

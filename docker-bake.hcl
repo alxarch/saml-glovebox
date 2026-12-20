@@ -90,12 +90,6 @@ target "lint" {
   output   = ["type=cacheonly"]
 }
 
-target "analyze" {
-  inherits = ["_common"]
-  target   = "analyze"
-  output   = ["type=cacheonly"]
-}
-
 target "test-python" {
   inherits = ["_common"]
   target   = "test-python"

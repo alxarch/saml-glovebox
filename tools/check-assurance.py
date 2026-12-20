@@ -13,7 +13,7 @@
 #   `src/x.cpp::first`, `second`.
 #
 # The script does not read what a test does: a person checks that the test exercises the rule.
-# The `assurance` job of the release and test workflows and `make check-assurance` run it. It
+# The `assurance` job of the release and test workflows and `make check` run it. It
 # exits nonzero and prints each problem.
 
 from __future__ import annotations

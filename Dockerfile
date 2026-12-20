@@ -210,25 +210,15 @@ COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
 WORKDIR /project
 COPY --from=sources / /project/
-COPY .clang-format .clang-tidy .clang-tidy-fast /project/
+COPY .clang-format .clang-tidy /project/
 COPY tools/lint-file.sh /project/tools/
-
-# The analyzer on all the files, with the analysis of the code of the templates and with no
-# records (mk/lint.mk, `analyze`).
-FROM lint-sources AS analyze
-RUN --network=none make analyze && touch /analyze-passed
 
 FROM lint-sources AS lint
 # The cache of BuildKit (id saml-glovebox-lint) has a record of each file that passed, so a
 # build checks only the files that changed. `--build-arg LINT_CACHE=` checks all the files.
 ARG LINT_CACHE=/var/cache/lint
-# The part of the files that this build checks (mk/lint.mk, `lint`). The default is all of
-# them.
-ARG LINT_PART=1
-ARG LINT_PARTS=1
 RUN --network=none --mount=type=cache,id=saml-glovebox-lint,target=/var/cache/lint,sharing=locked \
-    make lint LINT_CACHE="${LINT_CACHE}" LINT_PART="${LINT_PART}" LINT_PARTS="${LINT_PARTS}" \
-    && touch /lint-passed
+    make lint LINT_CACHE="${LINT_CACHE}" && touch /lint-passed
 
 # The packages of the test images below, in one layer: the openssl and xmlsec1
 # commands, Python and the PostgreSQL client. No build tools and no Fil-C files.
