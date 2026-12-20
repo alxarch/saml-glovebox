@@ -89,8 +89,10 @@ build of a new worktree compiles only the files that differ, and the sources wit
 before a change of `.devcontainer/devcontainer.json` does not have the change:
 `devcontainer up --workspace-folder . --remove-existing-container` makes it again.
 
-In the dev container mold links the C++ unit tests, which takes 0.2 s and not 5 s;
-`TEST_LINKER=` selects GNU ld. GNU ld always links the executable.
+The dev container also sets `LINKER=/usr/bin/mold`: mold links each executable of each
+configuration in less than a second, and GNU ld in 5 to 15 seconds. The Dockerfile sets no
+`LINKER`, so GNU ld links the executable that ships. `make LINKER=` does the same in the dev
+container: use it to examine the size or the layout of the release.
 
 ## Build
 

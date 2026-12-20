@@ -31,6 +31,9 @@ DESTDIR ?=
 bindir ?= /usr/bin
 # The program that runs each compile, for example `ccache`. It is empty by default.
 COMPILER_LAUNCHER ?=
+# The linker of the executables, for example `/usr/bin/mold`. Empty is GNU ld, the linker of the
+# executable that ships. The dev container gives mold, which links each one in less than a second.
+LINKER ?=
 
 ifeq ($(wildcard mk/config/$(CONFIG).mk),)
 $(error CONFIG=$(CONFIG): there is no mk/config/$(CONFIG).mk)
@@ -68,14 +71,11 @@ TEST_LIBS := -lyyjson_test $(filter-out -lyyjson,$(LIBS))
 # Fil-C does not support the sigaltstack call of doctest's fatal-signal handler.
 CXXFLAGS := -std=c++23 $(OPT) $(DEBUG_FLAGS) -ffunction-sections -fdata-sections $(WARNINGS) \
   $(PACKAGE_SYSTEM_CFLAGS) -DDOCTEST_CONFIG_NO_POSIX_SIGNALS
-LDFLAGS := $(if $(filter static,$(LINK)),-static) $(CONFIG_LDFLAGS)
+COMMON_LDFLAGS := $(if $(filter static,$(LINK)),-static) $(if $(LINKER),--ld-path=$(LINKER))
+LDFLAGS := $(COMMON_LDFLAGS) $(CONFIG_LDFLAGS)
 # The unit-test executable is not shipped: it keeps its symbols. A static CONFIG links it
 # statically, so the test-unit image needs no Fil-C files.
-# mold links it in 0.2 s, and GNU ld in 5 s. The dev container has mold. Without it, as in the
-# stages of the Dockerfile, the linker is GNU ld, which always links the executable that ships.
-TEST_LINKER ?= $(shell command -v mold 2>/dev/null)
-TEST_LDFLAGS := $(if $(filter static,$(LINK)),-static) \
-  $(if $(TEST_LINKER),--ld-path=$(TEST_LINKER))
+TEST_LDFLAGS := $(COMMON_LDFLAGS)
 # -MMD -MP: the compiler writes build/CONFIG/X.d, the headers and the #embed files that X.o
 # reads. make reads these files, so a change of a header compiles only the files that read
 # it.
@@ -205,7 +205,7 @@ check-symbols: $(B)/saml-glovebox.unstripped
 ifeq ($(CHECK_SYMBOLS),)
 	@echo "check-symbols: CONFIG=$(CONFIG) has no --gc-sections pass; use CONFIG=release" >&2; exit 2
 endif
-	OBJDUMP="$(OBJDUMP)" sh tools/check-symbols.sh $< "$(CXX)"
+	OBJDUMP="$(OBJDUMP)" LINKER="$(LINKER)" sh tools/check-symbols.sh $< "$(CXX)"
 
 binary-version sdk-version:
 	@if [ -n "$(RELEASE_VERSION)" ]; then \
