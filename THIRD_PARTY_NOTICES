@@ -2,7 +2,7 @@ Third-party components in saml-glovebox release binaries
 =========================================================
 
 The saml-glovebox executable statically links the following third-party
-components. Their versions match the pins in Dockerfile. Full license texts
+components. Their versions match the pins in mk/. Full license texts
 and notices are in the files under licenses/. Published release assets include
 them in licenses.tar.gz.
 

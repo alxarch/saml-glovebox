@@ -4,8 +4,8 @@
     python3 tools/make-sbom.py 0.2.0 amd64 >saml_glovebox_0.2.0_linux_amd64.cdx.json
 
 The executable is static: it has its own code, the Fil-C runtime and five libraries, and
-nothing else. The components are the ones whose versions and SHA-256 are in the
-Dockerfile, so the list is the list that the build used. The SHA-256 of a component is the
+nothing else. The components are the ones whose versions and SHA-256 are in mk/filc.mk and
+mk/deps/, so the list is the list that the build used. The SHA-256 of a component is the
 one of its source archive, and for Fil-C the one of its archive for the architecture. A
 patch of patches/ is named with its component.
 
@@ -24,7 +24,6 @@ import uuid
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
-DOCKERFILE = PROJECT / "Dockerfile"
 PATCHES = PROJECT / "patches"
 REPOSITORY = "alxarch/saml-glovebox"
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -32,7 +31,7 @@ VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 # The components of the executable, by their name in tools/update-library.py. doctest is
 # only in the unit tests.
 COMPONENTS = ["filc", "openssl", "libxml2", "xmlsec1", "zlib", "yyjson"]
-# The build argument of the SHA-256 of the Fil-C archive of each architecture.
+# The make variable of the SHA-256 of the Fil-C archive of each architecture.
 FILC_ARCHIVES = {"amd64": "FILC_SHA256_AMD64", "arm64": "FILC_SHA256_ARM64"}
 
 
@@ -47,22 +46,16 @@ def libraries() -> dict:
     return module
 
 
-def argument(dockerfile: str, name: str) -> str:
-    """The value of the one line `ARG NAME=` of the Dockerfile."""
-    values = re.findall(rf"^ARG {name}=(\S+)$", dockerfile, re.MULTILINE)
-    if len(values) != 1:
-        sys.exit(f"the Dockerfile has {len(values)} lines `ARG {name}=`, and not 1")
-    return values[0]
-
-
-def component(module, name: str, arch: str, dockerfile: str) -> dict:
+def component(module, name: str, arch: str) -> dict:
     library = module.LIBRARIES[name]
-    version = argument(dockerfile, f"{library.argument}_VERSION")
+    path = module.pins_file(name)
+    pins = path.read_text()
+    version = module.get_pin(pins, f"{library.argument}_VERSION", path)
     if name == "filc":
         archive = FILC_ARCHIVES[arch]
     else:
         (archive,) = library.archives
-    sha256 = argument(dockerfile, archive)
+    sha256 = module.get_pin(pins, archive, path)
     if re.fullmatch(r"[0-9a-f]{64}", sha256) is None:
         sys.exit(f"{archive} is not a SHA-256")
     url = module.fill(library, library.archives[archive], version)
@@ -103,10 +96,7 @@ def main() -> None:
         sys.exit(f"the version must be MAJOR.MINOR.PATCH: {arguments.version}")
 
     module = libraries()
-    dockerfile = DOCKERFILE.read_text()
-    components = [
-        component(module, name, arguments.arch, dockerfile) for name in COMPONENTS
-    ]
+    components = [component(module, name, arguments.arch) for name in COMPONENTS]
     file_name = f"saml_glovebox_{arguments.version}_linux_{arguments.arch}"
     bom = {
         "bomFormat": "CycloneDX",

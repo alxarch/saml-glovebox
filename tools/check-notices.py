@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Checks that the third-party notices agree with the library versions of the Dockerfile:
+# Checks that the third-party notices agree with the library versions of mk/filc.mk and
+# mk/deps/:
 #
 # - THIRD_PARTY_NOTICES has one heading `<title> <version>` for each library.
 # - Each `Notice:` line is below a heading, names a file of licenses/ that exists and is
@@ -16,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The version arguments of the Dockerfile, and the titles in THIRD_PARTY_NOTICES.
+# The version variables of mk/, and the titles in THIRD_PARTY_NOTICES.
 TITLES = {
     "FILC": "Fil-C",
     "OPENSSL": "OpenSSL",
@@ -32,16 +33,21 @@ NOT_SHIPPED = {"DOCTEST"}
 
 def check(root: Path) -> list[str]:
     problems = []
-    dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
     notices = (root / "THIRD_PARTY_NOTICES").read_text(encoding="utf-8")
 
-    pins = dict(re.findall(r"^ARG ([A-Z0-9]+)_VERSION=(\S+)$", dockerfile, re.MULTILINE))
+    pins = {}
+    for path in [root / "mk" / "filc.mk", *sorted((root / "mk" / "deps").glob("*.mk"))]:
+        text = path.read_text(encoding="utf-8")
+        for name, version in re.findall(r"^([A-Z0-9]+)_VERSION := (\S+)$", text, re.MULTILINE):
+            if name in pins:
+                problems.append(f"mk/: two lines `{name}_VERSION :=`")
+            pins[name] = version
     for name in sorted(pins.keys() - TITLES.keys() - NOT_SHIPPED):
         problems.append(
-            f"Dockerfile: {name}_VERSION is not in TITLES or NOT_SHIPPED of check-notices.py"
+            f"mk/: {name}_VERSION is not in TITLES or NOT_SHIPPED of check-notices.py"
         )
     for name in sorted(TITLES.keys() - pins.keys()):
-        problems.append(f"Dockerfile: no line `ARG {name}_VERSION=`")
+        problems.append(f"mk/: no line `{name}_VERSION :=`")
 
     # The sections: heading title -> (version, files of the `Notice:` lines).
     sections = {}
@@ -73,7 +79,7 @@ def check(root: Path) -> list[str]:
         version, files = sections[title]
         if version != pins[name]:
             problems.append(
-                f"THIRD_PARTY_NOTICES: {title} {version}, but the Dockerfile has {pins[name]}"
+                f"THIRD_PARTY_NOTICES: {title} {version}, but mk/ has {pins[name]}"
             )
         if not files:
             problems.append(f"THIRD_PARTY_NOTICES: {title} has no `Notice:` line")

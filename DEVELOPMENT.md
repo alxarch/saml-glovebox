@@ -40,11 +40,35 @@ make format
 clang-format -i src/keys.cpp
 ```
 
-`make profile PROFILE_OPT=-Oz` builds `build/profile/saml-glovebox` with frame pointers and
-`-Oz` for profilers and debuggers. The executable keeps its symbol table for `perf`. The
-full debug information is in `build/profile/saml-glovebox.debug`. The executable has a
-`.gnu_debuglink` section that points to this file, so `gdb build/profile/saml-glovebox`
-finds it when both files are in `build/profile`.
+### Build configurations
+
+`CONFIG` names a file of `mk/config/`. Each one builds in its own directory,
+`build/CONFIG/`, so switching between them does not compile the other one again:
+
+| `CONFIG` | Executable | Options |
+| --- | --- | --- |
+| `release` (the default) | `build/release/saml-glovebox` | `-Oz -g0`, static, `--gc-sections`, stripped: the executable of a release |
+| `gcverify` | `build/gcverify/saml-glovebox` | `-Oz -g0`, linked dynamically with the Fil-C runtime of `/opt/filc/pizfix/lib`, no `--gc-sections`, no strip |
+| `profile` | `build/profile/saml-glovebox` | The options of `release`, with `-g` and frame pointers |
+
+`gcverify` is for the runtimes of the Fil-C distribution that check more:
+`make CONFIG=gcverify test` runs the tests with
+`/opt/filc/pizfix/lib_gcverify/libpizlo.so`, which takes about two times as long.
+`FILC_RUNTIME=test` or `test_gcverify` chooses another runtime, and `FILC_RUNTIME=` the
+normal one, with no new build. It is not for release: it runs only where
+`/opt/filc/pizfix/lib` is, and `check-symbols` needs the `--gc-sections` pass, so `make test`
+runs that check only for a static configuration. `DEBUG_FLAGS=-g` gives the Fil-C runtime the
+debug information for more helpful errors; `OPT` replaces the optimization level.
+
+`build/CONFIG/compile-flags` and `build/CONFIG/link-flags` record the options of the last
+build. A change of a configuration, of `CXXFLAGS` or of the libraries compiles or links
+again; a change of `VERSION` compiles only `src/version.cpp`.
+
+`make CONFIG=profile` builds `build/profile/saml-glovebox` for profilers and debuggers. The
+executable keeps its symbol table for `perf`. The full debug information is in
+`build/profile/saml-glovebox.debug`. The executable has a `.gnu_debuglink` section that
+points to this file, so `gdb build/profile/saml-glovebox` finds it when both files are in
+`build/profile`.
 
 From the host, `devcontainer exec --workspace-folder . make test` runs a make target in the
 container. An editor with the Dev Containers extension opens the environment from
@@ -56,6 +80,9 @@ The `dev` stage of the Dockerfile is the image of the container.
 Pass variables to make as usual; for example
 `devcontainer exec --workspace-folder . make VERSION=1.2.3 build`.
 
+In the dev container mold links the C++ unit tests, which takes 0.2 s and not 5 s;
+`TEST_LINKER=` selects GNU ld. GNU ld always links the executable.
+
 ## Build
 
 ```sh
@@ -63,6 +90,20 @@ docker build .
 docker build --output type=local,dest=dist .
 docker build --target test .
 docker build --target untested --platform linux/arm64 --output type=local,dest=dist .
+```
+
+`docker-bake.hcl` names the same targets with their arguments: `docker buildx bake` writes
+the tested executable to `dist/`, and `docker buildx bake test-gcverify`, `test-core`, `lint`
+and the others build one target.
+
+The Dockerfile gives the environments, and the Makefile builds. The toolchain stage runs
+`mk/filc.mk`, each library stage runs its target of `mk/deps.mk`, and the `build` stage
+runs `make CONFIG=release dist`. The same targets work outside Docker:
+
+```sh
+make -f mk/filc.mk filc
+make -f mk/deps.mk -j"$(nproc)" all
+make CONFIG=release
 ```
 
 The image is a scratch image with `/usr/bin/saml-glovebox`, one static executable
@@ -83,8 +124,11 @@ does not substitute entities or load a DTD, and the entity loader refuses each r
 
 The `build` stage compiles through ccache, with a BuildKit cache (id `saml-glovebox-ccache`) that
 the builds of one builder share: a build compiles again only the files that changed. The
-dev container also has ccache; in its shell, `make -j"$(nproc)" COMPILER_LAUNCHER=ccache`
-uses the cache in the home directory. To share one cache between containers, give each
+`build-gcverify` stage has its own cache (id `saml-glovebox-ccache-gcverify`). The sources of both
+are a bind mount of the `sources` stage, which has only the files that the Makefile reads,
+so a change of another file does not compile again. The dev container also has ccache; in
+its shell, `make -j"$(nproc)" COMPILER_LAUNCHER=ccache` uses the cache in the home
+directory. To share one cache between containers, give each
 container the same named volume:
 
 ```sh
@@ -109,6 +153,10 @@ docker build --build-arg REQUIRE_LANDLOCK=0 .
 ```
 
 That build does not test the file restrictions. No workflow gives the argument.
+
+`docker build --target test-gcverify .` builds the `gcverify` configuration and runs its C++ unit
+tests and the `core` group with the `gcverify` runtime, in an image with the shared Fil-C
+runtimes; `--build-arg FILC_RUNTIME=` runs them with the normal one.
 
 The Dockerfile `test` target has the group stages `test-core`, `test-saml`, `test-metadata`,
 `test-mutation` and `test-limits`, and the C++ unit-test stage `test-unit`. The stages
@@ -169,15 +217,15 @@ executable through its JSON-RPC and CLI interfaces. The C++ unit tests call its 
 directly. The final image copies the executable from the test stage, so a build fails if a
 test fails.
 
-| Build argument | Default |
+`VERSION` (default `0.0.0`) is the version that `saml-glovebox version` gives; the
+Dockerfile and the Makefile take it. The versions and the SHA-256 of the sources are not
+build arguments: they are in the files of `mk/`, which `tools/update-library.py` writes.
+
+| Source | File |
 | --- | --- |
-| `VERSION` | `0.0.0`: the version that `saml-glovebox version` gives |
-| `FILC_VERSION`, `FILC_SHA256_AMD64`, `FILC_SHA256_ARM64` | In the `Dockerfile` |
-| `OPENSSL_VERSION`, `OPENSSL_SHA256` | In the `Dockerfile` |
-| `LIBXML2_VERSION`, `LIBXML2_SHA256` | In the `Dockerfile` |
-| `ZLIB_VERSION`, `ZLIB_SHA256` | In the `Dockerfile` |
-| `YYJSON_VERSION`, `YYJSON_SHA256` | In the `Dockerfile` |
-| `XMLSEC1_VERSION`, `XMLSEC1_SHA256` | In the `Dockerfile` |
+| Fil-C (`FILC_VERSION`, `FILC_SHA256_AMD64`, `FILC_SHA256_ARM64`) | `mk/filc.mk` |
+| OpenSSL, libxml2, xmlsec, zlib, yyjson, doctest (`NAME_VERSION`, `NAME_SHA256`) | `mk/deps/NAME.mk` |
+| The base images and the Dockerfile frontend | `Dockerfile` |
 
 [patches/](patches/README.md) has the changes of xmlsec that are not in a release. The start
 of each file states its reason.
@@ -188,9 +236,11 @@ of each file states its reason.
 make test
 ```
 
-In the dev container, `make test` builds `build/saml-glovebox`, runs the C++ unit tests,
-runs the integration tests of `test/` with that executable, and runs the Python SDK tests.
-`make unit-tests`, `make test-integration` and `make test-sdk` run the parts. The tests
+In the dev container, `make test` builds `build/release/saml-glovebox`, runs
+`check-symbols` and the C++ unit tests, runs the integration tests of `test/` with that
+executable, and runs the Python SDK tests. `make CONFIG=gcverify test` does the same with
+the gcverify executable, without `check-symbols`. `make unit-tests`, `make test-integration`
+and `make test-sdk` run the parts; `make test-integration GROUP=core` runs one group. The tests
 include the `ReplayProtectedClient` tests (the replay-guarded client) and the tests that
 start the real executable.
 
@@ -391,7 +441,7 @@ A new release of OpenSSL, libxml2, xmlsec, zlib, yyjson or Fil-C comes to `main`
 steps, and a release of `saml-glovebox` is a third step that a person starts:
 
 1. The workflow `update` runs `tools/update-library.py` for each library. The script checks
-   the archive, writes the version and the SHA-256 to the `Dockerfile`, and deletes a patch
+   the archive, writes the version and the SHA-256 to `mk/`, and deletes a patch
    that the release has. It also writes the files of `licenses/` again from the sources of
    the release, and the version to `THIRD_PARTY_NOTICES`. The workflow opens the pull request.
 2. A person reads the release notes and checks the pull request locally, and merges. The

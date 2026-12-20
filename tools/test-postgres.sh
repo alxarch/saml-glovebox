@@ -51,9 +51,9 @@ trap 'exit 143' HUP TERM
 # An artifact of GitHub Actions has no execute permission.
 if [[ -n "${TEST_POSTGRES_EXECUTABLE:-}" ]]; then
   context="$(mktemp -d)"
-  mkdir -p "$context/project/build"
-  cp "$TEST_POSTGRES_EXECUTABLE" "$context/project/build/saml-glovebox"
-  chmod 755 "$context/project/build/saml-glovebox"
+  mkdir -p "$context/out/usr/bin"
+  cp "$TEST_POSTGRES_EXECUTABLE" "$context/out/usr/bin/saml-glovebox"
+  chmod 755 "$context/out/usr/bin/saml-glovebox"
   build+=(--build-context "build=$context")
 fi
 

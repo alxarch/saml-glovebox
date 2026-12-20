@@ -43,6 +43,20 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  # The C++ unit tests and the core group with the GC-verifying runtime of Fil-C
+  # (mk/config/gcverify.mk). The executable of this build is not for release.
+  gcverify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          target: test-gcverify
+          provenance: false
+
   # The PostgreSQL replay tests. The test image and PostgreSQL run in containers on
   # one Docker network, as in the README. They test the arm64 executable of the job `test`.
   postgres:
@@ -106,7 +120,7 @@ jobs:
       - name: Check
         run: python3 tools/check-dependencies.py
 
-  # The third-party notices have the library versions of the Dockerfile.
+  # The third-party notices have the library versions of mk/filc.mk and mk/deps/.
   notices:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

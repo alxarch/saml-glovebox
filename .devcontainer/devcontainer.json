@@ -14,7 +14,7 @@
   ],
   "remoteEnv": {
     "PYTHONPATH": "/project/python",
-    "SAML_GLOVEBOX": "/project/build/saml-glovebox"
+    "SAML_GLOVEBOX": "/project/build/release/saml-glovebox"
   },
   "postCreateCommand": ["sh", ".devcontainer/post-create.sh"],
   "customizations": {

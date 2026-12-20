@@ -170,7 +170,7 @@ jobs:
       - name: Check
         run: python3 tools/check-dependencies.py
 
-  # The third-party notices have the library versions of the Dockerfile.
+  # The third-party notices have the library versions of mk/filc.mk and mk/deps/.
   notices:
     needs: tag
     if: needs.tag.outputs.tag != ''

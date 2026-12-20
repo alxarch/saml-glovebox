@@ -58,6 +58,10 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
     def test_the_executable_is_static(self):
+        # The build `gcverify` (mk/config/gcverify.mk) is linked dynamically, and is not for
+        # release. Its tests give SAML_GLOVEBOX_DYNAMIC=1.
+        if os.environ.get("SAML_GLOVEBOX_DYNAMIC") == "1":
+            self.skipTest("this build is linked dynamically")
         with open(EXECUTABLE_FILE, "rb") as file:
             header = file.read(64)
         self.assertEqual(header[:4], b"\x7fELF")

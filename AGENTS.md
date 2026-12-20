@@ -13,14 +13,14 @@
 
 Use the dev container (`.devcontainer/devcontainer.json`) for Fil-C and dependencies.
 
-- `make build`: build `build/saml-glovebox` (use `-j"$(nproc)" COMPILER_LAUNCHER=ccache` for ccache).
-- `make test`: run C++ unit, integration, and SDK tests.
+- `make build`: build `build/release/saml-glovebox` (use `-j"$(nproc)" COMPILER_LAUNCHER=ccache` for ccache). `CONFIG` (`gcverify`, `profile`) builds in `build/CONFIG/`; see `mk/config/`.
+- `make test`: run C++ unit, integration, and SDK tests. `make CONFIG=gcverify test` runs them with the GC-verifying Fil-C runtime.
 - `make unit-tests`, `make test-integration`, `make test-sdk`: run one suite.
 - `make check`: changed-file static checks; `make lint`: full CI checks.
 - `make format`: C++ formatting via `.clang-format`.
 - `make check-dependencies`: verify source include boundaries.
 - `make check-symbols`: verify that the executable has no socket or process functions.
-- `make check-notices`: verify that third-party notices match the `Dockerfile` versions.
+- `make check-notices`: verify that third-party notices match the versions in `mk/filc.mk` and `mk/deps/`.
 - `make check-assurance`: verify that the tests and symbols that `docs/assurance/` names exist.
 - `make compile-commands`: regenerate clangd's `compile_commands.json`.
 
