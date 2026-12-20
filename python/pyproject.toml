@@ -1,6 +1,6 @@
 [project]
 name = "saml-glovebox"
-version = "0.2.0"
+version = "0.3.0"
 description = "Typed Python client for the saml-glovebox executable: SAML 2.0 for service providers and identity providers"
 readme = "README.md"
 authors = [{ name = "Alexandros Sigalas" }]

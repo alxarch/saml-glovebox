@@ -13,7 +13,6 @@ import itertools
 import json
 import math
 import os
-import queue
 import re
 import selectors
 import signal
@@ -21,7 +20,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import tomllib
 import urllib.parse
@@ -652,14 +650,19 @@ def log_event(event: str, level: str = "info", **fields: Any) -> None:
 
 
 class RpcClient:
-    """One long-running saml-glovebox JSON-RPC process, with the limits of a call.
+    """One saml-glovebox JSON-RPC process for a series of calls.
 
-    The process stays for many calls: it reads its key or its feed certificates one time.
+    The process reads its key or its feed certificates one time, and stops when the `with`
+    block ends. A host gives each process a limited number of calls, and makes a client for
+    each thread: a client is for one thread.
+
     Each call has the checks of `ProcessTransport`: a time limit, the byte limit
     `MAX_REPLY_BYTES` of the reply, and a reply that is JSON-RPC 2.0 with the `id` of the
     request. A process that is late, that writes too much, that writes a reply that is
     not for the request, or that writes more than one line, is killed with its process
-    group. The call that failed is never sent again. The next call starts a new process.
+    group. The call is not sent again, and the client takes no more calls. At the end of a
+    `with` block with no exception, a process with an exit status that is not 0 raises
+    `HostError`.
 
     `timeout` is the time limit of a call in seconds, if the call gives none. `env` is
     the whole environment of the process. The default is that of `ProcessTransport`: only
@@ -674,33 +677,20 @@ class RpcClient:
     ) -> None:
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError(f"the time limit is not a positive number: {timeout}")
-        self.command = command
-        self.env = dict(env) if env is not None else None
         self.timeout = timeout
-        self.lock = threading.Lock()
         self.ids = itertools.count(1)
-        self.starts = 0
-        self.closed = False
         self.process: subprocess.Popen[bytes] | None = None
-        with self.lock:
-            self._start()
-
-    def _start(self) -> None:
         try:
             self.process = subprocess.Popen(
-                self.command,
+                command,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=None,
-                env=process_environment(self.env),
+                env=process_environment(env),
                 start_new_session=True,
             )
         except OSError as error:
-            self.process = None
             raise HostError(f"the glovebox process does not start: {error}") from error
-        self.starts += 1
-        if self.starts > 1:
-            log_event("glovebox_restarted", pid=self.process.pid, starts=self.starts)
 
     def _stop(self) -> None:
         """Kills the process group of the process and releases its pipes."""
@@ -722,26 +712,6 @@ class RpcClient:
                     stream.close()
                 except OSError:
                     pass
-
-    def _between_calls(self) -> str | None:
-        """What stdout of the process has before a request: None for nothing, as a
-        correct process that waits, or the cause for which it cannot take the request.
-        """
-        process = self.process
-        if process is None or process.stdout is None:
-            return None
-        stdout = process.stdout.fileno()
-        os.set_blocking(stdout, False)
-        try:
-            data = os.read(stdout, 1)
-        except BlockingIOError:
-            return None
-        except OSError as error:
-            return f"its output cannot be read: {error}"
-        if not data:
-            # For example the setting process.max_requests of the process.
-            return "it stopped after the call before"
-        return "bytes after the reply of the call before"
 
     def _failed(self, method: str, cause: str) -> HostError:
         """Stops the process after a failure of a call, and gives the error to raise."""
@@ -828,110 +798,59 @@ class RpcClient:
         limit = self.timeout if timeout is None else timeout
         if not math.isfinite(limit) or limit <= 0:
             raise ValueError(f"the time limit is not a positive number: {limit}")
-        with self.lock:
-            if self.closed:
-                raise HostError("the glovebox process is closed")
-            cause = self._between_calls()
-            if cause is not None:
-                # A correct process writes nothing between two calls. This request is
-                # not sent to it: it goes to a new process.
-                self._failed(method, cause)
-            if self.process is None:
-                self._start()
-            request_id = f"{os.getpid():x}-{next(self.ids):x}"
-            request = {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "method": method,
-                "params": params,
-            }
-            line = json.dumps(request, separators=(",", ":")).encode() + b"\n"
-            reply = self._exchange(method, line, limit)
-            try:
-                result = reply_result(reply, request_id)
-            except RpcError as error:
-                raise PublishError(error.code, error.message, error.data) from None
-            except NoReply as error:
-                # The process is out of step with the caller: no later reply of it can
-                # be the reply to its request.
-                raise self._failed(method, str(error)) from error
-            if not isinstance(result, dict):
-                raise self._failed(method, "the result is not an object")
-            return result
+        request_id = f"{os.getpid():x}-{next(self.ids):x}"
+        request = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": method,
+            "params": params,
+        }
+        line = json.dumps(request, separators=(",", ":")).encode() + b"\n"
+        reply = self._exchange(method, line, limit)
+        try:
+            result = reply_result(reply, request_id)
+        except RpcError as error:
+            raise PublishError(error.code, error.message, error.data) from None
+        except NoReply as error:
+            # The process is out of step with the caller: no later reply of it can
+            # be the reply to its request.
+            raise self._failed(method, str(error)) from error
+        if not isinstance(result, dict):
+            raise self._failed(method, "the result is not an object")
+        return result
 
-    def close(self) -> None:
-        with self.lock:
-            self.closed = True
-            process = self.process
-            self.process = None
-            if process is None:
-                return
-            if process.stdin is not None and not process.stdin.closed:
-                try:
-                    process.stdin.close()
-                except OSError:
-                    pass
+    def close(self) -> int | None:
+        """Closes stdin, and waits for the process to stop.
+
+        Returns its exit status. A process that does not stop is killed. Returns None if
+        the process was stopped before.
+        """
+        process = self.process
+        if process is None:
+            return None
+        if process.stdin is not None:
             try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
-                process.wait()
-            if process.stdout is not None and not process.stdout.closed:
-                process.stdout.close()
+                process.stdin.close()
+            except OSError:
+                pass
+        try:
+            status = process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self._stop()
+            return -signal.SIGKILL
+        self.process = None
+        if process.stdout is not None:
+            process.stdout.close()
+        return status
 
     def __enter__(self) -> RpcClient:
         return self
 
-    def __exit__(self, *exception: object) -> None:
-        self.close()
-
-
-class RpcPool:
-    """A fixed number of long-running saml-glovebox JSON-RPC processes.
-
-    `env` and `timeout` are the environment of each process and the time limit of each
-    call, as for `RpcClient`.
-    """
-
-    def __init__(
-        self,
-        command: list[str],
-        size: int,
-        env: Mapping[str, str] | None = None,
-        timeout: float = CALL_TIMEOUT_SECONDS,
-    ) -> None:
-        self.clients: list[RpcClient] = []
-        try:
-            for _ in range(size):
-                self.clients.append(RpcClient(command, env, timeout))
-        except BaseException:
-            self.close()
-            raise
-        self.available: queue.Queue[RpcClient] = queue.Queue()
-        for client in self.clients:
-            self.available.put(client)
-
-    def call(
-        self, method: str, params: dict[str, Any], timeout: float | None = None
-    ) -> dict[str, Any]:
-        client = self.available.get()
-        try:
-            return client.call(method, params, timeout)
-        finally:
-            self.available.put(client)
-
-    def close(self) -> None:
-        for client in self.clients:
-            client.close()
-
-    def __enter__(self) -> RpcPool:
-        return self
-
-    def __exit__(self, *exception: object) -> None:
-        self.close()
+    def __exit__(self, exception: object, *details: object) -> None:
+        status = self.close()
+        if exception is None and status is not None and status != 0:
+            # The replies of a process that fails at its end are not safe to use.
+            raise HostError(f"the glovebox process stopped with status {status}")
 
 
 @dataclass

@@ -185,7 +185,8 @@ saml-glovebox publish jsonrpc --publisher-key publisher.key \
 | `mdrpi.publisher` | The publisher of the `mdrpi:PublicationInfo` that the method adds. Optional |
 | `assets_base_url` | The URL, ending with `/`, of the published logos. Optional |
 
-A host with channels that have different assets base URLs runs one pool for each.
+A host with channels that have different assets base URLs runs different
+processes for each.
 Send one request for each descriptor to sign. The request names the descriptor of the
 store by the addresses of a `feed.verify` result:
 
@@ -266,19 +267,20 @@ three capability profiles. They share the artifact contract in
 The download scripts connect to the address that they checked: a host name is resolved
 one time for each request, each address must be public, and the HTTP client gets the
 address and not the name. `prepare.py` exits with status 1 if a source was not downloaded
-or not verified, and still prepares the others. Each call to a process of a pool has a time
-limit and the reply checks of the SDK transport; a process that fails them is killed, and
-the pool starts a new one for the next call.
+or not verified, and still prepares the others. Each call to a process has a time
+limit and the reply checks of the SDK transport, and a process that fails them is killed.
+`prepare.py` starts a process for each feed body, and `publish.py` one for each chunk of 100
+descriptors.
 
 Suggested sequence:
 
 1. Download each unique source into the host cache.
-2. Write the sources to the settings of a `feed` pool, start it and send one
-   `feed.verify` request for each new body.
+2. Write the sources to the settings of the `feed` mode, and start one process with
+   one `feed.verify` request for each new body.
 3. Read `descriptors.jsonl` and `descriptors/*.json` from the CAS.
 4. Select one descriptor for each entity and channel.
-5. Start one `publish` pool for each publisher policy (the assets base URL of a
-   channel).
+5. Start the `publish` processes with the publisher policy of the channel (its assets base
+   URL). A process that signs many descriptors saves the start of one for each.
 6. Send one `descriptor.sign` request for each selected descriptor, with the time of
    the run and the MDRPI values of the release.
 7. Copy or hard-link signed XML and facts into the release layout.

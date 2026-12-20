@@ -228,8 +228,8 @@ design:
   different settings get different `sign_inputs_key` values and cannot collide in
   the CAS.
 - One publish process can serve channels or federation exports with different
-  claim needs. No process pool is needed for each claim mode. (A host already runs
-  one pool for each publisher policy.)
+  claim needs. No separate process is needed for each claim mode. (A host already runs
+  separate processes for each publisher policy.)
 - A null or absent value must be explicit. The method has no implicit defaults for
   policy members, and a missing member must not silently select a different signed
   output.
@@ -257,7 +257,7 @@ Problems:
   written by a process with a different flag. The flag must enter
   `sign_inputs_key` or `rules_version`; then the mode contract and check/self-test
   commands must validate the flag.
-- The host must run separate publish pools for each flag value. A deployment that
+- The host must run separate publish processes for each flag value. A deployment that
   publishes both a custom-extension export and an EntityAttributes export needs two
   process contexts.
 - The `publish` mode has its own slice of the settings: the publisher key and

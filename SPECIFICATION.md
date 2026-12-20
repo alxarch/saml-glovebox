@@ -2892,10 +2892,10 @@ method table, the signature and result checks, the validity bounds, the MDRPI an
 changes, the signing input address, the reuse of a bundle and `process.max_requests`. The
 common artifact contract is `python/saml_glovebox/publication.py`. The reference host is
 split into `python/scripts/prepare.py`, `publish.py` and `images.py`. `prepare.py` writes
-the sources of its channels to the settings file of a `feed` pool and runs fetch and
-`feed.verify` without a publisher key. `publish.py` runs one `publish` pool for each
-publisher policy (the assets base URL of a channel) and `descriptor.sign` without network
-access. `images.py` downloads or decodes logo sources and normalizes them with a command or
+the sources of its channels to the settings file of the `feed` mode, and runs fetch and
+`feed.verify`, with one process for each body, without a publisher key. `publish.py` runs
+`descriptor.sign` with the publisher policy of each channel (its assets base URL), with one
+`publish` process for each chunk of 100 descriptors, without network access. `images.py` downloads or decodes logo sources and normalizes them with a command or
 a local-filesystem imgproxy without a publisher key. The scripts write releases,
 `channels.json`, `logos/` and `logos.json` under `out`.
 
