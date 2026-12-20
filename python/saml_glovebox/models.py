@@ -93,7 +93,6 @@ ConditionCheck = Literal[
     "profile",
     "valid_until",
     "id",
-    "restrictions",
     "session_index",
 ]
 
@@ -733,43 +732,11 @@ class RestrictionLists(Closed):
     key_transport_algorithms: Optional[list[KeyTransportWord]] = None
 
 
-class SpRestrictions(RestrictionLists):
-    """The rules for the messages of a peer in the sp mode. An absent rule does not
-    restrict."""
+class RestrictionsInfo(Closed):
+    """The setting `restrictions`: the lists of the default and of each named peer."""
 
-    signature_policy: Optional[Literal["response", "assertions", "both"]] = None
-    """The signatures that a response must have, in addition to the policy of the descriptor
-    and of `verification.signature_policy`."""
-    require: Optional[list[Literal["encrypted_assertions", "solicited_responses"]]] = (
-        None
-    )
-    """The properties that a message must have. `encrypted_assertions`: a response with an
-    assertion that is not encrypted is refused. `solicited_responses`: an unsolicited response
-    is refused, also when `checks.allow_unsolicited` is true."""
-
-
-class IdpRestrictions(RestrictionLists):
-    """The rules for the messages of a peer in the idp mode. An absent rule does not
-    restrict."""
-
-    require: Optional[list[Literal["signed_authn_requests"]]] = None
-    """The properties that a message must have. `signed_authn_requests`: an AuthnRequest with
-    no signature is refused, also when the metadata of the peer does not have
-    `AuthnRequestsSigned`."""
-
-
-class SpRestrictionsInfo(Closed):
-    """The setting `restrictions` of the sp mode: the default and each named peer."""
-
-    default: SpRestrictions
-    peers: dict[str, SpRestrictions]
-
-
-class IdpRestrictionsInfo(Closed):
-    """The setting `restrictions` of the idp mode: the default and each named peer."""
-
-    default: IdpRestrictions
-    peers: dict[str, IdpRestrictions]
+    default: RestrictionLists
+    peers: dict[str, RestrictionLists]
 
 
 class ProcessReplay(Closed):
@@ -816,6 +783,7 @@ class EntityProcessInfo(Closed):
     metadata_digest_algorithms: Optional[list[DigestMethod]] = None
     replay: ProcessReplay
     profile: ProfileInfo
+    restrictions: RestrictionsInfo
     methods: list[str]
 
 
@@ -824,7 +792,6 @@ class SpProcessInfo(EntityProcessInfo):
 
     mode: Literal["sp"]
     policy: SpPolicyInfo
-    restrictions: SpRestrictionsInfo
 
 
 class IdpProcessInfo(EntityProcessInfo):
@@ -832,7 +799,6 @@ class IdpProcessInfo(EntityProcessInfo):
 
     mode: Literal["idp"]
     policy: IdpPolicyInfo
-    restrictions: IdpRestrictionsInfo
 
 
 class PeersProcessInfo(Closed):
@@ -1517,8 +1483,6 @@ __all__ = [
     "IdpEntry",
     "IdpPolicyInfo",
     "IdpProcessInfo",
-    "IdpRestrictions",
-    "IdpRestrictionsInfo",
     "IncomingMessage",
     "KeyCertificate",
     "Limits",
@@ -1560,6 +1524,7 @@ __all__ = [
     "ResponsePolicy",
     "ResponseVerifyParams",
     "RestrictionLists",
+    "RestrictionsInfo",
     "Role",
     "Scoping",
     "SelfMetadata",
@@ -1568,8 +1533,6 @@ __all__ = [
     "SpChecksPolicy",
     "SpPolicyInfo",
     "SpProcessInfo",
-    "SpRestrictions",
-    "SpRestrictionsInfo",
     "Status",
     "Subject",
     "SubjectConfirmation",

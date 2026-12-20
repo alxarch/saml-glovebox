@@ -84,8 +84,7 @@ of the local descriptor.
 
 An unsolicited requirement has `mode: "unsolicited"`, an optional `issuer` and a
 necessary `recipient`. The process accepts it only when
-`checks.allow_unsolicited` is true and the setting `restrictions` does not require
-`solicited_responses` of the identity provider.
+`checks.allow_unsolicited` is true.
 
 Both modes accept the optional strict-profile members `force_authn_since`,
 `authn_context` and `required_attributes`. Absence means no check. See
@@ -99,9 +98,37 @@ Both modes accept the optional strict-profile members `force_authn_since`,
    signed root has no `signed_response`. Its signed assertions are in `assertions`.
    Use only `response.verify` results for a login. `authn_request.decode` returns
    an unsigned shape with no identity field.
-6. Reserve the `replay` entries before the transaction accepts the login. See
+6. Apply your policy for the peer: see "Policy for each peer" below.
+7. Reserve the `replay` entries before the transaction accepts the login. See
    "Replay protection" below.
-7. Create the session and rotate its identifier after the login.
+8. Create the session and rotate its identifier after the login.
+
+## Policy for each peer
+
+The process verifies a message. The host decides if the verified message is sufficient for a
+login. `SPECIFICATION.md`, section 1.1, has the boundary. The process has only these settings
+for one peer: `profile`, and `restrictions` for the algorithms.
+
+Apply each other rule for a peer to the result, before you reserve the `replay` entries. Use
+the `issuer` of the assertions, or of the request, to select the rules:
+
+| Rule | Refuse the login if |
+| --- | --- |
+| Signed responses | The result has no `signed_response` |
+| Signed assertions | `covered_by` of an item of `assertions` is not `own_signature` |
+| Encrypted assertions | `encrypted` of an item of `assertions` is false |
+| No login that the peer starts | You gave the mode `unsolicited` and the peer is not permitted to use it |
+| Signed requests (`idp`) | The result of `authn_request.decode` has `unsigned_request` |
+| Strong authentication | Give `require.authn_context`: the process then refuses the response. Or examine `authn_statements` |
+| Scopes of attributes | The part after the last `@` of a scoped attribute is not in `scopes` of the issuer |
+
+- For the scopes, call `metadata.describe` with the issuer as `entity`, or use a list of your
+  own. Compare the full text with each `value` of a `literal` scope. A peer with no `scopes`
+  has no permitted scope. A `regexp` scope is a pattern from the metadata: refuse it, or
+  permit it only for a peer that you know. `name_id` can also have a scope.
+- Do not use `signatures` for a decision. It is a record for the log.
+- A setting of the process for all peers is the minimum. The host can only be stricter.
+- Show the same page as for a refusal of the process.
 
 ## Logout flow
 
@@ -208,8 +235,9 @@ Delete the expired entries at regular times: see "Replay database" in
 `metadata.describe` returns the facts of a peer metadata file that verification does
 not return: endpoints, name ID formats, requested attributes, organization, contacts,
 `conforms_to` computed from the peer metadata rules, and the listed elements of
-`md:Extensions`. Use `extension_names` to select extension elements. The content of an extension is presentation data, never an
-authorization input.
+`md:Extensions`. Use `extension_names` to select extension elements. The content of an
+extension element is presentation data, never an authorization input. The one fact for a
+decision is `scopes`: see "Policy for each peer".
 
 ## Messages that the process creates
 

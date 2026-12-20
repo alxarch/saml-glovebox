@@ -37,7 +37,7 @@
             "$ref": "#/definitions/settings/profile"
           },
           "restrictions": {
-            "$ref": "#/definitions/restrictions/sp"
+            "$ref": "#/definitions/settings/restrictions"
           },
           "limits": {
             "description": "The limits of the input and of the process.",
@@ -191,7 +191,7 @@
             "$ref": "#/definitions/settings/profile"
           },
           "restrictions": {
-            "$ref": "#/definitions/restrictions/idp"
+            "$ref": "#/definitions/settings/restrictions"
           },
           "limits": {
             "description": "The limits of the input and of the process.",
@@ -580,15 +580,175 @@
         }
       },
       "restrictions": {
-        "description": "Rules for the incoming messages of each peer, in addition to the rules of its profile. The algorithms that a message can have: {\"default\": {\"signature_algorithms\": [\"rsa-sha256\"], \"digest_algorithms\": [\"sha256\"], \"encryption_algorithms\": [\"aes256-gcm\"], \"key_transport_algorithms\": [\"rsa-oaep-mgf1p\"]}, \"peers\": {\"https://idp.example.org/metadata\": {}}}. For the sp mode: `signature_policy` (`response`, `assertions` or `both`), and `require` with `encrypted_assertions` and `solicited_responses`. For the idp mode: `require` with `signed_authn_requests`. Each rule is optional, and an absent rule does not restrict. An entry of the exact peer map replaces all of the default. A restriction never permits what the process or the profile refuses. A list that permits nothing and a rule that does nothing in the mode refuse the start. The caller never selects a restriction. The setting is only in the settings file; it has no command line option.",
-        "anyOf": [
-          {
-            "$ref": "#/definitions/restrictions/sp"
+        "description": "The algorithms that the incoming messages of each peer can have, in addition to the rules of its profile: {\"default\": {\"signature_algorithms\": [\"rsa-sha256\"], \"digest_algorithms\": [\"sha256\"], \"encryption_algorithms\": [\"aes256-gcm\"], \"key_transport_algorithms\": [\"rsa-oaep-mgf1p\"]}, \"peers\": {\"https://idp.example.org/metadata\": {}}}. Each list is optional, and an absent list does not restrict. An entry of the exact peer map replaces all of the default. A restriction never permits an algorithm that the process or the profile refuses. A list that permits nothing refuses the start. The caller never selects a restriction. The setting is only in the settings file; it has no command line option.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The restrictions of a peer that the peers map does not name.",
+            "properties": {
+              "signature_algorithms": {
+                "type": "array",
+                "description": "The signature algorithms that a message of the peer can have, also in the SigAlg of a query string.",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "rsa-sha1",
+                    "rsa-sha224",
+                    "rsa-sha256",
+                    "rsa-sha384",
+                    "rsa-sha512",
+                    "rsa-pss-sha256",
+                    "rsa-pss-sha384",
+                    "rsa-pss-sha512",
+                    "ecdsa-sha1",
+                    "ecdsa-sha224",
+                    "ecdsa-sha256",
+                    "ecdsa-sha384",
+                    "ecdsa-sha512"
+                  ]
+                }
+              },
+              "digest_algorithms": {
+                "type": "array",
+                "description": "The digest algorithms that an XML signature of a message of the peer can have.",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "sha1",
+                    "sha224",
+                    "sha256",
+                    "sha384",
+                    "sha512"
+                  ]
+                }
+              },
+              "encryption_algorithms": {
+                "type": "array",
+                "description": "The data algorithms that an encrypted element of the peer can have.",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "aes128-cbc",
+                    "aes192-cbc",
+                    "aes256-cbc",
+                    "aes128-gcm",
+                    "aes192-gcm",
+                    "aes256-gcm",
+                    "tripledes-cbc"
+                  ]
+                }
+              },
+              "key_transport_algorithms": {
+                "type": "array",
+                "description": "How an encrypted element of the peer can carry its key. `ecdh-es` is the key agreement of the eIDAS profile.",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "rsa-oaep-mgf1p",
+                    "rsa-oaep",
+                    "rsa-1_5",
+                    "ecdh-es"
+                  ]
+                }
+              }
+            }
           },
-          {
-            "$ref": "#/definitions/restrictions/idp"
+          "peers": {
+            "type": "object",
+            "description": "The restrictions of one peer, by exact entity ID. They replace all of the default.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "The restrictions of the peer.",
+              "properties": {
+                "signature_algorithms": {
+                  "type": "array",
+                  "description": "The signature algorithms that a message of the peer can have, also in the SigAlg of a query string.",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "rsa-sha1",
+                      "rsa-sha224",
+                      "rsa-sha256",
+                      "rsa-sha384",
+                      "rsa-sha512",
+                      "rsa-pss-sha256",
+                      "rsa-pss-sha384",
+                      "rsa-pss-sha512",
+                      "ecdsa-sha1",
+                      "ecdsa-sha224",
+                      "ecdsa-sha256",
+                      "ecdsa-sha384",
+                      "ecdsa-sha512"
+                    ]
+                  }
+                },
+                "digest_algorithms": {
+                  "type": "array",
+                  "description": "The digest algorithms that an XML signature of a message of the peer can have.",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "sha1",
+                      "sha224",
+                      "sha256",
+                      "sha384",
+                      "sha512"
+                    ]
+                  }
+                },
+                "encryption_algorithms": {
+                  "type": "array",
+                  "description": "The data algorithms that an encrypted element of the peer can have.",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "aes128-cbc",
+                      "aes192-cbc",
+                      "aes256-cbc",
+                      "aes128-gcm",
+                      "aes192-gcm",
+                      "aes256-gcm",
+                      "tripledes-cbc"
+                    ]
+                  }
+                },
+                "key_transport_algorithms": {
+                  "type": "array",
+                  "description": "How an encrypted element of the peer can carry its key. `ecdh-es` is the key agreement of the eIDAS profile.",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "rsa-oaep-mgf1p",
+                      "rsa-oaep",
+                      "rsa-1_5",
+                      "ecdh-es"
+                    ]
+                  }
+                }
+              }
+            }
           }
-        ]
+        }
       },
       "limits.elements": {
         "description": "The elements of one message, with decrypted data.",
@@ -920,191 +1080,6 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 1024
-      }
-    },
-    "restriction_lists": {
-      "signature_algorithms": {
-        "type": "array",
-        "description": "The signature algorithms that a message of the peer can have, also in the SigAlg of a query string.",
-        "minItems": 1,
-        "uniqueItems": true,
-        "items": {
-          "type": "string",
-          "enum": [
-            "rsa-sha1",
-            "rsa-sha224",
-            "rsa-sha256",
-            "rsa-sha384",
-            "rsa-sha512",
-            "rsa-pss-sha256",
-            "rsa-pss-sha384",
-            "rsa-pss-sha512",
-            "ecdsa-sha1",
-            "ecdsa-sha224",
-            "ecdsa-sha256",
-            "ecdsa-sha384",
-            "ecdsa-sha512"
-          ]
-        }
-      },
-      "digest_algorithms": {
-        "type": "array",
-        "description": "The digest algorithms that an XML signature of a message of the peer can have.",
-        "minItems": 1,
-        "uniqueItems": true,
-        "items": {
-          "type": "string",
-          "enum": [
-            "sha1",
-            "sha224",
-            "sha256",
-            "sha384",
-            "sha512"
-          ]
-        }
-      },
-      "encryption_algorithms": {
-        "type": "array",
-        "description": "The data algorithms that an encrypted element of the peer can have.",
-        "minItems": 1,
-        "uniqueItems": true,
-        "items": {
-          "type": "string",
-          "enum": [
-            "aes128-cbc",
-            "aes192-cbc",
-            "aes256-cbc",
-            "aes128-gcm",
-            "aes192-gcm",
-            "aes256-gcm",
-            "tripledes-cbc"
-          ]
-        }
-      },
-      "key_transport_algorithms": {
-        "type": "array",
-        "description": "How an encrypted element of the peer can carry its key. `ecdh-es` is the key agreement of the eIDAS profile.",
-        "minItems": 1,
-        "uniqueItems": true,
-        "items": {
-          "type": "string",
-          "enum": [
-            "rsa-oaep-mgf1p",
-            "rsa-oaep",
-            "rsa-1_5",
-            "ecdh-es"
-          ]
-        }
-      }
-    },
-    "restriction_rules": {
-      "sp": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "The rules for the messages of a peer in the `sp` mode.",
-        "properties": {
-          "signature_algorithms": {
-            "$ref": "#/definitions/restriction_lists/signature_algorithms"
-          },
-          "digest_algorithms": {
-            "$ref": "#/definitions/restriction_lists/digest_algorithms"
-          },
-          "encryption_algorithms": {
-            "$ref": "#/definitions/restriction_lists/encryption_algorithms"
-          },
-          "key_transport_algorithms": {
-            "$ref": "#/definitions/restriction_lists/key_transport_algorithms"
-          },
-          "signature_policy": {
-            "type": "string",
-            "enum": [
-              "response",
-              "assertions",
-              "both"
-            ],
-            "description": "The `sp` mode: the signature policy of a response of the peer, in addition to the policy of the descriptor and of `verification.signature_policy`. `response`: the response has a signature. `assertions`: each assertion has a signature of its own. `both`: the two rules."
-          },
-          "require": {
-            "type": "array",
-            "description": "The `sp` mode: the properties that a message of the peer must have. `encrypted_assertions`: a response with an assertion that is not encrypted is refused. `solicited_responses`: an unsolicited response is refused, also when `checks.allow_unsolicited` is true.",
-            "minItems": 1,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "enum": [
-                "encrypted_assertions",
-                "solicited_responses"
-              ]
-            }
-          }
-        }
-      },
-      "idp": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "The rules for the messages of a peer in the `idp` mode.",
-        "properties": {
-          "signature_algorithms": {
-            "$ref": "#/definitions/restriction_lists/signature_algorithms"
-          },
-          "digest_algorithms": {
-            "$ref": "#/definitions/restriction_lists/digest_algorithms"
-          },
-          "encryption_algorithms": {
-            "$ref": "#/definitions/restriction_lists/encryption_algorithms"
-          },
-          "key_transport_algorithms": {
-            "$ref": "#/definitions/restriction_lists/key_transport_algorithms"
-          },
-          "require": {
-            "type": "array",
-            "description": "The `idp` mode: the properties that a message of the peer must have. `signed_authn_requests`: an AuthnRequest with no signature is refused, also when the metadata of the peer does not have `AuthnRequestsSigned`.",
-            "minItems": 1,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "enum": [
-                "signed_authn_requests"
-              ]
-            }
-          }
-        }
-      }
-    },
-    "restrictions": {
-      "sp": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "The restrictions of the `sp` mode.",
-        "properties": {
-          "default": {
-            "$ref": "#/definitions/restriction_rules/sp"
-          },
-          "peers": {
-            "type": "object",
-            "description": "The rules of one peer, by exact entity ID. They replace all of the default. The rules of `default` are for each peer that this map does not name.",
-            "additionalProperties": {
-              "$ref": "#/definitions/restriction_rules/sp"
-            }
-          }
-        }
-      },
-      "idp": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "The restrictions of the `idp` mode.",
-        "properties": {
-          "default": {
-            "$ref": "#/definitions/restriction_rules/idp"
-          },
-          "peers": {
-            "type": "object",
-            "description": "The rules of one peer, by exact entity ID. They replace all of the default. The rules of `default` are for each peer that this map does not name.",
-            "additionalProperties": {
-              "$ref": "#/definitions/restriction_rules/idp"
-            }
-          }
-        }
       }
     }
   }

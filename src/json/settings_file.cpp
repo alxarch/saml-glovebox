@@ -33,12 +33,12 @@ static std::vector<std::string> word_list(yyjson_val *value, const std::string &
             throw StartError{source + " must be a list of text"};
         }
         if (std::ranges::contains(words, word.value())) {
-            throw StartError{source + " has the word two times: " + word.value()};
+            throw StartError{source + " names the algorithm two times: " + word.value()};
         }
         words.push_back(word.value());
     }
     if (words.empty()) {
-        throw StartError{source + " is an empty list: with no rule, leave the field out"};
+        throw StartError{source + " is an empty list: it permits nothing"};
     }
     return words;
 }
@@ -153,19 +153,8 @@ static StartError unknown_algorithm(const std::string &source, const std::string
     return StartError{source + " has an algorithm that is not known: " + word};
 }
 
-static SignaturePolicy read_restricted_policy(yyjson_val *value, const std::string &source) {
-    std::optional<SignaturePolicy> policy =
-        text_of(value).and_then(verification_signature_policy_from_text);
-    if (policy != SignaturePolicy::RESPONSE && policy != SignaturePolicy::ASSERTIONS &&
-        policy != SignaturePolicy::BOTH) {
-        throw StartError{source + " must be one of: response, assertions, both"};
-    }
-    return policy.value();
-}
-
-// The rules of one peer or of the default: {"signature_algorithms": ["rsa-sha256"]}. Each rule
-// is optional.
-static Restrictions read_restriction_rules(yyjson_val *value, const std::string &source) {
+// One object of lists: {"signature_algorithms": ["rsa-sha256"]}. Each list is optional.
+static Restrictions read_restriction_lists(yyjson_val *value, const std::string &source) {
     if (!yyjson_is_obj(value)) {
         throw StartError{source + " must be an object"};
     }
@@ -216,16 +205,6 @@ static Restrictions read_restriction_rules(yyjson_val *value, const std::string 
                 methods.push_back(method.value());
             }
             restrictions.key_transport_algorithms = methods;
-        } else if (member.first == "signature_policy") {
-            restrictions.signature_policy = read_restricted_policy(member.second, list);
-        } else if (member.first == "require") {
-            for (const std::string &word : word_list(member.second, list)) {
-                std::optional<RequiredProperty> property = required_property_from_word(word);
-                if (!property.has_value()) {
-                    throw StartError{list + " has a word that is not known: " + word};
-                }
-                restrictions.require.push_back(property.value());
-            }
         } else {
             throw StartError{source + " has a field that is not known: " + member.first};
         }
@@ -233,7 +212,7 @@ static Restrictions read_restriction_rules(yyjson_val *value, const std::string 
     return restrictions;
 }
 
-// The restrictions setting: {"default": {RULES}, "peers": {"entity ID": {RULES}}}. Both
+// The restrictions setting: {"default": {LISTS}, "peers": {"entity ID": {LISTS}}}. Both
 // members are optional. Exact entity IDs only, with no duplicate IDs.
 static RestrictionSelection read_restrictions_object(yyjson_val *value, const std::string &source) {
     if (!yyjson_is_obj(value)) {
@@ -247,7 +226,7 @@ static RestrictionSelection read_restrictions_object(yyjson_val *value, const st
         }
         if (member.first == "default") {
             selection.default_restrictions =
-                read_restriction_rules(member.second, source + ".default");
+                read_restriction_lists(member.second, source + ".default");
         } else if (member.first == "peers") {
             if (!yyjson_is_obj(member.second)) {
                 throw StartError{source + ".peers must be an object"};
@@ -261,7 +240,7 @@ static RestrictionSelection read_restrictions_object(yyjson_val *value, const st
                     throw StartError{source + ".peers names the entity two times: " + entity_id};
                 }
                 selection.peers[entity_id] =
-                    read_restriction_rules(peer.second, source + ".peers." + entity_id);
+                    read_restriction_lists(peer.second, source + ".peers." + entity_id);
             }
         } else {
             throw StartError{source + " has a field that is not known: " + member.first};

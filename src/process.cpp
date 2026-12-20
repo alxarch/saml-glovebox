@@ -246,25 +246,6 @@ static void read_local_descriptor() {
     }
 }
 
-// Refuses the restriction encrypted_assertions for an entity with no decryption key: no
-// login of the peer could succeed.
-static void check_encryption_is_possible() {
-    if (!state.decryption.keys.empty()) {
-        return;
-    }
-    const RestrictionSelection &selection = state.settings.restrictions;
-    const RequiredProperty property = RequiredProperty::ENCRYPTED_ASSERTIONS;
-    bool required = restrictions_require(selection.default_restrictions, property);
-    for (const auto &[entity_id, entry] : selection.peers) {
-        (void)entity_id;
-        required = required || restrictions_require(entry, property);
-    }
-    if (required) {
-        throw StartError{"the rule encrypted_assertions of the restrictions needs a "
-                         "decryption key, and the local entity has none"};
-    }
-}
-
 // The start of a mode with a local entity: sp and idp.
 static void start_entity(Mode mode) {
     read_local_descriptor();
@@ -292,7 +273,6 @@ static void start_entity(Mode mode) {
     }
     state.key_plan = plan_keys(state.entity, state.private_keys);
     state.decryption = make_decryption_keys(state.private_keys, state.key_plan.value());
-    check_encryption_is_possible();
     profiles::check_start(state.settings, state.entity);
     if (state.settings.signature_rsa_padding == RsaPadding::PSS &&
         !signing_key_suits_pss(state.entity)) {
