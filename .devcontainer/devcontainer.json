@@ -16,6 +16,9 @@
     "source=${localEnv:HOME}/.cache/saml-glovebox/ccache,target=/var/cache/ccache,type=bind"
   ],
   "containerEnv": {
+    // make links with mold, not with GNU ld. The Dockerfile links the executable that ships with
+    // GNU ld.
+    "LINKER": "/usr/bin/mold",
     "COMPILER_LAUNCHER": "ccache",
     "CCACHE_DIR": "/var/cache/ccache",
     "CCACHE_MAXSIZE": "2G",

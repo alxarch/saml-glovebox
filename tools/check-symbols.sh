@@ -22,6 +22,8 @@
 # changed and the check would pass for each executable: that is a failure.
 #
 # OBJDUMP names the objdump for the executable (default: objdump).
+# LINKER names the linker of the small program, the one of the executable (default: the linker
+# of COMPILER).
 #
 # `make check-symbols` and the build stage of the Dockerfile run the script.
 set -eu
@@ -57,6 +59,7 @@ names_of() {
 # The functions of an executable that reach an entry of `entries`, one on each line,
 # with no function of the runtime. Fil-C gives a compiled function NAME the names
 # pizlonated_NAME and pizlonatedF<letters><number>_NAME; the script uses NAME for both.
+# On arm64 mold can put a NAME$thunk<number> between a far call and NAME: it is NAME here.
 # It reads each instruction that names a function, and goes from each entry to the
 # functions that name it, and to the functions that name those. A function zsys_NAME is
 # an entry of the runtime or the function of a header that calls one: the runtime has
@@ -66,6 +69,7 @@ reaching_functions_of() {
     "${OBJDUMP:-objdump}" --disassemble --no-show-raw-insn "$1" | awk -v entries="$entries" '
         function plain(symbol) {
             gsub(/^<|>:?$/, "", symbol)
+            sub(/\$thunk[0-9]+$/, "", symbol)
             if (symbol !~ /^pizlonated/ || symbol ~ /\+0x/) {
                 return ""
             }
@@ -118,7 +122,8 @@ cat > "$work/control.cpp" <<'SOURCE'
 #include <unistd.h>
 int main() { return socket(AF_INET, SOCK_STREAM, 0) + fork(); }
 SOURCE
-"$compiler" -static -Wl,--gc-sections -o "$work/control" "$work/control.cpp"
+"$compiler" -static ${LINKER:+"--ld-path=$LINKER"} -Wl,--gc-sections \
+    -o "$work/control" "$work/control.cpp"
 names_of "$work/control" > "$work/control.names"
 for name in socket fork; do
     if ! grep --quiet --line-regexp "pizlonated_$name" "$work/control.names"; then
