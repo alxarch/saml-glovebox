@@ -190,7 +190,8 @@ COPY --from=build /out/usr/bin/saml-glovebox /saml-glovebox
 # libraries and compile nothing that runs. The build does not need this stage: run it
 # locally in the dev container.
 #
-# The stage has the compiler and only the headers of the libraries, not the libraries: a
+# `lint-tools` has no sources: the workflow `lint` keeps its layers in a cache and mounts the
+# sources. It has the compiler and only the headers of the libraries, not the libraries: a
 # machine that has the layers of this stage in a cache does not get the layers of
 # `libraries`. The tools are installed first, so a new version of a library keeps
 # that layer.
@@ -198,7 +199,7 @@ COPY --from=build /out/usr/bin/saml-glovebox /saml-glovebox
 # clang-tidy-22, and not the clang-tidy of Debian (19): from version 22 it does not run its
 # checks on the declarations of the system headers. clang-format stays the one of Debian: a
 # new version can change the format.
-FROM toolchain AS lint-sources
+FROM toolchain AS lint-tools
 RUN <<EOF
 set -eu
 apt-get update
@@ -209,11 +210,11 @@ ENV CLANG_TIDY=clang-tidy-22
 COPY --from=libraries /static/include /static/include
 COPY --from=libraries /static/lib/pkgconfig /static/lib/pkgconfig
 WORKDIR /project
+
+FROM lint-tools AS lint
 COPY --from=sources / /project/
 COPY .clang-format .clang-tidy /project/
 COPY tools/lint-file.sh /project/tools/
-
-FROM lint-sources AS lint
 # The cache of BuildKit (id saml-glovebox-lint) has a record of each file that passed, so a
 # build checks only the files that changed. `--build-arg LINT_CACHE=` checks all the files.
 ARG LINT_CACHE=/var/cache/lint

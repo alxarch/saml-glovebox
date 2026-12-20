@@ -3071,6 +3071,7 @@ The workflows are in `.github/workflows/`.
 | --- | --- | --- |
 | `pull-request`, `checks` | Each pull request | `docs/check-schema.py`, `tools/check-dependencies.py`, `tools/check-notices.py` and `tools/check-assurance.py` |
 | `pull-request`, `python` | Each pull request | The format of the Python SDK, and its tests that do not start the executable |
+| `lint`, `lint` | Each pull request, and each push to `main` | `make lint`: section 15.4. It checks only the files that have no record of a pass in the cache of GitHub |
 | `test`, `test` | By hand | The default target of the Dockerfile, which runs the `test` stage, on amd64 and on arm64 |
 | `test`, `gcverify` | By hand | The `test-gcverify` stage: the C++ unit tests and the `core` group with the GC-verifying runtime of Fil-C, on amd64 |
 | `test`, `postgres` | By hand | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
@@ -3083,10 +3084,10 @@ The workflows are in `.github/workflows/`.
 | `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none), and for each new digest of a base image of the `Dockerfile`. For a library it changes `mk/filc.mk` or the file of `mk/deps/`, and updates `THIRD_PARTY_NOTICES` and `licenses/` |
 | `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release |
 | `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices`, `assurance` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
-| `release`, `lint` | After the job `tag` | The `lint` stage: section 15.4 |
+| `release`, `lint` | After the job `tag` | The `lint` stage, on all the files and with no cache: section 15.4 |
 | `release`, `release` | After all the other jobs pass | A CycloneDX bill of materials for each executable (`tools/make-sbom.py`), a signed attestation of the build provenance and of each bill of materials, then the tag, and the GitHub release with the executable for amd64 and arm64, the bills of materials, the attestations, the notices and a SHA-256 file. With no attestation there is no tag |
 
-No workflow builds the executable for a pull request, and none runs for a push to `main`. A
+No workflow builds the executable for a pull request or for a push to `main`. A
 person runs `make test` and `make check`, or the workflow `test`, before a merge. The pull
 requests of the workflow `update` get no checks: GitHub starts no workflow for a pull request
 that a workflow opens with its own token.
