@@ -3089,12 +3089,13 @@ The workflows are in `.github/workflows/`.
 | `fuzz`, `gcverify` | Each week, or by hand | The `test-gcverify` stage with the same numbers, on amd64 and on arm64 |
 | `update`, `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, after the check of the signature (libxml2: the published SHA-256; yyjson and Fil-C publish none), and for each new digest of a base image of the `Dockerfile`. For a library it changes `mk/filc.mk` or the file of `mk/deps/`, and updates `THIRD_PARTY_NOTICES` and `licenses/` |
 | `release-python` | By hand | The package of the Python SDK (`tools/check-sdk-package.py`), its tests with the built wheel and a released executable, the upload to PyPI with trusted publishing, and the tag `python-vX.Y.Z`. With the index `testpypi`, a rehearsal with a development version and no tag |
-| `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release |
+| `release`, `tag` | By hand | The version to release: the input of the run, or the one in `VERSION`. The job fails if the version is not newer than the last release, or if `VERSION`, the examples of `openrpc.json` and `CHANGELOG.md` do not have it. No push starts a release. With the index `testpypi`, the run is a rehearsal: only the jobs `tag`, `build`, `wheel` and `rehearse` run |
 | `release`, `build`, `postgres`, `python`, `schema`, `dependencies`, `notices`, `assurance` | After the job `tag` | The checks of the workflow `test`, on the commit of the release. `build` is its job `test` |
 | `release`, `lint` | After the job `tag` | The `lint` stage, on all the files and with no cache: section 15.4 |
 | `release`, `wheel` | After the job `build` | The wheel of `saml-glovebox-bin` with each executable (`tools/make-executable-wheel.py`), and its installation with pip and uv |
 | `release`, `release` | After all the checks and the job `wheel` pass | A CycloneDX bill of materials for each executable (`tools/make-sbom.py`), a signed attestation of the build provenance and of each bill of materials, then the tag, and the GitHub release with the executable for amd64 and arm64, the bills of materials, the attestations, the notices and a SHA-256 file. With no attestation there is no tag |
 | `release`, `publish` | After the job `release`, and the approval of a person | The upload of the two wheels to PyPI with trusted publishing |
+| `release`, `rehearse` | After the job `wheel`, in a rehearsal | The upload of the two wheels to TestPyPI with a development version |
 
 No workflow builds the executable for a pull request or for a push to `main`. A
 person runs `make test` and `make check`, or the workflow `test`, before a merge. The pull

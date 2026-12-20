@@ -348,7 +348,7 @@ with the repository, and it stays.
 | `fuzz` | Each week, or by hand | The `test` stage, and the `test-gcverify` stage on amd64 and on arm64, with many more changed requests and messages and with larger feeds |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
 | `release-python` | By hand | The package of the Python SDK, its tests with the built wheel, and the upload to PyPI or TestPyPI |
-| `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release, and the upload of `saml-glovebox-bin` to PyPI |
+| `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release, and the upload of `saml-glovebox-bin` to PyPI. With the index `testpypi`, only a rehearsal of that upload |
 
 Each job runs on a machine of GitHub (`ubuntu-24.04`, or `ubuntu-24.04-arm` for arm64) that
 is new for the job, so it has no files of an earlier one. Two workflows keep caches of GitHub:
@@ -388,8 +388,9 @@ Each executable release is made by hand:
 3. Check each library version against the current advisories, and update
    [docs/assurance/dependencies.md](docs/assurance/dependencies.md), which says how.
 4. Merge the release preparation to `main`.
-5. Run the `release` workflow on `main`. Leave `version` empty to use the version from
-   `VERSION`, or enter it without the `v`, for example `0.2.0`.
+5. Run the `release` workflow on `main` with the index `pypi`. Leave `version` empty to use the
+   version from `VERSION`, or enter it without the `v`, for example `0.2.0`. The default index,
+   `testpypi`, makes no release: see [The executable on PyPI](#the-executable-on-pypi).
 
 The workflow checks that the requested version is a new `MAJOR.MINOR.PATCH` version newer
 than the last release and runs `tools/set-version.py binary --check 0.2.0` to confirm that
@@ -421,10 +422,22 @@ job `publish` uploads them after it. That job waits for an approval: open the ru
 "Review deployments". If the upload fails, correct the cause and run the failed job again: the
 GitHub release stays, and the job skips a file that PyPI has.
 
+A run with the index `testpypi` is a rehearsal. It builds and tests the executables and the wheels
+on both architectures, and the job `rehearse` uploads the wheels to TestPyPI with the version
+`0.2.0.devN`, where `N` is the number of the run. It makes no attestation of the executables, no
+tag and no GitHub release, and it does not run the other checks. It can run before `CHANGELOG.md`
+has the date. The range of the extra `bin` does not permit a development version of `0.2.0`, so
+install that version by its name:
+
+```sh
+pip install --index-url https://test.pypi.org/simple/ saml-glovebox-bin==0.2.0.devN
+```
+
 Before the first release, add a pending publisher on
 [PyPI](https://pypi.org/manage/account/publishing/), in addition to the one of the SDK: the project
 `saml-glovebox-bin`, the owner `alxarch`, the repository `saml-glovebox`, the workflow
-`release.yml` and the environment `pypi`.
+`release.yml` and the environment `pypi`. For the rehearsal, add the same one on
+[TestPyPI](https://test.pypi.org/manage/account/publishing/) with the environment `testpypi`.
 
 The extra `bin` of the SDK permits one minor version of the executable. After the release of the
 next minor version, change the range in `python/pyproject.toml`, run `uv lock`, and release the SDK.
