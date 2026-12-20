@@ -5,7 +5,7 @@ each version in `mk/filc.mk` and `mk/deps/` against the published security advis
 again before each release ([DEVELOPMENT.md](../../DEVELOPMENT.md), "Versioned executable
 releases"), and change the date, the versions and the tables.
 
-Last check: 2026-12-19.
+Last check: 2026-12-20.
 
 ## Result
 
@@ -34,6 +34,15 @@ names come from `nm` on the executable before `strip`.
 | CVE-2026-137073, CVE-2026-137074 | `xmlReaderNewWalker` on a reader that was used | The executable does not have the function |
 | CVE-2026-137075 | `xmlBufferAddHead` on a buffer with no storage | The executable does not have the function |
 | CVE-2026-137082 | A parser context is used with SAX1 and then without it | The build has no SAX1 (`--without-sax1`) |
+
+These records are for parts of libxml2 that the build does not have. The two of OSV are reports of
+OSS-Fuzz, and name no release that fixes them.
+
+| Record | Part | Option of the build |
+| --- | --- | --- |
+| CVE-2026-74860 | The Python bindings | `--without-python` |
+| OSV-2021-777 | `xmlXIncludeCopyXPointer` | `--without-xinclude` |
+| OSV-2024-698 | `htmlSaveFileFormat` | `--without-html` |
 
 A change that uses an `xmlTextReader` again, or that calls one of these functions, makes the
 row wrong.
