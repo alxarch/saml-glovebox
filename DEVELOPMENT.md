@@ -348,7 +348,7 @@ with the repository, and it stays.
 | `fuzz` | Each week, or by hand | The `test` stage, and the `test-gcverify` stage on amd64 and on arm64, with many more changed requests and messages and with larger feeds |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
 | `release-python` | By hand | The package of the Python SDK, its tests with the built wheel, and the upload to PyPI or TestPyPI |
-| `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release |
+| `release` | By hand | The default target on amd64 and arm64, the PostgreSQL tests, Python SDK, schema, dependency, notices and static lint checks; then the attestations, the tag and the release, and the upload of `saml-glovebox-bin` to PyPI |
 
 Each job runs on a machine of GitHub (`ubuntu-24.04`, or `ubuntu-24.04-arm` for arm64) that
 is new for the job, so it has no files of an earlier one. Two workflows keep caches of GitHub:
@@ -404,6 +404,30 @@ each bill of materials (`actions/attest`), and only then creates the tag and the
 An attestation needs a public repository, or GitHub Enterprise Cloud for a private one:
 elsewhere the job fails, and there is no tag. The signature uses a certificate of Sigstore
 for this run of the workflow, so the project keeps no signing key.
+
+### The executable on PyPI
+
+The package `saml-glovebox-bin` has the executable, and the version of the executable. It is one
+wheel for each architecture and no source distribution. `tools/make-executable-wheel.py` puts the
+tested file in the wheel with the module of `python-bin/`, the licenses and the bill of materials:
+
+```sh
+tools/make-executable-wheel.py 0.2.0 arm64 build/release/saml-glovebox dist/wheel
+tools/test-executable-wheel.sh dist/wheel/*.whl build/release/saml-glovebox 0.2.0
+```
+
+In the workflow `release`, the job `wheel` makes and tests the wheels before the release, and the
+job `publish` uploads them after it. That job waits for an approval: open the run and choose
+"Review deployments". If the upload fails, correct the cause and run the failed job again: the
+GitHub release stays, and the job skips a file that PyPI has.
+
+Before the first release, add a pending publisher on
+[PyPI](https://pypi.org/manage/account/publishing/), in addition to the one of the SDK: the project
+`saml-glovebox-bin`, the owner `alxarch`, the repository `saml-glovebox`, the workflow
+`release.yml` and the environment `pypi`.
+
+The extra `bin` of the SDK permits one minor version of the executable. After the release of the
+next minor version, change the range in `python/pyproject.toml`, run `uv lock`, and release the SDK.
 
 ### Python SDK releases
 

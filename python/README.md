@@ -5,19 +5,34 @@ for mypy and pyright.
 
 ## Install
 
-The SDK needs Python 3.13 or later, on Linux or macOS. It does not have the executable.
+The SDK needs Python 3.13 or later, on Linux or macOS. The extra `bin` installs the executable
+too, as the package [saml-glovebox-bin](https://pypi.org/project/saml-glovebox-bin/):
 
 ```sh
-pip install saml-glovebox
+pip install "saml-glovebox[bin]"
 ```
+
+The executable is for Linux on x86_64 (`amd64`) and arm64, so the calls of the SDK need Linux,
+for example a container. On another system the extra installs nothing. `find_executable` gives the
+path of the installed file, also if the environment is not in `PATH`:
+
+```python
+from saml_glovebox_bin import find_executable
+
+command = [find_executable(), "sp", "jsonrpc", *options]
+```
+
+Who can write to the environment can replace the executable, so the user of the service must not
+have write permission there.
 
 The optional `postgres` extra (`pip install "saml-glovebox[postgres]"`) adds psycopg 3 and
 `saml_glovebox.postgres.PostgresReplayGuard`, which reserves replay entries in PostgreSQL.
 
-The executable is for Linux on x86_64 (`amd64`) and arm64, so the calls of the SDK need Linux,
-for example a container. Download it from the
-[GitHub releases](https://github.com/alxarch/saml-glovebox/releases) and verify its
-attestation with the GitHub CLI before you use it:
+### The executable without the extra
+
+`pip install saml-glovebox` installs only the SDK. Download the executable from the
+[GitHub releases](https://github.com/alxarch/saml-glovebox/releases), for example to install it as
+root, and verify its attestation with the GitHub CLI before you use it:
 
 ```sh
 gh release download --repo alxarch/saml-glovebox --pattern 'saml_glovebox_*_linux_amd64'
@@ -29,6 +44,8 @@ saml-glovebox version
 The SDK starts the command that you give it, so the executable can also be at an absolute path
 that is not in `PATH`. The SDK version and the executable version do not need to match: see
 [Versioning and compatibility](#versioning-and-compatibility).
+
+### First check
 
 [Getting started](https://github.com/alxarch/saml-glovebox/blob/main/docs/getting-started.md)
 makes the descriptor, the keys and the metadata directory. Then examine them from Python with

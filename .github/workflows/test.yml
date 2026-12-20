@@ -206,6 +206,12 @@ jobs:
         run: |
           chmod +x "$SAML_GLOVEBOX"
           uv run --locked pytest -q -rs
+      # The package saml-glovebox-bin, as the workflow `release` makes it.
+      - name: Executable wheel
+        run: |
+          version="$(bin/saml-glovebox version | sed -n 's/^saml-glovebox //p')"
+          python3 tools/make-executable-wheel.py "$version" amd64 bin/saml-glovebox dist
+          tools/test-executable-wheel.sh dist/*.whl bin/saml-glovebox "$version"
 
   # The references, the descriptions and the examples of the JSON documents.
   schema:

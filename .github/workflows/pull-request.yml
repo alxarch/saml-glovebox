@@ -51,8 +51,8 @@ jobs:
       - name: Format
         working-directory: python
         run: |
-          uv run --locked black --check .
-          uv run --locked isort --check .
+          uv run --locked black --check . ../python-bin
+          uv run --locked isort --check . ../python-bin
       - name: Test
         if: ${{ !cancelled() }}
         working-directory: python

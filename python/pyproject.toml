@@ -27,6 +27,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# The executable, for the systems that it has. The range is the minor version of the executable
+# that this SDK is tested with.
+bin = [
+    "saml-glovebox-bin>=0.2,<0.3; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+]
 postgres = [
     "psycopg[binary]>=3.2,<4",
 ]
@@ -56,6 +61,11 @@ include = ["saml_glovebox*"]
 
 [tool.setuptools.package-data]
 saml_glovebox = ["py.typed"]
+
+# The tests of the repository use an executable that it builds, and not the one of PyPI. So
+# `uv.lock` does not have the package of the extra `bin`, and needs no release of it.
+[tool.uv]
+exclude-dependencies = ["saml-glovebox-bin"]
 
 [tool.isort]
 profile = "black"
