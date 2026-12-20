@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-20)
 
 The first public release. This release is not compatible with the 0.1.x command line,
 settings or JSON-RPC interface. The Python SDK is versioned independently; see
@@ -81,7 +81,6 @@ settings or JSON-RPC interface. The Python SDK is versioned independently; see
 - Each release has a signed build provenance for its executables, and a CycloneDX bill of
   materials with a signed attestation for each executable. `gh attestation verify` checks
   them.
-
 - The container image has the license notices of the project and of its libraries in
   `/usr/share/doc/saml-glovebox`.
 - `peers` mode for keyless peer metadata lookup (`metadata.describe`).

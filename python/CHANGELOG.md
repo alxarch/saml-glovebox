@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-20)
 
 The first public Python SDK release. The SDK version is independent of the executable
 version. The package requires Python 3.13 or later and supports saml-glovebox JSON-RPC
