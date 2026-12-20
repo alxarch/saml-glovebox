@@ -1,7 +1,7 @@
 # The targets of the Dockerfile, with their arguments, for `docker buildx bake`:
 #
 #   docker buildx bake                  the tested release executable in dist/
-#   docker buildx bake test-gcverify    the gcverify build, its unit tests and core
+#   docker buildx bake test-gcverify    the gcverify build and its tests
 #   docker buildx bake test-core        one group of the integration tests (and the others)
 #   docker buildx bake lint
 #   PLATFORMS=linux/arm64 docker buildx bake untested
@@ -58,19 +58,19 @@ target "test" {
 }
 
 # One group of the integration tests: test-core, test-saml, test-metadata, test-mutation,
-# test-limits (it runs the others first), and test-unit.
+# test-load, test-limits (it runs the others first), and test-unit.
 target "test-group" {
   name     = "test-${g}"
   inherits = ["_common"]
   matrix = {
-    g = ["core", "saml", "metadata", "mutation", "limits", "unit"]
+    g = ["core", "saml", "metadata", "mutation", "load", "limits", "unit"]
   }
   target = "test-${g}"
   output = ["type=cacheonly"]
 }
 
-# The gcverify build (mk/config/gcverify.mk), its unit tests and the core group, with the libpizlo.so
-# of lib_FILC_RUNTIME (gcverify, test or test_gcverify). Empty: the normal runtime.
+# The gcverify build (mk/config/gcverify.mk), its unit tests and each group but limits, with
+# the libpizlo.so of lib_FILC_RUNTIME (gcverify, test or test_gcverify). Empty: the normal runtime.
 variable "FILC_RUNTIME" {
   default = "gcverify"
 }

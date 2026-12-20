@@ -1,6 +1,6 @@
 name: fuzz
 
-# A longer mutation run of the executable than the run of the `test` stage.
+# A longer mutation run, and larger feeds, than in the run of the `test` stage.
 on:
   schedule:
     - cron: "17 3 * * 0"
@@ -31,3 +31,30 @@ jobs:
           build-args: |
             MUTATION_ROUNDS=100000
             MESSAGE_MUTATION_ROUNDS=20000
+            FEED_LOAD_ENTITIES=10000
+
+  # The same with the GC-verifying runtime of Fil-C (Dockerfile, test-gcverify).
+  gcverify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          target: test-gcverify
+          no-cache-filters: test-gcverify
+          provenance: false
+          build-args: |
+            MUTATION_ROUNDS=100000
+            MESSAGE_MUTATION_ROUNDS=20000
+            FEED_LOAD_ENTITIES=10000

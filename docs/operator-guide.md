@@ -157,6 +157,19 @@ A useful starting value is N times 150 MB plus the caller memory. The message si
 and count limits of `SPECIFICATION.md`, section 11, bound the work before a library
 allocates memory. The caller time limit bounds the CPU time.
 
+The `feed` mode needs more, because `feed.verify` parses the whole feed to one document. The
+peak resident memory of `test/test_feed_load.py` on arm64, with several signed feeds one after
+the other in one process:
+
+| Feed | Peak memory |
+| --- | --- |
+| 12 MB, 2000 entities | 300 MB |
+| 62 MB, 10000 entities | 560 MB |
+| 156 MB, 25000 entities, near the limit of 160 MiB | 1.2 GB |
+
+The values depend on the content of the feed and on when the garbage collector runs. Start with
+1 GB for a feed of 60 MB and with 2 GB for a feed near the limit, and measure your own feeds.
+
 A program in front of the process must keep stdin, stdout and stderr unchanged.
 It must return the process exit status and stop the process when the caller stops.
 

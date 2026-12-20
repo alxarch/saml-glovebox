@@ -68,6 +68,7 @@ GROUPS = {
     ],
     "limits": ["test_time_limit.py", "test_worst.py"],
     "mutation": ["test_mutation.py"],
+    "load": ["test_feed_load.py"],
 }
 
 

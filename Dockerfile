@@ -295,7 +295,10 @@ COPY --from=build /out/usr/bin/saml-glovebox /usr/bin/saml-glovebox
 # A longer mutation run for the manual/nightly fuzz job; the defaults are the test run.
 ARG MUTATION_ROUNDS=4000
 ARG MESSAGE_MUTATION_ROUNDS=1500
-ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}"
+# The entities of a large feed of test_feed_load.py.
+ARG FEED_LOAD_ENTITIES=2000
+ENV MUTATION_ROUNDS="${MUTATION_ROUNDS}" MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" \
+    FEED_LOAD_ENTITIES="${FEED_LOAD_ENTITIES}"
 RUN --network=none test ! -e /opt/filc
 
 # Each group is its own stage, so a failure names the group and the groups that do not
@@ -315,6 +318,9 @@ RUN --network=none python3 -I /test/run_tests.py metadata && touch /test-metadat
 FROM test-runtime AS test-mutation
 RUN --network=none python3 -I /test/run_tests.py mutation && touch /test-mutation-passed
 
+FROM test-runtime AS test-load
+RUN --network=none python3 -I /test/run_tests.py load && touch /test-load-passed
+
 # The time and memory limits must run on a machine that does nothing else. Copying a marker
 # from each other group makes this stage wait for them.
 FROM test-runtime AS test-limits
@@ -322,6 +328,7 @@ COPY --from=test-core /test-core-passed /test-core-passed
 COPY --from=test-saml /test-saml-passed /test-saml-passed
 COPY --from=test-metadata /test-metadata-passed /test-metadata-passed
 COPY --from=test-mutation /test-mutation-passed /test-mutation-passed
+COPY --from=test-load /test-load-passed /test-load-passed
 RUN --network=none python3 -I /test/run_tests.py limits && touch /test-limits-passed
 
 # The test target: the C++ unit tests and every group have passed. The final image copies
@@ -329,10 +336,14 @@ RUN --network=none python3 -I /test/run_tests.py limits && touch /test-limits-pa
 FROM test-limits AS test
 COPY --from=test-unit /test-unit-passed /test-unit-passed
 
-# The tests of the gcverify executable: the C++ unit tests and the core group, with the
-# GC-verifying runtime. The executable needs the shared Fil-C runtime of the pizfix, so this
-# image has /opt/filc/pizfix/lib and the variants of libpizlo.so (lib_test, lib_gcverify
-# and lib_test_gcverify). The interpreter of the executable is
+# The tests of the gcverify executable with the GC-verifying runtime: the C++ unit tests and each
+# group but `limits`, which measures time and memory. They run two times. In the second run the
+# collector runs much more often (FUGC_RAGE_MODE) and overwrites the memory that it frees
+# (FUGC_SCRIBBLE), so a pointer that it did not see has wrong bytes sooner.
+#
+# The executable needs the shared Fil-C runtime of the pizfix, so this image has
+# /opt/filc/pizfix/lib and the variants of libpizlo.so (lib_test, lib_gcverify and
+# lib_test_gcverify). The interpreter of the executable is
 # /opt/filc/build/bin/../../pizfix/lib/ld-fil1-*.so, so /opt/filc/build/bin must exist.
 # `--build-arg FILC_RUNTIME=` runs the tests with the normal runtime, and `test` or
 # `test_gcverify` with that one.
@@ -345,7 +356,11 @@ COPY --from=build-gcverify /out/usr/bin/saml-glovebox /usr/bin/saml-glovebox
 COPY --from=build-gcverify /work/gcverify/saml-glovebox-unit-test /test-bin/saml-glovebox-unit-test
 COPY SPECIFICATION.md /test/
 ARG FILC_RUNTIME=gcverify
-ENV SAML_GLOVEBOX_DYNAMIC=1
+ARG MUTATION_ROUNDS=4000
+ARG MESSAGE_MUTATION_ROUNDS=1500
+ARG FEED_LOAD_ENTITIES=2000
+ENV SAML_GLOVEBOX_DYNAMIC=1 MUTATION_ROUNDS="${MUTATION_ROUNDS}" \
+    MESSAGE_MUTATION_ROUNDS="${MESSAGE_MUTATION_ROUNDS}" FEED_LOAD_ENTITIES="${FEED_LOAD_ENTITIES}"
 RUN --network=none <<EOF
 set -eu
 mkdir -p /opt/filc/build/bin
@@ -353,7 +368,16 @@ if [ -n "${FILC_RUNTIME}" ]; then
   export LD_LIBRARY_PATH="/opt/filc/pizfix/lib_${FILC_RUNTIME}"
 fi
 /test-bin/saml-glovebox-unit-test
-python3 -I /test/run_tests.py core
+python3 -I /test/run_tests.py core saml metadata mutation load
+EOF
+RUN --network=none <<EOF
+set -eu
+if [ -n "${FILC_RUNTIME}" ]; then
+  export LD_LIBRARY_PATH="/opt/filc/pizfix/lib_${FILC_RUNTIME}"
+fi
+export FUGC_RAGE_MODE=1 FUGC_SCRIBBLE=1
+/test-bin/saml-glovebox-unit-test
+python3 -I /test/run_tests.py core saml metadata mutation load
 touch /test-gcverify-passed
 EOF
 

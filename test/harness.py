@@ -417,7 +417,9 @@ class Process:
             or option.startswith("--metadata-trust=")
             for option in options
         )
-        if not has_trust_option:
+        # The modes feed and publish read no peer metadata and refuse the option.
+        reads_metadata = command is None or command[0] not in ("feed", "publish")
+        if reads_metadata and not has_trust_option:
             options.extend(["--metadata-trust", "source"])
         # stderr goes to a file and not to a pipe. A pipe that no one reads becomes full,
         # and then the process waits in the write of a log line and gives no response.
