@@ -256,6 +256,7 @@ replay function.
 
 [go/glovebox/](go/glovebox/README.md) has the Go module `github.com/alxarch/saml-glovebox/go/glovebox`: a pool of
 processes for all the role modes, and the types of the feed and publish modes. It needs only the standard library.
+The module is experimental: its versions are 0.0.x, and each one can change the API.
 It has no typed methods for the `sp`, `idp` and `peers` modes: a host sends them with its own types.
 
 ## Development
