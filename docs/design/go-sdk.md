@@ -14,8 +14,7 @@ import glovebox "github.com/alxarch/saml-glovebox/go"
 
 The first version has:
 
-- `Client`: a new process for each call;
-- `Process` and `Workers`: a process for a series of calls, owned by one goroutine;
+- `Pool`: a fixed number of goroutines, each with its own process;
 - `RPCError` for a refusal, and `ProcessError` for a failure of a process;
 - the types of `process.describe`, `feed.verify`, `descriptor.sign` and the files of their
   bundles, and the calculation of the verify key.
@@ -25,79 +24,92 @@ of descriptors, release directories, registries or a framework integration.
 
 ## Process model
 
-| Work | Type | Processes |
+A `Pool` has `Processes` worker goroutines. Each worker owns one process, and takes calls from a
+channel. No other goroutine uses that process, and it has one request at a time. All the modes use
+the same type:
+
+| Work | `MaxCalls` | Reason |
 | --- | --- | --- |
-| A login | `Client` | One for each call |
-| `feed.verify` | `Client` | One for each feed body, so a hostile feed shares no process with the next one |
-| `descriptor.sign` for a channel | `Workers` | One for each worker, for the calls of that worker |
+| Logins | For example 1000 | A login does not pay for a start |
+| `feed.verify` | 1 | A large feed can need more than 1 GB. The exit gives it back, and a hostile feed shares no process with the next one |
+| `descriptor.sign` | For example 1000 | A start takes about 9 ms and a signature about 4 ms |
 
-There is no pool. No process goes from one goroutine to another, and no request is sent
-again. A message can stop a process on purpose, so a second try gives it a second process.
+### Why a process stays
 
-### One process for each call
+The hostile input is a SAML message that any person can send before authentication
+([SPECIFICATION.md](../../SPECIFICATION.md), section 14).
 
-`Client.Call` has these steps:
+| Threat | One process for each request | A pool |
+| --- | --- | --- |
+| Many messages, each one refused quickly | Each one costs a start and the load of the keys | Each one costs only its own work |
+| A message that uses CPU or memory until the time limit | It holds one of N places, and then the process is killed | The same. The start of a new process is the only added cost |
+| A message that stops the process | Only its request fails | The same |
+| Memory that stays after a message | None | Bounded by `MaxCalls` and by the memory limit of the deployment |
+| State that stays after a message | None | The state of the libraries, and the index of the last decryption key |
+| A defect of the Fil-C runtime that gives an attacker the process | The process has the keys, and can give a false result for its own message | Also for later messages, until the process is replaced |
 
-1. Wait for a slot. The wait ends when a slot is free, when the time limit of the slots is over
-   (`ErrNoSlot`), or when the context of the request ends. No process is started in the last two
-   cases.
-2. Start the process in its own process group, and start the timer of the call. The request
-   line goes to stdin, and stdin is closed.
-3. Read stdout and stderr until the process stops.
-4. Reap the process, then release the slot.
-5. Accept the reply only if the exit status is 0 and stdout is one complete line, with
-   JSON-RPC 2.0 and the ID of the request.
+In both models, N messages at the time limit hold all the places. The rate limit of the ingress
+is the defence, and not the process model.
 
-If the context or the timer ends, the SDK sends SIGKILL to the process group. `Call` returns
-only after the process is reaped and its goroutines are stopped. An HTTP server cancels the
-context of a request when its client disconnects, so a disconnected client leaves nothing.
+### A call
 
-`Slots` is a value of its own. A program that is a service provider and an identity provider has
-two clients, one for each mode, and they share one limit for the machine.
+1. The call waits for a free worker. The wait ends with `ErrNoWorker` after `Wait`, or when the
+   context ends. The request is then not sent.
+2. The worker starts a process if it has none, sends the request line, and starts the timer.
+3. The worker reads one reply line and examines it: complete, JSON-RPC 2.0, and with the ID of
+   the request.
+4. The goroutine of the caller decodes the result.
 
-The slot limit is for one Go program. Two programs on one machine divide the number of
-processes between them.
+If the context ends after step 2, the call returns immediately. The worker does the request to its
+end or to its time limit, and drops the reply. Thus a client that disconnects cannot make the pool
+kill and start processes, and leaves no goroutine: the workers are of the pool.
 
-### A process for a series of calls
+A request is never sent again.
 
-`Workers.Each` gives the items 0 to n-1 to at most `Count` goroutines. Each goroutine takes the
-next item, and starts its process when it has its first item. Then it does its items one at a
-time, and closes the process at the end.
+### The end of a process
 
-- With no items, no process starts. A channel with no change costs nothing.
-- `Each` starts at most as many processes as items.
-- A slow item does not hold the items after it, because no item has a worker before a worker is
-  free.
-- The first error stops the work: no worker takes a new item, and the calls that run
-  complete. `Each` returns the first error after each process is reaped. The outputs of
-  `descriptor.sign` are content-addressed and written one time, so a new run uses them again.
-- A process that fails takes no more calls. `Each` starts no process in its place, and returns
-  the failure also if the function of the caller drops it.
+| Event | What the worker does |
+| --- | --- |
+| The timer ends, the reply is not valid, or it is too large | Sends SIGKILL to the process group, reaps the process, and returns the error to the call |
+| The process stops during a request | Reaps it, and returns the error to the call |
+| The process stops, or writes a line, with no request | Kills it if necessary, reaps it, and logs it. No call gets that process |
+| The process did `MaxCalls` requests | Closes stdin, waits for the exit, and reaps the process |
 
-The alternative is one process for each group of 100 items. For 2000 items and 4 workers it
-starts 20 processes, and worker-owned processes are 4. The start is about 9 ms and a signature
-is about 4 ms, so the difference in time is small. The worker-owned form has no group size to
-select, and divides uneven work better. It gives more calls to one process: a failure
-loses only the call that runs, because each complete item is in the store.
+The worker then has no process, and starts one for its next call. So a pool with no calls
+starts no process, and a channel with no change costs nothing. A process that cannot start gives its
+error to the call that needed it, and at most N starts run at the same time.
 
-A host that needs the version of the executable before it knows if a channel changed calls
-`Describe` one time with a `Client`, and not with a worker.
+The caller gets each failure as an error. A publisher that must stop at the first failure stops its
+own loop.
+
+`MaxCalls` replaces `process.max_requests` of the executable. Do not set both: the worker must know
+that a process stops before it gives it a request.
+
+### Sizes and changes
+
+- A program that is a service provider and an identity provider has two pools. The number of
+  processes of the machine is their sum.
+- A process reads its keys and settings only at its start. To change them, make a new pool, give it
+  the new calls, and call `Shutdown` of the old one.
+- `Shutdown` takes no new call and waits for the calls that run. When its context ends, it kills
+  their processes. It returns after each process is reaped and each goroutine is stopped.
+- The SDK cannot limit the memory of a process: `RLIMIT_AS` and `RLIMIT_DATA` do not work with the
+  Fil-C runtime. Give the deployment a memory limit
+  ([operator-guide.md](../operator-guide.md)).
 
 ### Limits
 
 | Limit | Value |
 | --- | --- |
-| Processes of all clients of one `Slots` | Necessary, from the caller |
-| Wait for a slot | Necessary, from the caller |
-| Time of one call | Necessary, from the caller. [operator-guide.md](../operator-guide.md) recommends 500 ms for a login. A large feed needs minutes |
+| Processes, wait, time of a call, and calls of a process | Necessary, from the caller |
 | Reply line | 16 MiB, fixed. The executable limits its responses to 8 MiB |
 | stderr line | 64 KiB, fixed. The rest of the line is dropped |
 | stderr lines in the log | 100 for each call, fixed. The rest is read and dropped, and one record gives the number |
 
-The time limits have no default, because a limit for a login is wrong for a feed. A zero value
-is an error of the call.
+The limits have no default, because a limit for a login is wrong for a feed: the operator guide
+recommends 500 ms for a login, and a large feed needs minutes. `NewPool` refuses a zero value.
 
-The timer of a call includes the start of the process and its exit, but not the wait for a slot.
+The timer of a call includes the start of the process, but not the wait for a worker.
 
 ### Environment and stderr
 
@@ -122,57 +134,35 @@ type Command struct {
 	Logger *slog.Logger
 }
 
-// Caller sends one request and decodes the result of its reply into result.
-// *Client and *Process are Callers.
+// Caller sends one request and decodes the result of its reply into result. *Pool is a Caller.
 type Caller interface {
 	Call(ctx context.Context, method string, params, result any) error
 }
 
-// Slots limits the processes that run at the same time.
-type Slots struct{ /* ... */ }
-
-// NewSlots permits count processes. A call waits at most wait for a slot.
-func NewSlots(count int, wait time.Duration) (*Slots, error)
-
-// Client starts a process for each call. Many goroutines can use it at the same time.
-type Client struct {
+type PoolConfig struct {
 	Command Command
-	Slots   *Slots
+	// Processes is the largest number of processes that run at the same time.
+	Processes int
+	// Wait is the time limit of the wait for a free worker.
+	Wait time.Duration
 	// Timeout is the time limit of a call. It starts when the request is sent.
 	Timeout time.Duration
+	// MaxCalls is the number of calls that a process gets before a new one replaces it.
+	MaxCalls int
 }
 
-func (c *Client) Call(ctx context.Context, method string, params, result any) error
+// Pool is a fixed number of workers, each with its own process. Many goroutines can use it at the
+// same time.
+type Pool struct{ /* ... */ }
 
-// Process is one process for a series of calls. One goroutine owns it.
-type Process struct{ /* ... */ }
+// NewPool starts the workers. It starts no process. The caller must call Shutdown.
+func NewPool(config PoolConfig) (*Pool, error)
 
-// Start starts a process. The end of ctx kills it. The caller must call Close.
-func Start(ctx context.Context, command Command, timeout time.Duration) (*Process, error)
+func (p *Pool) Call(ctx context.Context, method string, params, result any) error
 
-// Call sends one request. After a ProcessError, each later call gives the same error.
-func (p *Process) Call(ctx context.Context, method string, params, result any) error
-
-// Close closes stdin, waits for the exit and reaps the process. It returns a failure that no
-// call returned: an exit status that is not 0, or output after the last reply.
-func (p *Process) Close() error
-
-// Workers does a list of work with worker-owned processes.
-type Workers struct {
-	Command Command
-	// Count is the largest number of processes.
-	Count int
-	// Timeout is the time limit of a call.
-	Timeout time.Duration
-}
-
-// Each calls work for each item from 0 to items-1.
-func (w *Workers) Each(ctx context.Context, items int,
-	work func(ctx context.Context, process *Process, item int) error) error
+// Shutdown waits for the calls that run, and kills their processes when ctx ends.
+func (p *Pool) Shutdown(ctx context.Context) error
 ```
-
-`Call` of `Process` returns an error, and does not wait, if a different call of the process runs. A
-wait would hide that two goroutines share the process.
 
 ### Errors
 
@@ -197,7 +187,8 @@ type ProcessError struct {
 }
 
 var (
-	ErrNoSlot        = errors.New(/* ... */) // no process was started
+	ErrNoWorker      = errors.New(/* ... */) // no worker was free: the request was not sent
+	ErrShutdown      = errors.New(/* ... */) // the pool is shut down
 	ErrTimeout       = errors.New(/* ... */)
 	ErrReplyTooLarge = errors.New(/* ... */)
 	ErrInvalidReply  = errors.New(/* ... */) // not JSON-RPC, a different ID, or no complete line
@@ -207,18 +198,22 @@ var (
 `errors.As` tells a refusal from a failure. `ProcessError` unwraps to its cause:
 
 - `ErrTimeout`, `ErrReplyTooLarge` or `ErrInvalidReply`;
-- the cause of the context, for example `context.Canceled`;
+- `ErrShutdown` for a process that `Shutdown` killed during the request. An `ErrShutdown` with no
+  `ProcessError` is for a request that was not sent;
 - `*exec.ExitError` for a process that stopped, with its status or signal. The text of the error
   names the statuses that need an alarm: 133, SIGTRAP and SIGSYS.
+
+If the context of the call ends, `Call` returns an error that wraps the cause of the context, for
+example `context.Canceled`. It is not a `ProcessError`.
 
 The members of `ErrorData` that only the other modes use, such as `cause` and `path`, are added
 with the methods of those modes.
 
 ### Methods
 
-The methods are functions with a `Caller`, so each one works with a `Client`, with a `Process` and
-with a test double. The methods of the other modes are later functions of the same form, and change
-no type above. A host can already send them with `Call` and its own types.
+The methods are functions with a `Caller`, so each one works with a `Pool` and with a test double.
+The methods of the other modes are later functions of the same form, and change no type above.
+A host can already send them with `Call` and its own types.
 
 ```go
 // Describe calls process.describe. It returns an *InterfaceError if this SDK does not know the
@@ -235,8 +230,8 @@ func DescriptorSign(ctx context.Context, caller Caller,
 	params DescriptorSignParams) (DescriptorSignResult, error)
 ```
 
-A host calls `Describe` at its start. `Call` does not do it by itself, because that is one more
-process for a call that nobody asked for.
+A host calls `Describe` at its start. This also shows a wrong command line or a missing key before
+the first login. `Call` does not do it by itself.
 
 `ProcessInfo` has the members that all modes have, `Feed` and `Publish` for those two modes, and
 `Raw` with the whole result. The other modes get their own member with their methods.
@@ -281,9 +276,10 @@ the key of the result. The two are different if the executable has another versi
 
 ## Checks
 
-- Unit tests start the test program itself as a fake executable. They cover the slot limit, the
-  slot wait, cancel, the time limit, a dead process, a large reply, a wrong ID, a stderr
-  flood, and that no process and no goroutine stays. They run with `go test -race`.
+- Unit tests start the test program itself as a fake executable. They cover the process limit, the
+  wait, cancel, the time limit, a process that stops during a request and between two, `MaxCalls`,
+  a large reply, a wrong ID, a stderr flood, and that no process and no goroutine stays after
+  `Shutdown`. They run with `go test -race`.
 - A test compares the types of the methods with `openrpc.json`: the names, the necessary members and
   the null values. A type that is written by hand and compared is shorter to read than a
   generator and its output.
