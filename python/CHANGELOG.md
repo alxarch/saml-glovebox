@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-21)
 
 ### Breaking changes
 
@@ -11,6 +11,10 @@
   `closed`, and it is for one thread.
 - A `with` block of `RpcClient` raises `HostError` if the process stops with a status that is
   not 0 at the end of the block.
+- The extra `bin` installs saml-glovebox 0.3 (`>=0.3,<0.4`), and not 0.2. That version has
+  `--active-key FILE` and `--retired-key SHA256:FILE` in the place of the key directories:
+  change the options that the host gives to the `sp` and `idp` modes. See the
+  [changelog of the executable](https://github.com/alxarch/saml-glovebox/blob/main/CHANGELOG.md).
 
 ### Features
 

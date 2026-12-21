@@ -69,8 +69,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      EXECUTABLE_VERSION: 0.2.0
-      EXECUTABLE_SHA256: bec09de95c4a058ae95dcf084f005819f976affa0aea6aa259b000e11c4e04d6
+      EXECUTABLE_VERSION: 0.3.0
+      EXECUTABLE_SHA256: aa3440bce30f46b1931ae8471a156eac96a98fb5d38bbb9999d8379bd0fe49d6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

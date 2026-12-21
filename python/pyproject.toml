@@ -30,7 +30,7 @@ dependencies = [
 # The executable, for the systems that it has. The range is the minor version of the executable
 # that this SDK is tested with.
 bin = [
-    "saml-glovebox-bin>=0.2,<0.3; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "saml-glovebox-bin>=0.3,<0.4; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
 ]
 postgres = [
     "psycopg[binary]>=3.2,<4",
