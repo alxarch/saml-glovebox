@@ -44,7 +44,7 @@ The hostile input is a SAML message that any person can send before authenticati
 | Many messages, each one refused quickly | Each one costs a start and the load of the keys | Each one costs only its own work |
 | A message that uses CPU or memory until the time limit | It holds one of N places, and then the process is killed | The same. The start of a new process is the only added cost |
 | A message that stops the process | Only its request fails | The same |
-| Memory that stays after a message | None | Bounded by `MaxCalls` and by the memory limit of the deployment |
+| Memory that stays after a message | None | Bounded by the input limits, and by `MaxCalls` |
 | State that stays after a message | None | The state of the libraries, and the index of the last decryption key |
 | A defect of the Fil-C runtime that gives an attacker the process | The process has the keys, and can give a false result for its own message | Also for later messages, until the process is replaced |
 
@@ -93,9 +93,15 @@ that a process stops before it gives it a request.
   the new calls, and call `Shutdown` of the old one.
 - `Shutdown` takes no new call and waits for the calls that run. When its context ends, it kills
   their processes. It returns after each process is reaped and each goroutine is stopped.
-- The SDK cannot limit the memory of a process: `RLIMIT_AS` and `RLIMIT_DATA` do not work with the
-  Fil-C runtime. Give the deployment a memory limit
+- The host and the processes of its pools run in one container, and the memory limit of the
+  container is for all of them. The SDK has no memory limit of its own. The input limits of the
+  executable bound the memory of a message, so `Processes` is the setting that keeps the sum below
+  the limit: use the memory of the host plus 150 MB for each process of a login or signing pool,
+  and 1 GB or more for each process of a `feed` pool
   ([operator-guide.md](../operator-guide.md)).
+- That limit is the last bound, and not a way to stop one bad process. When the container is over
+  it, the kernel can kill the host and not the process, and Kubernetes on cgroup v2 by default
+  kills the whole container.
 
 ### Limits
 
