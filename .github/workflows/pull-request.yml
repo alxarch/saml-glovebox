@@ -63,3 +63,43 @@ jobs:
           (cd python && uv build --out-dir ../dist/python)
           tools/check-sdk-package.py dist/python
           tools/test-sdk-wheel.sh dist/python
+
+  # The Go SDK, with a released executable. The hash is that of SHA256SUMS of the release.
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXECUTABLE_VERSION: 0.2.0
+      EXECUTABLE_SHA256: bec09de95c4a058ae95dcf084f005819f976affa0aea6aa259b000e11c4e04d6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26"
+          # The module has no dependencies.
+          cache: false
+      - name: Format
+        working-directory: go
+        run: |
+          gofmt -d .
+          test -z "$(gofmt -l .)"
+      - name: Vet
+        if: ${{ !cancelled() }}
+        working-directory: go
+        run: go vet ./...
+      - name: Get the executable
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$EXECUTABLE_VERSION" --repo alxarch/saml-glovebox \
+            --pattern "saml_glovebox_${EXECUTABLE_VERSION}_linux_amd64" --output bin/saml-glovebox
+          echo "$EXECUTABLE_SHA256  bin/saml-glovebox" | sha256sum --check
+          chmod +x bin/saml-glovebox
+          echo "SAML_GLOVEBOX=$GITHUB_WORKSPACE/bin/saml-glovebox" >>"$GITHUB_ENV"
+      - name: Test
+        if: ${{ !cancelled() }}
+        working-directory: go
+        run: go test -race -count=1 ./...
