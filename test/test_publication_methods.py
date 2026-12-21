@@ -15,7 +15,7 @@ import unittest
 import xml.etree.ElementTree as ElementTree
 
 import schema
-from harness import DIRECTORY, EXECUTABLE, key, key_directory
+from harness import DIRECTORY, EXECUTABLE, active_keys, key
 from publication_fixtures import FEED, OTHER, entity, feed, logo_idp, signed, utc
 from test_descriptor_xml import rich_idp, rich_sp
 from test_metadata_sign import EXAMPLE_KEYS, Signed, until
@@ -320,7 +320,7 @@ class PeersModeTest(unittest.TestCase):
         settings are start errors, from an option and from the settings file."""
         base = ["peers", "check", "--metadata-trust", "source"]
         for options, path in [
-            (["--active-keys", key_directory(key("main").path)], "active_keys"),
+            (active_keys(key("main").path), "active_key"),
             (["--descriptor", "/no/such.json"], "descriptor"),
             (["--response-signing", "both"], "response.signing"),
             (["--checks-allow-unsolicited", "true"], "checks.allow_unsolicited"),
@@ -362,8 +362,8 @@ class PeersModeTest(unittest.TestCase):
                     ],
                     [
                         "--descriptor",
-                        "--active-keys",
-                        "--retired-keys",
+                        "--active-key",
+                        "--retired-key",
                         "--response-signing",
                         "--checks-allow-unsolicited",
                         "--self-metadata-valid-for-seconds",
@@ -510,7 +510,7 @@ class FeedModeTest(unittest.TestCase):
         for options, path in [
             (["--metadata-dir", "/tmp"], "metadata.dir"),
             (["--metadata-trust", "source"], "metadata.trust"),
-            (["--active-keys", key_directory(key("main").path)], "active_keys"),
+            (active_keys(key("main").path), "active_key"),
             (["--publisher-key", workspace.publisher.path], "publisher.key"),
             (["--response-signing", "both"], "response.signing"),
             (["--limits-signatures", "8"], "limits.signatures"),
@@ -788,7 +788,7 @@ class FeedModeTest(unittest.TestCase):
                 "--metadata-dir",
                 "--metadata-trust",
                 "--descriptor",
-                "--active-keys",
+                "--active-key",
                 "--publisher-key",
                 "--mdrpi-publisher",
                 "--limits-signatures",
@@ -1290,7 +1290,7 @@ class PublishModeTest(unittest.TestCase):
         self.assertEqual(code, 0, error)
         self.assertIn("self-test passed", output)
         for extra, path in [
-            (["--active-keys", key_directory(workspace.publisher.path)], "active_keys"),
+            (active_keys(workspace.publisher.path), "active_key"),
             (["--metadata-dir", "/tmp"], "metadata.dir"),
             (["--feed-input-dir", "/tmp"], "feed.input_dir"),
         ]:
@@ -1328,7 +1328,7 @@ class PublishModeTest(unittest.TestCase):
                 "--publish-max-validity-seconds",
                 "--process-max-requests",
             ],
-            ["--active-keys", "--descriptor", "--metadata-dir", "--feed-input-dir"],
+            ["--active-key", "--descriptor", "--metadata-dir", "--feed-input-dir"],
         )
 
     def test_descriptor_sign_writes_bundle_and_result(self):

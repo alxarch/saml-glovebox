@@ -23,10 +23,9 @@ docker build --output type=local,dest=dist .
 ## 2. Create the descriptor and keys
 
 The process reads a descriptor of the local entity (`--descriptor`) and the private
-keys of its certificates from a key directory (`--active-keys`). The descriptor is JSON
+keys of its certificates (`--active-key`, one for each key). The descriptor is JSON
 that follows `descriptor.schema.json`. The certificates are files or inline base64 DER
-data. The private keys are unencrypted PEM files. Each key file in the directory is
-named by the SHA-256 of its public key; the commands are after the descriptor example.
+data. The private keys are unencrypted PEM files with any name.
 
 The process refuses a key that does not match a certificate of the descriptor. An
 encryption certificate needs its key. A signing certificate without a key is
@@ -65,7 +64,8 @@ Example service provider descriptor (`sp.json`):
 ```
 
 A certificate file is beneath the directory of the descriptor file, and a relative
-path is relative to that directory.
+path is relative to that directory. If the certificates are in a different folder, give
+that folder with `--certificates-dir`.
 Create certificates and keys with your usual PKI, or with OpenSSL for a test:
 
 ```sh
@@ -78,15 +78,10 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 365 \
   -keyout certs/sp-encryption.key -out certs/sp-encryption.pem
 ```
 
-Then put the two keys in the active key directory, each named by the SHA-256 of its
-public key:
+Only the user of the process must be able to read the keys:
 
 ```sh
-mkdir -m 0700 -p keys/active
-for key in certs/sp-signing.key certs/sp-encryption.key; do
-  hash=$(openssl pkey -in "$key" -pubout -outform DER | sha256sum | cut -c1-64)
-  install -m 0600 "$key" "keys/active/spki-sha256-$hash.pem"
-done
+chmod 0600 certs/sp-signing.key certs/sp-encryption.key
 ```
 
 The descriptor does not hold a validity time or a signature. The process reads the
@@ -123,12 +118,14 @@ saml-glovebox version
 mkdir -m 700 metadata
 saml-glovebox sp check \
   --descriptor sp.json \
-  --active-keys keys/active \
+  --active-key certs/sp-signing.key \
+  --active-key certs/sp-encryption.key \
   --metadata-dir metadata \
   --metadata-trust source
 saml-glovebox sp self-test \
   --descriptor sp.json \
-  --active-keys keys/active \
+  --active-key certs/sp-signing.key \
+  --active-key certs/sp-encryption.key \
   --metadata-dir metadata \
   --metadata-trust source
 ```
@@ -146,7 +143,8 @@ identity provider. Each process has one fixed context and one method allowlist.
 echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | \
   saml-glovebox sp jsonrpc \
     --descriptor sp.json \
-    --active-keys keys/active \
+    --active-key certs/sp-signing.key \
+    --active-key certs/sp-encryption.key \
     --metadata-dir metadata \
     --metadata-trust source
 ```

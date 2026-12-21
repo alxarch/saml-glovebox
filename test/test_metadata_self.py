@@ -28,7 +28,7 @@ from harness import (
     encryption_key,
     idp_descriptor,
     key,
-    key_directory,
+    active_keys,
     metadata_dir,
     signing_and_encryption_key,
     signing_key,
@@ -104,7 +104,7 @@ class MetadataSelfTest(unittest.TestCase):
     def options(self, value=None, *more, period=PERIOD, keys=None):
         descriptor = descriptor_file("self.json", value or self.value)
         paths = keys or [self.main.path]
-        options = ["--descriptor", descriptor, "--active-keys", key_directory(*paths)]
+        options = ["--descriptor", descriptor, *active_keys(*paths)]
         options += ["--metadata-dir", metadata_dir()]
         if period is not None:
             options += ["--self-metadata-valid-for-seconds", str(period)]
@@ -392,8 +392,7 @@ class SigningMethodRuleTest(unittest.TestCase):
                 "check",
                 "--descriptor",
                 descriptor_file("alg.json", value),
-                "--active-keys",
-                key_directory(main.path),
+                *active_keys(main.path),
                 "--metadata-dir",
                 metadata_dir(),
                 "--metadata-trust",

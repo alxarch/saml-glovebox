@@ -230,7 +230,8 @@ static SignedMetadata sign_metadata(const ModeSignMetadata &sign) {
     // accepts: the decoder refuses a larger file with descriptor-JSON-01.
     std::string text = read_input_file(descriptor_path, MAX_METADATA_BYTES, "the descriptor");
     SamlDescriptor descriptor = checked_descriptor(descriptor_path, text);
-    SamlDescriptor resolved = resolved_descriptor(descriptor_path, descriptor);
+    SamlDescriptor resolved =
+        resolved_descriptor(descriptor_path, descriptor, sign.certificates_dir);
     Role expected_role = sign.mode == Mode::SP ? Role::SP : Role::IDP;
     if (role_of(resolved.form) != expected_role) {
         throw StartError{"the " + std::string(mode_text(sign.mode)) +

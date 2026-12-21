@@ -32,8 +32,11 @@ enum class SettingType {
     CHOICE_LIST, // One or more of `choices`. The option can be given more than one time.
     PATH,        // The path of a file or a directory.
     PATH_LIST,   // Paths. The option can be given more than one time.
-    TEXT,        // A text that is not empty.
-    PROFILE,     // The profile object of the settings file. It has no command line option.
+    // Key files, each one with the hash of its public key: SHA256:FILE. The option can be
+    // given more than one time.
+    HASHED_PATH_LIST,
+    TEXT,    // A text that is not empty.
+    PROFILE, // The profile object of the settings file. It has no command line option.
     // The restrictions object of the settings file. It has no command line option.
     RESTRICTIONS,
     SOURCES, // The feed source map of the settings file. It has no command line option.
@@ -94,6 +97,14 @@ struct FeedCertificateSetting {
     std::string path;
 };
 
+// One retired key of --retired-key SHA256:FILE.
+struct RetiredKeySetting {
+    // The SHA-256 of the DER SubjectPublicKeyInfo of the key, 64 lowercase hexadecimal digits.
+    std::string sha256;
+    // The PEM file of the private key.
+    std::string path;
+};
+
 // The trust decision of one feed source of the setting feed.sources: the pinned
 // certificates that sign the root of a feed of the source, or the trust of the operator.
 struct FeedSourceSetting {
@@ -111,9 +122,12 @@ struct Settings {
     // not cover the options, which override the file.
     std::optional<std::string> file_sha256;
     std::string descriptor;
-    // The key directories. "" for no retired key directory.
-    std::string active_keys;
-    std::string retired_keys;
+    // The folder of the certificate files of the descriptor. "" for the directory of the
+    // descriptor.
+    std::string certificates_dir;
+    // The files of the active keys, and the retired keys, in the order of the options.
+    std::vector<std::string> active_keys;
+    std::vector<RetiredKeySetting> retired_keys;
     Limits limits;
     // The requests after which the process stops. 0 is no limit.
     int64_t max_requests = 0;
@@ -193,8 +207,9 @@ struct StartOptions {
     SandboxLevel sandbox = SandboxLevel::FULL;
     // The files and the folders of the options. "" for a path that no option gave.
     std::string descriptor;
-    std::string active_keys;
-    std::string retired_keys;
+    std::string certificates_dir;
+    std::vector<std::string> active_keys;
+    std::vector<RetiredKeySetting> retired_keys;
     std::string metadata_dir;
     std::vector<std::string> metadata_trust_certificates;
     std::string feed_input_dir;
@@ -219,7 +234,7 @@ Settings read_settings(Mode mode, const StartOptions &options);
 Settings read_settings(Mode mode, const std::vector<std::string> &options);
 
 // The usage of the necessary settings of a mode, for the usage line of the help:
-// "--descriptor FILE --active-keys DIR".
+// "--descriptor FILE --active-key FILE".
 std::string required_settings_usage(Mode mode);
 
 // The options of the help of the commands with settings: --settings, and one entry for each

@@ -8,6 +8,8 @@
 #include "descriptor_rules.hpp"
 #include "descriptor_xml.hpp"
 #include "files.hpp"
+#include "folder.hpp"
+#include "handles.hpp"
 #include "refusal.hpp"
 #include "json/descriptor.hpp"
 
@@ -53,10 +55,20 @@ SamlDescriptor checked_descriptor(const std::filesystem::path &path, std::string
 }
 
 SamlDescriptor resolved_descriptor(const std::filesystem::path &path,
-                                   const SamlDescriptor &descriptor) {
+                                   const SamlDescriptor &descriptor,
+                                   const std::string &certificates_dir) {
+    CertificateFolder folder = {
+        .path = directory_of(path),
+        .name = "the directory of the descriptor",
+    };
+    if (!certificates_dir.empty()) {
+        folder = {.path = certificates_dir, .name = "the folder of --certificates-dir"};
+        // The folder must exist, also for a descriptor with no certificate file.
+        FileDescriptor opened = open_start_folder(certificates_dir, folder.name);
+    }
     SamlDescriptor resolved;
     try {
-        resolved = resolve_descriptor(descriptor, directory_of(path));
+        resolved = resolve_descriptor(descriptor, folder);
     } catch (const DescriptorError &error) {
         throw StartError{descriptor_problems_text(path, {error.problem})};
     }

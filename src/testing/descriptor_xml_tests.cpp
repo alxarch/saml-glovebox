@@ -56,8 +56,8 @@ TEST_CASE("descriptor XML law 1 for the examples") {
          {profiles::SAML2INT, profiles::EIDAS}},
     };
     for (const ValidFixture &example : examples) {
-        const SamlDescriptor resolved =
-            resolve_descriptor(saml_of(json::decode_descriptor(example.json)), ".");
+        const SamlDescriptor resolved = resolve_descriptor(
+            saml_of(json::decode_descriptor(example.json)), {.path = ".", .name = "the folder"});
         const std::string xml = written_xml(resolved, issuance);
         const ReadDescriptor read = read_xml(xml, example.profiles);
         CHECK(read.descriptor == resolved);
@@ -392,7 +392,8 @@ TEST_CASE("descriptor XML cases") {
     const DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
     const std::vector<profiles::Profile> conforms_to = {profiles::WEB_SSO};
     const SamlDescriptor canonical_descriptor =
-        resolve_descriptor(saml_of(json::decode_descriptor(roundtrip_sp_all_members_json)), ".");
+        resolve_descriptor(saml_of(json::decode_descriptor(roundtrip_sp_all_members_json)),
+                           {.path = ".", .name = "the folder"});
     const std::string canonical = written_xml(canonical_descriptor, issuance);
 
     for (const DescriptorXmlCase &test_case : cases) {

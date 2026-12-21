@@ -57,21 +57,9 @@ struct KeyFileError {
 PrivateKey load_private_key(const std::filesystem::path &path);
 
 // The SHA-256 of the DER SubjectPublicKeyInfo of the public key of `key`, as 64 lowercase
-// hexadecimal digits: the hash in the name of a key file of a key directory. "" if OpenSSL
-// cannot encode the public key.
+// hexadecimal digits: the hash that --retired-key gives. "" if OpenSSL cannot encode the
+// public key.
 std::string public_key_sha256(const Pkey &key);
-
-// The hash in `name` if it is the name of a key file of a key directory:
-// `spki-sha256-` with 64 lowercase hexadecimal digits and `.pem`. SPECIFICATION.md,
-// section 10.1.
-std::optional<std::string> key_file_name_hash(std::string_view name);
-
-// Reads the key files of a key directory (--active-keys, --retired-keys). Each entry of the
-// directory, other than the names that start with "..", must be a key file of
-// key_file_name_hash, a regular file or a symbolic link that resolves inside the directory,
-// with the rules of load_private_key, and the hash of its name must be public_key_sha256 of
-// its key. Throws StartError for each failure. The keys are in the order of their names.
-std::vector<PrivateKey> load_key_directory(const std::filesystem::path &path);
 
 // Reads the private key files with load_private_key. Throws StartError for each failure, and
 // if one key is in the list two times.

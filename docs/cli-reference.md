@@ -45,10 +45,12 @@ from the settings file, stops the start with "the setting X is not for the Y mod
 ### `jsonrpc`
 
 ```sh
-saml-glovebox sp jsonrpc --descriptor FILE --active-keys DIR --metadata-dir DIR
-                     [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox idp jsonrpc --descriptor FILE --active-keys DIR --metadata-dir DIR
-                      [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp jsonrpc --descriptor FILE --active-key FILE --metadata-dir DIR
+                     [--active-key FILE ...] [--retired-key SHA256:FILE ...]
+                     [--certificates-dir DIR] [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox idp jsonrpc --descriptor FILE --active-key FILE --metadata-dir DIR
+                      [--active-key FILE ...] [--retired-key SHA256:FILE ...]
+                      [--certificates-dir DIR] [--settings FILE] [--SETTING VALUE ...]
 ```
 
 Reads JSON-RPC 2.0 requests from stdin, one request per line, and writes one response
@@ -60,12 +62,15 @@ Options and settings:
 
 - `--descriptor FILE`: descriptor JSON (`descriptor.schema.json`). Necessary. The
   descriptor role must match the mode.
-- `--active-keys DIR`: directory of the private keys of the certificates of the
-  descriptor. Necessary, with one key at least. A signing certificate and an
-  encryption certificate can share one `signing_and_encryption` key.
-- `--retired-keys DIR`: directory of the private keys that only decrypt and that no
-  certificate of the descriptor has. Optional. Move a key file here after its
-  encryption certificate leaves the descriptor.
+- `--certificates-dir DIR`: folder of the certificate files that the descriptor names. A
+  relative path is relative to it, and each file must be beneath it. Optional. Default:
+  the directory of the descriptor.
+- `--active-key FILE`: private key of a certificate of the descriptor. Necessary, and it
+  can be given more than one time. A signing certificate and an encryption certificate can
+  share one `signing_and_encryption` key.
+- `--retired-key SHA256:FILE`: private key that only decrypts and that no certificate of
+  the descriptor has. Optional, and it can be given more than one time. Give a key with it
+  after its encryption certificate leaves the descriptor.
 - `--settings FILE`: JSON settings file (`settings.schema.json`). Its `mode` field is
   the mode of the command, as in `{"mode": "sp"}`. The file names no path of a file
   or a folder: each path is an option.
@@ -74,29 +79,30 @@ Options and settings:
   `_`. For example, `limits.elements` is `--limits-elements 10000` and
   `metadata.trust` is `--metadata-trust signed`.
 
-Each file of a key directory is named `spki-sha256-HASH.pem`, where `HASH` is the
-SHA-256 of the DER SubjectPublicKeyInfo of its key as 64 lowercase hexadecimal digits:
+A key file can have any name and be in any folder, and a symbolic link to it can resolve
+anywhere. The process reads no other file of the folder. `SHA256` is the SHA-256 of the DER
+SubjectPublicKeyInfo of the retired key as 64 hexadecimal digits:
 
 ```sh
-name="spki-sha256-$(openssl pkey -in sp.key -pubout -outform DER | sha256sum | cut -c1-64).pem"
-install -m 0600 sp.key "keys/active/$name"
+openssl pkey -in old.key -pubout -outform DER | sha256sum
 ```
 
-The start refuses any other name, except names that start with `..` (the
-`..data` entries of a Kubernetes secret volume), a file whose name is not the hash
-of its key, a symbolic link that resolves outside the directory, and a key that is
-in both directories. `SPECIFICATION.md`, section 10.1.1, has the rules.
+The start refuses a retired key with a different hash, and the error gives the hash of the
+file. It also refuses the same key two times, in one option or in the two options.
+`SPECIFICATION.md`, section 10.1.1, has the rules.
 
-A list setting (`metadata.trust_certificate`) accepts more than one option. A repeated
+A list option (`--active-key`, `--retired-key`, `--metadata-trust-certificate`) accepts more than one option. A repeated
 single-valued option is a start error.
 
 ### `check` and `self-test`
 
 ```sh
-saml-glovebox sp check --descriptor FILE --active-keys DIR --metadata-dir DIR
-                    [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
-saml-glovebox sp self-test --descriptor FILE --active-keys DIR --metadata-dir DIR
-                        [--retired-keys DIR] [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp check --descriptor FILE --active-key FILE --metadata-dir DIR
+                    [--active-key FILE ...] [--retired-key SHA256:FILE ...]
+                    [--certificates-dir DIR] [--settings FILE] [--SETTING VALUE ...]
+saml-glovebox sp self-test --descriptor FILE --active-key FILE --metadata-dir DIR
+                        [--active-key FILE ...] [--retired-key SHA256:FILE ...]
+                        [--certificates-dir DIR] [--settings FILE] [--SETTING VALUE ...]
 ```
 
 `check` validates the descriptor, keys, certificates and settings and stops.
@@ -113,7 +119,7 @@ error. See `SPECIFICATION.md`, section 13.3.
 
 ```sh
 saml-glovebox sp|idp sign-metadata --descriptor FILE --signing-key FILE
-                    --valid-until TIME [--now TIME]
+                    --valid-until TIME [--now TIME] [--certificates-dir DIR]
 ```
 
 Writes the signed `md:EntityDescriptor` of the local entity to stdout and writes no
@@ -122,6 +128,7 @@ file. It reads no settings, no metadata directory and no stdin.
 | Option | Meaning |
 | --- | --- |
 | `--descriptor FILE` | Descriptor JSON of the local entity. Necessary |
+| `--certificates-dir DIR` | Folder of the certificate files of the descriptor. Default: the directory of the descriptor. Optional |
 | `--signing-key FILE` | PEM private key that signs the metadata. Necessary |
 | `--valid-until TIME` | `validUntil` as an absolute UTC time, for example `2030-01-01T00:00:00Z`. Necessary |
 | `--now TIME` | Present time for certificate and validity checks. Default: the system clock. Optional |
@@ -249,9 +256,10 @@ Grouped setting names and their CLI forms:
 
 | Settings path | CLI option | Notes |
 | --- | --- | --- |
-| none | `--descriptor` | Option only. Descriptor file. A certificate file of the descriptor is beneath its directory |
-| none | `--active-keys` | Option only. Directory of the active private keys |
-| none | `--retired-keys` | Option only. Directory of the retired decryption keys. Optional |
+| none | `--descriptor` | Option only. Descriptor file. A certificate file of the descriptor is beneath its directory, or beneath the folder of `--certificates-dir` |
+| none | `--certificates-dir` | Option only. Folder of the certificate files of the descriptor. Optional |
+| none | `--active-key` | Option only, repeatable. File of an active private key |
+| none | `--retired-key` | Option only, repeatable. `SHA256:FILE`: hash and file of a retired decryption key. Optional |
 | `profile` | none | File only. Default profile and exact peer map |
 | `restrictions` | none | File only. `sp` and `idp`. The permitted algorithms of incoming messages: default lists and an exact peer map. See `SPECIFICATION.md`, section 10.5 |
 | `limits.*` | `--limits-...` | Request and parser limits. See `SPECIFICATION.md`, section 11 |

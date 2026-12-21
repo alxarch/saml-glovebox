@@ -23,7 +23,10 @@ std::string descriptor_problems_text(const std::filesystem::path &path,
 SamlDescriptor checked_descriptor(const std::filesystem::path &path, std::string_view text);
 
 // `descriptor` with each certificate inline (resolve_descriptor, descriptor-CERT-01): a
-// relative path is relative to the directory of `path`. Then descriptor-CERT-02 on the DER
-// bytes. Throws StartError with the code of each problem.
+// certificate file is beneath `certificates_dir`, the folder of --certificates-dir, or
+// beneath the directory of `path` if it is "". Then descriptor-CERT-02 on the DER bytes.
+// Throws StartError with the code of each problem, and for a folder of --certificates-dir
+// that cannot be opened.
 SamlDescriptor resolved_descriptor(const std::filesystem::path &path,
-                                   const SamlDescriptor &descriptor);
+                                   const SamlDescriptor &descriptor,
+                                   const std::string &certificates_dir);

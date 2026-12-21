@@ -56,6 +56,15 @@ static std::vector<OptionDefinition> sign_metadata_options() {
             .description = "The descriptor JSON of the local entity.",
         },
         {
+            .name = "--certificates-dir",
+            .value = "DIR",
+            .count = OptionCount::OPTIONAL,
+            .choices = {},
+            .description = "The folder of the certificate files that the descriptor\n"
+                           "      names: each one must be beneath it. Default: the\n"
+                           "      directory of the descriptor.",
+        },
+        {
             .name = "--signing-key",
             .value = "FILE",
             .count = OptionCount::REQUIRED,
@@ -499,10 +508,15 @@ Command parse_command(const std::vector<std::string> &arguments) {
         ListedOptions options = read_listed_options(definition, rest);
         int64_t now = options.contains("--now") ? time_option(one_value(options, "--now"), "--now")
                                                 : now_seconds();
+        std::string certificates_dir;
+        if (options.contains("--certificates-dir")) {
+            certificates_dir = one_value(options, "--certificates-dir");
+        }
         return ModeSignMetadata{
             .name = definition.name,
             .mode = definition.name == CommandName::SP_SIGN_METADATA ? Mode::SP : Mode::IDP,
             .descriptor = one_value(options, "--descriptor"),
+            .certificates_dir = certificates_dir,
             .key = one_value(options, "--signing-key"),
             .valid_until = valid_until_seconds(one_value(options, "--valid-until"), now),
             .now = now,

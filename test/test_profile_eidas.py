@@ -24,7 +24,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
-    key_directory,
+    active_keys,
     metadata_dir,
     mode_word,
     signing_and_encryption_key,
@@ -198,7 +198,7 @@ class StartRulesTest(unittest.TestCase):
         paths = [key_item.path]
         if encryption_key is not None:
             paths.append(encryption_key.path)
-        options = ["--descriptor", descriptor, "--active-keys", key_directory(*paths)]
+        options = ["--descriptor", descriptor, *active_keys(*paths)]
         with open(descriptor) as file:
             role = json.load(file)["role"]
         make_settings = idp_settings if role == "idp" else settings
@@ -270,8 +270,7 @@ class StartRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.sp_key.path),
+            *active_keys(self.sp_key.path),
             "--settings",
             settings(signature={}),
         )
@@ -455,8 +454,7 @@ class ResponseRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.sp_descriptor,
-            "--active-keys",
-            key_directory(self.sp_key.path, self.sp_encryption.path),
+            *active_keys(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -492,8 +490,7 @@ class ResponseRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.idp_descriptor,
-            "--active-keys",
-            key_directory(self.idp_key.path),
+            *active_keys(self.idp_key.path),
             "--settings",
             settings_override or idp_settings(),
             "--metadata-dir",
@@ -675,8 +672,7 @@ class ResponseRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.sp_descriptor,
-            "--active-keys",
-            key_directory(self.sp_key.path, self.sp_encryption.path),
+            *active_keys(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -821,8 +817,7 @@ class CreateRequestRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             descriptor or self.sp_descriptor,
-            "--active-keys",
-            key_directory(self.sp_key.path, self.sp_encryption.path),
+            *active_keys(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -944,8 +939,7 @@ class CreateRequestRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             sp_descriptor(self.sp_key, sp_type=None),
-            "--active-keys",
-            key_directory(self.sp_key.path, self.sp_encryption.path),
+            *active_keys(self.sp_key.path, self.sp_encryption.path),
             "--settings",
             self.settings,
         )
@@ -1038,8 +1032,7 @@ class ResponseCreateRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.idp_descriptor,
-            "--active-keys",
-            key_directory(self.idp_key.path),
+            *active_keys(self.idp_key.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -1119,8 +1112,7 @@ class CoverageTest(unittest.TestCase):
         result = info(
             "--descriptor",
             sp_descriptor(),
-            "--active-keys",
-            key_directory(eidas_sp().path, eidas_sp_encryption().path),
+            *active_keys(eidas_sp().path, eidas_sp_encryption().path),
             "--settings",
             settings(signature={}),
         )

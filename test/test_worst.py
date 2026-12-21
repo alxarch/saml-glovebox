@@ -20,7 +20,7 @@ from harness import (
     Process,
     descriptor_file,
     key,
-    key_directory,
+    active_keys,
     metadata_dir,
     signing_and_encryption_key,
     sp_descriptor,
@@ -339,8 +339,7 @@ class WorstEncryptedMessageTest(unittest.TestCase):
         cls.options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(*[item.path for item in cls.keys]),
+            *active_keys(*[item.path for item in cls.keys]),
             "--metadata-dir",
             metadata_dir(),
         ]

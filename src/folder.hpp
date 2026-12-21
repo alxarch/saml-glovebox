@@ -36,11 +36,11 @@ FileDescriptor open_start_folder(const std::string &path, const std::string &wha
 FileDescriptor open_start_store(const std::string &path);
 
 // Opens the regular file `name` beneath `folder` for reading, with O_NONBLOCK, so the open of
-// a pipe does not wait. The metadata files, the key files of a key directory, the feed bodies
-// and the files of the store are opened with it. A symbolic link is followed only when it
-// resolves inside the folder (RESOLVE_BENEATH), as a file of a Kubernetes ConfigMap or Secret
-// volume does. With no openat2, as under Rosetta, the path is followed one component at a
-// time with the same rule.
+// a pipe does not wait. The metadata files, the certificate files of the descriptor and of the
+// feed sources, the feed bodies and the files of the store are opened with it. A symbolic link is
+// followed only when it resolves inside the folder (RESOLVE_BENEATH), as a file of a Kubernetes
+// ConfigMap or Secret volume does. With no openat2, as under Rosetta, the path is followed one
+// component at a time with the same rule.
 FolderOpen open_file_beneath(int32_t folder, const std::string &name, FileDescriptor &file);
 
 // ---- The store: a folder that the process writes ----

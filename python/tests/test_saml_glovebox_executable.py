@@ -103,24 +103,23 @@ class Entity:
 
 
 def make_key(folder, name):
-    """Makes an active key directory with one key, and the certificate of the key."""
+    """Makes a private key file, and the certificate of the key."""
     key, certificate = folder / f"{name}.key", folder / f"{name}.crt"
     openssl(
         *["req", "-x509", "-nodes", "-days", "30", "-subj", f"/CN={name}"],
         *["-newkey", "rsa:2048", "-keyout", str(key), "-out", str(certificate)],
     )
     key.chmod(0o600)
-    public = openssl("pkey", "-in", str(key), "-pubout", "-outform", "DER")
-    keys = folder / f"{name}-keys"
-    keys.mkdir(mode=0o700)
-    active = keys / f"spki-sha256-{hashlib.sha256(public).hexdigest()}.pem"
-    shutil.copy(key, active)
-    return key, certificate, keys
+    return key, certificate
 
 
 def make_entity(folder, name, make_descriptor):
-    key, certificate, keys = make_key(folder, name)
-    path = CertificateFile(source="file", path=str(certificate))
+    # The key and the certificate are not beside the descriptor, and the host gives their
+    # paths only.
+    secrets = folder / f"{name}-secrets"
+    secrets.mkdir(mode=0o700)
+    key, certificate = make_key(secrets, name)
+    path = CertificateFile(source="file", path=certificate.name)
     descriptor = folder / f"{name}.json"
     descriptor.write_text(
         json_text(
@@ -134,7 +133,8 @@ def make_entity(folder, name, make_descriptor):
     )
     metadata_dir = folder / f"{name}-metadata"
     metadata_dir.mkdir()
-    options = ["--descriptor", str(descriptor), "--active-keys", str(keys)]
+    options = ["--descriptor", str(descriptor), "--active-key", str(key)]
+    options += ["--certificates-dir", str(secrets)]
     options += ["--metadata-dir", str(metadata_dir), "--metadata-trust", "source"]
     entity = Entity(key, certificate, descriptor, metadata_dir, options)
     entity.metadata = CommandLine([SAML_GLOVEBOX]).sign_metadata(
@@ -142,6 +142,7 @@ def make_entity(folder, name, make_descriptor):
         descriptor=str(descriptor),
         signing_key=str(key),
         valid_until=utc(86400),
+        certificates_dir=str(secrets),
     )
     return entity
 

@@ -45,6 +45,17 @@ def test_the_arguments_of_each_command(caplog):
             ["idp", "sign-metadata", "--descriptor", "d", "--signing-key", "k"]
             + ["--valid-until", "t", "--now", "n"],
         ),
+        (
+            lambda: line.sign_metadata(
+                "sp",
+                descriptor="d",
+                signing_key="k",
+                valid_until="t",
+                certificates_dir="c",
+            ),
+            ["sp", "sign-metadata", "--descriptor", "d", "--signing-key", "k"]
+            + ["--valid-until", "t", "--certificates-dir", "c"],
+        ),
     ]:
         assert arguments_of(caplog, call) == expected
 

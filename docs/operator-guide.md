@@ -114,9 +114,10 @@ modes writes only to stdout and stderr. With Landlock, the process
 can open only the files and the folders that its command line names, from before it
 reads the settings file, and after the start only the files beneath its metadata
 directory, its input folder and its store. The settings file names no path, and a
-certificate file of the descriptor is beneath the directory of the descriptor, so the
-command line states each file that the process reads. `process.describe` reports the two in `sandbox.system_calls` and
-`sandbox.files`.
+certificate file of the descriptor is beneath the directory of the descriptor or the
+folder of `--certificates-dir`, so the command line states each file that the process
+reads. Each key file has a rule of its own: a different file in its folder cannot be read.
+`process.describe` reports the two in `sandbox.system_calls` and `sandbox.files`.
 
 - `--sandbox` has three values: `full` (the filters and Landlock), `syscalls` (the
   filters only) and `off`. The process fails closed: it does not start if the kernel
@@ -207,8 +208,8 @@ It must return the process exit status and stop the process when the caller stop
 Use these offline subcommands at deployment and in health checks:
 
 ```sh
-saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
-saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
+saml-glovebox sp check --descriptor sp.json --active-key sp.key --metadata-dir metadata --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --active-key sp.key --metadata-dir metadata --metadata-trust source
 saml-glovebox peers check --metadata-dir metadata --metadata-trust source
 saml-glovebox feed check --settings feed.json --feed-input-dir /var/lib/mdx/downloads \
     --store-dir /var/lib/mdx/cas --feed-certificates-dir /etc/mdx/feed-certificates
@@ -269,9 +270,9 @@ Python SDK does the same for one namespace, in parts.
 - The process reads the descriptor, keys and settings only at start. Start new
   processes and stop old ones to apply a change.
 - **Signing key rotation**: add the new certificate as the second signing
-  certificate and put its key file in the active key directory. Publish the new
-  metadata. Wait until peers have the new metadata. Move the new certificate to the
-  first position. Wait. Remove the old certificate and its key file.
+  certificate and give its key with a second `--active-key`. Publish the new metadata.
+  Wait until peers have the new metadata. Move the new certificate to the first
+  position. Wait. Remove the old certificate and its `--active-key`.
 - **Encrypted assertions of an identity provider**: the process decrypts AES-CBC and
   3DES-CBC data only under a verified signature, which is the signature of the
   response. An identity provider that signs only the assertion must encrypt with
@@ -284,17 +285,16 @@ Python SDK does the same for one namespace, in parts.
   - Microsoft Entra ID: on the page "SAML Signing Certificate" of the application, set
     "Signing Option" to "Sign SAML response and assertion". Most gallery applications
     have "Sign SAML assertion".
-- **Encryption key rotation**: add the new encryption certificate and put its key
-  file in the active key directory. Publish. When peers have the new metadata, remove
-  the old certificate and move its key file from the active key directory
-  (`--active-keys`) to the retired key directory (`--retired-keys`); the file keeps
-  its name. Delete the file when peers can no longer use old metadata. A key in both
-  directories refuses the start.
-- **Key directories**: each file is `spki-sha256-HASH.pem`, where `HASH` is the
-  SHA-256 of the DER SubjectPublicKeyInfo (`openssl pkey -in KEY -pubout -outform DER |
-  sha256sum`). A Kubernetes secret can be mounted as the directory: its `..data`
-  entries are ignored, and its links resolve inside the directory. Any other file
-  name refuses the start.
+- **Encryption key rotation**: add the new encryption certificate and give its key with
+  a second `--active-key`. Publish. When peers have the new metadata, remove the old
+  certificate and give its key with `--retired-key SHA256:FILE` in the place of
+  `--active-key`. The file does not change. Remove the option and the file when peers can
+  no longer use old metadata. A key in both options refuses the start.
+- **The hash of a retired key**: `SHA256` is the SHA-256 of the DER SubjectPublicKeyInfo
+  (`openssl pkey -in KEY -pubout -outform DER | sha256sum`). Record it when you make the
+  key. A start with a wrong hash is refused, and the error gives the hash of the file.
+- **Kubernetes**: give the path of each key in the volume of the secret, and the volume of
+  the certificates with `--certificates-dir`. The links of a volume are followed.
 - Check `saml-glovebox version` and the log `start` fields after an upgrade.
 - Before version 1.0, a minor release can change the command line, the settings, the
   descriptor and the JSON-RPC methods. Read `CHANGELOG.md` before an upgrade, and check

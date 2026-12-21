@@ -21,7 +21,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
-    key_directory,
+    active_keys,
     metadata_dir,
     signing_and_encryption_key,
     write_file,
@@ -186,8 +186,7 @@ class DescribeTestCase(unittest.TestCase):
         self.idp_options = [
             "--descriptor",
             idp,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -1371,11 +1370,10 @@ class MetadataFilePermissionTest(unittest.TestCase):
                 descriptor,
             )
             os.chmod(descriptor, 0o644)
-            # The process runs as NOBODY: its keys are in a directory that it owns.
-            keys = os.path.join(directory, "keys")
-            shutil.copytree(key_directory(main.path), keys)
-            for item in (keys, *(entry.path for entry in os.scandir(keys))):
-                os.chown(item, NOBODY, NOBODY)
+            # The process runs as NOBODY: it owns the key file.
+            key_file = os.path.join(directory, "sp.key")
+            shutil.copy(main.path, key_file)
+            os.chown(key_file, NOBODY, NOBODY)
             metadata_directory = os.path.join(directory, "metadata")
             os.mkdir(metadata_directory, 0o755)
             os.chmod(metadata_directory, 0o755)
@@ -1392,8 +1390,8 @@ class MetadataFilePermissionTest(unittest.TestCase):
             options = [
                 "--descriptor",
                 descriptor,
-                "--active-keys",
-                keys,
+                "--active-key",
+                key_file,
                 "--metadata-dir",
                 metadata_directory,
                 "--metadata-trust",

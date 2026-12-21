@@ -532,7 +532,7 @@
       "description": "Where the certificate of a key comes from. `source` is the tag. The source must give exactly one X.509 certificate (descriptor-CERT-01).",
       "oneOf": [
         {
-          "description": "A file with one certificate, PEM or DER. A relative path is relative to the directory of the descriptor file.",
+          "description": "A file with one certificate, PEM or DER. The file is beneath the folder of the option --certificates-dir, or beneath the directory of the descriptor file with no such option, and a relative path is relative to that folder.",
           "type": "object",
           "additionalProperties": false,
           "required": [

@@ -19,7 +19,7 @@ from harness import (
     descriptor_file,
     idp_descriptor,
     key,
-    key_directory,
+    active_keys,
     metadata_dir,
     schema_path,
     signing_key,
@@ -44,8 +44,7 @@ def mode_options(descriptor, key_file):
     return [
         "--descriptor",
         descriptor,
-        "--active-keys",
-        key_directory(key_file),
+        *active_keys(key_file),
         "--metadata-dir",
         metadata_dir(),
         "--metadata-trust",

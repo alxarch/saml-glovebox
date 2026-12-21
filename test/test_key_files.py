@@ -1,11 +1,12 @@
-"""Tests of the private key files, the key directories and the memory that has the keys.
+"""Tests of the private key files, the key options and the memory that has the keys.
 
 SPECIFICATION.md, sections 10.1, 10.2 and 10.4. Each command that reads a private key
 reads it with the same code, so the rules of the file have one test for all the commands.
-`sp` and `idp` read the key files of the key directories (--active-keys and
---retired-keys); `sign-metadata` and `publish` read one key file.
+`sp` and `idp` read the key files of the options --active-key and --retired-key;
+`sign-metadata` and `publish` read one key file.
 """
 
+import functools
 import json
 import os
 import shutil
@@ -17,15 +18,18 @@ from harness import (
     DIRECTORY,
     EXECUTABLE,
     Process,
+    active_keys,
     descriptor_file,
     encryption_key,
     key,
-    key_directory,
-    key_file_name,
+    key_file_with,
     metadata_dir,
+    retired_key,
+    retired_keys,
     signing_and_encryption_key,
     signing_key,
     sp_descriptor,
+    spki_sha256,
 )
 from test_metadata_sign import until
 
@@ -64,9 +68,9 @@ def new_directory(prefix="keys-"):
     return tempfile.mkdtemp(prefix=prefix, dir=DIRECTORY)
 
 
-def jsonrpc(command, directory, *options):
+def jsonrpc(command, path, *options):
     """The command line of an sp mode command for a service provider with the key `main`,
-    with the active key directory `directory`."""
+    with the active key file `path`."""
     descriptor = descriptor_file(
         "key-files.json",
         sp_descriptor([signing_and_encryption_key(key("main").certificate)]),
@@ -76,8 +80,8 @@ def jsonrpc(command, directory, *options):
         command,
         "--descriptor",
         descriptor,
-        "--active-keys",
-        directory,
+        "--active-key",
+        path,
         "--metadata-dir",
         metadata_dir(),
         "--metadata-trust",
@@ -132,25 +136,16 @@ def file_command(build):
     return arguments
 
 
-def directory_command(command):
-    """A command that reads a key directory. With a function that makes a file at a path, it
-    returns the command line and the path of the key file: the file has the name of the key
-    `main` in a new active key directory."""
-
-    def arguments(make):
-        directory = new_directory()
-        path = os.path.join(directory, key_file_name(key("main").path))
-        make(path)
-        return jsonrpc(command, directory), path
-
-    return arguments
+def entity_command(command):
+    """A command of the sp mode that reads the active key file."""
+    return file_command(lambda path: jsonrpc(command, path))
 
 
 # Each command that reads a private key and ends.
 COMMANDS = {
-    "jsonrpc": directory_command("jsonrpc"),
-    "check": directory_command("check"),
-    "self-test": directory_command("self-test"),
+    "jsonrpc": entity_command("jsonrpc"),
+    "check": entity_command("check"),
+    "self-test": entity_command("self-test"),
     "sign-metadata": file_command(metadata_sign),
     "publish check": file_command(publish),
 }
@@ -205,7 +200,6 @@ class KeyFileTest(unittest.TestCase):
                 status, output = run(arguments)
                 self.assertNotEqual(status, 2, output)
                 self.assertNotIn("the key file", output)
-                self.assertNotIn("the name of the file", output)
 
     def test_a_file_that_is_not_regular(self):
         # A pipe with no writer: the open must not wait.
@@ -222,19 +216,18 @@ class KeyFileTest(unittest.TestCase):
 
     def test_a_file_that_does_not_exist(self):
         # Each command has the status 2 for a file that it cannot read.
-        for name in ["sign-metadata", "publish check"]:
+        for name, build in [
+            ("sign-metadata", metadata_sign),
+            ("publish check", publish),
+            *[
+                (name, functools.partial(jsonrpc, name))
+                for name in ["jsonrpc", "check", "self-test"]
+            ],
+        ]:
             with self.subTest(command=name):
-                build = metadata_sign if name == "sign-metadata" else publish
                 status, output = run(build("/no/such/key"))
                 self.assertEqual(status, 2, output)
                 self.assertIn("the key file cannot be read: /no/such/key", output)
-        for name in ["jsonrpc", "check", "self-test"]:
-            with self.subTest(command=name):
-                status, output = run(jsonrpc(name, "/no/such/keys"))
-                self.assertEqual(status, 2, output)
-                self.assertIn(
-                    "the key directory cannot be opened: /no/such/keys", output
-                )
 
     def test_the_size_of_a_file(self):
         text = main_text()
@@ -307,23 +300,68 @@ class KeyFileTest(unittest.TestCase):
                     self.assertNotIn("".join(secret_lines), output)
 
 
-class KeyDirectoryTest(unittest.TestCase):
-    """The rules of the key directories of `sp` and `idp` (SPECIFICATION.md, section 10.1)."""
+class KeyOptionsTest(unittest.TestCase):
+    """The options --active-key and --retired-key of `sp` and `idp` (SPECIFICATION.md, section
+    10.1.1)."""
 
     def check(self, active, *options):
         return run(jsonrpc("check", active, *options))
+
+    def check_retired(self, value):
+        """A start with the active key `main` and the retired key option `value`."""
+        return self.check(key("main").path, "--retired-key", value)
 
     def assert_refused(self, result, text):
         status, output = result
         self.assertEqual(status, 2, output)
         self.assertIn(text, output)
 
-    def test_a_correct_directory(self):
-        status, output = self.check(key_directory(key("main").path))
+    def assert_correct(self, result):
+        status, output = result
         self.assertEqual(status, 0, output)
 
+    def test_a_key_file_has_any_name(self):
+        for name in ["sp.key", "README", ".hidden", "..key", "a key: 10:30.pem"]:
+            with self.subTest(name=name):
+                path = os.path.join(new_directory(), name)
+                key_text()(path)
+                self.assert_correct(self.check(path))
+                shutil.copy(key("other").path, path)
+                self.assert_correct(self.check_retired(retired_key(path)))
+
+    def test_the_files_beside_a_key_file_are_not_read(self):
+        directory = new_directory()
+        path = os.path.join(directory, "sp.key")
+        key_text()(path)
+        with open(os.path.join(directory, "other.key"), "w") as file:
+            file.write("not a key\n")
+        os.mkfifo(os.path.join(directory, "pipe"))
+        self.assert_correct(self.check(path))
+
+    def test_a_link_that_resolves_outside_its_folder(self):
+        for name, start in [
+            ("main", self.check),
+            ("other", lambda path: self.check_retired(retired_key(path))),
+        ]:
+            outside = os.path.join(new_directory("outside-"), "sp.key")
+            shutil.copy(key(name).path, outside)
+            for kind, target in [
+                ("absolute", lambda directory: outside),
+                ("relative", lambda directory: os.path.relpath(outside, directory)),
+            ]:
+                with self.subTest(key=name, kind=kind):
+                    directory = new_directory()
+                    path = os.path.join(directory, "link.key")
+                    os.symlink(target(directory), path)
+                    self.assert_correct(start(path))
+
+    def test_a_link_to_no_file(self):
+        path = os.path.join(new_directory(), "link.key")
+        os.symlink("..data/missing.pem", path)
+        self.assert_refused(self.check(path), "the key file cannot be read: " + path)
+
     def test_a_file_that_is_not_a_private_key(self):
-        # A PEM certificate, and a PEM public key, under the name of the key `main`.
+        # A PEM certificate and a PEM public key, for an active and for a retired key.
         main = key("main")
         public = subprocess.run(
             ["openssl", "pkey", "-in", main.path, "-pubout"],
@@ -334,168 +372,114 @@ class KeyDirectoryTest(unittest.TestCase):
         with open(main.certificate_path) as file:
             certificate = file.read()
         for kind, content in [("certificate", certificate), ("public key", public)]:
-            with self.subTest(kind=kind):
-                directory = new_directory()
-                path = os.path.join(directory, key_file_name(main.path))
-                key_text(content=content)(path)
-                self.assert_refused(
-                    self.check(directory),
-                    "the key file is not a PEM private key with no password: " + path,
-                )
+            path = key_file_with(content)
+            for option, result in [
+                ("--active-key", self.check(path)),
+                ("--retired-key", self.check_retired("0" * 64 + ":" + path)),
+            ]:
+                with self.subTest(kind=kind, option=option):
+                    self.assert_refused(
+                        result,
+                        "the key file is not a PEM private key with no password: "
+                        + path,
+                    )
 
-    def test_the_hash_of_the_name_must_be_the_hash_of_the_key(self):
-        # The key `main` under the name of the key `other`.
-        directory = new_directory()
-        path = os.path.join(directory, key_file_name(key("other").path))
-        key_text()(path)
+    def test_a_retired_key_with_a_different_hash(self):
+        # The error gives the hash that the file has.
+        path = key("other").path
+        actual, wrong = spki_sha256(path), spki_sha256(key("main").path)
         self.assert_refused(
-            self.check(directory),
-            "the SHA-256 of the public key of the key is not the one of the file name: "
-            + path,
+            self.check_retired(wrong + ":" + path),
+            f"the retired key file {path} has a key with a different SHA-256 of its public "
+            f"key: {actual}, and --retired-key has {wrong}",
         )
 
-    def test_a_file_with_a_name_that_is_not_a_key_name(self):
-        digits = key_file_name(key("main").path)[len("spki-sha256-") : -len(".pem")]
-        for name in [
-            "sp.key",
-            "README",
-            ".hidden",
-            "spki-sha256-" + digits.upper() + ".pem",
-            "spki-sha256-" + digits[:12] + ".pem",
-            "spki-sha256-" + digits + ".key",
-            "spki-sha256-" + digits + ".pem.tmp",
-            "spki-sha1-" + digits[:40] + ".pem",
+    def test_the_hash_of_a_retired_key_has_upper_or_lower_case(self):
+        path = key("other").path
+        self.assert_correct(self.check_retired(spki_sha256(path).upper() + ":" + path))
+
+    def test_a_retired_key_with_a_malformed_value(self):
+        path = key("other").path
+        digits = spki_sha256(path)
+        for value in [
+            path,
+            digits,
+            digits + ":",
+            ":" + path,
+            digits[:12] + ":" + path,
+            digits + "0:" + path,
+            "g" + digits[1:] + ":" + path,
+            "sha256:" + digits + ":" + path,
+            path + ":" + digits,
         ]:
-            with self.subTest(name=name):
-                directory = key_directory(key("main").path)
-                path = os.path.join(directory, name)
-                key_text()(path)
+            with self.subTest(value=value):
                 self.assert_refused(
-                    self.check(directory),
-                    "the name of the file is not spki-sha256-<64 lowercase hexadecimal "
-                    "digits>.pem: " + path,
+                    self.check_retired(value),
+                    "--retired-key must be SHA256:FILE, with the SHA-256 of the public "
+                    "key as 64 hexadecimal digits",
                 )
 
-    def test_names_that_start_with_two_dots_are_not_read(self):
-        directory = key_directory(key("main").path)
-        with open(os.path.join(directory, "..not-a-key"), "w") as file:
-            file.write("not a key\n")
-        os.mkdir(os.path.join(directory, "..2026_12_14"))
-        status, output = self.check(directory)
-        self.assertEqual(status, 0, output)
-
-    def test_a_link_that_resolves_outside_the_directory(self):
-        main = key("main")
-        outside = os.path.join(new_directory("outside-"), "sp.key")
-        key_text()(outside)
-        for kind, target in [
-            ("absolute", lambda directory: outside),
-            ("relative", lambda directory: os.path.relpath(outside, directory)),
-            ("dangling", lambda directory: "..data/missing.pem"),
-        ]:
-            with self.subTest(kind=kind):
-                directory = new_directory()
-                path = os.path.join(directory, key_file_name(main.path))
-                os.symlink(target(directory), path)
+    def test_one_key_given_two_times(self):
+        main, other = key("main"), key("other")
+        # The same path, and a copy of the key at a different path.
+        main_copy = os.path.join(new_directory(), "copy.key")
+        shutil.copy(main.path, main_copy)
+        other_copy = os.path.join(new_directory(), "copy.key")
+        shutil.copy(other.path, other_copy)
+        for path in [main.path, main_copy]:
+            with self.subTest(list="active", path=path):
                 self.assert_refused(
-                    self.check(directory),
-                    "the key file cannot be read inside the key directory: " + path,
+                    self.check(main.path, "--active-key", path),
+                    "one key is given two times: " + path,
+                )
+            with self.subTest(list="the two lists", path=path):
+                self.assert_refused(
+                    self.check_retired(retired_key(path)),
+                    "a retired key is also an active key: " + path,
+                )
+        for path in [other.path, other_copy]:
+            with self.subTest(list="retired", path=path):
+                self.assert_refused(
+                    self.check(main.path, *retired_keys(other.path, path)),
+                    "one key is given two times: " + path,
                 )
 
-    def test_an_empty_active_directory(self):
-        directory = new_directory()
-        self.assert_refused(
-            self.check(directory),
-            "the active key directory has no key file: " + directory,
-        )
-
-    def test_a_path_that_is_not_a_directory(self):
-        self.assert_refused(
-            self.check(key("main").path),
-            "the key directory cannot be opened: " + key("main").path,
-        )
-
-    def test_the_retired_key_directory_is_optional_and_can_be_empty(self):
-        active = key_directory(key("main").path)
-        status, output = self.check(active, "--retired-keys", new_directory())
-        self.assertEqual(status, 0, output)
-
-    def test_the_retired_key_directory_has_the_same_rules(self):
-        active = key_directory(key("main").path)
-        retired = key_directory(key("other").path)
-        path = os.path.join(retired, "other.key")
-        key_text()(path)
-        self.assert_refused(
-            self.check(active, "--retired-keys", retired),
-            "the name of the file is not spki-sha256-",
-        )
-        self.assert_refused(
-            self.check(active, "--retired-keys", "/no/such/keys"),
-            "the key directory cannot be opened: /no/such/keys",
-        )
-
-    def test_a_retired_key_that_is_an_active_key(self):
-        # Key rotation moves a file from one directory to the other: a copy in both is
-        # refused.
-        main = key("main")
-        active = key_directory(main.path)
-        retired = key_directory(key("other").path, main.path)
-        self.assert_refused(
-            self.check(active, "--retired-keys", retired),
-            "a retired key is also an active key: "
-            + os.path.join(retired, key_file_name(main.path)),
-        )
-
-    def test_the_key_options_of_one_file_are_not_known(self):
-        main = key("main")
-        for option in ["--key", "--retired-key"]:
+    def test_the_directory_options_are_not_known(self):
+        for option in ["--active-keys", "--retired-keys"]:
             with self.subTest(option=option):
                 self.assert_refused(
-                    self.check(key_directory(main.path), option, main.path),
+                    self.check(key("main").path, option, new_directory()),
                     "the option is not known: " + option,
                 )
 
-    def test_a_list_of_directories_is_refused(self):
-        main = key("main")
-        self.assert_refused(
-            self.check(
-                key_directory(main.path), "--active-keys", key_directory(main.path)
-            ),
-            "the option is given two times: --active-keys",
-        )
-
-    def test_the_settings_file_names_no_directory(self):
+    def test_the_settings_file_names_no_key(self):
         """A path is only a command line option: a settings file with one refuses the
         start, and names the option."""
-        root = new_directory("settings-")
-        active = os.path.join(root, "active")
-        shutil.copytree(key_directory(key("main").path), active)
-        os.mkdir(os.path.join(root, "retired"))
-        for field, option in [
-            ("active_keys", "--active-keys"),
-            ("retired_keys", "--retired-keys"),
-            ("descriptor", "--descriptor"),
+        main = key("main")
+        for field, value, option in [
+            ("active_key", [main.path], "--active-key"),
+            ("retired_key", [retired_key(key("other").path)], "--retired-key"),
+            ("certificates_dir", DIRECTORY, "--certificates-dir"),
+            ("descriptor", "sp.json", "--descriptor"),
         ]:
             with self.subTest(field=field):
-                settings = os.path.join(root, "settings.json")
+                settings = os.path.join(new_directory("settings-"), "settings.json")
                 with open(settings, "w") as file:
-                    json.dump({"mode": "sp", field: active}, file)
-                status, output = run(jsonrpc("check", active, "--settings", settings))
-                self.assertEqual(status, 2, output)
-                self.assertIn(
+                    json.dump({"mode": "sp", field: value}, file)
+                self.assert_refused(
+                    self.check(main.path, "--settings", settings),
                     f"the field {field} of the settings file is only a command line"
                     f" option: {option}",
-                    output,
                 )
 
 
 class SigningKeyTest(unittest.TestCase):
     """The key that signs is the key of the first signing certificate that has a key, for
-    each order of the names of the key files. --self-test signs, and verifies with that
+    each order of the options. --self-test signs, and verifies with that
     certificate."""
 
     def self_test(self, keys, paths):
-        arguments = jsonrpc("self-test", key_directory(*paths))
+        arguments = jsonrpc("self-test", paths[0], *active_keys(*paths[1:]))
         arguments[arguments.index("--descriptor") + 1] = descriptor_file(
             "key-files-order.json", sp_descriptor(keys)
         )
@@ -507,12 +491,14 @@ class SigningKeyTest(unittest.TestCase):
         keys = [signing_key(second.certificate), signing_key(main.certificate)]
         self.self_test(keys, [main.path])
 
-    def test_the_order_of_the_names_does_not_matter(self):
+    def test_the_order_of_the_options_does_not_matter(self):
         main, ec = key("main"), key("key-files-ec", "ec:P-256")
-        keys = [encryption_key(main.certificate), signing_key(ec.certificate)]
-        self.self_test(keys, [main.path, ec.path])
-        keys = [signing_key(ec.certificate), encryption_key(main.certificate)]
-        self.self_test(keys, [main.path, ec.path])
+        for keys in [
+            [encryption_key(main.certificate), signing_key(ec.certificate)],
+            [signing_key(ec.certificate), encryption_key(main.certificate)],
+        ]:
+            self.self_test(keys, [main.path, ec.path])
+            self.self_test(keys, [ec.path, main.path])
 
 
 class MemoryTest(unittest.TestCase):
@@ -529,11 +515,11 @@ class MemoryTest(unittest.TestCase):
                 ),
                 descriptor,
             )
-            keys = os.path.join(directory, "keys")
-            shutil.copytree(key_directory(key("main").path), keys)
+            key_file = os.path.join(directory, "sp.key")
+            shutil.copy(key("main").path, key_file)
             peers = os.path.join(directory, "metadata")
             os.mkdir(peers)
-            for item in [descriptor, keys, *[os.path.join(keys, name) for name in os.listdir(keys)], peers]:  # fmt: skip
+            for item in [descriptor, key_file, peers]:
                 os.chown(item, NOBODY, NOBODY)
 
             def can_open_memory(pid):
@@ -559,8 +545,8 @@ class MemoryTest(unittest.TestCase):
             options = [
                 "--descriptor",
                 descriptor,
-                "--active-keys",
-                keys,
+                "--active-key",
+                key_file,
                 "--metadata-dir",
                 peers,
             ]
@@ -593,7 +579,7 @@ class OpensslFilesTest(unittest.TestCase):
     def test_commands_do_not_open_the_files(self):
         for command in ["check", "self-test"]:
             with self.subTest(command):
-                arguments = jsonrpc(command, key_directory(key("main").path))
+                arguments = jsonrpc(command, key("main").path)
                 try:
                     result = subprocess.run(
                         [EXECUTABLE, *arguments],

@@ -30,7 +30,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
-    key_directory,
+    active_keys,
     metadata_dir,
     signing_and_encryption_key,
     sp_descriptor,
@@ -161,8 +161,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         options = [
             "--descriptor",
             descriptor or self.unsigned,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -191,8 +190,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.idp.path),
+            *active_keys(self.idp.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -293,8 +291,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(ec.path),
+            *active_keys(ec.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -305,8 +302,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         idp_options = [
             "--descriptor",
             idp_file,
-            "--active-keys",
-            key_directory(self.idp.path),
+            *active_keys(self.idp.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -335,8 +331,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         idp_options = [
             "--descriptor",
             idp_file,
-            "--active-keys",
-            key_directory(self.idp.path),
+            *active_keys(self.idp.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -349,8 +344,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         options = [
             "--descriptor",
             pss_descriptor,
-            "--active-keys",
-            key_directory(pss.path),
+            *active_keys(pss.path),
             "--metadata-dir",
             metadata_dir(),
             "--signature-rsa-padding",
@@ -741,8 +735,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         options = [
             "--descriptor",
             self.unsigned,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -844,8 +837,7 @@ class AuthnRequestCreateTest(unittest.TestCase):
         with Process(
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--metadata-dir",
             metadata_dir(),
             entity=False,
@@ -946,16 +938,14 @@ class IdpTestCase(unittest.TestCase):
         self.idp_options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]
         self.sp_options = [
             "--descriptor",
             local_sp("create-sp.json", self.sp.certificate),
-            "--active-keys",
-            key_directory(self.sp.path),
+            *active_keys(self.sp.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -1264,8 +1254,7 @@ class ResponseCreateTest(IdpTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(pss.path),
+            *active_keys(pss.path),
             "--metadata-dir",
             metadata_dir(),
             "--signature-rsa-padding",
@@ -1314,8 +1303,7 @@ class ResponseCreateTest(IdpTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(encryption.path),
+            *active_keys(encryption.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -1392,8 +1380,7 @@ class ResponseCreateTest(IdpTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(encryption.path),
+            *active_keys(encryption.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -1470,8 +1457,7 @@ class ResponseCreateTest(IdpTestCase):
             options = [
                 "--descriptor",
                 descriptor,
-                "--active-keys",
-                key_directory(encryption.path),
+                *active_keys(encryption.path),
                 "--metadata-dir",
                 metadata_dir(),
             ]

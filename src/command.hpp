@@ -89,6 +89,8 @@ struct ModeSignMetadata {
     CommandName name = CommandName::SP_SIGN_METADATA;
     Mode mode = Mode::SP;
     std::string descriptor;
+    // The folder of the certificate files of the descriptor. "" for its directory.
+    std::string certificates_dir;
     std::string key;
     int64_t valid_until = 0;
     int64_t now = 0;

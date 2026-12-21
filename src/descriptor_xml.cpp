@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 
+#include <fcntl.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 
@@ -13,6 +14,7 @@
 #include "files.hpp"
 #include "handles.hpp"
 #include "limits.hpp"
+#include "metadata_file.hpp"
 #include "refusal.hpp"
 #include "xml/writer.hpp"
 #include "xml/xml.hpp"
@@ -53,16 +55,27 @@ static std::optional<std::string> der_of_pem(const std::string &pem) {
     return der;
 }
 
-// The base64 text of the DER bytes of a certificate file: PEM with one certificate, or DER.
-static std::string certificate_base64_of_file(const std::filesystem::path &path,
+// The base64 text of the DER bytes of the certificate file `name` beneath `folder`: PEM with
+// one certificate, or DER.
+static std::string certificate_base64_of_file(const std::string &name,
+                                              const CertificateFolder &folder,
                                               const std::string &pointer) {
-    const std::string path_text = path.string();
-    std::string bytes;
-    try {
-        bytes = read_file(path, MAX_CERTIFICATE_FILE_BYTES, "the certificate " + path_text);
-    } catch (const StartError &error) {
-        throw certificate_error(pointer, error.message);
+    const std::string path_text = (folder.path / name).string();
+    // O_PATH: the folder only names the place of the file, so the process needs no permission
+    // to list its names.
+    FileDescriptor directory(open(folder.path.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+    if (directory.value < 0) {
+        throw certificate_error(pointer,
+                                folder.name + " cannot be opened: " + folder.path.string());
     }
+    MetadataFile file = read_metadata_file(directory.value, name, MAX_CERTIFICATE_FILE_BYTES);
+    if (file.status == MetadataFileStatus::TOO_LARGE) {
+        throw certificate_error(pointer, "the certificate file is too large: " + path_text);
+    }
+    if (file.status != MetadataFileStatus::OK) {
+        throw certificate_error(pointer, "the certificate file cannot be read: " + path_text);
+    }
+    const std::string &bytes = file.bytes;
     std::string der;
     if (bytes.find("-----BEGIN") != std::string::npos) {
         std::optional<std::string> converted = der_of_pem(bytes);
@@ -96,32 +109,31 @@ static void expect_inline_certificate(const CertificateInline &source, const std
 }
 
 static DescriptorCertificate resolve_certificate(const DescriptorCertificate &certificate,
-                                                 const std::filesystem::path &directory,
+                                                 const CertificateFolder &folder,
                                                  const std::string &pointer) {
     switch (source_of(certificate)) {
     case CertificateInline::source:
         expect_inline_certificate(std::get<CertificateInline>(certificate), pointer);
         return certificate;
     case CertificateFile::source: {
-        std::filesystem::path path = std::get<CertificateFile>(certificate).path.text;
+        const std::string &path = std::get<CertificateFile>(certificate).path.text;
         // The process knows each file that it reads from its command line alone, so a
-        // certificate file is beneath the directory of the descriptor.
-        std::optional<std::string> name = name_beneath(directory, path.string());
+        // certificate file is beneath the folder. The open is beneath the folder too: a
+        // change between the check and the open cannot give a file outside the folder.
+        std::optional<std::string> name = name_beneath(folder.path, path);
         if (!name.has_value()) {
-            throw certificate_error(pointer, "the file " + path.string() +
-                                                 " is not beneath the directory of the "
-                                                 "descriptor: " +
-                                                 directory.string());
+            throw certificate_error(pointer, "the file " + path + " is not beneath " + folder.name +
+                                                 ": " + folder.path.string());
         }
-        path = directory / name.value();
-        return CertificateInline{.der_base64 = {.text = certificate_base64_of_file(path, pointer)}};
+        return CertificateInline{
+            .der_base64 = {.text = certificate_base64_of_file(name.value(), folder, pointer)}};
     }
     }
 }
 
 // The keys with each certificate resolved.
 static std::vector<DescriptorKey> resolve_keys(const std::vector<DescriptorKey> &keys,
-                                               const std::filesystem::path &directory) {
+                                               const CertificateFolder &folder) {
     std::vector<DescriptorKey> resolved = keys;
     for (size_t i = 0; i < resolved.size(); i++) {
         std::string pointer = "/keys/" + std::to_string(i) + "/certificate";
@@ -129,18 +141,17 @@ static std::vector<DescriptorKey> resolve_keys(const std::vector<DescriptorKey> 
         switch (use_of(key)) {
         case SigningKey::use: {
             SigningKey &signing = std::get<SigningKey>(key);
-            signing.certificate = resolve_certificate(signing.certificate, directory, pointer);
+            signing.certificate = resolve_certificate(signing.certificate, folder, pointer);
             break;
         }
         case EncryptionKey::use: {
             EncryptionKey &encryption = std::get<EncryptionKey>(key);
-            encryption.certificate =
-                resolve_certificate(encryption.certificate, directory, pointer);
+            encryption.certificate = resolve_certificate(encryption.certificate, folder, pointer);
             break;
         }
         case SigningAndEncryptionKey::use: {
             SigningAndEncryptionKey &both = std::get<SigningAndEncryptionKey>(key);
-            both.certificate = resolve_certificate(both.certificate, directory, pointer);
+            both.certificate = resolve_certificate(both.certificate, folder, pointer);
             break;
         }
         }
@@ -149,17 +160,17 @@ static std::vector<DescriptorKey> resolve_keys(const std::vector<DescriptorKey> 
 }
 
 SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor,
-                                  const std::filesystem::path &directory) {
+                                  const CertificateFolder &folder) {
     SamlDescriptor resolved = descriptor;
     switch (role_of(resolved.form)) {
     case SpDescriptor::role: {
         SpDescriptor &sp = std::get<SpDescriptor>(resolved.form);
-        sp.keys.items = resolve_keys(sp.keys.items, directory);
+        sp.keys.items = resolve_keys(sp.keys.items, folder);
         break;
     }
     case IdpDescriptor::role: {
         IdpDescriptor &idp = std::get<IdpDescriptor>(resolved.form);
-        idp.keys.items = resolve_keys(idp.keys.items, directory);
+        idp.keys.items = resolve_keys(idp.keys.items, folder);
         break;
     }
     }

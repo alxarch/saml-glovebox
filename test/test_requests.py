@@ -23,7 +23,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
-    key_directory,
+    active_keys,
     metadata_dir,
     signing_and_encryption_key,
     sp_descriptor,
@@ -74,8 +74,7 @@ class RequestTestCase(unittest.TestCase):
         self.options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -1200,8 +1199,7 @@ class LogoutTest(unittest.TestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(main.path),
+            *active_keys(main.path),
             "--metadata-dir",
             metadata_dir(),
         ]

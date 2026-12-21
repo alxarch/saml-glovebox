@@ -22,7 +22,7 @@ from saml_glovebox.postgres import PostgresReplayGuard
 
 
 def login(form_value: str, request_id: str, issuer: str) -> list[VerifiedAssertion]:
-    options = ["--descriptor", "sp.json", "--active-keys", "keys/active"]
+    options = ["--descriptor", "sp.json", "--active-key", "sp.key"]
     CommandLine(["saml-glovebox"]).self_test("sp", options)
     client = SpClient(
         ProcessTransport(
