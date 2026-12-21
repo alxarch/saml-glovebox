@@ -265,7 +265,10 @@ def now_utc() -> datetime:
 
 
 def canonical_json(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    # The executable writes a character that is not ASCII as UTF-8, and not as \uXXXX.
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()
 
 
 def sha256_hex(data: bytes | str) -> str:

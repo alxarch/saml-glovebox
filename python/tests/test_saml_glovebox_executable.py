@@ -327,7 +327,10 @@ def test_a_logout(clients):
     assert result.in_response_to == request.id
 
 
-def test_a_feed_is_verified_and_its_descriptor_signed(entities, tmp_path):
+@pytest.mark.parametrize(
+    "url", [FEED, "https://feed.example.org/m\u00e9tadonn\u00e9es.xml"]
+)
+def test_a_feed_is_verified_and_its_descriptor_signed(entities, tmp_path, url):
     folders = {name: tmp_path / name for name in ["input", "store"]}
     for folder in folders.values():
         folder.mkdir(mode=0o700)
@@ -340,7 +343,7 @@ def test_a_feed_is_verified_and_its_descriptor_signed(entities, tmp_path):
     source = ConfiguredFeedSource(mode="configured", require_valid_until=True)
     settings = tmp_path / "feed.json"
     settings.write_text(
-        json_text(FeedModeSettings(feed=FeedSettings(sources={FEED: source})))
+        json_text(FeedModeSettings(feed=FeedSettings(sources={url: source})))
     )
     feed_options = ["--settings", str(settings)]
     feed_options += ["--feed-input-dir", str(folders["input"])]
@@ -354,10 +357,10 @@ def test_a_feed_is_verified_and_its_descriptor_signed(entities, tmp_path):
         20.0,
     )
     assert feed.get_process_info().sources[0].mode == "configured"
-    verified = feed.verify_feed(url=FEED, input="feed.xml")
+    verified = feed.verify_feed(url=url, input="feed.xml")
     assert (verified.descriptor_count, verified.skipped_count) == (1, 0)
-    # The host and the executable have one rules version of the key.
-    host_source = Source(FEED, "configured", [], True, 86400, 86400)
+    # The host and the executable make the same key.
+    host_source = Source(url, "configured", [], True, 86400, 86400)
     assert verified.verify_key == verify_key_for(host_source)
 
     publish_options = ["--publisher-key", str(entities[0].key)]
