@@ -28,7 +28,7 @@
 # the digest. `tools/update-library.py debian`, `python` and `dockerfile` write the digest
 # that the tag has now, and the workflow `update` opens the pull request. The packages that
 # apt-get and pip install in the stages are the newest ones of the build day.
-ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 ARG PYTHON_IMAGE=python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
 # The Fil-C toolchain of mk/filc.mk in /opt/filc, with the Debian cross binutils and kernel
