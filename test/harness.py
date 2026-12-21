@@ -146,8 +146,7 @@ class Key:
 
 def spki_sha256(path):
     """The SHA-256 of the DER SubjectPublicKeyInfo of the key file `path`, as 64 lowercase
-    hexadecimal digits: the hash in the name of a key file (SPECIFICATION.md, section 10.1).
-    """
+    hexadecimal digits: the hash of --retired-key (SPECIFICATION.md, section 10.1.1)."""
     der = subprocess.run(
         ["openssl", "pkey", "-in", path, "-pubout", "-outform", "DER"],
         check=True,
@@ -156,31 +155,35 @@ def spki_sha256(path):
     return hashlib.sha256(der).hexdigest()
 
 
-def key_file_name(path):
-    """The name of the key file `path` in a key directory."""
-    return "spki-sha256-" + spki_sha256(path) + ".pem"
-
-
-def key_directory(*paths):
-    """A new key directory with a copy of each key file of `paths`, named by its hash, with
-    the mode 0600. With no path, an empty directory."""
-    directory = tempfile.mkdtemp(prefix="keys-", dir=DIRECTORY)
+def active_keys(*paths):
+    """The options --active-key of the key files `paths`."""
+    options = []
     for path in paths:
-        copy = os.path.join(directory, key_file_name(path))
-        shutil.copyfile(path, copy)
-        os.chmod(copy, 0o600)
-    return directory
+        options += ["--active-key", path]
+    return options
 
 
-def key_directory_with(path, content):
-    """A new key directory with one file under the name of the key file `path`, and with
-    `content`: a file whose text is not the key of its name."""
-    directory = tempfile.mkdtemp(prefix="keys-", dir=DIRECTORY)
-    copy = os.path.join(directory, key_file_name(path))
-    with open(copy, "w") as file:
+def retired_key(path):
+    """The value of --retired-key for the key file `path`."""
+    return spki_sha256(path) + ":" + path
+
+
+def retired_keys(*paths):
+    """The options --retired-key of the key files `paths`."""
+    options = []
+    for path in paths:
+        options += ["--retired-key", retired_key(path)]
+    return options
+
+
+def key_file_with(content):
+    """The path of a new file with `content` and with the permissions of a key file."""
+    directory = tempfile.mkdtemp(prefix="key-", dir=DIRECTORY)
+    path = os.path.join(directory, "sp.key")
+    with open(path, "w") as file:
         file.write(content)
-    os.chmod(copy, 0o600)
-    return directory
+    os.chmod(path, 0o600)
+    return path
 
 
 def key(name, algorithm="rsa:2048", days=30):
@@ -383,8 +386,7 @@ def default_options():
     return [
         "--descriptor",
         descriptor,
-        "--active-keys",
-        key_directory(main.path),
+        *active_keys(main.path),
         "--metadata-dir",
         metadata_dir(),
     ]

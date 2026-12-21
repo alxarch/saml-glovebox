@@ -25,7 +25,7 @@ from harness import (
     idp_role,
     key,
     key_descriptor,
-    key_directory,
+    active_keys,
     metadata_dir,
     mode_word,
     signing_and_encryption_key,
@@ -148,8 +148,7 @@ def saml2int_process(*options):
     return Process(
         "--descriptor",
         sp_descriptor(main),
-        "--active-keys",
-        key_directory(main.path),
+        *active_keys(main.path),
         "--metadata-dir",
         metadata_dir(),
         *options,
@@ -182,7 +181,7 @@ class StartRulesTest(unittest.TestCase):
         self.main = key("main")
         self.idp = key("idp")
         self.sp_descriptor = sp_descriptor(self.main)
-        self.base = ["--descriptor", self.sp_descriptor, "--active-keys", key_directory(self.main.path)]
+        self.base = ["--descriptor", self.sp_descriptor, *active_keys(self.main.path)]
 
     @rule("saml2int-SDP-G01")
     def test_g01_clock_skew(self):
@@ -205,8 +204,7 @@ class StartRulesTest(unittest.TestCase):
             status, error, _ = check(
                 "--descriptor",
                 descriptor,
-                "--active-keys",
-                key_directory(self.main.path),
+                *active_keys(self.main.path),
                 "--settings",
                 settings(),
             )
@@ -218,8 +216,7 @@ class StartRulesTest(unittest.TestCase):
             status, error, _ = check(
                 "--descriptor",
                 descriptor,
-                "--active-keys",
-                key_directory(self.main.path),
+                *active_keys(self.main.path),
                 "--settings",
                 settings(),
             )
@@ -243,8 +240,7 @@ class StartRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             sp_descriptor(self.main, keys=[local_key]),
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--settings",
             settings(),
         )
@@ -262,8 +258,7 @@ class StartRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--settings",
             settings(),
         )
@@ -281,8 +276,7 @@ class StartRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--settings",
             settings(),
         )
@@ -296,8 +290,7 @@ class StartRulesTest(unittest.TestCase):
         status, error, _ = check(
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--settings",
             settings(),
         )
@@ -311,8 +304,7 @@ class StartRulesTest(unittest.TestCase):
             status, error, _ = check(
                 "--descriptor",
                 descriptor,
-                "--active-keys",
-                key_directory(self.idp.path),
+                *active_keys(self.idp.path),
                 "--settings",
                 idp_settings(),
             )
@@ -323,7 +315,7 @@ class StartRulesTest(unittest.TestCase):
             self.idp, scopes=[{"match": "regexp", "pattern": "^example\\.org$"}]
         )
         status, error, _ = check(
-            "--descriptor", descriptor, "--active-keys", key_directory(self.idp.path), "--settings", idp_settings()
+            "--descriptor", descriptor, *active_keys(self.idp.path), "--settings", idp_settings()
         )
         self.assertEqual(status, 2, error)
         self.assertIn("saml2int-SDP-IDP14", error)
@@ -353,8 +345,7 @@ class StartRulesTest(unittest.TestCase):
             status, error, _ = check(
                 "--descriptor",
                 descriptor,
-                "--active-keys",
-                key_directory(self.idp.path),
+                *active_keys(self.idp.path),
                 "--settings",
                 idp_settings(**changes),
             )
@@ -368,7 +359,7 @@ class StartRulesTest(unittest.TestCase):
         value["response"]["signing"] = "assertions"
         path = write_file("saml2int-idp09.json", json.dumps(value))
         status, error, _ = check(
-            "--descriptor", descriptor, "--active-keys", key_directory(self.idp.path), "--settings", path
+            "--descriptor", descriptor, *active_keys(self.idp.path), "--settings", path
         )
         self.assertEqual(status, 2, error)
         self.assertIn("saml2int-SDP-IDP09: response.signing must be both", error)
@@ -380,7 +371,7 @@ class StartRulesTest(unittest.TestCase):
         value["response"]["encryption"] = "never"
         path = write_file("saml2int-idp11.json", json.dumps(value))
         status, error, _ = check(
-            "--descriptor", descriptor, "--active-keys", key_directory(self.idp.path), "--settings", path
+            "--descriptor", descriptor, *active_keys(self.idp.path), "--settings", path
         )
         self.assertEqual(status, 2, error)
         self.assertIn("saml2int-SDP-IDP11", error)
@@ -730,8 +721,7 @@ class RequestRulesTest(unittest.TestCase):
         self.options = [
             "--descriptor",
             self.idp_descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--settings",
             self.settings,
             "--metadata-dir",
@@ -821,8 +811,7 @@ class CreateRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.sp_descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--settings",
             settings(),
             "--metadata-dir",
@@ -839,8 +828,7 @@ class CreateRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.idp_descriptor,
-            "--active-keys",
-            key_directory(self.idp.path),
+            *active_keys(self.idp.path),
             "--settings",
             idp_settings(),
             "--metadata-dir",
@@ -857,8 +845,7 @@ class CreateRulesTest(unittest.TestCase):
         with Process(
             "--descriptor",
             self.sp_descriptor,
-            "--active-keys",
-            key_directory(self.main.path),
+            *active_keys(self.main.path),
             "--settings",
             settings(),
             "--metadata-dir",
@@ -1154,8 +1141,7 @@ class CoverageTest(unittest.TestCase):
         result = info(
             "--descriptor",
             sp_descriptor(key("main")),
-            "--active-keys",
-            key_directory(key("main").path),
+            *active_keys(key("main").path),
             "--settings",
             settings(),
         )

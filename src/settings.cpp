@@ -57,29 +57,39 @@ const std::vector<SettingDefinition> &setting_definitions() {
          0,
          {},
          "The descriptor of the local entity: a JSON file of descriptor.schema.json "
-         "(saml-glovebox schema descriptor). A relative path in it is relative to its directory. "
-         "Necessary.",
+         "(saml-glovebox schema descriptor). A relative path in it is relative to its directory, "
+         "or "
+         "to the folder of --certificates-dir. Necessary.",
          ENTITY_MODES},
-        {"active_keys",
+        {"certificates_dir",
          SettingType::PATH,
          "",
          0,
          0,
          {},
-         "The directory of the private keys of the certificates of the descriptor. Each file "
-         "is spki-sha256-HASH.pem with one PEM private key with no password; HASH is the "
-         "SHA-256 of the DER SubjectPublicKeyInfo of its public key, as 64 lowercase "
-         "hexadecimal digits. One key at least. Necessary.",
+         "The folder of the certificate files that the descriptor names. A relative path of a "
+         "certificate is relative to it, and each file must be beneath it. Default: the "
+         "directory of the descriptor.",
          ENTITY_MODES},
-        {"retired_keys",
-         SettingType::PATH,
+        {"active_key",
+         SettingType::PATH_LIST,
          "",
          0,
          0,
          {},
-         "The directory of the private keys that only decrypt, with the files of "
-         "active_keys. No certificate of the descriptor has them, and no one is an active "
-         "key.",
+         "The file of a private key of a certificate of the descriptor: one PEM private key "
+         "with no password. One key at least. Necessary.",
+         ENTITY_MODES},
+        {"retired_key",
+         SettingType::HASHED_PATH_LIST,
+         "",
+         0,
+         0,
+         {},
+         "A private key that only decrypts: the SHA-256 of the DER SubjectPublicKeyInfo of its "
+         "public key as 64 hexadecimal digits, a colon, and its file with the rules of "
+         "active_key. The process refuses a file with a different key. No certificate of the "
+         "descriptor has the key, and it is not an active key.",
          ENTITY_MODES},
         {"profile",
          SettingType::PROFILE,
@@ -519,7 +529,7 @@ const std::vector<SettingDefinition> &setting_definitions() {
 
 bool is_option_only(const SettingDefinition &definition) {
     return definition.type == SettingType::PATH || definition.type == SettingType::PATH_LIST ||
-           definition.path == "sandbox";
+           definition.type == SettingType::HASHED_PATH_LIST || definition.path == "sandbox";
 }
 
 bool is_file_object(const SettingDefinition &definition) {
@@ -568,6 +578,39 @@ static std::string joined(const std::vector<std::string> &words) {
     return text;
 }
 
+// The retired key of a value SHA256:FILE, or nothing if the value does not have this form. The
+// first colon ends the hash, so the path can have colons.
+static std::optional<RetiredKeySetting> retired_key_of(const std::string &value) {
+    const size_t colon = value.find(':');
+    if (colon == std::string::npos || colon + 1 == value.size()) {
+        return std::nullopt;
+    }
+    std::optional<std::string> sha256 = sha256_fingerprint(value.substr(0, colon));
+    if (!sha256.has_value()) {
+        return std::nullopt;
+    }
+    return RetiredKeySetting{.sha256 = sha256.value(), .path = value.substr(colon + 1)};
+}
+
+// The retired keys of the values of --retired-key. value_problem accepted each value.
+static std::vector<RetiredKeySetting> retired_keys_of(const std::vector<std::string> &values) {
+    std::vector<RetiredKeySetting> keys;
+    for (const std::string &value : values) {
+        std::optional<RetiredKeySetting> key = retired_key_of(value);
+        if (key.has_value()) {
+            keys.push_back(key.value());
+        }
+    }
+    return keys;
+}
+
+// True if the option of the setting can be given more than one time.
+static bool is_list(const SettingDefinition &definition) {
+    return definition.type == SettingType::PATH_LIST ||
+           definition.type == SettingType::HASHED_PATH_LIST ||
+           definition.type == SettingType::CHOICE_LIST;
+}
+
 // What is wrong with a value of a setting, for a message after the name of the option or of
 // the field ("must be true or false"). Nothing for a correct value.
 static std::optional<std::string> value_problem(const SettingDefinition &definition,
@@ -600,6 +643,9 @@ static std::optional<std::string> value_problem(const SettingDefinition &definit
         }
     } else if (value.empty()) {
         return "must not be empty";
+    } else if (definition.type == SettingType::HASHED_PATH_LIST &&
+               !retired_key_of(value).has_value()) {
+        return "must be SHA256:FILE, with the SHA-256 of the public key as 64 hexadecimal digits";
     }
     return std::nullopt;
 }
@@ -653,8 +699,7 @@ static std::filesystem::path read_options(const std::vector<std::string> &option
             if (problem.has_value()) {
                 throw StartError{name + " " + problem.value()};
             }
-            if (definition.type != SettingType::PATH_LIST &&
-                definition.type != SettingType::CHOICE_LIST && given.count(definition.path) > 0) {
+            if (!is_list(definition) && given.count(definition.path) > 0) {
                 throw StartError{"the option is given two times: " + name};
             }
             given[definition.path].push_back(value);
@@ -1062,7 +1107,7 @@ static void check_required(Mode mode, const Settings &settings) {
         if (settings.descriptor.empty()) {
             missing = "--descriptor";
         } else if (settings.active_keys.empty()) {
-            missing = "--active-keys";
+            missing = "--active-key";
         }
     } else if (mode == Mode::FEED) {
         if (settings.feed_sources.empty()) {
@@ -1118,8 +1163,9 @@ StartOptions read_start_options(Mode mode, const std::vector<std::string> &optio
     start.values = given.options;
     start.sandbox = sandbox_level(value_in(given, "sandbox"));
     start.descriptor = value_in(given, "descriptor");
-    start.active_keys = value_in(given, "active_keys");
-    start.retired_keys = value_in(given, "retired_keys");
+    start.certificates_dir = value_in(given, "certificates_dir");
+    start.active_keys = list_of("active_key", given.options, given.file);
+    start.retired_keys = retired_keys_of(list_of("retired_key", given.options, given.file));
     start.metadata_dir = value_in(given, "metadata.dir");
     start.metadata_trust_certificates =
         list_of("metadata.trust_certificate", given.options, given.file);
@@ -1148,8 +1194,9 @@ Settings read_settings(Mode mode, const StartOptions &options) {
     Settings settings = {
         .file_sha256 = file_sha256,
         .descriptor = value_in(given, "descriptor"),
-        .active_keys = value_in(given, "active_keys"),
-        .retired_keys = value_in(given, "retired_keys"),
+        .certificates_dir = options.certificates_dir,
+        .active_keys = options.active_keys,
+        .retired_keys = options.retired_keys,
     };
     read_limits(given, settings);
     read_checks(given, settings);
@@ -1191,7 +1238,7 @@ std::string required_settings_usage(Mode mode) {
     switch (mode) {
     case Mode::SP:
     case Mode::IDP:
-        return "--descriptor FILE --active-keys DIR --metadata-dir DIR";
+        return "--descriptor FILE --active-key FILE --metadata-dir DIR";
     case Mode::PEERS:
         return "--metadata-dir DIR --metadata-trust signed|source";
     case Mode::FEED:
@@ -1227,6 +1274,8 @@ static std::string help_value(const SettingDefinition &definition) {
         return "PATH";
     case SettingType::PATH_LIST:
         return "PATH (can be given more than one time)";
+    case SettingType::HASHED_PATH_LIST:
+        return "SHA256:FILE (can be given more than one time)";
     case SettingType::TEXT:
         return "TEXT";
     case SettingType::CHOICE: {

@@ -2,6 +2,11 @@
 
 ## 0.3.0 (unreleased)
 
+### Features
+
+- `CommandLine.sign_metadata` has the argument `certificates_dir`, for the option
+  `--certificates-dir` of saml-glovebox 0.3.0.
+
 ### Fixes
 
 - `verify_key_for` gives the key of `feed.verify` for a source URL with characters that are

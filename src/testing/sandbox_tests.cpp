@@ -340,7 +340,7 @@ TEST_CASE("system call filter of the start") {
         int32_t signal = 0;
     };
     const std::vector<Case> cases = {
-        {.name = "the names of a folder, as for the key files", .work = list_folder},
+        {.name = "the names of a folder", .work = list_folder, .signal = SIGSYS},
         {.name = "the state of a file by its path",
          .work =
              [] {
@@ -586,9 +586,9 @@ TEST_CASE("file restriction of the start from the options") {
     }
     for (const char *name :
          {"settings.json", "beside.json", "descriptor/sp.json", "descriptor/certs/a.pem",
-          "active/key", "retired/key", "metadata/peer", "trust/a.pem", "trust/b.pem", "input/feed",
-          "pins/a.pem", "publisher/key.pem", "publisher/cert.pem", "publisher/beside.pem",
-          "other/file"}) {
+          "active/key", "active/beside", "retired/key", "retired/beside", "metadata/peer",
+          "trust/a.pem", "trust/b.pem", "input/feed", "pins/a.pem", "publisher/key.pem",
+          "publisher/cert.pem", "publisher/beside.pem", "other/file"}) {
         const int made = open((root + "/" + name).c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
         REQUIRE(made >= 0);
         close(made);
@@ -597,10 +597,12 @@ TEST_CASE("file restriction of the start from the options") {
     StartOptions entity;
     entity.settings_file = at("settings.json");
     entity.descriptor = at("descriptor/sp.json");
-    entity.active_keys = at("active");
-    entity.retired_keys = at("retired");
+    entity.active_keys = {at("active/key")};
+    entity.retired_keys = {{.sha256 = std::string(64, 'a'), .path = at("retired/key")}};
     entity.metadata_dir = at("metadata");
     entity.metadata_trust_certificates = {at("trust/a.pem")};
+    StartOptions with_certificates_dir = entity;
+    with_certificates_dir.certificates_dir = at("pins");
     StartOptions feed;
     feed.settings_file = at("settings.json");
     feed.feed_input_dir = at("input");
@@ -633,7 +635,21 @@ TEST_CASE("file restriction of the start from the options") {
          [] { return reads("sandbox-options/descriptor/sp.json"); }},
         {"sp reads a certificate file beneath the directory of the descriptor", &entity, Mode::SP,
          [] { return reads("sandbox-options/descriptor/certs/a.pem"); }},
-        {"idp reads the key folders", &entity, Mode::IDP,
+        {"sp reads the descriptor and the certificate folder of an option", &with_certificates_dir,
+         Mode::SP,
+         [] {
+             return reads("sandbox-options/descriptor/sp.json") &&
+                    reads("sandbox-options/pins/a.pem");
+         }},
+        {"sp does not read beside the descriptor with a certificate folder of an option",
+         &with_certificates_dir, Mode::SP,
+         [] { return refused("sandbox-options/descriptor/certs/a.pem", O_RDONLY); }},
+        {"sp does not read a file beside a key", &entity, Mode::SP,
+         [] {
+             return refused("sandbox-options/active/beside", O_RDONLY) &&
+                    refused("sandbox-options/retired/beside", O_RDONLY);
+         }},
+        {"idp reads the key files", &entity, Mode::IDP,
          [] {
              return reads("sandbox-options/active/key") && reads("sandbox-options/retired/key");
          }},
@@ -659,7 +675,7 @@ TEST_CASE("file restriction of the start from the options") {
          [] { return opens(AT_FDCWD, "sandbox-options/store/new", O_WRONLY | O_CREAT); }},
         {"feed does not write the input folder", &feed, Mode::FEED,
          [] { return refused("sandbox-options/input/new", O_WRONLY | O_CREAT); }},
-        {"feed does not read the key folders of a different mode", &feed, Mode::FEED,
+        {"feed does not read the key files of a different mode", &feed, Mode::FEED,
          [] { return refused("sandbox-options/active/key", O_RDONLY); }},
         {"publish reads the publisher key and certificate", &publish, Mode::PUBLISH,
          [] {

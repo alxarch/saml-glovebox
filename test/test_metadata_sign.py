@@ -29,7 +29,7 @@ from harness import (
     DIRECTORY,
     EXECUTABLE,
     key,
-    key_directory,
+    active_keys,
     metadata_dir,
     write_file,
 )
@@ -189,8 +189,7 @@ def check(signed):
         "check",
         "--descriptor",
         signed.path,
-        "--active-keys",
-        key_directory(*paths),
+        *active_keys(*paths),
         "--metadata-dir",
         metadata_dir(),
         "--metadata-trust",
@@ -444,6 +443,42 @@ class RefusalTest(unittest.TestCase):
         with open(signed.path, "w") as file:
             file.write('{"document": "saml-glovebox-descriptor", "document": 1}')
         self.refused(signed, "descriptor-JSON-01")
+
+    def test_certificates_dir(self):
+        """The certificates of the descriptor are beneath the folder of --certificates-dir,
+        and not beneath the directory of the descriptor."""
+        signed = Signed(example("web_sso", "sp"), ["rsa:2048"])
+        certificates = tempfile.mkdtemp(prefix="metadata-certificates-", dir=DIRECTORY)
+        name = "key-0.pem"
+        shutil.move(os.path.join(signed.directory, "certs", name), certificates)
+        signed.value["keys"][0]["certificate"]["path"] = name
+        signed.write()
+        self.refused(signed, "descriptor-CERT-01")
+        command = [
+            "sp",
+            "sign-metadata",
+            "--descriptor",
+            signed.path,
+            "--signing-key",
+            signed.keys[0].path,
+            "--valid-until",
+            until(7),
+            "--certificates-dir",
+        ]
+        result = run(*command, certificates)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(signed.keys[0].certificate, result.stdout)
+        # A link out of the folder: the file is a correct certificate.
+        outside = os.path.join(signed.directory, name)
+        shutil.move(os.path.join(certificates, name), outside)
+        os.symlink(outside, os.path.join(certificates, name))
+        result = run(*command, certificates)
+        self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+        self.assertIn("descriptor-CERT-01", result.stderr)
+        self.assertIn(
+            "is not beneath the folder of --certificates-dir: " + certificates,
+            result.stderr,
+        )
 
     def test_valid_until(self):
         signed = Signed(example("web_sso", "sp"), ["rsa:2048"])

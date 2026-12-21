@@ -64,9 +64,9 @@ type=local,dest=dist .` command makes the executable.
 
 ```sh
 saml-glovebox help
-saml-glovebox sp check --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
-saml-glovebox sp self-test --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
-echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-keys keys/active --metadata-dir metadata --metadata-trust source
+saml-glovebox sp check --descriptor sp.json --active-key sp.key --metadata-dir metadata --metadata-trust source
+saml-glovebox sp self-test --descriptor sp.json --active-key sp.key --metadata-dir metadata --metadata-trust source
+echo '{"jsonrpc":"2.0","id":1,"method":"process.describe"}' | saml-glovebox sp jsonrpc --descriptor sp.json --active-key sp.key --metadata-dir metadata --metadata-trust source
 ```
 
 ## Status
@@ -154,9 +154,9 @@ caller does not parse the XML of the metadata.
 
 For the `sp` and `idp` modes, the process starts with the descriptor of its entity
 (`--descriptor`, a JSON file of [descriptor.schema.json](descriptor.schema.json)) and the
-private keys of the certificates in it, from a key directory (`--active-keys`, and
-`--retired-keys` for keys that only decrypt). Each key file is named
-`spki-sha256-<SHA-256 of its public key>.pem`. It refuses to start if a key and the
+files of the private keys of the certificates in it (`--active-key FILE`, and
+`--retired-key SHA256:FILE` for a key that only decrypts). The host gives paths and does not
+open a key or a certificate. The process refuses to start if a key and the
 descriptor do not agree. Each setting is an option, and `--settings FILE` can give the settings
 that are not a path as JSON ([settings.schema.json](settings.schema.json)); the file names
 its mode, as in `{"mode": "sp"}`, and each path of a file or a folder is only an option. The `peers`, `feed`

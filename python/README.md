@@ -55,7 +55,7 @@ the options that the host gives to `jsonrpc`, before the first call:
 from saml_glovebox import CommandLine
 
 line = CommandLine(["/usr/local/bin/saml-glovebox"])
-line.self_test("sp", ["--descriptor", "sp.json", "--active-keys", "keys/active",
+line.self_test("sp", ["--descriptor", "sp.json", "--active-key", "sp.key",
                       "--metadata-dir", "/run/saml-glovebox/metadata",
                       "--metadata-trust", "source"])
 ```
@@ -144,7 +144,7 @@ from saml_glovebox.postgres import PostgresReplayGuard
 client = SpClient(
     ProcessTransport(
         ["saml-glovebox", "sp", "jsonrpc", "--descriptor", "sp.json",
-         "--active-keys", "keys/active",
+         "--active-key", "sp.key",
          "--metadata-dir", "/run/saml-glovebox/metadata", "--metadata-trust", "source"],
         slots_dir="/run/saml-glovebox/slots",
         slots=4,

@@ -87,17 +87,21 @@ class CommandLine:
         signing_key: str,
         valid_until: str,
         now: Optional[str] = None,
+        certificates_dir: Optional[str] = None,
     ) -> str:
         """Returns the signed metadata of a descriptor file as XML (`sign-metadata`).
 
         `descriptor` and `signing_key` are paths, and the times are UTC, for example
-        `2030-01-01T00:00:00Z`. This is the offline command: `get_self_metadata` of a client
+        `2030-01-01T00:00:00Z`. `certificates_dir` is the folder of the certificate files of
+        the descriptor; its default is the directory of the descriptor. This is the offline command: `get_self_metadata` of a client
         returns the metadata of a process in service.
         """
         arguments = ["--descriptor", descriptor, "--signing-key", signing_key]
         arguments += ["--valid-until", valid_until]
         if now is not None:
             arguments += ["--now", now]
+        if certificates_dir is not None:
+            arguments += ["--certificates-dir", certificates_dir]
         return self._run(role, "sign-metadata", *arguments)
 
     def get_versions(self) -> dict[str, str]:

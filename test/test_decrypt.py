@@ -16,7 +16,8 @@ from harness import (
     encryption_key,
     key,
     key_descriptor,
-    key_directory,
+    active_keys,
+    retired_keys,
     metadata_dir,
     signing_key,
     sp_descriptor,
@@ -210,8 +211,7 @@ class DecryptTest(DecryptTestCase):
     def test_retired_key_decrypts(self):
         result = self.result(
             self.encrypted_response(recipient=self.other),
-            "--retired-keys",
-            key_directory(self.other.path),
+            *retired_keys(self.other.path),
         )
         self.assertEqual(len(result["assertions"]), 1)
 
@@ -222,8 +222,7 @@ class DecryptTest(DecryptTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path, second.path),
+            *active_keys(self.main.path, second.path),
             "--metadata-dir",
             metadata_dir(),
         ]
@@ -248,8 +247,7 @@ class DecryptTest(DecryptTestCase):
         options = [
             "--descriptor",
             descriptor,
-            "--active-keys",
-            key_directory(self.main.path, second.path, self.other.path),
+            *active_keys(self.main.path, second.path, self.other.path),
             "--metadata-dir",
             metadata_dir(),
         ]

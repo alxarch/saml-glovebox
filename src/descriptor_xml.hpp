@@ -37,11 +37,19 @@ struct DescriptorIssuance {
     bool signed_root = false;
 };
 
+// The folder of the certificate files of a descriptor.
+struct CertificateFolder {
+    std::filesystem::path path;
+    // The name of the folder in an error: "the directory of the descriptor".
+    std::string name;
+};
+
 // The descriptor with each certificate of a file as an inline certificate. A relative path
-// is relative to `directory`. Throws DescriptorError descriptor-CERT-01 if a source does
-// not give exactly one X.509 certificate that OpenSSL reads: a regular file, PEM or DER.
+// is relative to `folder`, and each file must be beneath it. Throws DescriptorError
+// descriptor-CERT-01 if a source does not give exactly one X.509 certificate that OpenSSL
+// reads: a regular file, PEM or DER.
 SamlDescriptor resolve_descriptor(const SamlDescriptor &descriptor,
-                                  const std::filesystem::path &directory);
+                                  const CertificateFolder &folder);
 
 // The md:EntityDescriptor of a resolved descriptor, with the validUntil of `issuance`. The
 // caller adds a signature. Throws an internal error for a certificate of a file: the

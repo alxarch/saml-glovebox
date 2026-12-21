@@ -413,7 +413,8 @@ TEST_CASE("descriptor JSON and XML") {
             };
             const std::string text = apply_test_patch(roundtrip_sp_all_members_json, patch);
             const SamlDescriptor descriptor = saml_of(json::decode_descriptor(text));
-            const SamlDescriptor resolved = resolve_descriptor(descriptor, ".");
+            const SamlDescriptor resolved =
+                resolve_descriptor(descriptor, {.path = ".", .name = "the folder"});
             const std::string xml = written_xml(resolved, issuance);
             const ReadDescriptor read = read_xml(xml, {profiles::WEB_SSO});
             CHECK(read.descriptor == resolved);
@@ -424,7 +425,8 @@ TEST_CASE("descriptor JSON and XML") {
         const DescriptorIssuance issuance = {.valid_until = "2030-01-01T00:00:00Z"};
         for (const ValidFixture &fixture : valid_fixtures) {
             const SamlDescriptor descriptor = saml_of(json::decode_descriptor(fixture.json));
-            const SamlDescriptor resolved = resolve_descriptor(descriptor, ".");
+            const SamlDescriptor resolved =
+                resolve_descriptor(descriptor, {.path = ".", .name = "the folder"});
             const std::string xml = written_xml(resolved, issuance);
             const ReadDescriptor read = read_xml(xml, fixture.profiles);
             CHECK(read.descriptor == resolved);

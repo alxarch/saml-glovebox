@@ -414,11 +414,10 @@ bool system_calls_restricted() {
 }
 
 // The system calls that only the start uses: it reads the settings, the descriptor and the
-// key folders, prepares the metadata folder, and installs the restrictions of the requests.
+// key files, prepares the metadata folder, and installs the restrictions of the requests.
 static const std::vector<int64_t> START_SYSTEM_CALLS = {
     SYS_readv,
     SYS_fcntl,
-    SYS_getdents64,
     SYS_newfstatat,
     SYS_readlinkat,
     // realpath of a relative path of an option.

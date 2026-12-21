@@ -165,17 +165,25 @@ static bool has_peer_metadata(Mode mode) {
 
 void restrict_start_files(const StartOptions &options, Mode mode) {
     std::vector<std::string> read = options.metadata_trust_certificates;
+    // One rule for each key file, and none for its folder.
+    read.insert(read.end(), options.active_keys.begin(), options.active_keys.end());
+    for (const RetiredKeySetting &retired : options.retired_keys) {
+        read.push_back(retired.path);
+    }
     for (const std::string &path :
-         {options.settings_file, options.active_keys, options.retired_keys, options.feed_input_dir,
+         {options.settings_file, options.certificates_dir, options.feed_input_dir,
           options.feed_certificates_dir, options.publisher_key, options.publisher_certificate}) {
         if (!path.empty()) {
             read.push_back(path);
         }
     }
-    if (!options.descriptor.empty()) {
+    if (!options.descriptor.empty() && options.certificates_dir.empty()) {
         // The descriptor and the certificate files that it names: they are beneath its
         // directory (descriptor-CERT-01).
         read.push_back(directory_of(std::filesystem::path(options.descriptor)).string());
+    } else if (!options.descriptor.empty()) {
+        // The certificate files are beneath the folder of --certificates-dir.
+        read.push_back(options.descriptor);
     }
     // With no folder option there is no rule for it: the check of the necessary settings
     // refuses the start after this, with the same message at each level of --sandbox.
@@ -215,7 +223,8 @@ static void read_local_descriptor() {
 
     SamlDescriptor descriptor = checked_descriptor(path, text);
     expect_profiles_in_conforms_to(state.settings.profile, descriptor);
-    local_entity_descriptor = resolved_descriptor(path, descriptor);
+    local_entity_descriptor =
+        resolved_descriptor(path, descriptor, state.settings.certificates_dir);
 
     // The writer applies the limits of the settings to the namespaces of the extension
     // elements, as for the elements of a caller.
@@ -246,6 +255,26 @@ static void read_local_descriptor() {
     }
 }
 
+// The retired keys of the options. The hash of an option must be the hash of the public key
+// of its file: a wrong file refuses the start, and not a later message that no key decrypts.
+static std::vector<PrivateKey>
+load_retired_keys(const std::vector<RetiredKeySetting> &retired_keys) {
+    std::vector<std::filesystem::path> paths;
+    for (const RetiredKeySetting &retired : retired_keys) {
+        paths.emplace_back(retired.path);
+    }
+    std::vector<PrivateKey> keys = load_private_keys(paths);
+    for (size_t i = 0; i < keys.size(); i++) {
+        const std::string sha256 = public_key_sha256(keys[i].pkey);
+        if (sha256 != retired_keys[i].sha256) {
+            throw StartError{"the retired key file " + retired_keys[i].path +
+                             " has a key with a different SHA-256 of its public key: " + sha256 +
+                             ", and --retired-key has " + retired_keys[i].sha256};
+        }
+    }
+    return keys;
+}
+
 // The start of a mode with a local entity: sp and idp.
 static void start_entity(Mode mode) {
     read_local_descriptor();
@@ -261,16 +290,9 @@ static void start_entity(Mode mode) {
             "the descriptor has no endpoint with the HTTP-POST or the HTTP-Redirect binding"};
     }
 
-    state.private_keys.keys = load_key_directory(std::filesystem::path(state.settings.active_keys));
-    if (state.private_keys.keys.empty()) {
-        throw StartError{"the active key directory has no key file: " + state.settings.active_keys};
-    }
-    // Assigned on each start, so that no retired key of an earlier start stays.
-    state.private_keys.retired_keys.clear();
-    if (!state.settings.retired_keys.empty()) {
-        state.private_keys.retired_keys =
-            load_key_directory(std::filesystem::path(state.settings.retired_keys));
-    }
+    // The two lists are assigned on each start, so that no key of an earlier start stays.
+    state.private_keys.keys = load_private_keys(paths_of(state.settings.active_keys));
+    state.private_keys.retired_keys = load_retired_keys(state.settings.retired_keys);
     state.key_plan = plan_keys(state.entity, state.private_keys);
     state.decryption = make_decryption_keys(state.private_keys, state.key_plan.value());
     profiles::check_start(state.settings, state.entity);

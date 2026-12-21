@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+### Breaking changes
+
+- `--active-keys DIR` and `--retired-keys DIR` are removed. Give each private key with an
+  option of its own: `--active-key FILE`, one time at least, and `--retired-key SHA256:FILE`,
+  where `SHA256` is the SHA-256 of the DER SubjectPublicKeyInfo of the key as 64 hexadecimal
+  digits. A key file can have any name and be in any folder, and a symbolic link to it can
+  resolve anywhere.
+- To migrate, replace `--active-keys DIR` with one `--active-key` for each file of the
+  folder, and `--retired-keys DIR` with one `--retired-key` for each file. The hash of a
+  retired key is in its old file name, `spki-sha256-HASH.pem`:
+  `--retired-key HASH:DIR/spki-sha256-HASH.pem`. A key no longer needs a copy with that name.
+
+### Features
+
+- `--certificates-dir DIR` for `sp` and `idp`, also for `sign-metadata`: the folder of the
+  certificate files of the descriptor. A relative path is relative to it, and each file must
+  be beneath it. Without the option, the folder is the directory of the descriptor, as
+  before.
+- With `--sandbox full`, the process can read only the key files that the options name, and
+  no other file of their folders. With `--certificates-dir`, it can read the descriptor file
+  and no other file of its directory.
+
 ## 0.2.0 (2026-12-20)
 
 The first public release. This release is not compatible with the 0.1.x command line,

@@ -178,15 +178,15 @@ TEST_CASE("the column of each mode in the table of the settings") {
         }
     }
     SUBCASE("each mode has one secret at most and one source of trust anchors at most") {
-        CHECK(mode_uses_setting(Mode::SP, "active_keys"));
+        CHECK(mode_uses_setting(Mode::SP, "active_key"));
         CHECK_FALSE(mode_uses_setting(Mode::SP, "publisher.key"));
-        CHECK_FALSE(mode_uses_setting(Mode::PEERS, "active_keys"));
-        CHECK_FALSE(mode_uses_setting(Mode::FEED, "active_keys"));
+        CHECK_FALSE(mode_uses_setting(Mode::PEERS, "active_key"));
+        CHECK_FALSE(mode_uses_setting(Mode::FEED, "active_key"));
         CHECK_FALSE(mode_uses_setting(Mode::FEED, "publisher.key"));
         CHECK_FALSE(mode_uses_setting(Mode::FEED, "metadata.trust_certificate"));
         CHECK(mode_uses_setting(Mode::FEED, "feed.sources"));
         CHECK(mode_uses_setting(Mode::PUBLISH, "publisher.key"));
-        CHECK_FALSE(mode_uses_setting(Mode::PUBLISH, "active_keys"));
+        CHECK_FALSE(mode_uses_setting(Mode::PUBLISH, "active_key"));
         CHECK_FALSE(mode_uses_setting(Mode::PUBLISH, "metadata.dir"));
         CHECK_FALSE(mode_uses_setting(Mode::PUBLISH, "feed.sources"));
     }
@@ -248,10 +248,10 @@ TEST_CASE("each mode refuses the settings of another mode") {
          Mode::IDP,
          {"--verification-signature-policy", "assertions"},
          "the setting verification.signature_policy is not for the idp mode"},
-        {"the key directory in the peers mode",
+        {"an active key in the peers mode",
          Mode::PEERS,
-         {"--active-keys", "/no/such/keys"},
-         "the setting active_keys is not for the peers mode"},
+         {"--active-key", "/no/such/key"},
+         "the setting active_key is not for the peers mode"},
         {"a check setting in the peers mode",
          Mode::PEERS,
          {"--checks-allow-unsolicited", "true"},
@@ -268,10 +268,10 @@ TEST_CASE("each mode refuses the settings of another mode") {
          Mode::FEED,
          {"--publisher-key", "/no/such.key"},
          "the setting publisher.key is not for the feed mode"},
-        {"the key directory in the publish mode",
+        {"an active key in the publish mode",
          Mode::PUBLISH,
-         {"--active-keys", "/no/such/keys"},
-         "the setting active_keys is not for the publish mode"},
+         {"--active-key", "/no/such/key"},
+         "the setting active_key is not for the publish mode"},
         {"the feed input folder in the publish mode",
          Mode::PUBLISH,
          {"--feed-input-dir", "/tmp"},
@@ -304,11 +304,11 @@ TEST_CASE("each mode needs its own settings") {
     CHECK_EQ(settings_error(Mode::PEERS, {"--metadata-trust", "source"}).value_or(""),
              "--metadata-dir is necessary");
     for (Mode mode : {Mode::SP, Mode::IDP}) {
-        CHECK_EQ(settings_error(mode, {"--descriptor", "/d", "--active-keys", "/k",
+        CHECK_EQ(settings_error(mode, {"--descriptor", "/d", "--active-key", "/k",
                                        "--metadata-trust", "source"})
                      .value_or(""),
                  "--metadata-dir is necessary");
-        CHECK_FALSE(settings_error(mode, {"--descriptor", "/d", "--active-keys", "/k",
+        CHECK_FALSE(settings_error(mode, {"--descriptor", "/d", "--active-key", "/k",
                                           "--metadata-dir", "/m", "--metadata-trust", "source"})
                         .has_value());
     }
@@ -334,8 +334,9 @@ TEST_CASE("the help of each mode names only its settings") {
             CHECK(has_text(text, "  --metadata-dir "));
             CHECK(has_text(text, "  --limits-elements "));
             CHECK_FALSE(has_text(text, "  --descriptor "));
-            CHECK_FALSE(has_text(text, "  --active-keys "));
-            CHECK_FALSE(has_text(text, "  --retired-keys "));
+            CHECK_FALSE(has_text(text, "  --active-key "));
+            CHECK_FALSE(has_text(text, "  --retired-key "));
+            CHECK_FALSE(has_text(text, "  --certificates-dir "));
             CHECK_FALSE(has_text(text, "  --response-signing "));
             CHECK_FALSE(has_text(text, "  --store-dir "));
         }
@@ -347,7 +348,7 @@ TEST_CASE("the help of each mode names only its settings") {
         CHECK(has_text(text, "feed.sources"));
         CHECK_FALSE(has_text(text, "  --metadata-dir "));
         CHECK_FALSE(has_text(text, "  --publisher-key "));
-        CHECK_FALSE(has_text(text, "  --active-keys "));
+        CHECK_FALSE(has_text(text, "  --active-key "));
     }
     SUBCASE("publish") {
         std::string text = help_text(CommandName::PUBLISH_JSONRPC);
@@ -638,18 +639,73 @@ TEST_CASE("the signature method table of the descriptor signers") {
     CHECK(descriptor_signature_method(ec, true) == SignatureMethod::ECDSA_SHA256);
 }
 
+TEST_CASE("the value of --retired-key") {
+    const std::string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const std::string upper = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+    const auto read = [](const std::string &value) {
+        return read_start_options(Mode::SP, {"--retired-key", value}).retired_keys;
+    };
+    SUBCASE("the first colon ends the hash") {
+        struct Row {
+            std::string name;
+            std::string value;
+            std::string path;
+        };
+        const std::vector<Row> rows = {
+            {"a path", hash + ":/k/old.pem", "/k/old.pem"},
+            {"uppercase digits", upper + ":/k/old.pem", "/k/old.pem"},
+            {"a relative path", hash + ":old.pem", "old.pem"},
+            {"a path with colons", hash + ":/k/10:30:00/old.pem", "/k/10:30:00/old.pem"},
+            {"a path that starts with a colon", hash + "::old.pem", ":old.pem"},
+        };
+        for (const Row &row : rows) {
+            CAPTURE(row.name);
+            const std::vector<RetiredKeySetting> keys = read(row.value);
+            REQUIRE_EQ(keys.size(), 1);
+            CHECK_EQ(keys[0].sha256, hash);
+            CHECK_EQ(keys[0].path, row.path);
+        }
+    }
+    SUBCASE("a value with a different form is refused") {
+        struct Row {
+            std::string name;
+            std::string value;
+        };
+        const std::vector<Row> rows = {
+            {"a path with no hash", "/k/old.pem"},
+            {"a hash with no path", hash},
+            {"an empty path", hash + ":"},
+            {"an empty hash", ":/k/old.pem"},
+            {"a digit too few", hash.substr(1) + ":/k/old.pem"},
+            {"a digit too many", hash + "0:/k/old.pem"},
+            {"a digit that is not hexadecimal", "g" + hash.substr(1) + ":/k/old.pem"},
+            {"the name of the hash", "sha256:" + hash + ":/k/old.pem"},
+            {"the path first", "/k/old.pem:" + hash},
+        };
+        for (const Row &row : rows) {
+            CAPTURE(row.name);
+            CHECK_EQ(settings_error(Mode::SP, {"--retired-key", row.value}).value_or(""),
+                     "--retired-key must be SHA256:FILE, with the SHA-256 of the public key as "
+                     "64 hexadecimal digits");
+        }
+    }
+}
+
 TEST_CASE("the options alone give the files of the start") {
     SUBCASE("the options are read with no file") {
         // The settings file does not exist: read_start_options does not open it.
         StartOptions options = read_start_options(
             Mode::SP, {"--settings", "/no/such/settings.json", "--descriptor", "/d/sp.json",
-                       "--active-keys", "/k/active", "--retired-keys", "/k/retired",
+                       "--certificates-dir", "/c", "--active-key", "/k/a.pem", "--active-key",
+                       "/k/b.pem", "--retired-key", std::string(64, 'a') + ":/k/old.pem",
                        "--metadata-dir", "/m", "--metadata-trust-certificate", "/t/a.pem",
                        "--metadata-trust-certificate", "/t/b.pem"});
         CHECK_EQ(options.settings_file, "/no/such/settings.json");
         CHECK_EQ(options.descriptor, "/d/sp.json");
-        CHECK_EQ(options.active_keys, "/k/active");
-        CHECK_EQ(options.retired_keys, "/k/retired");
+        CHECK_EQ(options.certificates_dir, "/c");
+        CHECK_EQ(options.active_keys, std::vector<std::string>{"/k/a.pem", "/k/b.pem"});
+        REQUIRE_EQ(options.retired_keys.size(), 1);
+        CHECK_EQ(options.retired_keys[0].path, "/k/old.pem");
         CHECK_EQ(options.metadata_dir, "/m");
         CHECK_EQ(options.metadata_trust_certificates,
                  std::vector<std::string>{"/t/a.pem", "/t/b.pem"});
@@ -691,10 +747,11 @@ TEST_CASE("the options alone give the files of the start") {
             }
         }
         std::sort(only.begin(), only.end());
-        CHECK_EQ(only, std::vector<std::string>{
-                           "active_keys", "descriptor", "feed.certificates_dir", "feed.input_dir",
-                           "metadata.dir", "metadata.trust_certificate", "publisher.certificate",
-                           "publisher.key", "retired_keys", "sandbox", "store.dir"});
+        CHECK_EQ(only,
+                 std::vector<std::string>{"active_key", "certificates_dir", "descriptor",
+                                          "feed.certificates_dir", "feed.input_dir", "metadata.dir",
+                                          "metadata.trust_certificate", "publisher.certificate",
+                                          "publisher.key", "retired_key", "sandbox", "store.dir"});
     }
     SUBCASE("a settings file with one of them refuses the start") {
         std::string root = temporary_directory();
@@ -707,10 +764,12 @@ TEST_CASE("the options alone give the files of the start") {
         const std::vector<Row> rows = {
             {"descriptor", Mode::SP, "{\"mode\": \"sp\", \"descriptor\": \"sp.json\"}",
              "--descriptor"},
-            {"active_keys", Mode::IDP, "{\"mode\": \"idp\", \"active_keys\": \"keys\"}",
-             "--active-keys"},
-            {"retired_keys", Mode::SP, "{\"mode\": \"sp\", \"retired_keys\": \"keys\"}",
-             "--retired-keys"},
+            {"certificates_dir", Mode::SP, "{\"mode\": \"sp\", \"certificates_dir\": \"c\"}",
+             "--certificates-dir"},
+            {"active_key", Mode::IDP, "{\"mode\": \"idp\", \"active_key\": [\"a.pem\"]}",
+             "--active-key"},
+            {"retired_key", Mode::SP, "{\"mode\": \"sp\", \"retired_key\": [\"a.pem\"]}",
+             "--retired-key"},
             {"metadata.dir", Mode::PEERS, "{\"mode\": \"peers\", \"metadata\": {\"dir\": \"m\"}}",
              "--metadata-dir"},
             {"metadata.trust_certificate", Mode::PEERS,

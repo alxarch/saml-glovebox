@@ -5,11 +5,9 @@
 #include <cerrno>
 #include <cstdint>
 #include <filesystem>
-#include <memory>
 #include <string_view>
 #include <utility>
 
-#include <dirent.h>
 #include <fcntl.h>
 #include <openssl/pem.h>
 #include <sys/stat.h>
@@ -19,7 +17,6 @@
 #include <xmlsec/openssl/evp.h>
 
 #include "files.hpp"
-#include "folder.hpp"
 #include "handles.hpp"
 #include "limits.hpp"
 #include "log.hpp"
@@ -154,97 +151,6 @@ std::string public_key_sha256(const Pkey &key) {
     std::string bytes(reinterpret_cast<char *>(der), static_cast<size_t>(size));
     OPENSSL_free(der);
     return sha256_hex(bytes);
-}
-
-std::optional<std::string> key_file_name_hash(std::string_view name) {
-    constexpr std::string_view PREFIX = "spki-sha256-";
-    constexpr std::string_view SUFFIX = ".pem";
-    constexpr size_t HASH_DIGITS = 64;
-    if (name.size() != PREFIX.size() + HASH_DIGITS + SUFFIX.size() || !name.starts_with(PREFIX) ||
-        !name.ends_with(SUFFIX)) {
-        return std::nullopt;
-    }
-    std::string_view hash = name.substr(PREFIX.size(), HASH_DIGITS);
-    for (char digit : hash) {
-        if ((digit < '0' || digit > '9') && (digit < 'a' || digit > 'f')) {
-            return std::nullopt;
-        }
-    }
-    return std::string(hash);
-}
-
-// The names of the entries of the open directory `directory`, without ".", and without the
-// names that start with "..": a Kubernetes secret volume has the entries ..data and
-// ..<time> of its present version. Sorted, so the start does not depend on the order of the
-// file system. Throws StartError if the directory cannot be read.
-static std::vector<std::string> key_directory_names(const FileDescriptor &directory,
-                                                    const std::string &path) {
-    // closedir closes the descriptor of fdopendir: it gets a copy.
-    FileDescriptor copy(fcntl(directory.value, F_DUPFD_CLOEXEC, 0));
-    if (copy.value < 0) {
-        throw StartError{"the key directory cannot be read: " + path};
-    }
-    std::unique_ptr<DIR, decltype(&closedir)> stream(fdopendir(copy.value), closedir);
-    if (stream == nullptr) {
-        throw StartError{"the key directory cannot be read: " + path};
-    }
-    copy.value = -1;
-    std::vector<std::string> names;
-    for (;;) {
-        errno = 0;
-        const dirent *entry = readdir(stream.get());
-        if (entry == nullptr) {
-            if (errno != 0) {
-                throw StartError{"the key directory cannot be read: " + path};
-            }
-            break;
-        }
-        std::string name(static_cast<const char *>(entry->d_name));
-        if (name == "." || name.starts_with("..")) {
-            continue;
-        }
-        names.push_back(std::move(name));
-    }
-    std::sort(names.begin(), names.end());
-    return names;
-}
-
-std::vector<PrivateKey> load_key_directory(const std::filesystem::path &path) {
-    FileDescriptor directory(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (directory.value < 0) {
-        throw StartError{"the key directory cannot be opened: " + path.string()};
-    }
-    std::vector<PrivateKey> keys;
-    for (const std::string &name : key_directory_names(directory, path.string())) {
-        std::string file_path = (path / name).string();
-        std::optional<std::string> hash = key_file_name_hash(name);
-        if (!hash.has_value()) {
-            throw StartError{"the name of the file is not spki-sha256-<64 lowercase hexadecimal "
-                             "digits>.pem: " +
-                             file_path};
-        }
-        FileDescriptor file;
-        FolderOpen opened = open_file_beneath(directory.value, name, file);
-        if (opened == FolderOpen::NOT_REGULAR) {
-            throw StartError{"the key file is not a regular file: " + file_path};
-        }
-        if (opened != FolderOpen::OK) {
-            throw StartError{"the key file cannot be read inside the key directory: " + file_path};
-        }
-        PrivateKey key;
-        try {
-            key = read_private_key(file, file_path);
-        } catch (const KeyFileError &error) {
-            throw StartError{error.message};
-        }
-        if (public_key_sha256(key.pkey) != hash.value()) {
-            throw StartError{"the SHA-256 of the public key of the key is not the one of the file "
-                             "name: " +
-                             file_path};
-        }
-        keys.push_back(std::move(key));
-    }
-    return keys;
 }
 
 // True if the two are the same private key. The text of their files can be different.
