@@ -512,6 +512,9 @@ module is in the directory `go/glovebox/`. The proxy of Go keeps each version fo
 There is no upload and no GitHub release. Before the tag, write the date in
 `go/glovebox/CHANGELOG.md` and run the workflow `test`.
 
+The module is experimental and has the versions 0.0.x, independent of the executable and of the
+Python SDK. The first tag is `go/glovebox/v0.0.1`.
+
 ### The interface number
 
 The shared compatibility boundary is the JSON-RPC `interface` reported by `process.describe`.
