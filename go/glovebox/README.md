@@ -21,7 +21,7 @@ repository says.
 ```go
 pool, err := glovebox.NewPool(glovebox.PoolConfig{
 	Command: glovebox.Command{Args: []string{
-		"saml-glovebox", "sp", "jsonrpc", "--descriptor", "sp.json", "--active-keys", "keys/active",
+		"saml-glovebox", "sp", "jsonrpc", "--descriptor", "sp.json", "--active-key", "keys/sp.pem",
 		"--metadata-dir", "metadata", "--metadata-trust", "source",
 	}},
 	Processes: 8,
