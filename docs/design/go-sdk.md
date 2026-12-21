@@ -1,7 +1,5 @@
 # Go SDK
 
-Status: proposal. The module is not written.
-
 The Go module `github.com/alxarch/saml-glovebox/go`, in `go/`, starts `saml-glovebox` processes
 and sends JSON-RPC requests to them. It has one package, `glovebox`, and needs only the
 standard library.
@@ -187,7 +185,7 @@ type ErrorData struct {
 
 // ProcessError is a failure of a process: no valid reply came. The request must not be sent again.
 type ProcessError struct {
-	Method string // empty if the process did not start
+	Method string
 	Err    error  // the cause
 	Stderr string // the end of stderr, at most 4 KiB
 }

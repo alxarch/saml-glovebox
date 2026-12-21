@@ -28,12 +28,13 @@ request state between calls.
 Two deployment forms are supported:
 
 1. **One process for each request.** Start the process, write one request line,
-   close stdin, read one response line and wait for exit. This is the recommended
-   form. Start takes about 10 ms and 25 MB, plus key loading. A hostile message stops
-   only its own process.
+   close stdin, read one response line and wait for exit. This is the simplest
+   form, and that of the Python SDK. Start takes about 10 ms and 25 MB, plus key loading.
+   A hostile message stops only its own process.
 2. **A process that stays.** Send one request at a time to each process. Replace a
    process that exits. Set `process.max_requests` to a finite value (for example
-   10000) to bound memory growth.
+   10000) to bound memory growth. The pool of the Go SDK has this form, and counts the
+   requests itself (`MaxCalls`).
 
 The caller limits the number of processes that run at the same time. For one
 process for each request, a slot pool with `flock` across threads and workers is

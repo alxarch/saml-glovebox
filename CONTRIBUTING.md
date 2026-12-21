@@ -24,15 +24,15 @@ make check
 ```
 
 - The C++ follows [docs/design/code-style.md](docs/design/code-style.md), and `make format`
-  writes its layout. The Python code uses Black and isort.
+  writes its layout. The Python code uses Black and isort, and the Go code gofmt.
 - A change of behaviour has a test. A new rule has a test for a message that it accepts and
   one for a message that it refuses.
 - A change of the JSON-RPC interface, the settings or a descriptor changes `openrpc.json` or
-  the `*.schema.json` file, the C++ code, `python/saml_glovebox/models.py` and the tests
-  together. DEVELOPMENT.md says which changes need a new interface number.
+  the `*.schema.json` file, the C++ code, `python/saml_glovebox/models.py`, the types of `go/`
+  and the tests together. DEVELOPMENT.md says which changes need a new interface number.
 - A change of a rule or a limit also changes `SPECIFICATION.md`, and
   `docs/assurance/traceability.md` if the test that exercises it changes.
-- A change that a user can see has a line in `CHANGELOG.md` or `python/CHANGELOG.md`.
+- A change that a user can see has a line in `CHANGELOG.md`, `python/CHANGELOG.md` or `go/CHANGELOG.md`.
 
 ## Open a pull request
 
