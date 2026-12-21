@@ -28,12 +28,12 @@ make check
 - A change of behaviour has a test. A new rule has a test for a message that it accepts and
   one for a message that it refuses.
 - A change of the JSON-RPC interface, the settings or a descriptor changes `openrpc.json` or
-  the `*.schema.json` file, the C++ code, `python/saml_glovebox/models.py`, the types of `glovebox/`
-  and the tests together. DEVELOPMENT.md says which changes need a new interface number.
+  the `*.schema.json` file, the C++ code, `python/saml_glovebox/models.py`, the types of
+  `go/glovebox/` and the tests together. DEVELOPMENT.md says which changes need a new interface number.
 - A change of a rule or a limit also changes `SPECIFICATION.md`, and
   `docs/assurance/traceability.md` if the test that exercises it changes.
 - A change that a user can see has a line in `CHANGELOG.md`, `python/CHANGELOG.md` or
-  `glovebox/CHANGELOG.md`.
+  `go/glovebox/CHANGELOG.md`.
 
 ## Open a pull request
 

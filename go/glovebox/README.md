@@ -5,11 +5,11 @@ XML, SAML and cryptography work of a service. This module starts its processes a
 requests to them. It needs Go 1.26, a Unix system and only the standard library.
 
 ```sh
-go get github.com/alxarch/saml-glovebox/glovebox
+go get github.com/alxarch/saml-glovebox/go/glovebox
 ```
 
 ```go
-import "github.com/alxarch/saml-glovebox/glovebox"
+import "github.com/alxarch/saml-glovebox/go/glovebox"
 ```
 
 The module does not have the executable. Get it from a

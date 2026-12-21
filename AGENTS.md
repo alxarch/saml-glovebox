@@ -6,7 +6,7 @@
 - `src/testing/`: C++ unit tests and fixtures in `src/testing/fixtures/`.
 - `test/`: Python CLI/JSON-RPC integration tests and descriptor fixtures.
 - `python/`: typed `saml_glovebox` SDK and pytest suite.
-- `glovebox/`: Go module with a pool of processes and the types of the feed and publish modes.
+- `go/glovebox/`: Go module with a pool of processes and the types of the feed and publish modes.
 - `python-bin/`: the module and the README of the PyPI package `saml-glovebox-bin`, which has the executable.
 - `openrpc.json`, `*.schema.json`: contracts kept in sync with C++ and Python models.
 - `docs/`, `tools/`, `patches/`: design notes, helper scripts, and upstream patches.
@@ -21,7 +21,7 @@ Use the dev container (`.devcontainer/devcontainer.json`) for Fil-C and dependen
 - `make lint`: C++ format and static analysis of the files that changed; `make lint LINT_CACHE=` checks all the files.
 - `make check`: `make lint`, and the checks of the include boundaries, the third-party notices and `docs/assurance/`. Run it before a push.
 - `make format`: C++ formatting via `.clang-format`.
-- `go vet ./... && go test -race ./...`: check and test the Go module. Run it from `glovebox/`.
+- `go vet ./... && go test -race ./...`: check and test the Go module. Run it from `go/glovebox/`.
 - `make check-symbols`: verify that the executable has no socket or process functions.
 - `make compile-commands`: regenerate clangd's `compile_commands.json`.
 
@@ -48,4 +48,4 @@ Use the dev container (`.devcontainer/devcontainer.json`) for Fil-C and dependen
 
 ## Protocol and Schema Changes
 
-Update `openrpc.json` or the relevant `*.schema.json`, C++ decoders/encoders, `python/saml_glovebox/models.py`, the types of `glovebox/`, and tests together. Validate with `uv run --with jsonschema docs/check-schema.py`.
+Update `openrpc.json` or the relevant `*.schema.json`, C++ decoders/encoders, `python/saml_glovebox/models.py`, the types of `go/glovebox/`, and tests together. Validate with `uv run --with jsonschema docs/check-schema.py`.

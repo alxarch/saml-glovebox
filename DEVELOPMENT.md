@@ -260,7 +260,7 @@ The tests of the Go SDK need Go 1.26 and a Unix system. They start a fake execut
 that does not run Linux, run them in a container with a released executable:
 
 ```sh
-docker run --rm --init -v "$PWD:/src:ro" -w /src/glovebox \
+docker run --rm --init -v "$PWD:/src:ro" -w /src/go/glovebox \
   -e SAML_GLOVEBOX=/src/dist/saml-glovebox -e SAML_GLOVEBOX_SANDBOX=syscalls \
   golang:1.26 go test -race ./...
 ```
@@ -507,9 +507,10 @@ only the branch `main` for each one, and add a required reviewer to `pypi`.
 
 ### Go SDK releases
 
-The version of the Go module is a tag `glovebox/vX.Y.Z` on a commit of `main`, because the
-module is in the directory `glovebox/`. The proxy of Go keeps each version for all time. There is no
-upload and no GitHub release. Before the tag, write the date in `glovebox/CHANGELOG.md` and run the workflow `test`.
+The version of the Go module is a tag `go/glovebox/vX.Y.Z` on a commit of `main`, because the
+module is in the directory `go/glovebox/`. The proxy of Go keeps each version for all time.
+There is no upload and no GitHub release. Before the tag, write the date in
+`go/glovebox/CHANGELOG.md` and run the workflow `test`.
 
 ### The interface number
 
