@@ -59,7 +59,7 @@ signing. Each mode has one secret, at most one source of trust anchors and its o
 settings; a request carries one item of work. The required
 subcommand selects `jsonrpc` or an offline operation. [openrpc.json](openrpc.json)
 describes each method, [python/](python/README.md) has a typed Python client, and
-[glovebox/](glovebox/README.md) has a Go module.
+[go/glovebox/](go/glovebox/README.md) has a Go module.
 [DEVELOPMENT.md](DEVELOPMENT.md) has the build instructions. The `docker build --output
 type=local,dest=dist .` command makes the executable.
 
@@ -137,7 +137,7 @@ with `saml-glovebox version`.
 The executable and the SDKs are versioned independently. The executable version is in
 [VERSION](VERSION); the SDK version is in [python/pyproject.toml](python/pyproject.toml)
 with its own [changelog](python/CHANGELOG.md), and the Go module has the versions of
-[glovebox/CHANGELOG.md](glovebox/CHANGELOG.md). The shared compatibility boundary is the
+[go/glovebox/CHANGELOG.md](go/glovebox/CHANGELOG.md). The shared compatibility boundary is the
 JSON-RPC `interface` reported by `process.describe`, currently `1`.
 
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
@@ -254,7 +254,7 @@ replay function.
 
 ## Go SDK
 
-[glovebox/](glovebox/README.md) has the Go module `github.com/alxarch/saml-glovebox/glovebox`: a pool of
+[go/glovebox/](go/glovebox/README.md) has the Go module `github.com/alxarch/saml-glovebox/go/glovebox`: a pool of
 processes for all the role modes, and the types of the feed and publish modes. It needs only the standard library.
 It has no typed methods for the `sp`, `idp` and `peers` modes: a host sends them with its own types.
 

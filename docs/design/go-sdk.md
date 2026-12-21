@@ -1,11 +1,11 @@
 # Go SDK
 
-The Go module `github.com/alxarch/saml-glovebox/glovebox`, in `glovebox/`, starts
+The Go module `github.com/alxarch/saml-glovebox/go/glovebox`, in `go/glovebox/`, starts
 `saml-glovebox` processes and sends JSON-RPC requests to them. It has one package, `glovebox`, and
 needs only the standard library.
 
 ```go
-import "github.com/alxarch/saml-glovebox/glovebox"
+import "github.com/alxarch/saml-glovebox/go/glovebox"
 ```
 
 ## Scope
@@ -296,4 +296,4 @@ the key of the result. The two are different if the executable has another versi
 
 The module is for Unix systems, because it uses process groups. The executable runs only on Linux.
 The version of the module is independent of the version of the executable. Go needs the tag
-`glovebox/vX.Y.Z` for a module in a subdirectory.
+`go/glovebox/vX.Y.Z` for a module in a subdirectory.

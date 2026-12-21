@@ -230,12 +230,12 @@ jobs:
           # The module has no dependencies.
           cache: false
       - name: Format
-        working-directory: glovebox
+        working-directory: go/glovebox
         run: |
           gofmt -d .
           test -z "$(gofmt -l .)"
       - name: Test
-        working-directory: glovebox
+        working-directory: go/glovebox
         env:
           SAML_GLOVEBOX: ${{ github.workspace }}/bin/saml-glovebox
         run: |

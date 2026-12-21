@@ -3058,13 +3058,13 @@ The workflows are in `.github/workflows/`.
 | --- | --- | --- |
 | `pull-request`, `checks` | Each pull request | `docs/check-schema.py`, `tools/check-dependencies.py`, `tools/check-notices.py` and `tools/check-assurance.py` |
 | `pull-request`, `python` | Each pull request | The format of the Python SDK, its tests that do not start the executable, and its package (`tools/check-sdk-package.py`, `tools/test-sdk-wheel.sh`) |
-| `pull-request`, `go` | Each pull request | The format and the tests of the Go SDK (`glovebox/`), with a released executable |
+| `pull-request`, `go` | Each pull request | The format and the tests of the Go SDK (`go/glovebox/`), with a released executable |
 | `lint`, `lint` | Each pull request, and each push to `main` | `make lint`: section 15.4. It checks only the files that have no record of a pass in the cache of GitHub |
 | `test`, `test` | By hand | The default target of the Dockerfile, which runs the `test` stage, on amd64 and on arm64 |
 | `test`, `gcverify` | By hand | The `test-gcverify` stage, on amd64 and on arm64: the C++ unit tests and each group but `limits` with the GC-verifying runtime of Fil-C, and the same again with a collector that runs much more often |
 | `test`, `postgres` | By hand | The PostgreSQL replay tests against 16, 17 and 18, with the SQL from `saml-glovebox sql migrations` |
 | `test`, `python` | By hand | The format and the tests of the Python SDK (`python/`), with the executable of the job `test` |
-| `test`, `go` | By hand | The format and the tests of the Go SDK (`glovebox/`), with the executable of the job `test` |
+| `test`, `go` | By hand | The format and the tests of the Go SDK (`go/glovebox/`), with the executable of the job `test` |
 | `test`, `schema` | By hand | `docs/check-schema.py` |
 | `test`, `dependencies` | By hand | `tools/check-dependencies.py`: the include boundaries of `src/` |
 | `test`, `notices` | By hand | `tools/check-notices.py`: the third-party notices have the versions of `mk/filc.mk` and `mk/deps/` |

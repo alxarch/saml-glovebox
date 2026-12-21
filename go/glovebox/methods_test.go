@@ -49,7 +49,7 @@ type openRPC struct {
 // readOpenRPC reads the interface of the repository. The module itself does not have the file.
 func readOpenRPC(t *testing.T) *openRPC {
 	t.Helper()
-	data, err := os.ReadFile("../openrpc.json")
+	data, err := os.ReadFile("../../openrpc.json")
 	if errors.Is(err, os.ErrNotExist) {
 		t.Skip("no openrpc.json: the module is not in its repository")
 	}
