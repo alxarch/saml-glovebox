@@ -255,6 +255,19 @@ production executable. `tools/test-postgres.sh` runs the replay tests of SQL and
 Python SDK against PostgreSQL 16, 17 and 18 in containers on a Docker network. The first
 Python test build gets pydantic and pytest from PyPI.
 
+The tests of the Go SDK need Go 1.26 and a Unix system. They start a fake executable, and the tests
+`TestExecutable*` start the real one of `SAML_GLOVEBOX`. They are skipped without it. On a computer
+that does not run Linux, run them in a container with a released executable:
+
+```sh
+docker run --rm --init -v "$PWD:/src:ro" -w /src/go \
+  -e SAML_GLOVEBOX=/src/dist/saml-glovebox -e SAML_GLOVEBOX_SANDBOX=syscalls \
+  golang:1.26 go test -race ./...
+```
+
+`SAML_GLOVEBOX_SANDBOX` is the value of `--sandbox`. The default is `full`; `syscalls` is for a
+kernel with no Landlock. `--init` reaps the orphan processes that the fake executable makes.
+
 ## Checks of the sources
 
 ```sh
@@ -336,6 +349,7 @@ with the repository, and it stays.
 | Workflow, job | When | What |
 | --- | --- | --- |
 | `pull-request` | Each pull request | The four check scripts of the workflow `test`, the format and the package of the Python SDK, and its tests that do not start the executable |
+| `pull-request`, `go` | Each pull request | The format and the tests of the Go SDK, with a released executable |
 | `lint` | Each pull request, and each push to `main` | `make lint` on the files that changed |
 | `test`, `test` | By hand | The default target, on amd64 and on arm64 |
 | `test`, `gcverify` | By hand | The C++ unit tests and each group but `limits` with the GC-verifying runtime of Fil-C, two times, on amd64 and on arm64 |
@@ -345,6 +359,7 @@ with the repository, and it stays.
 | `test`, `notices` | By hand | `tools/check-notices.py` |
 | `test`, `assurance` | By hand | `tools/check-assurance.py` |
 | `test`, `python` | By hand | The tests of the Python SDK, with the executable of the job `test` |
+| `test`, `go` | By hand | The format and the tests of the Go SDK, with the executable of the job `test` |
 | `fuzz` | Each week, or by hand | The `test` stage, and the `test-gcverify` stage on amd64 and on arm64, with many more changed requests and messages and with larger feeds |
 | `update` | Each day, or by hand | A pull request for each new release of OpenSSL, libxml2, xmlsec, zlib, yyjson and Fil-C, and for each new digest of a base image |
 | `release-python` | By hand | The package of the Python SDK, its tests with the built wheel, and the upload to PyPI or TestPyPI |
@@ -490,8 +505,17 @@ pending publisher with these values. It does not reserve the name: the first upl
 In the repository (Settings, Environments), make the environments `pypi` and `testpypi`. Permit
 only the branch `main` for each one, and add a required reviewer to `pypi`.
 
+### Go SDK releases
+
+The version of the Go module is a tag `go/vX.Y.Z` on a commit of `main`, because the module is in the
+directory `go/`. The proxy of Go keeps each version for all time. There is no upload and no GitHub
+release. Before the tag, write the date in `go/CHANGELOG.md` and run the workflow `test`.
+
+### The interface number
+
 The shared compatibility boundary is the JSON-RPC `interface` reported by `process.describe`.
-The SDK declares its supported interfaces in `SUPPORTED_INTERFACES`, and a client raises
+The Go SDK knows the interface `Interface`, and `Describe` returns an `InterfaceError` for another one.
+The Python SDK declares its supported interfaces in `SUPPORTED_INTERFACES`, and a client raises
 `InterfaceMismatch` for another interface.
 
 **Interface `1` is frozen from the release of 0.2.0.** The result models of the SDK are

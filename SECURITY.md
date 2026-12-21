@@ -19,7 +19,7 @@ https://github.com/alxarch/saml-glovebox/security/advisories/new
 
 Please include, when possible:
 
-- the affected `saml-glovebox` executable version and, if applicable, the Python SDK version;
+- the affected `saml-glovebox` executable version and, if applicable, the version of the Python or Go SDK;
 - the `process.describe` interface version (currently `1`);
 - the operating system and architecture (`linux/amd64` or `linux/arm64`);
 - a minimal request, descriptor, configuration, or reproducer;
@@ -31,7 +31,7 @@ appropriate, a GitHub Security Advisory.
 
 ## Scope
 
-Security reports about the executable, its bundled dependencies, and the Python SDK are in
+Security reports about the executable, its bundled dependencies, and the SDKs are in
 scope. The caller owns the HTTP transport, metadata acquisition, replay storage, request
 rate, memory limits, user interface, and login decision; see
 [docs/assumptions-of-use.md](docs/assumptions-of-use.md). Report vulnerabilities in

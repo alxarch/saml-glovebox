@@ -58,7 +58,8 @@ peer metadata, `feed` for keyless feed verification, and `publish` for descripto
 signing. Each mode has one secret, at most one source of trust anchors and its own
 settings; a request carries one item of work. The required
 subcommand selects `jsonrpc` or an offline operation. [openrpc.json](openrpc.json)
-describes each method, and [python/](python/README.md) has a typed Python client.
+describes each method, [python/](python/README.md) has a typed Python client, and
+[go/](go/README.md) has a Go module.
 [DEVELOPMENT.md](DEVELOPMENT.md) has the build instructions. The `docker build --output
 type=local,dest=dist .` command makes the executable.
 
@@ -82,7 +83,7 @@ real users.
 - **The interface number.** `process.describe` reports `interface`, currently `1`. A
   release that changes the JSON-RPC methods in an incompatible way has a new number. A
   caller reads the number at start and stops if it does not know it. The Python SDK does
-  this in `get_process_info()`, or before the first other call.
+  this in `get_process_info()`, or before the first other call, and the Go SDK in `Describe`.
 - **No independent audit.** No independent party examined the design, the code or the
   build. The documents in [docs/assurance/](docs/assurance/traceability.md) are the work
   of the project itself: they show which rule has which test, and they are not an audit.
@@ -133,9 +134,10 @@ proves which workflow and which commit made the file. It does not prove that the
 the libraries have no defect. A person starts each release by hand; no push makes one. The executable reports its version
 with `saml-glovebox version`.
 
-The executable and Python SDK are versioned independently. The executable version is in
+The executable and the SDKs are versioned independently. The executable version is in
 [VERSION](VERSION); the SDK version is in [python/pyproject.toml](python/pyproject.toml)
-with its own [changelog](python/CHANGELOG.md). The shared compatibility boundary is the
+with its own [changelog](python/CHANGELOG.md), and the Go module has the versions of
+[go/CHANGELOG.md](go/CHANGELOG.md). The shared compatibility boundary is the
 JSON-RPC `interface` reported by `process.describe`, currently `1`.
 
 `response.verify` gets the value of the form field `SAMLResponse` as it came, and the ID
@@ -212,6 +214,7 @@ with neither the process refuses to start. `process.describe` gives the effectiv
 
 | File | Content |
 | --- | --- |
+| [docs/design/go-sdk.md](docs/design/go-sdk.md) | The process model and the API of the Go SDK |
 | [docs/design/code-style.md](docs/design/code-style.md) | The rules that keep the C++ plain for a reader who does not write C++ |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | The development environment, build, test, source-check, editor, CI and release instructions |
 | [docs/check-schema.py](docs/check-schema.py) | Checks `openrpc.json`: references, and each example against its schema |
@@ -248,6 +251,12 @@ a typed client for each role mode of the JSON-RPC interface and the publication 
 The extra `bin` installs the executable for Linux. The directory also has three host scripts. The clients need only pydantic; the publication scripts also use `httpx`. The optional
 `postgres` extra adds the replay guard. `saml-glovebox sql migrations` writes the SQL for the
 replay function.
+
+## Go SDK
+
+[go/](go/README.md) has the Go module `github.com/alxarch/saml-glovebox/go`: a pool of processes for
+all the role modes, and the types of the feed and publish modes. It needs only the standard library.
+It has no typed methods for the `sp`, `idp` and `peers` modes: a host sends them with its own types.
 
 ## Development
 
