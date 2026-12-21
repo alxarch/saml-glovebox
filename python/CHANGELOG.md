@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+### Fixes
+
+- `verify_key_for` gives the key of `feed.verify` for a source URL with characters that are
+  not ASCII. `prepare.py` and `publish.py` find the bundle of such a source.
+
 ## 0.2.0 (2026-12-20)
 
 The first public Python SDK release. The SDK version is independent of the executable

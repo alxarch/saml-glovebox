@@ -70,6 +70,27 @@ def test_artifact_paths_and_models(tmp_path):
     ]
 
 
+def test_the_verify_key_is_that_of_the_executable():
+    # The keys are from feed.verify of the executable 0.2.0.
+    keys = {
+        "https://feed.example.org/feed.xml": (
+            "2bb4845e8d30321004a8f61a210a667147d78bd5cb984e5bfa5b450e8903ab0c"
+        ),
+        "https://feed.example.org/m\u00e9tadonn\u00e9es.xml": (
+            "700cf3bae310990eebba1b9908fad7616997c1f6bd8d8ab4a3857583ff6af184"
+        ),
+        "https://feed.example.org/a\u2028b": (
+            "5983a06764e347fa702c3cb2fd7f9e8908a28cea7e5469757c05f8974b2b3323"
+        ),
+        'https://feed.example.org/a"b': (
+            "1a6897cda17d3686fbd9a3196301863428658495169a1a411d66d0b8ee708782"
+        ),
+    }
+    for url, key in keys.items():
+        source = pub.Source(url, "configured", [], True, 86400, 86400)
+        assert pub.verify_key_for(source) == key, url
+
+
 def test_prepare_config_has_no_publisher_key(tmp_path):
     (tmp_path / "channels.toml").write_text("""
 [default]
