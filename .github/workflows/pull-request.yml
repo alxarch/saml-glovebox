@@ -81,13 +81,13 @@ jobs:
           # The module has no dependencies.
           cache: false
       - name: Format
-        working-directory: go
+        working-directory: glovebox
         run: |
           gofmt -d .
           test -z "$(gofmt -l .)"
       - name: Vet
         if: ${{ !cancelled() }}
-        working-directory: go
+        working-directory: glovebox
         run: go vet ./...
       - name: Get the executable
         if: ${{ !cancelled() }}
@@ -101,5 +101,5 @@ jobs:
           echo "SAML_GLOVEBOX=$GITHUB_WORKSPACE/bin/saml-glovebox" >>"$GITHUB_ENV"
       - name: Test
         if: ${{ !cancelled() }}
-        working-directory: go
+        working-directory: glovebox
         run: go test -race -count=1 ./...

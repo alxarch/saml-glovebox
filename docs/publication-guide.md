@@ -297,8 +297,8 @@ The process that parses feed XML has no publisher key. The process that signs
 descriptors accepts no feed bodies or peer metadata. Keep both modes in separate
 processes.
 
-A Go host uses the module in `go/`: `FeedVerify` with a pool that has `MaxCalls` 1, `DescriptorSign`
-with a pool for each publisher policy, and the types of the files. See `go/README.md`.
+A Go host uses the module in `glovebox/`: `FeedVerify` with a pool that has `MaxCalls` 1, `DescriptorSign`
+with a pool for each publisher policy, and the types of the files. See `glovebox/README.md`.
 
 ## Refusal and safety rules
 
