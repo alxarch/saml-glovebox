@@ -5,8 +5,4 @@
 // the errors that tell a refusal of a request from a failure of a process.
 //
 // The package is for Unix systems: it uses process groups.
-//
-// The import path ends in "go", and the name of the package is glovebox:
-//
-//	import glovebox "github.com/alxarch/saml-glovebox/go"
 package glovebox
