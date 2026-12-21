@@ -6,8 +6,8 @@ Security fixes are made for the current public minor release.
 
 | Version | Supported |
 | --- | --- |
-| 0.2.x | Yes |
-| < 0.2.0 | No |
+| 0.3.x | Yes |
+| < 0.3.0 | No |
 
 ## Reporting a vulnerability
 
