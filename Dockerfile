@@ -28,7 +28,6 @@
 # the digest. `tools/update-library.py debian`, `python` and `dockerfile` write the digest
 # that the tag has now, and the workflow `update` opens the pull request. The packages that
 # apt-get and pip install in the stages are the newest ones of the build day.
-
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 ARG PYTHON_IMAGE=python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 
