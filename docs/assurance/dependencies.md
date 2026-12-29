@@ -5,7 +5,7 @@ each version in `mk/filc.mk` and `mk/deps/` against the published security advis
 again before each release ([DEVELOPMENT.md](../../DEVELOPMENT.md), "Versioned executable
 releases"), and change the date, the versions and the tables.
 
-Last check: 2026-12-21.
+Last check: 2026-12-30.
 
 ## Result
 
@@ -16,7 +16,7 @@ found is for code that the executable uses.
 | --- | --- | --- |
 | OpenSSL 4.1.1 | Yes, 2026-12-01 | None. The 16 vulnerabilities that the project lists for 4.1.0 are fixed in 4.1.1 |
 | libxml2 2.15.4 | Yes, 2026-09-01 | 9 with no release that fixes them. The executable does not use the code: see below |
-| xmlsec 1.3.13 | Yes, 2026-10-26. 1.3.14 is a release candidate | None |
+| xmlsec 1.3.14 | Yes, 2026-12-28 | None |
 | zlib 1.4 | Yes, 2026-11-05 | None. CVE-2026-85091 is for 1.2.11 to 1.3.2 |
 | yyjson 0.13.0 | Yes, 2026-09-08 | None. GHSA-f4vc-345x-4mvm is fixed in 0.13.0 |
 | Fil-C 0.687 | Yes, 2026-10-23 | None for Fil-C. 4 for the musl libc that it has: see below |
