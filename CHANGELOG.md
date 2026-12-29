@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 (2026-12-30)
+
+### Dependencies
+
+- xmlsec 1.3.14. The release includes the encrypted-key KeyInfo fix that saml-glovebox applied
+  as a patch to 1.3.13.
+
 ## 0.3.0 (2026-12-21)
 
 ### Breaking changes
