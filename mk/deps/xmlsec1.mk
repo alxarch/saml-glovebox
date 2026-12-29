@@ -6,6 +6,7 @@
 # - The file, HTTP and FTP readers are disabled: a message cannot read a resource.
 # - --disable-pedantic: pedantic mode adds -Werror, and the Fil-C clang (20) stops on
 #   warnings in the xmlsec sources.
+# - --enable-des: 1.3.14 disabled Triple DES by default; the process permits tripledes-cbc.
 # - The experimental algorithms (ML-KEM, ML-DSA and SLH-DSA) are disabled. The process
 #   permits only RSA and ECDSA signatures and AES, Triple DES and RSA/ECDH-ES encryption.
 # - The algorithms that the profiles do not use are disabled: MD5, RIPEMD-160, SHA3, HMAC,
@@ -37,6 +38,7 @@ $(DEPS_BUILT)/xmlsec1: $(DEPS_DIR)deps/xmlsec1.mk $(wildcard $(PATCHES)/xmlsec1-
 	  --without-libxslt \
 	  --disable-pedantic \
 	  --disable-legacy-features \
+	  --enable-des \
 	  --disable-experimental-features \
 	  --disable-files \
 	  --disable-http \
