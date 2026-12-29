@@ -12,8 +12,8 @@
 #   DH, DSA, EdDSA, XDH, ChaCha20, Camellia, PBKDF2 and HKDF.
 # patches/xmlsec1-*.patch are changes of xmlsec that are not in a release. The start of each
 # file states its reason.
-XMLSEC1_VERSION := 1.3.13
-XMLSEC1_SHA256 := 7e500061eed734c55d74c786998e7562e55b1aaa72a2dff8ce3130b4c5b832d5
+XMLSEC1_VERSION := 1.3.14
+XMLSEC1_SHA256 := ba4c9c1271ba746582a5b823bdaca31d423a4200489fc452acfd52f3d5073612
 XMLSEC1_URL ?= https://github.com/lsh123/xmlsec/releases/download/$(XMLSEC1_VERSION)/xmlsec1-$(XMLSEC1_VERSION).tar.gz
 
 DEPS += xmlsec1
