@@ -531,6 +531,9 @@ static SignatureExamination examine_signature(const SignatureCheck &check, const
 static bool enable_permitted_transforms(xmlSecDSigCtx *context) {
     // For the reference: the two transforms and the digests.
     std::vector<xmlSecTransformId> reference_transforms = {
+        // xmlsec resolves a barename "#ID" reference through XPointer, and 1.3.14
+        // checks this internal transform against the enabled reference transforms.
+        xmlSecTransformXPointerId,
         xmlSecTransformEnvelopedId,
         xmlSecTransformExclC14NId,
         xmlSecTransformExclC14NWithCommentsId,
