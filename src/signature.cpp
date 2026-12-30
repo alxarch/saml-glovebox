@@ -533,14 +533,10 @@ static bool enable_permitted_transforms(xmlSecDSigCtx *context) {
     std::vector<xmlSecTransformId> reference_transforms = {
         // xmlsec resolves a barename "#ID" reference through XPointer, and 1.3.14
         // checks this internal transform against the enabled reference transforms.
-        xmlSecTransformXPointerId,
-        xmlSecTransformEnvelopedId,
-        xmlSecTransformExclC14NId,
-        xmlSecTransformExclC14NWithCommentsId,
-        xmlSecTransformSha1Id,
-        xmlSecTransformSha224Id,
-        xmlSecTransformSha256Id,
-        xmlSecTransformSha384Id,
+        xmlSecTransformXPointerId, xmlSecTransformEnvelopedId,
+        xmlSecTransformExclC14NId, xmlSecTransformExclC14NWithCommentsId,
+        xmlSecTransformSha1Id,     xmlSecTransformSha224Id,
+        xmlSecTransformSha256Id,   xmlSecTransformSha384Id,
         xmlSecTransformSha512Id,
     };
     for (xmlSecTransformId transform : reference_transforms) {
